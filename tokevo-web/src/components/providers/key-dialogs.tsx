@@ -26,11 +26,6 @@ import { kindMeta } from "./byok-model";
 
 type KeyRef = Pick<ProviderCredential, "id" | "alias" | "kind" | "secret_hint">;
 
-/**
- * Rotate: a new secret replaces the old one and re-enables the key in one
- * step. The pasted value lives only in this dialog's state, which unmounts
- * (and so forgets it) when the dialog closes.
- */
 export function RotateKeyDialog({ credential, onOpenChange, onRotated }: { credential: KeyRef | null; onOpenChange: (open: boolean) => void; onRotated: () => void }) {
   return (
     <Dialog open={credential !== null} onOpenChange={onOpenChange}>

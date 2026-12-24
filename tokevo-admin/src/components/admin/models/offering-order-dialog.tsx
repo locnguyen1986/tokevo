@@ -32,10 +32,6 @@ const ORDER_EFFECT: Record<PriceSource, string> = {
     "If this deployment prices from offerings (PRICE_SOURCE=offerings), routing follows this order from the moment you save.",
 };
 
-// Sets the admin's order of a model's offerings: first preferred. Where prices
-// come from offerings, the first eligible offering serves and its sell price is
-// what callers pay, so the dialog shows that price before and after the change
-// and asks for a reason.
 export function OfferingOrderDialog({
   modelId,
   offerings,
@@ -43,7 +39,6 @@ export function OfferingOrderDialog({
   onSaved,
 }: {
   modelId: number;
-  // In current route order.
   offerings: CatalogOffering[];
   onOpenChange: (open: boolean) => void;
   onSaved: (result: CatalogReorderResult) => void;

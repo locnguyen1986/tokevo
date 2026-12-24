@@ -12,8 +12,6 @@ test('Insights displays distinct reconciliation denominators', async ({ page }, 
     if (url.origin !== 'http://127.0.0.1:3127') return route.abort();
     if (!url.pathname.startsWith('/v1/') && !url.pathname.startsWith('/auth/')) return route.continue();
     const send = (data: unknown) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(data) });
-    // Sign-in persists the implicit organization selection; it is the only write
-    // besides the post-login bootstrap, answered as an excluded identity.
     if (url.pathname === '/v1/me/active-organization' && route.request().method() === 'PUT') return send({ active_organization_id: 42 });
     if (url.pathname === '/v1/me/bootstrap' && route.request().method() === 'POST') return send({ onboarding_eligible: false });
     expect(route.request().method()).toBe('GET');

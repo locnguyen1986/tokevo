@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# ──────────────────────────────────────────────────────────────────────
-# log-toggle-test.sh — Verify tokevo enable-log / disable-log (macOS/Linux)
-# ──────────────────────────────────────────────────────────────────────
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../helpers/test-framework.sh"

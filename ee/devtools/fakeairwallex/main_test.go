@@ -16,9 +16,6 @@ import (
 	"time"
 )
 
-// The fake's own contract: what airwallexgw reads, signed the way airwallexgw
-// verifies. A receiver stands in for billing and checks the HMAC.
-
 const testSecret = "awx_whsec_test"
 
 type hook struct {
@@ -203,7 +200,6 @@ func TestPayDeclineAndCancelFollowTheIntentLifecycle(t *testing.T) {
 		t.Fatalf("created intent = %v", pi)
 	}
 	id := str(pi["id"])
-	// A decline leaves the intent PAYABLE with last_error (MP-16's premise).
 	res := e.control("/_control/decline?intent=" + id)
 	if fmt.Sprint(res["webhook_status"]) != "200" {
 		t.Fatalf("decline delivery = %v", res)
@@ -213,7 +209,6 @@ func TestPayDeclineAndCancelFollowTheIntentLifecycle(t *testing.T) {
 	if str(failed["status"]) != "REQUIRES_PAYMENT_METHOD" || failed["last_error"] == nil {
 		t.Fatalf("payment_failed object = %v", failed)
 	}
-	// Then the customer pays: SUCCEEDED with captured_amount == amount.
 	e.control("/_control/pay?intent=" + id + "&card=5555555555554444")
 	e.next("payment_attempt.settled")
 	paid := object(e.next("payment_intent.succeeded"))
@@ -230,7 +225,6 @@ func TestPayDeclineAndCancelFollowTheIntentLifecycle(t *testing.T) {
 	if str(read["status"]) != "SUCCEEDED" || read["last_error"] != nil {
 		t.Fatalf("re-read = %v", read)
 	}
-	// Paying again re-announces; cancelling a paid intent is refused.
 	e.control("/_control/pay?intent=" + id)
 	e.next("payment_intent.succeeded")
 	if status, _ := e.call(http.MethodPost, "/api/v1/pa/payment_intents/"+id+"/cancel", map[string]any{"request_id": "c"}, nil); status != 400 {
@@ -255,7 +249,6 @@ func TestConsentsVerifyChargeAndFollowTheirScripts(t *testing.T) {
 	if str(c["status"]) != "PENDING" || str(c["client_secret"]) == "" {
 		t.Fatalf("consent = %v", c)
 	}
-	// Unverified: a confirm is refused.
 	pi := str(e.intent(cus, "int-c1")["id"])
 	if status, out := e.call(http.MethodPost, "/api/v1/pa/payment_intents/"+pi+"/confirm",
 		map[string]any{"request_id": "cf-0", "payment_consent_id": cid}, nil); status != 400 || str(out["code"]) != "payment_consent_not_verified" {
@@ -266,7 +259,6 @@ func TestConsentsVerifyChargeAndFollowTheirScripts(t *testing.T) {
 	if str(verified["status"]) != "VERIFIED" {
 		t.Fatalf("verified = %v", verified)
 	}
-	// A merchant-triggered confirm succeeds and settles.
 	out := e.api(http.MethodPost, "/api/v1/pa/payment_intents/"+pi+"/confirm", map[string]any{
 		"request_id": "cf-1", "payment_consent_id": cid,
 		"payment_method_options": map[string]any{"card": map[string]any{"triggered_by": "merchant"}},
@@ -275,8 +267,6 @@ func TestConsentsVerifyChargeAndFollowTheirScripts(t *testing.T) {
 		t.Fatalf("confirm = %v", out)
 	}
 	e.next("payment_intent.succeeded")
-	// Scripted decline: the intent stays payable with last_error; scripted 3DS:
-	// REQUIRES_CUSTOMER_ACTION.
 	e.control("/_control/decline?consent=" + cid)
 	pi2 := str(e.intent(cus, "int-c2")["id"])
 	out = e.api(http.MethodPost, "/api/v1/pa/payment_intents/"+pi2+"/confirm", map[string]any{"request_id": "cf-2", "payment_consent_id": cid})
@@ -291,7 +281,6 @@ func TestConsentsVerifyChargeAndFollowTheirScripts(t *testing.T) {
 		t.Fatalf("3DS confirm = %v", out)
 	}
 	e.next("payment_intent.requires_customer_action")
-	// Paused is present and unchargeable; disabled is gone from the list.
 	e.control("/_control/pause?consent=" + cid)
 	list := e.api(http.MethodGet, "/api/v1/pa/payment_consents?customer_id="+cus+"&page_size=100&page_num=0", nil)
 	items, _ := list["items"].([]any)
@@ -314,7 +303,6 @@ func TestRefundsAndDisputesAgainstASettledAttempt(t *testing.T) {
 	paid := object(e.next("payment_intent.succeeded"))
 	attempt := str(paid["latest_payment_attempt"].(map[string]any)["id"])
 
-	// Our own refund: RECEIVED on create, SUCCEEDED (settle delay 0) with its event.
 	ref := e.api(http.MethodPost, "/api/v1/pa/refunds/create", map[string]any{
 		"request_id": "rf-1", "payment_attempt_id": attempt, "amount": json.Number("4.00"),
 		"metadata": map[string]string{"tokevo_refund_order_id": "ro_1"},
@@ -327,7 +315,6 @@ func TestRefundsAndDisputesAgainstASettledAttempt(t *testing.T) {
 	if str(settled["status"]) != "SUCCEEDED" || str(settled["payment_attempt_id"]) != attempt {
 		t.Fatalf("refund.succeeded = %v", settled)
 	}
-	// Over-refund refused; the attempt's refunded_amount reflects the total.
 	if status, _ := e.call(http.MethodPost, "/api/v1/pa/refunds/create", map[string]any{
 		"request_id": "rf-2", "payment_attempt_id": attempt, "amount": json.Number("7.00"),
 	}, nil); status != 400 {
@@ -347,7 +334,6 @@ func TestRefundsAndDisputesAgainstASettledAttempt(t *testing.T) {
 		t.Fatalf("refund list = %v", list)
 	}
 
-	// A dispute: default CHARGEBACK / REQUIRES_RESPONSE, then WON.
 	e.control("/_control/dispute?intent=" + id)
 	opened := object(e.next("payment_dispute.requires_response"))
 	if str(opened["stage"]) != "CHARGEBACK" || str(opened["payment_attempt_id"]) != attempt || fmt.Sprint(opened["amount"]) != "10.50" {
@@ -363,7 +349,6 @@ func TestRefundsAndDisputesAgainstASettledAttempt(t *testing.T) {
 	if str(won["status"]) != "WON" {
 		t.Fatalf("won = %v", won)
 	}
-	// The discovery window lists by updated_at with cursor paging.
 	e.control("/_control/dispute?intent=" + id + "&stage=RFI&status=REQUIRES_RESPONSE")
 	e.next("payment_dispute.requires_response")
 	from := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
@@ -408,7 +393,6 @@ func TestPayPageSettlesAndRedirects(t *testing.T) {
 	}
 }
 
-// Every row appears exactly once across the pages, in the same order each time.
 func TestConsentPagesAreStable(t *testing.T) {
 	e := newEnv(t)
 	cus := e.customer()

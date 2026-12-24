@@ -9,23 +9,6 @@ import (
 	"tokevo/core/internal/domain/billing/billingceiling"
 )
 
-// ── The conformance test the package note promises ──────────────────────────
-//
-// billingcontract owns the AT-28 equations over int64 micro-USD; this package
-// applies them over decimal.Decimal at the 1e-12 storage scale, by re-scaling and
-// delegating. The claim that makes that sound is that every AT-28 rule is a
-// HOMOGENEOUS relation — comparisons between the fields, sign tests against zero,
-// and exclusivity rules over which field is populated — so it holds under a change
-// of units.
-//
-// A claim about arithmetic deserves an executable check rather than a paragraph.
-// This drives BOTH implementations over one case table, building the contract's
-// SettlementMoney and this package's Money from the same micro-USD figures, and
-// asserts they agree on the verdict AND on every obligation. A divergence is a
-// failing test rather than a silent difference between the rule and the code.
-
-// caseRow is one settlement record, written in MICRO-USD so both implementations
-// can be built from the same numbers.
 type caseRow struct {
 	name string
 	res  billingcontract.SettlementResolution
@@ -57,11 +40,6 @@ func (c caseRow) contract() billingcontract.SettlementMoney {
 	}
 }
 
-// production converts the same micro-USD figures to this package's type.
-//
-// The scale shift is the whole point: micro-USD is 1e-6 and Money is 1e-12, so
-// every figure is multiplied by 1e6. If the equations were NOT scale-invariant
-// the two implementations would disagree here, which is what the test detects.
 func (c caseRow) production() Money {
 	usd := func(micro int64) decimal.Decimal { return decimal.New(micro, -6) }
 	return Money{
@@ -80,53 +58,43 @@ func (c caseRow) production() Money {
 func conformanceCases() []caseRow {
 	return []caseRow{
 		{
-			name: "an ordinary capture under its ceiling",
-			res:  billingcontract.ResolutionCapture,
-			// AT-19c/AZ-6b: a CAPTURE makes no evidence statement.
+			name:       "an ordinary capture under its ceiling",
+			res:        billingcontract.ResolutionCapture,
 			ratedKnown: true, evidence: billingcontract.EvidenceUnspecified,
 			rated: 1_500_000, charge: 1_500_000, authorized: 2_000_000,
 			lossKind: billingcontract.LossNone,
 		},
 		{
-			name: "a capture at exactly the ceiling",
-			res:  billingcontract.ResolutionCapture,
-			// AT-28d is an equality: charge = min(rated, ceiling). Equal is not over.
+			name:       "a capture at exactly the ceiling",
+			res:        billingcontract.ResolutionCapture,
 			ratedKnown: true, evidence: billingcontract.EvidenceUnspecified,
 			rated: 2_000_000, charge: 2_000_000, authorized: 2_000_000,
 			lossKind: billingcontract.LossNone,
 		},
 		{
-			name: "a CAPPED capture: the excess is realized loss and trips the breaker",
-			res:  billingcontract.ResolutionCapture,
-			// This is the row AZ-29 and AT-28f are about, and the one whose obligations
-			// must survive both the success and the failure path.
+			name:       "a CAPPED capture: the excess is realized loss and trips the breaker",
+			res:        billingcontract.ResolutionCapture,
 			ratedKnown: true, evidence: billingcontract.EvidenceUnspecified,
 			rated: 3_250_000, charge: 2_000_000, authorized: 2_000_000,
 			lossKind: billingcontract.LossRealized, lossAmount: 1_250_000,
 		},
 		{
-			name: "a release with an evidenced non-zero cost is realized loss",
-			res:  billingcontract.ResolutionRelease,
-			// AT-28d forbids loss NONE with a positive rated cost: that was the evasion
-			// path where the record looked well-formed and the platform's cost vanished.
+			name:       "a release with an evidenced non-zero cost is realized loss",
+			res:        billingcontract.ResolutionRelease,
 			ratedKnown: true, evidence: billingcontract.EvidenceAuthoritative,
 			rated: 750_000, charge: 0, authorized: 2_000_000,
 			lossKind: billingcontract.LossRealized, lossAmount: 750_000,
 		},
 		{
-			name: "a release with an evidenced ZERO cost is loss NONE",
-			res:  billingcontract.ResolutionRelease,
-			// The provider told us it cost nothing, which is a positive claim and the one
-			// case where NONE is available on a release.
+			name:       "a release with an evidenced ZERO cost is loss NONE",
+			res:        billingcontract.ResolutionRelease,
 			ratedKnown: true, evidence: billingcontract.EvidenceAuthoritative,
 			rated: 0, charge: 0, authorized: 2_000_000,
 			lossKind: billingcontract.LossNone,
 		},
 		{
-			name: "a release with NO rated figure is EXPOSURE_ONLY at the ceiling",
-			res:  billingcontract.ResolutionRelease,
-			// AT-28l: on a release, "no loss" is a positive claim, and not knowing the
-			// cost is not the same as there being none. AT-28h makes the ceiling the bound.
+			name:       "a release with NO rated figure is EXPOSURE_ONLY at the ceiling",
+			res:        billingcontract.ResolutionRelease,
 			ratedKnown: false, evidence: billingcontract.EvidenceAbsent,
 			rated: 0, charge: 0, authorized: 2_000_000,
 			lossKind: billingcontract.LossExposureOnly, exposureBound: 2_000_000,
@@ -146,12 +114,9 @@ func conformanceCases() []caseRow {
 			lossKind: billingcontract.LossNone,
 		},
 
-		// ── The interesting half: records that must be REFUSED ────────────────
 		{
-			name: "a capture over the ceiling that under-books its loss",
-			res:  billingcontract.ResolutionCapture,
-			// The excess is real; the record claims none of it. This is the malformed
-			// capped capture AT-28f is about: refused AND still owing the trip.
+			name:       "a capture over the ceiling that under-books its loss",
+			res:        billingcontract.ResolutionCapture,
 			ratedKnown: true, evidence: billingcontract.EvidenceUnspecified,
 			rated: 3_000_000, charge: 2_000_000, authorized: 2_000_000,
 			lossKind: billingcontract.LossNone,
@@ -171,10 +136,8 @@ func conformanceCases() []caseRow {
 			lossKind: billingcontract.LossNone,
 		},
 		{
-			name: "an unknown rated figure carrying a non-zero rated amount",
-			res:  billingcontract.ResolutionRelease,
-			// AT-28l: with no figure the column is zero, never a stale value somebody
-			// could aggregate.
+			name:       "an unknown rated figure carrying a non-zero rated amount",
+			res:        billingcontract.ResolutionRelease,
 			ratedKnown: false, evidence: billingcontract.EvidenceAbsent,
 			rated: 900_000, charge: 0, authorized: 2_000_000,
 			lossKind: billingcontract.LossExposureOnly, exposureBound: 2_000_000,
@@ -196,7 +159,6 @@ func conformanceCases() []caseRow {
 	}
 }
 
-// TestMoneyAgreesWithTheContractProjection is the conformance check.
 func TestMoneyAgreesWithTheContractProjection(t *testing.T) {
 	for _, tc := range conformanceCases() {
 		t.Run(tc.name, func(t *testing.T) {
@@ -217,9 +179,6 @@ func TestMoneyAgreesWithTheContractProjection(t *testing.T) {
 				t.Errorf("AlertPlatformLoss diverged: contract=%v production=%v",
 					wantObl.AlertPlatformLoss, gotObl.AlertPlatformLoss)
 			}
-			// The realized-loss figure is compared as an AMOUNT rather than as a string:
-			// the two carry different scales by design, and the point is that they
-			// describe the same money.
 			wantLoss := decimal.New(int64(wantObl.RecordRealizedLoss), -6)
 			if !gotObl.RecordRealizedLoss.Equal(wantLoss) {
 				t.Errorf("RecordRealizedLoss diverged: contract=%s production=%s",
@@ -229,12 +188,6 @@ func TestMoneyAgreesWithTheContractProjection(t *testing.T) {
 	}
 }
 
-// TestTheBreakerObligationSurvivesARefusal is AT-28f, stated as a test because it
-// is the one obligation a validator is tempted to drop.
-//
-// "A capped capture that fails validation still owes the trip — the mispricing is
-// real whether or not the record was well-formed." Dropping it would leave a
-// mispriced route serving forever on the strength of a formatting error.
 func TestTheBreakerObligationSurvivesARefusal(t *testing.T) {
 	malformed := Money{
 		RatedActualKnown: true,
@@ -242,8 +195,7 @@ func TestTheBreakerObligationSurvivesARefusal(t *testing.T) {
 		RatedActual:      decimal.RequireFromString("3.000000000000"),
 		CustomerCharge:   decimal.RequireFromString("2.000000000000"),
 		AuthorizedAmount: decimal.RequireFromString("2.000000000000"),
-		// The excess is real and the record claims no loss at all.
-		LossKind: billingcontract.LossNone,
+		LossKind:         billingcontract.LossNone,
 	}
 	_, obl, ok := malformed.Validate(billingcontract.ResolutionCapture)
 	if ok {
@@ -259,17 +211,11 @@ func TestTheBreakerObligationSurvivesARefusal(t *testing.T) {
 	}
 }
 
-// TestAnUnderCeilingErrorTripsNothing is the other half of AT-28f, and it is the
-// half that prevents a self-inflicted outage.
-//
-// Taking a route offline over a formatting error is an outage with no pricing
-// defect behind it.
 func TestAnUnderCeilingErrorTripsNothing(t *testing.T) {
 	malformed := Money{
 		RatedActualKnown: true,
 		EvidenceKind:     billingcontract.EvidenceUnspecified,
 		RatedActual:      decimal.RequireFromString("1.000000000000"),
-		// A release that charges the customer: malformed, and nowhere near the ceiling.
 		CustomerCharge:   decimal.RequireFromString("1.000000000000"),
 		AuthorizedAmount: decimal.RequireFromString("5.000000000000"),
 		LossKind:         billingcontract.LossNone,
@@ -285,12 +231,6 @@ func TestAnUnderCeilingErrorTripsNothing(t *testing.T) {
 	}
 }
 
-// TestAmountsFinerThanStorageAreRefusedRatherThanRounded.
-//
-// A value with a 13th fraction digit is one numeric(24,12) rounds on the way in,
-// so the figure validated and the figure stored would differ — and every later
-// comparison against the stored one (billing's AT-20 check, AT-28d's cap) would be
-// against a number this side never checked.
 func TestAmountsFinerThanStorageAreRefusedRatherThanRounded(t *testing.T) {
 	m := Money{
 		RatedActualKnown: true,
@@ -307,24 +247,12 @@ func TestAmountsFinerThanStorageAreRefusedRatherThanRounded(t *testing.T) {
 	if problem == "" {
 		t.Fatal("the refusal must say why")
 	}
-	// It is UNDER its ceiling, so it trips nothing: the breaker exists to stop a
-	// mispriced route, not to punish a rounding error.
 	if obl.TripOverageBreaker || !obl.RecordRealizedLoss.IsZero() {
 		t.Fatal("an under-ceiling conversion failure must trip NOTHING; AZ-28j keys the trip " +
 			"on a genuine overage")
 	}
 }
 
-// TestAnUnrepresentableOverageStillTripsTheBreaker closes the gap the earlier
-// version of Validate left.
-//
-// It dropped EVERY obligation when the conversion failed, on the argument that a
-// failed conversion establishes nothing about the record. That is right about the
-// equations and wrong about this one field: AZ-28j's predicate is a COMPARISON, so
-// decimal answers it exactly whether or not either amount fits in an int64 — and
-// the case the drop covered was the worst one to be silent about. A rated cost
-// large enough to overflow the money type is an enormous ceiling overage, and the
-// mispriced route would have kept serving with nothing tripped.
 func TestAnUnrepresentableOverageStillTripsTheBreaker(t *testing.T) {
 	huge := MaxRepresentable.Mul(decimal.NewFromInt(3))
 	m := Money{
@@ -352,10 +280,6 @@ func TestAnUnrepresentableOverageStillTripsTheBreaker(t *testing.T) {
 	}
 }
 
-// TestAmountsBeyondTheRepresentableRangeAreRefusedRatherThanWrapped.
-//
-// A wrapped total is the one arithmetic failure that makes an invariant checker
-// report "balanced" on a corrupt record.
 func TestAmountsBeyondTheRepresentableRangeAreRefusedRatherThanWrapped(t *testing.T) {
 	over := MaxRepresentable.Add(decimal.NewFromInt(1))
 	m := Money{
@@ -371,13 +295,6 @@ func TestAmountsBeyondTheRepresentableRangeAreRefusedRatherThanWrapped(t *testin
 	}
 }
 
-// TestCanonicalRendersAtTheProtocolScale.
-//
-// ADR-0001 §6 compares operations as STRINGS. decimal.String trims trailing
-// zeros, so a value of 5 would render "5" while billing, reading the same amount
-// out of numeric(24,12), produces "5.000000000000" — and a legitimate redelivery
-// would then be classified DIVERGENT and answered 409 with a page (AZ-13). A
-// paged incident manufactured by formatting.
 func TestCanonicalRendersAtTheProtocolScale(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
 		{"5", "5.000000000000"},
@@ -391,17 +308,6 @@ func TestCanonicalRendersAtTheProtocolScale(t *testing.T) {
 	}
 }
 
-// TestTheAdmissionBoundMatchesTheSettlementBound is the anti-drift check for the one
-// constant this package shares with billingceiling.
-//
-// AZ-27 now refuses a ceiling above MaxRepresentable at ADMISSION, because a hold
-// this package cannot settle is a hold no finalizer can clear either — the refusal
-// is deterministic, so it repeats forever. billingceiling restates the constant
-// rather than importing it (the ceiling is computed long before a settlement exists,
-// and the import would be a cycle), so the conformance is pinned here instead.
-//
-// If this fails, the two are out of step and the gap between them is a range of
-// authorizations that can be created and never resolved.
 func TestTheAdmissionBoundMatchesTheSettlementBound(t *testing.T) {
 	if !billingceiling.MaxSettleableAmount().Equal(MaxRepresentable) {
 		t.Fatalf("admission refuses above %s and settlement refuses above %s; the gap is a "+

@@ -2,12 +2,6 @@ package httpapi
 
 import "testing"
 
-// TestSplitAPIKeyAction pins the hand-rolled dispatch for the api-key
-// sub-actions. The third return is the SHAPE verdict, and it is what makes an
-// unknown trailing segment DECLINE (so the dispatcher falls through to its
-// 404) instead of being answered as a bad id on a route that does not exist.
-// A bare `/api-keys/` still counts as our shape, preserving its pre-existing
-// 400 "api key id required".
 func TestSplitAPIKeyAction(t *testing.T) {
 	for _, tc := range []struct {
 		remainder  string
@@ -21,10 +15,8 @@ func TestSplitAPIKeyAction(t *testing.T) {
 		{"abc/enable", "abc", "enable", true},
 		{"abc/disable", "abc", "disable", true},
 		{"abc/enable/", "abc", "enable", true},
-		// Bare collection path: our shape, empty id -> 400, as before.
 		{"", "", "", true},
 		{"/", "", "", true},
-		// Not our shapes -> decline so the dispatcher 404s.
 		{"abc/DISABLE", "", "", false},
 		{"abc/rotate", "", "", false},
 		{"abc/enable/extra", "", "", false},

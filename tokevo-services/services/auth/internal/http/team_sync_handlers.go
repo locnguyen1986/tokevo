@@ -11,24 +11,6 @@ import (
 	authpostgres "tokevo/auth/internal/repository/postgres"
 )
 
-// handleTeamSyncRoutes serves the internal core→auth team sync endpoints,
-// authenticated by the core service token:
-//
-//	POST   /api/auth/internal/teams/{id}/owner              seed the team's Owner
-//	POST   /api/auth/internal/teams/{id}/members            upsert a membership + RBAC
-//	DELETE /api/auth/internal/teams/{id}/members/{userId}   remove membership + RBAC
-//
-// The team scope is an organization's grouping of its members. The store
-// methods behind these routes are SyncTeamOwner, SyncTeamMember and
-// SyncTeamMemberRemoval.
-//
-// Core calls them from its team business flows via the auth-sync outbox, so
-// team membership and the RBAC grants it implies are written exactly once,
-// here, in the authoritative store (R7).
-//
-// The scoped owner-floor (R8) lives in the store methods; a violation
-// surfaces as HTTP 409 so core's outbox dispatcher can tell "business
-// conflict, drop the event" from a transient failure worth retrying.
 func handleTeamSyncRoutes(c *gin.Context, store *authpostgres.Store, serviceTokenSvc *application.ServiceTokenService) bool {
 	path := c.Request.URL.Path
 	var rest string
@@ -43,8 +25,6 @@ func handleTeamSyncRoutes(c *gin.Context, store *authpostgres.Store, serviceToke
 	if c.Request.Method != http.MethodPost && c.Request.Method != http.MethodDelete {
 		return false
 	}
-	// Internal service-to-service credential: the core service token, whose
-	// audience is the auth service ("tokevo-auth").
 	if _, ok := requireServiceToken(c, serviceTokenSvc, "tokevo-auth"); !ok {
 		return true
 	}
@@ -74,9 +54,6 @@ func handleTeamSyncRoutes(c *gin.Context, store *authpostgres.Store, serviceToke
 	}
 }
 
-// syncTeamOwnerRequest seeds the team's Owner. OrganizationID is carried so
-// the assignment records the org the team belongs to, matching how org-scope
-// assignments are written.
 type syncTeamOwnerRequest struct {
 	UserID         int64 `json:"user_id"`
 	OrganizationID int64 `json:"organization_id"`
@@ -146,8 +123,6 @@ func handleSyncTeamMemberRemoval(c *gin.Context, store *authpostgres.Store, team
 	c.Status(http.StatusNoContent)
 }
 
-// parsePositiveID parses a path id, responding 400 and returning false when it
-// is not a positive integer.
 func parsePositiveID(c *gin.Context, raw, label string) (int64, bool) {
 	id, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
 	if err != nil || id <= 0 {

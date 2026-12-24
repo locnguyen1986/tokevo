@@ -16,13 +16,6 @@ import (
 	"tokevo/core/internal/domain/people/signinsettings"
 )
 
-// SignInSettingsClient is the HTTP implementation of signinsettings.Client: it reads and writes the auth service's sign-in overrides.
-//
-// The overrides live in auth's own database, written through its internal API
-// with the same service token core's other calls use, so auth needs no
-// credential to reach core and a change is live the moment it is saved.
-//
-// GET/PUT/DELETE {auth}/api/auth/internal/signin-settings (service token)
 type SignInSettingsClient struct {
 	authServiceURL   string
 	authServiceToken string
@@ -31,7 +24,6 @@ type SignInSettingsClient struct {
 
 var _ signinsettings.Client = (*SignInSettingsClient)(nil)
 
-// NewSignInSettingsClient builds the client from core's auth settings.
 func NewSignInSettingsClient(cfg *config.Config) *SignInSettingsClient {
 	authURL, authToken := "", ""
 	if cfg != nil {
@@ -44,17 +36,14 @@ func NewSignInSettingsClient(cfg *config.Config) *SignInSettingsClient {
 	}
 }
 
-// Get returns the live state.
 func (c *SignInSettingsClient) Get(ctx context.Context) (signinsettings.State, error) {
 	return c.do(ctx, http.MethodGet, nil, nil)
 }
 
-// Put stores overrides for the named switches and returns the new state.
 func (c *SignInSettingsClient) Put(ctx context.Context, settings map[string]bool, updatedBy string) (signinsettings.State, error) {
 	return c.do(ctx, http.MethodPut, map[string]any{"settings": settings, "updated_by": updatedBy}, nil)
 }
 
-// Reset removes the named overrides, or every override when none are named.
 func (c *SignInSettingsClient) Reset(ctx context.Context, keys ...string) (signinsettings.State, error) {
 	query := url.Values{}
 	for _, k := range keys {

@@ -16,14 +16,13 @@ func TestPeekModelAgreesWithTheDecoderOrRefuses(t *testing.T) {
 	}{
 		{`{"model":"ghost/model","messages":[]}`, "ghost/model", true},
 		{`  {"messages":[{"role":"user","content":"a \"model\": \"x\" {[}"}],"model" : "late"}  `, "late", true},
-		{`{"Model":"folded"}`, "", false},                                        // another key to the provider
-		{`{"model":"b","MODEL":"a"}`, "b", true},                                 // likewise ignored
-		{`{"model":"a","model":"b"}`, "b", true},                                 // the last one wins, as in the decoder walk
-		{`{"model":"a","x":{"model":"nested"},"y":[1,2,{"z":null}]}`, "a", true}, // nested keys are not top-level
+		{`{"Model":"folded"}`, "", false},
+		{`{"model":"b","MODEL":"a"}`, "b", true},
+		{`{"model":"a","model":"b"}`, "b", true},
+		{`{"model":"a","x":{"model":"nested"},"y":[1,2,{"z":null}]}`, "a", true},
 		{`{"model":" padded "}`, " padded ", true},
 		{`{"n":-1.5e3,"stream":true,"t":false,"u":null,"model":"m"}`, "m", true},
-		{`{"model":"m","s":"back\\\\slash"}`, "m", true}, // an escaped backslash elsewhere is fine
-		// Refused: the decoder could read these differently, or they carry no model.
+		{`{"model":"m","s":"back\\\\slash"}`, "m", true},
 		{`{"mod\u0065l":"escaped-key"}`, "", false},
 		{`{"model":"esc\"aped"}`, "", false},
 		{`{"model":null}`, "", false},
@@ -50,8 +49,6 @@ func TestPeekModelAgreesWithTheDecoderOrRefuses(t *testing.T) {
 	}
 }
 
-// FuzzPeekModel: whenever peekModel answers for a valid JSON body, it answers
-// exactly what the decoder walk reads.
 func FuzzPeekModel(f *testing.F) {
 	for _, seed := range []string{
 		`{"model":"a"}`, `{"messages":[{"content":"x"}],"model":"b"}`, `{"Model":"c","model":"d"}`,

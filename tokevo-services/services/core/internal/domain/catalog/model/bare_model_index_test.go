@@ -26,9 +26,6 @@ func TestIndexBareIDsKeepsOneNamespaceAndFoldsCase(t *testing.T) {
 	}
 }
 
-// A case variant of a catalog id of its own never reaches another vendor's
-// model: the exact step matches only the stored spelling, so the bare step
-// must answer nothing for it.
 func TestBareIDIndexBlocksCaseVariantsOfUnnamespacedIDs(t *testing.T) {
 	var x bareIDIndex
 	load := func(context.Context) ([]string, error) {
@@ -41,8 +38,6 @@ func TestBareIDIndexBlocksCaseVariantsOfUnnamespacedIDs(t *testing.T) {
 	}
 }
 
-// A request that saw a catalog write never joins a rebuild that began before
-// it, and that older rebuild, finishing late, never replaces the newer index.
 func TestBareIDIndexRebuildsAreKeyedByCatalogVersion(t *testing.T) {
 	var x bareIDIndex
 	var loads atomic.Int32
@@ -51,7 +46,7 @@ func TestBareIDIndexRebuildsAreKeyedByCatalogVersion(t *testing.T) {
 		if loads.Add(1) == 1 {
 			close(started)
 			<-release
-			return []string{"openai/gpt-6-astra"}, nil // read before the write
+			return []string{"openai/gpt-6-astra"}, nil
 		}
 		return []string{"openai/gpt-6-astra", "openai/gpt-7"}, nil
 	}
@@ -63,7 +58,7 @@ func TestBareIDIndexRebuildsAreKeyedByCatalogVersion(t *testing.T) {
 		older <- ids
 	}()
 	<-started
-	NoteCatalogWrite() // "openai/gpt-7" lands while the first read is in flight
+	NoteCatalogWrite()
 
 	if ids, err := x.lookup(context.Background(), "gpt-7", now, load); err != nil || len(ids) != 1 {
 		t.Fatalf("after the write: %v, %v; the pre-write read must not answer it", ids, err)
@@ -87,7 +82,6 @@ func TestBareIDIndexLoadsOncePerVersionAndTTL(t *testing.T) {
 	now := time.Unix(1_000_000, 0)
 	ctx := context.Background()
 
-	// Namespaced and empty ids never need the index.
 	for _, bare := range []string{"", "  ", "openai/gpt-6-astra"} {
 		if ids, err := x.lookup(ctx, bare, now, load); err != nil || ids != nil || loads != 0 {
 			t.Fatalf("lookup(%q) = %v, %v after %d loads", bare, ids, err, loads)
@@ -131,9 +125,6 @@ func TestBareIDIndexFailedLoadIsReturnedAndRetried(t *testing.T) {
 	}
 }
 
-// A rebuild belongs to no single request: a waiter that gives up returns its
-// own ctx error, the load carries on under its own deadline, and callers that
-// arrive meanwhile share it instead of loading again.
 func TestBareIDIndexRebuildIsSharedAndOutlivesACancelledWaiter(t *testing.T) {
 	var x bareIDIndex
 	var loads atomic.Int32
@@ -195,8 +186,6 @@ func TestBareIDIndexLoadPanicIsAnError(t *testing.T) {
 	}
 }
 
-// The dialect families keep only their own vendor; other bare ids keep every
-// vendor, and the caller decides ambiguity.
 func TestBareIDIndexScopesPinnedFamiliesToTheirVendor(t *testing.T) {
 	var x bareIDIndex
 	load := func(context.Context) ([]string, error) {

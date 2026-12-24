@@ -9,14 +9,6 @@ import (
 	"tokevo/core/internal/domain/catalog/price"
 )
 
-// computeTranscription is Compute for DialectTranscription.
-//
-// A duration-billed transcription has no token side at all: its cost is the
-// per_1k_audio_input_seconds line for the audio's duration, plus any
-// per_request line. The caller's AudioInputSeconds is already an upper bound
-// (the producer derives it from the upload's size or from the audio it
-// relayed), so nothing is inflated here; the safety margin exists for
-// heuristic token estimates, and a duration bound is not one.
 func computeTranscription(in Input, lines map[domainmodel.PriceUnit]domainmodel.MicroUSD, q Quote) Quote {
 	if in.Units.AudioInputSeconds <= 0 {
 		return unboundable(in, "a transcription must declare an upper bound on its audio duration; "+

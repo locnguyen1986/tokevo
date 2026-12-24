@@ -7,11 +7,6 @@ import (
 	"strings"
 )
 
-// The audio settings: speech (POST /v1/audio/speech), the Realtime surface
-// and its transcription default. All are hot — handlers/inference/realtime reads them
-// per request or per session from config.Runtime() — and the typed endpoint
-// (handlers/platform/adminconfig/audio.go) edits them as one form, so the keys and
-// bounds are defined once, here.
 const (
 	KeySpeechEnabled       = "TOKEVO_CORE_SPEECH_ENABLED"
 	KeySpeechModel         = "TOKEVO_CORE_SPEECH_MODEL"
@@ -29,7 +24,6 @@ const (
 	KeyRealtimeTranscriptionModel = "TOKEVO_CORE_REALTIME_TRANSCRIPTION_MODEL"
 )
 
-// AudioKeys is every audio setting, in the order the console shows them.
 var AudioKeys = []string{
 	KeySpeechEnabled, KeySpeechModel, KeySpeechFallbackModel, KeySpeechVoice, KeySpeechFormat,
 	KeySpeechRetries, KeySpeechMaxInputChars,
@@ -37,28 +31,19 @@ var AudioKeys = []string{
 	KeyRealtimeIdleTimeoutSeconds, KeyRealtimeOutputCap, KeyRealtimeMaxSessionsPerOrg,
 }
 
-// SpeechVoices are the OpenAI Realtime voices a speech request may name.
 var SpeechVoices = []string{"alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse", "marin", "cedar"}
 
-// SpeechFormats are the response formats speech serves: what a Realtime
-// model emits (24 kHz 16-bit PCM), raw or in a WAV container. Compressed
-// formats would need an encoder core does not carry.
 var SpeechFormats = []string{"wav", "pcm"}
 
-// IntBound is the range an integer audio setting accepts.
 type IntBound struct{ Min, Max int }
 
-// AudioIntBounds are the integer settings' ranges, shared by the registry's
-// validation and the typed endpoint's.
 var AudioIntBounds = map[string]IntBound{
-	KeySpeechRetries:       {0, 5},
-	KeySpeechMaxInputChars: {1, 4096}, // OpenAI's own input limit
-	// OpenAI ends a Realtime session at 60 minutes.
+	KeySpeechRetries:              {0, 5},
+	KeySpeechMaxInputChars:        {1, 4096},
 	KeyRealtimeMaxSessionSeconds:  {60, 3600},
 	KeyRealtimeIdleTimeoutSeconds: {30, 3600},
-	// 4096 is the most one Realtime response may produce.
-	KeyRealtimeOutputCap:         {64, 4096},
-	KeyRealtimeMaxSessionsPerOrg: {0, 1000}, // 0 is no cap
+	KeyRealtimeOutputCap:          {64, 4096},
+	KeyRealtimeMaxSessionsPerOrg:  {0, 1000},
 }
 
 func audioInt(key string) func(string) error {
@@ -75,10 +60,6 @@ func audioInt(key string) func(string) error {
 	}
 }
 
-// audioModel validates a catalog model id; required ones may not be empty.
-// Whether the model exists and is priced is checked where it is used (a
-// request for an unknown default is answered 404), since the catalog
-// changes independently of this setting.
 func audioModel(required bool) func(string) error {
 	return func(value string) error {
 		v := strings.TrimSpace(value)

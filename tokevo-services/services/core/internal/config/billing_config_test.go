@@ -6,11 +6,8 @@ import (
 	"time"
 )
 
-// loadWithBilling sets the one env var Load requires unconditionally, applies
-// the given billing settings, and loads.
 func loadWithBilling(t *testing.T, env map[string]string) (*Config, error) {
 	t.Helper()
-	// The only notEmpty var in the struct; everything else defaults.
 	t.Setenv("DB_POSTGRESQL_WRITE_DSN", "postgres://test:test@localhost:5432/test")
 	for k, v := range env {
 		t.Setenv(k, v)
@@ -18,9 +15,6 @@ func loadWithBilling(t *testing.T, env map[string]string) (*Config, error) {
 	return Load()
 }
 
-// TestBillingDefaultsAreInert is the safety property of the whole PR: an
-// existing deployment that sets nothing gets a configuration in which the
-// admission coordinator writes no attempt row and contacts no peer.
 func TestBillingDefaultsAreInert(t *testing.T) {
 	cfg, err := loadWithBilling(t, nil)
 	if err != nil {
@@ -61,11 +55,6 @@ func TestBillingLifetimeCoversTheEnforcedStream(t *testing.T) {
 	}
 }
 
-// TestBillingModeRejectsThePerOrgStates. ENFORCING, ENFORCED and PAUSED_CLOSED
-// are per-organization states reached through the two-phase cutover.
-// A process-wide setting cannot express "this org is enforced and that one is
-// not", and a blanket ENFORCED would enrol every org at once — including ones
-// with no wallet, which is exactly what staged enrolment exists to prevent.
 func TestBillingModeRejectsThePerOrgStates(t *testing.T) {
 	for _, mode := range []string{"ENFORCING", "ENFORCED", "PAUSED_CLOSED"} {
 		t.Run(mode, func(t *testing.T) {
@@ -80,9 +69,6 @@ func TestBillingModeRejectsThePerOrgStates(t *testing.T) {
 			if !strings.Contains(err.Error(), "per-organization") {
 				t.Errorf("the refusal must say WHY; got %v", err)
 			}
-			// C1 gave the refusal something to point AT. Before it, the message
-			// said the capability "arrives in a later PR", which is now false and
-			// would send an operator looking for a release that has already shipped.
 			if !strings.Contains(err.Error(), BillingModeAuthority) {
 				t.Errorf("the refusal must name the setting that DOES act on billing's "+
 					"per-org answer (%s); got %v", BillingModeAuthority, err)
@@ -91,17 +77,6 @@ func TestBillingModeRejectsThePerOrgStates(t *testing.T) {
 	}
 }
 
-// TestBillingModeAcceptsAuthority is the C1 addition: the ceiling that acts on
-// billing's per-org answer verbatim.
-//
-// It is a separate value from the per-org state names on purpose. "This process
-// will act on what billing decides" and "every org is enforced" are different
-// statements, and only the first is something a process-wide setting can
-// truthfully make.
-// The two halves are SUBTESTS rather than sequential calls, for the reason the
-// SHADOW peer test already documents: t.Setenv unsets at the end of the TEST, not
-// at the end of an iteration, so a second load in the same function would still
-// see the first one's TOKEVO_BILLING_URL.
 func TestBillingModeAcceptsAuthority(t *testing.T) {
 	t.Run("with a peer", func(t *testing.T) {
 		cfg, err := loadWithBilling(t, map[string]string{
@@ -117,8 +92,6 @@ func TestBillingModeAcceptsAuthority(t *testing.T) {
 		}
 	})
 
-	// It needs a peer, for the same reason SHADOW does: without one it would 503
-	// every billable request and the operator would find out from traffic.
 	t.Run("without a peer", func(t *testing.T) {
 		if _, err := loadWithBilling(t, map[string]string{
 			"TOKEVO_BILLING_MODE": "AUTHORITY",
@@ -128,15 +101,7 @@ func TestBillingModeAcceptsAuthority(t *testing.T) {
 	})
 }
 
-// TestBillingC1KnobsAreValidatedRatherThanTrusted.
-//
-// Each of the four is a value that decides money or bounds risk, so each has a
-// stated behaviour for a bad input rather than an implicit one.
 func TestBillingC1KnobsAreValidatedRatherThanTrusted(t *testing.T) {
-	// The exposure cap is MONEY, so it is a decimal string rather than a float —
-	// a float64 env value would put a rounding error into a figure compared
-	// against numeric(24,12) sums. A malformed one is refused rather than
-	// silently disabling the bound.
 	if _, err := loadWithBilling(t, map[string]string{
 		"TOKEVO_BILLING_MAX_EXPOSURE_PER_SUBJECT": "not-a-number",
 	}); err == nil {
@@ -159,19 +124,14 @@ func TestBillingC1KnobsAreValidatedRatherThanTrusted(t *testing.T) {
 	if got := cfg.BillingMaxExposurePerSubjectDecimal().String(); got != "250.5" {
 		t.Errorf("exposure cap = %s, want 250.5", got)
 	}
-	// A negative in-flight cap becomes 0, which the coordinator reads as "no cap".
 	if cfg.BillingMaxInFlightPerSubject != 0 {
 		t.Errorf("in-flight cap = %d, want 0", cfg.BillingMaxInFlightPerSubject)
 	}
-	// The image cap is the one that CANNOT mean "no cap": an unbounded image count
-	// is an unbounded cost, which AZ-27 refuses rather than authorizes.
 	if cfg.BillingMaxImagesPerRequest <= 0 {
 		t.Errorf("image cap = %d; 0 must not disable it", cfg.BillingMaxImagesPerRequest)
 	}
 }
 
-// TestBillingModeRejectsAnUnknownValue. A typo must not silently fall back to
-// DISABLED: an operator who wrote SHADOWW believes billing is observing.
 func TestBillingModeRejectsAnUnknownValue(t *testing.T) {
 	_, err := loadWithBilling(t, map[string]string{"TOKEVO_BILLING_MODE": "SHADOWW"})
 	if err == nil {
@@ -183,8 +143,6 @@ func TestBillingModeRejectsAnUnknownValue(t *testing.T) {
 	}
 }
 
-// TestBillingModeIsCaseInsensitive keeps a lower-case env value from being read
-// as a typo.
 func TestBillingModeIsCaseInsensitive(t *testing.T) {
 	cfg, err := loadWithBilling(t, map[string]string{
 		"TOKEVO_BILLING_MODE":          "shadow",
@@ -205,13 +163,7 @@ func TestBillingModeIsCaseInsensitive(t *testing.T) {
 	}
 }
 
-// TestShadowRequiresAPeer. SHADOW without a reachable billing service writes
-// attempt rows that nothing will ever settle, and the operator would discover
-// that from a growing table rather than from a startup error.
 func TestShadowRequiresAPeer(t *testing.T) {
-	// Subtests, not a bare loop: t.Setenv unsets at the end of the TEST, not the
-	// iteration, so a loop would leak the previous case's URL into the next one
-	// and the "token but no URL" case would silently pass for the wrong reason.
 	for name, env := range map[string]map[string]string{
 		"neither": {"TOKEVO_BILLING_MODE": "SHADOW"},
 		"url only": {
@@ -235,15 +187,6 @@ func TestShadowRequiresAPeer(t *testing.T) {
 	}
 }
 
-// TestEvidenceWindowMustOutlastTheStaleDeadline is the cross-field check, and it
-// is the one that protects a customer's money rather than an operator's
-// convenience.
-//
-// AT-9 derives stale_after from the maximum request duration plus a clock-skew
-// allowance. AT-34's evidence window has to outlast that, or an attempt's single
-// resolution window can expire before it is even eligible to be swept — and AT-36
-// would then release a hold the finalizer never had a chance to resolve, booking
-// the whole authorization as an evidence-free platform loss.
 func TestEvidenceWindowMustOutlastTheStaleDeadline(t *testing.T) {
 	for _, tooLong := range []string{"23h59m", "24h", "48h"} {
 		_, err := loadWithBilling(t, map[string]string{"TOKEVO_BILLING_MAX_REQUEST_DURATION": tooLong})
@@ -259,9 +202,6 @@ func TestEvidenceWindowMustOutlastTheStaleDeadline(t *testing.T) {
 	}
 }
 
-// TestFixedBillingValuesFitEachOther pins the relations between the values in
-// fixed.go. A dispatch or finalizer claim that expires while its own call is in
-// flight lets a second worker repeat or discard the work.
 func TestFixedBillingValuesFitEachOther(t *testing.T) {
 	cfg := fixed()
 	if cfg.BillingChargeClaimLease <= cfg.BillingHTTPTimeout {
@@ -272,8 +212,6 @@ func TestFixedBillingValuesFitEachOther(t *testing.T) {
 	}
 }
 
-// TestZeroRequestDurationTakesTheDefault. Zero would make stale_after earlier
-// than the request could finish.
 func TestZeroRequestDurationTakesTheDefault(t *testing.T) {
 	cfg, err := loadWithBilling(t, map[string]string{"TOKEVO_BILLING_MAX_REQUEST_DURATION": "0s"})
 	if err != nil {

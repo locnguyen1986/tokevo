@@ -14,9 +14,6 @@ func init() {
 	database.RegisterSchemaForAutoMigrate(OfferingCost{})
 }
 
-// OfferingCost is one append-only cost version of an offering. It has no
-// updated_at or deleted_at: a version is closed by setting SupersededAt, never
-// edited or deleted.
 type OfferingCost struct {
 	ID              uint           `gorm:"column:id;primaryKey"`
 	ProviderModelID uint           `gorm:"column:provider_model_id;not null"`
@@ -30,7 +27,6 @@ type OfferingCost struct {
 
 func (OfferingCost) TableName() string { return "offering_costs" }
 
-// NewSchemaOfferingCost converts a domain cost version.
 func NewSchemaOfferingCost(v domainmodel.CostVersion) (*OfferingCost, error) {
 	price, err := json.Marshal(v.Price)
 	if err != nil {
@@ -48,7 +44,6 @@ func NewSchemaOfferingCost(v domainmodel.CostVersion) (*OfferingCost, error) {
 	}, nil
 }
 
-// EtoD converts the row to its domain cost version.
 func (c *OfferingCost) EtoD() (domainmodel.CostVersion, error) {
 	var price domainmodel.Pricing
 	if len(c.Price) > 0 {

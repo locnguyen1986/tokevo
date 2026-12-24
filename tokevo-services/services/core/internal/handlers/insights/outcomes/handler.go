@@ -1,12 +1,3 @@
-// Package outcomes serves the outcome reporting surface — the Tokenomics
-// "value" link between AI spend and what it produced:
-//
-//	POST /v1/outcomes   report an outcome (idempotent on external_id)
-//	GET  /v1/outcomes   the reporter's own outcomes
-//
-// The value VIEW (spend per outcome, cost per KLOC, attributed share) is not
-// here: it is one more route of the analytics family, mounted at every scope
-// level with that level's gate — see handlers/usage/usage handler_value.go.
 package outcomes
 
 import (
@@ -24,23 +15,16 @@ import (
 	"tokevo/core/internal/responses"
 )
 
-// maxReportBytes bounds a report body. 500 execution ids at 36 bytes plus the
-// metadata fits in a fraction of this; anything larger is not a report.
 const maxReportBytes = 256 << 10
 
-// Handler serves the outcome routes.
 type Handler struct {
 	svc *outcome.Service
 }
 
-// NewHandler wires the handler.
 func NewHandler(svc *outcome.Service) *Handler {
 	return &Handler{svc: svc}
 }
 
-// actorOf is the reporter as the signed principal describes it. Organization,
-// team and key are the credential's; the user is the resolved app user when
-// the gateway stamped one, else the principal's id.
 func actorOf(c *gin.Context) (outcome.Actor, bool) {
 	ar, ok := contract.AuthorizedRequestFromContext(c)
 	if !ok {
@@ -153,8 +137,6 @@ func (h *Handler) List(c *gin.Context) {
 	c.JSON(http.StatusOK, page)
 }
 
-// parseTimeParam reads a YYYY-MM-DD or RFC 3339 query value; a date-only end
-// bound is exclusive of the next day (the whole day is included).
 func parseTimeParam(c *gin.Context, name string, endOfDay bool) (time.Time, bool) {
 	raw := strings.TrimSpace(c.Query(name))
 	if raw == "" {

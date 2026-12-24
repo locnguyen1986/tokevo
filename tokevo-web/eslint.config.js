@@ -22,6 +22,7 @@ const baseConfig = [
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
+  { rules: { "no-empty": ["error", { allowEmptyCatch: true }] } },
 ];
 
 const typescriptConfig = {
@@ -34,8 +35,6 @@ const typescriptConfig = {
   },
   rules: {
     "@typescript-eslint/no-explicit-any": "warn",
-    // Disabled in favor of `unused-imports/no-unused-vars` which understands
-    // the same `_`-prefix convention but coordinates with the import sweep.
     "@typescript-eslint/no-unused-vars": "off",
   },
 };
@@ -46,12 +45,7 @@ const unusedImportsConfig = {
     "unused-imports": unusedImports,
   },
   rules: {
-    // Auto-removes imports that no symbol references. Safe + auto-fixable
-    // by `eslint --fix`. Keeps imports tidy without manual policing.
     "unused-imports/no-unused-imports": "error",
-    // Same intent as @typescript-eslint/no-unused-vars but cooperates with
-    // the import sweep. `_`-prefixed args are ignored (function-arg slots
-    // that exist for signature compatibility).
     "unused-imports/no-unused-vars": [
       "warn",
       {
@@ -79,10 +73,6 @@ const reactConfig = {
   },
 };
 
-/**
- * ESLint configuration for apps/web
- * This is a React + TypeScript web application
- */
 export default [
   ...baseConfig,
   {

@@ -39,8 +39,6 @@ func TestMCPServiceTokenLifecycle(t *testing.T) {
 	if err := store.db.QueryRowContext(ctx, `SELECT token_hash FROM mcp_service_tokens WHERE id = $1`, token.ID).Scan(&stored); err != nil || stored == secret || strings.Contains(stored, insightsaccess.ServiceTokenPrefix) {
 		t.Fatalf("secret stored in clear or missing: %v", err)
 	}
-	// The organization's MCP principal: a service row with the organization's
-	// MCP issuer, no email, no membership, no role and no agent.
 	var kind, issuer, provider, email string
 	var memberships, assignments, agents int
 	if err := store.db.QueryRowContext(ctx, `SELECT principal_kind, issuer, auth_provider, COALESCE(email, ''),
@@ -67,7 +65,6 @@ func TestMCPServiceTokenLifecycle(t *testing.T) {
 		t.Fatalf("altered token: %v", err)
 	}
 
-	// Every token of one organization acts as the same principal.
 	other, _, err := service.CreateServiceToken(ctx, mcpTestTokenInput(user.ID))
 	if err != nil || other.PrincipalUserID != token.PrincipalUserID {
 		t.Fatalf("second token: %+v %v", other, err)
@@ -180,7 +177,6 @@ func TestMCPServiceTokenLiveness(t *testing.T) {
 		return token, secret
 	}
 
-	// No agent's lifecycle can end an organization's token.
 	agent, _, err := store.CreateServiceAccount(ctx, postgres.CreateServiceAccountParams{Account: serviceaccount.Account{PublicID: "sa_0000000000000000dddd", Name: "slack-jan", OrganizationID: 901, CreatedBy: user.ID}})
 	if err != nil {
 		t.Fatal(err)
@@ -193,7 +189,6 @@ func TestMCPServiceTokenLiveness(t *testing.T) {
 		t.Fatalf("deleting an agent ended an organization token: %v", err)
 	}
 
-	// An expired token does not resolve.
 	if _, err := store.db.ExecContext(ctx, `UPDATE mcp_service_tokens SET created_at = now() - interval '2 days', expires_at = now() - interval '1 second' WHERE id = $1`, token.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +196,6 @@ func TestMCPServiceTokenLiveness(t *testing.T) {
 		t.Fatalf("expired token resolved: %v", err)
 	}
 
-	// A disabled organization principal stops every token.
 	_, secret = issue()
 	if _, err := store.db.ExecContext(ctx, `UPDATE users SET disabled_at = now() WHERE id = $1`, token.PrincipalUserID); err != nil {
 		t.Fatal(err)
@@ -213,7 +207,6 @@ func TestMCPServiceTokenLiveness(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// An archived organization's tokens do not resolve.
 	if _, err := store.db.ExecContext(ctx, `UPDATE organizations SET archived_at = now() WHERE id = 901`); err != nil {
 		t.Fatal(err)
 	}
@@ -230,8 +223,6 @@ func TestMCPServiceTokenLiveness(t *testing.T) {
 		t.Fatalf("token after unarchive: %v", err)
 	}
 
-	// Turning MCP off revokes every token; turning it on again does not bring
-	// them back, and nothing is issued while it is off.
 	if _, err := store.SetMCPOrganizationSettings(ctx, user.ID, 901, false); err != nil {
 		t.Fatal(err)
 	}
@@ -249,8 +240,6 @@ func TestMCPServiceTokenLiveness(t *testing.T) {
 	}
 }
 
-// A service token acts only for a live member of its own organization: a
-// human with that verified email and an active membership.
 func TestMCPServiceTokenMember(t *testing.T) {
 	store, service, owner, _, _ := mcpTestService(t)
 	ctx := context.Background()
@@ -307,8 +296,6 @@ func TestMCPServiceTokenMember(t *testing.T) {
 	}
 }
 
-// Identity domains let an alias name a member — the exact address first, and
-// the alias only when exactly one live member answers on the other domains.
 func TestMCPServiceTokenMemberIdentityDomains(t *testing.T) {
 	store, service, owner, _, _ := mcpTestService(t)
 	ctx := context.Background()
@@ -346,19 +333,16 @@ func TestMCPServiceTokenMemberIdentityDomains(t *testing.T) {
 			t.Fatalf("%q: %+v %v", email, found, err)
 		}
 	}
-	// Not an identity domain, or no one by that name: still nobody.
 	for _, email := range []string{"casey@other.test", "nobody@acme.test"} {
 		if found, err := resolve(email); !errors.Is(err, mcpgrant.ErrServiceMember) {
 			t.Fatalf("%q acted for %+v %v", email, found, err)
 		}
 	}
-	// The exact address wins over an alias.
 	exact := member("ana-acme", "ana@acme.test")
 	member("ana-jan", "ana@jan.test")
 	if found, err := resolve("ana@acme.test"); err != nil || found.UserID != exact.ID {
 		t.Fatalf("exact address: %+v %v", found, err)
 	}
-	// Two people the alias could mean: refused rather than guessed.
 	if _, err := store.SetMCPIdentityDomains(ctx, owner.ID, 901, []string{"jan.test", "acme.test", "acme.vn.test"}); err != nil {
 		t.Fatal(err)
 	}
@@ -367,7 +351,6 @@ func TestMCPServiceTokenMemberIdentityDomains(t *testing.T) {
 	if found, err := resolve("bao@acme.test"); !errors.Is(err, mcpgrant.ErrServiceMember) {
 		t.Fatalf("an ambiguous alias resolved to %+v %v", found, err)
 	}
-	// Clearing the domains goes back to exact matching.
 	if settings, err := store.SetMCPIdentityDomains(ctx, owner.ID, 901, []string{}); err != nil || len(settings.IdentityDomains) != 0 {
 		t.Fatalf("clear: %+v %v", settings, err)
 	}

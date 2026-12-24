@@ -11,8 +11,6 @@ import (
 	"tokevo/core/internal/domain/routing/inferencemetrics"
 )
 
-// An unknown model is counted at stage=model: the series that shows how
-// many 404s reach the model step, and so how many pay traffic-guard first (B2).
 func TestCreateMessage_UnknownModelIsCountedAtTheModelStage(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	h := &MessagesHandler{forwarder: &recordingForwarder{}, resolver: &fakeResolver{byModel: map[string]*domainmodel.ProviderModel{}}}
@@ -26,7 +24,6 @@ func TestCreateMessage_UnknownModelIsCountedAtTheModelStage(t *testing.T) {
 		t.Fatalf("model/model_not_found delta = %v, want 1", got-before)
 	}
 
-	// A missing model is a malformed request, not a model-stage refusal.
 	before = inferencemetrics.RejectCount(inferencemetrics.StageModel, inferencemetrics.CodeModelNotFound)
 	c, _ = newCtx(`{"max_tokens":5}`)
 	_ = h.CreateMessage(context.Background(), c, 7)

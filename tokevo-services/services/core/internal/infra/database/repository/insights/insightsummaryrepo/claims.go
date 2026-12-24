@@ -12,10 +12,6 @@ import (
 	"tokevo/core/internal/domain/insights/insightsummary"
 )
 
-// ClaimSession locks one candidate only for this short transaction. Holding the
-// session row makes simultaneous selectors skip it, including before its first
-// ownership row exists. ON CONFLICT rechecks the lease after any concurrent
-// renewal; the database clock, not a replica's wall clock, grants ownership.
 func (r *Repository) ClaimSession(ctx context.Context, req insightsummary.ClaimRequest) (*insightsummary.SessionClaim, error) {
 	if req.Token == "" || len(req.Token) > 100 || req.Lease < time.Microsecond || req.Lease > insightsummary.SessionClaimLease {
 		return nil, insightsummary.ErrInvalidClaim
@@ -125,9 +121,6 @@ func (r *Repository) updateClaim(ctx context.Context, statement string, args ...
 	return changed, nil
 }
 
-// PutSessionSummary checks ownership under the same lock order as claiming:
-// session first, ownership second. No provider work occurs in this transaction.
-// A final expiry check rolls EVERYTHING back if the lease elapsed while writing.
 func (r *Repository) PutSessionSummary(ctx context.Context, c insightsummary.SessionClaim, s *insightsummary.SessionSummary, consumed []int64) error {
 	if !validClaim(c) || s == nil || s.SessionID != c.SessionID || s.OrganizationID != c.OrganizationID || s.UserID != c.UserID {
 		return insightsummary.ErrInvalidClaim

@@ -11,8 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// overlaps counts pairs of versions of one key whose intervals overlap, in
-// both version tables. A NULL superseded_at is an open, unbounded interval.
 func (f *fixture) overlaps() int {
 	f.t.Helper()
 	var n int
@@ -27,11 +25,6 @@ func (f *fixture) overlaps() int {
 	return n
 }
 
-// A key whose closed history ends after the instant the backfill would start
-// its version: the backfill writes through the price repository, whose bound
-// covers every version of the key, closed ones included, so it refuses the
-// write and the key's transaction commits nothing. It used to insert a version
-// starting at now(), inside the closed one.
 func TestBackfillRefusesAVersionBeforeClosedHistoryEndsPostgres(t *testing.T) {
 	for _, kind := range []string{"cost", "sell"} {
 		t.Run(kind, func(t *testing.T) {
@@ -56,12 +49,6 @@ func TestBackfillRefusesAVersionBeforeClosedHistoryEndsPostgres(t *testing.T) {
 	}
 }
 
-// A price repository writer holds the parent row the backfill must lock and,
-// while the backfill waits, closes the key's open version and commits. The
-// backfill's version must start after that close: it is timed after the
-// backfill holds its locks, not at its transaction's start. It used to start
-// at now(), the transaction's start, before the close, and overlap the
-// closed version.
 func TestBackfillStartsAfterAVersionClosedWhileItWaitedPostgres(t *testing.T) {
 	for _, kind := range []string{"cost", "sell"} {
 		t.Run(kind, func(t *testing.T) {
@@ -91,8 +78,6 @@ func TestBackfillStartsAfterAVersionClosedWhileItWaitedPostgres(t *testing.T) {
 
 			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			defer cancel()
-			// The writer, on its own connection: the repository's first lock,
-			// the parent row FOR KEY SHARE.
 			conn, err := f.db.Conn(ctx)
 			require.NoError(t, err)
 			defer conn.Close()
@@ -112,8 +97,6 @@ func TestBackfillStartsAfterAVersionClosedWhileItWaitedPostgres(t *testing.T) {
 			}()
 			waitBlockedBy(t, f.db, pid)
 
-			// The backfill's transaction has started and waits; the writer
-			// closes the open version now and commits.
 			res, err := wtx.ExecContext(ctx, closeOpen, target)
 			require.NoError(t, err)
 			n, err := res.RowsAffected()
@@ -139,12 +122,6 @@ func TestBackfillStartsAfterAVersionClosedWhileItWaitedPostgres(t *testing.T) {
 	}
 }
 
-// After the backfill, a manual cost independent of the sell price is set
-// (sell 100, cost 25), with no creator. A reconcile never replaces it,
-// whatever its reason: nothing on the version proves the backfill wrote it,
-// and a reason of "reconcile" is one an administrator can type too. That
-// offering's cost is refused with a message; another key's drifted legacy
-// cost is still brought to its price in the same run.
 func TestBackfillReconcileKeepsAnIndependentManualCostPostgres(t *testing.T) {
 	for _, reason := range []string{"negotiated rate", "reconcile", "backfill"} {
 		t.Run(reason, func(t *testing.T) {

@@ -8,9 +8,6 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// The MP-7 mappings: Stripe's words onto the domain's states. The domain never
-// parses these words; this package is the only place they appear.
-
 func TestRefundStatusToStateMapsExactlyStripesWords(t *testing.T) {
 	for raw, want := range map[string]billing.RefundState{
 		"succeeded": billing.RefundSucceeded, " SUCCEEDED ": billing.RefundSucceeded,
@@ -50,9 +47,6 @@ func TestPaymentIntentStatusToStateAndSetup(t *testing.T) {
 	}
 }
 
-// TestClassifyCarriesTheDomainAction pins MP-6: a payment-method event carries
-// an explicit attach/detach action, so the drain never has to know a provider's
-// event names.
 func TestClassifyCarriesTheDomainAction(t *testing.T) {
 	g := &Gateway{band: BandTest}
 	event := func(typ string, object map[string]any) billing.ProviderEvent {
@@ -87,8 +81,6 @@ func TestClassifyCarriesTheDomainAction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Stripe's intent does not outlive a failed attempt the way Airwallex's does
-	// (MP-16 is the other adapter's rule): a failure is a STATUS, not a re-read.
 	if class.ReReadRequested || class.StatusHint != billing.PaymentFailed || class.FailureCode != "card_declined" {
 		t.Fatalf("failure classification = %+v", class)
 	}
@@ -97,8 +89,6 @@ func TestClassifyCarriesTheDomainAction(t *testing.T) {
 	}
 }
 
-// TestVerifyWebhookRefusesWithoutASecret pins presence-gates-mounting's
-// assertion at the adapter.
 func TestVerifyWebhookRefusesWithoutASecret(t *testing.T) {
 	g := &Gateway{band: BandTest}
 	if g.WebhookConfigured() {

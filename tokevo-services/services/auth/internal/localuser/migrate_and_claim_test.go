@@ -17,8 +17,6 @@ import (
 	"tokevo/auth/migrations"
 )
 
-// migrateAndClaimSchema prepares a throwaway schema name and the env the CLI
-// reads (no encryption secret: these commands need only the DSN and schema).
 func migrateAndClaimSchema(t *testing.T) (*sql.DB, string) {
 	t.Helper()
 	dsn := os.Getenv("TOKEVO_AUTH_TEST_DB_DSN")
@@ -59,8 +57,6 @@ func tableExists(t *testing.T, db *sql.DB, schema, table string) bool {
 	return ok
 }
 
-// A fresh database is migrated and claimed in one command; repeating it with
-// the same fingerprint is idempotent, and check-keyring then matches.
 func TestMigrateAndClaimFresh(t *testing.T) {
 	db, schema := migrateAndClaimSchema(t)
 	if got, err := runOut("check-keyring", "--fingerprint", "kr-1"); err != nil || got != "absent\n" {
@@ -87,12 +83,8 @@ func TestMigrateAndClaimFresh(t *testing.T) {
 	}
 }
 
-// A database another installation claimed is left exactly as it is: no
-// migration is applied, and the command reports mismatch with exit 0.
 func TestMigrateAndClaimMismatchMigratesNothing(t *testing.T) {
 	db, schema := migrateAndClaimSchema(t)
-	// A schema holding only the claim of another installation (as a database
-	// claimed by an older or foreign launcher would), with nothing migrated.
 	for _, stmt := range []string{
 		fmt.Sprintf(`CREATE SCHEMA %q`, schema),
 		fmt.Sprintf(`CREATE TABLE %q.local_install (id smallint PRIMARY KEY, keyring_fingerprint text NOT NULL, claimed_at timestamptz NOT NULL DEFAULT now())`, schema),
@@ -117,8 +109,6 @@ func TestMigrateAndClaimMismatchMigratesNothing(t *testing.T) {
 	}
 }
 
-// Two installers racing on one fresh database with different keyrings:
-// exactly one claims it, the other sees mismatch.
 func TestMigrateAndClaimConcurrentFingerprints(t *testing.T) {
 	db, schema := migrateAndClaimSchema(t)
 	const n = 4
@@ -156,9 +146,6 @@ func TestMigrateAndClaimConcurrentFingerprints(t *testing.T) {
 	}
 }
 
-// claim-keyring takes the installation lock migrate-and-claim holds: while
-// another installer holds it, a claim waits, so it can never slip in between
-// that installer's claim check and its migrations.
 func TestClaimKeyringWaitsForTheInstallationLock(t *testing.T) {
 	db, schema := migrateAndClaimSchema(t)
 	if got, err := runOut("migrate"); err != nil || got == "" {
@@ -187,7 +174,6 @@ func TestClaimKeyringWaitsForTheInstallationLock(t *testing.T) {
 		t.Fatalf("claim-keyring must wait for the installation lock: %+v", r)
 	case <-time.After(300 * time.Millisecond):
 	}
-	// The lock holder claims first, then releases.
 	if _, err := holder.ExecContext(ctx, fmt.Sprintf(`INSERT INTO %q.local_install (id, keyring_fingerprint) VALUES (1, 'kr-first')`, schema)); err != nil {
 		t.Fatal(err)
 	}

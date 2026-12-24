@@ -9,9 +9,6 @@ import (
 	"tokevo/core/internal/domain/limits/budgetalerts"
 )
 
-// BudgetAlertJob drains the notification outbox that budget threshold
-// crossings fill at settlement. Every core pod runs it; the outbox lease makes
-// concurrent dispatchers take disjoint rows.
 type BudgetAlertJob struct {
 	service      *budgetalerts.Service
 	interval     time.Duration
@@ -96,9 +93,6 @@ func (j *BudgetAlertJob) run() {
 func (j *BudgetAlertJob) tick() {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	// Keep claiming until a pass finds nothing due. Every claimed row leaves
-	// the due set — delivered, closed, or rescheduled into the future — so the
-	// loop ends, and a batch with unloadable rows does not end the tick early.
 	for {
 		n, err := j.service.DispatchOnce(ctx)
 		if err != nil {

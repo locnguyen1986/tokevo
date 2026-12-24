@@ -34,9 +34,6 @@ func runGateAt(t *testing.T, gate gin.HandlerFunc, path string, ar *contract.Aut
 	return http.StatusOK
 }
 
-// An organization's agent has no email and no invitation; the
-// gateway-signed service account claim on its api_key principal admits it
-// through the early-access gate, and nothing else does.
 func TestRequireInternalOrInvited_AdmitsAgentKeys(t *testing.T) {
 	gate := RequireInternalOrInvited(nil)
 	agent := &contract.AuthorizedRequest{Principal: contract.Principal{Type: contract.PrincipalAPIKey, ServiceAccountID: "sa_0123456789abcdef0123"}}
@@ -52,14 +49,11 @@ func TestRequireInternalOrInvited_AdmitsAgentKeys(t *testing.T) {
 			t.Fatalf("%s = %d, want 403", name, code)
 		}
 	}
-	// Internal-only surfaces stay closed to agents.
 	if code := runGate(t, RequireInternalEmail(), agent); code != http.StatusForbidden {
 		t.Fatalf("agent on internal-only gate = %d, want 403", code)
 	}
 }
 
-// An agent's MCP service token has no email either. Its service
-// grant admits it through the early-access gate on the MCP resource only.
 func TestRequireInternalOrInvited_AdmitsMCPServiceTokensOnMCPOnly(t *testing.T) {
 	gate := RequireInternalOrInvited(nil)
 	service := func(grantOrg, principalOrg int64, saID string) *contract.AuthorizedRequest {
@@ -78,8 +72,6 @@ func TestRequireInternalOrInvited_AdmitsMCPServiceTokensOnMCPOnly(t *testing.T) 
 	}{
 		"service token off MCP": {"/v1/models", service(7, 7, "sa_0123456789abcdef0123")},
 		"person's grant":        {insightsaccess.Endpoint, service(7, 7, "")},
-		// Acting for a member, the token reads as that member, who passes
-		// the gate on their own email or invitation, not the agent's.
 		"service token for a member": {insightsaccess.Endpoint, func() *contract.AuthorizedRequest {
 			ar := service(7, 7, "sa_0123456789abcdef0123")
 			ar.Principal.MCPGrant.OnBehalfOf = "outsider@example.test"
@@ -93,14 +85,11 @@ func TestRequireInternalOrInvited_AdmitsMCPServiceTokensOnMCPOnly(t *testing.T) 
 			t.Fatalf("%s = %d, want 403", name, code)
 		}
 	}
-	// Internal-only surfaces stay closed to service tokens.
 	if code := runGateAt(t, RequireInternalEmail(), insightsaccess.Endpoint, service(7, 7, "sa_0123456789abcdef0123")); code != http.StatusForbidden {
 		t.Fatalf("service token on internal-only gate = %d, want 403", code)
 	}
 }
 
-// An organization's service token acts as the organization's
-// MCP principal: no email either, and admitted the same way.
 func TestRequireInternalOrInvited_AdmitsOrganizationMCPTokensOnMCPOnly(t *testing.T) {
 	gate := RequireInternalOrInvited(nil)
 	organization := func(grantOrg int64) *contract.AuthorizedRequest {
@@ -124,8 +113,6 @@ func TestRequireInternalOrInvited_AdmitsOrganizationMCPTokensOnMCPOnly(t *testin
 	}
 }
 
-// The gateway's own calls carry an address of no configured domain. They pass
-// on /v1/internal/ only, and only with the exact identity the gateway signs.
 func TestRequireInternalOrInvited_AdmitsTheGatewaysOwnCalls(t *testing.T) {
 	gate := RequireInternalOrInvited(nil)
 	gateway := func(change func(*contract.AuthorizedRequest)) *contract.AuthorizedRequest {

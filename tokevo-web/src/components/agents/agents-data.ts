@@ -4,17 +4,6 @@ import { agentIdentityLabel } from "@tokevo/analytics";
 import { type AgentAssignmentGroup, type AgentAssignments, apiKeyService } from "@/services/admin-service";
 import { type UsageFigures, figuresFrom } from "@/components/people/people-data";
 
-// The Agents page joins two authorized sources and keeps them distinct:
-//
-//   - USAGE, from core's analytics breakdown by agent: what was recorded at
-//     request time under each agent identity in the selected period. This is
-//     history and never moves when a key is reassigned.
-//   - ASSIGNMENTS, from auth's sanitized projection: which keys CURRENTLY carry
-//     each agent, how many owners, and the labels. This is a snapshot.
-//
-// A group with usage but no current keys is a retired agent; a group with
-// keys but no usage in the period has No calls. Both are shown as such.
-
 interface AgentsLoaded {
   data: AgentAssignments | null;
   loading: boolean;
@@ -31,12 +20,6 @@ function errorText(e: unknown): string {
   return e instanceof Error ? e.message : "Something went wrong";
 }
 
-/**
- * Loads the assignment projection. includeInactive asks for each group's
- * expired, disabled and revoked keys as well (capped); the default answer
- * carries active keys only, which is what the list and detail pages show
- * first.
- */
 export function useAgentAssignments(scope: "me" | "org", orgId: number | null | undefined, enabled = true, includeInactive = false): AgentsLoaded {
   const [state, setState] = useState<{ data: AgentAssignments | null; loading: boolean; error: string | null; status: number | null }>({ data: null, loading: enabled, error: null, status: null });
   const [attempt, setAttempt] = useState(0);
@@ -63,12 +46,10 @@ export function useAgentAssignments(scope: "me" | "org", orgId: number | null | 
   return { ...state, reload };
 }
 
-/** Keys that still carry the agent but can no longer call: expired, disabled or revoked. */
 export function inactiveKeyCount(group: Pick<AgentAssignmentGroup, "expired_keys" | "disabled_keys" | "revoked_keys"> | null | undefined): number {
   return group ? group.expired_keys + group.disabled_keys + group.revoked_keys : 0;
 }
 
-/** "3 expired · 1 disabled · 2 revoked", omitting the zero classes; empty when none. */
 export function inactiveKeySummary(group: Pick<AgentAssignmentGroup, "expired_keys" | "disabled_keys" | "revoked_keys"> | null | undefined, formatCount: (n: number) => string = String): string {
   if (!group) return "";
   const parts: string[] = [];
@@ -78,7 +59,6 @@ export function inactiveKeySummary(group: Pick<AgentAssignmentGroup, "expired_ke
   return parts.join(" · ");
 }
 
-/** A label resolver for agent identities, backed by the projection. */
 export function agentLabelFrom(assignments: AgentAssignments | null): (id: string) => string | undefined {
   const labels = new Map<string, string>();
   for (const g of assignments?.agents ?? []) labels.set(g.agent_id, g.label);
@@ -87,22 +67,17 @@ export function agentLabelFrom(assignments: AgentAssignments | null): (id: strin
 }
 
 interface AgentRow {
-  /** "none" for the Unassigned group. */
   agentId: string;
   agentType: string;
   label: string;
-  /** Active keys carrying the agent right now. */
   linkedKeys: number;
   expiredKeys: number;
   disabledKeys: number;
   revokedKeys: number;
   linkedOwners: number;
-  /** Null while usage loads; zero figures when the period has no calls. */
   figures: UsageFigures | null;
   hasCalls: boolean;
-  /** Usage exists but no current key carries the identity. */
   retired: boolean;
-  /** The current key group, when one exists. */
   group?: AgentAssignmentGroup;
 }
 

@@ -164,7 +164,6 @@ func TestValidateAppliesTheClockAllowance(t *testing.T) {
 	}
 }
 
-// A provider that cannot be reached has not refused the token.
 func TestValidateReportsUnreachableKeys(t *testing.T) {
 	key, _ := rsa.GenerateKey(rand.Reader, 2048)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

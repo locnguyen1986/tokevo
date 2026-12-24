@@ -16,11 +16,6 @@ import { useLatestRequest } from "./use-latest-request";
 
 const CATALOG_REFRESH_MS = 15_000;
 
-/**
- * Everything a team needs to start, on one page: a team, a model provider
- * with prices, one connected tool and the first invitations. Each part shows
- * only to someone who may do it, so an invited member sees just the tool.
- */
 export function SetupPage() {
   const organizations = useOrganizationStore((s) => s.organizations);
   const activeId = useOrganizationStore((s) => s.activeOrganizationId);
@@ -40,8 +35,6 @@ export function SetupPage() {
 
 function Setup({ organizationId, name, personal, canCreateTeam }: { organizationId: number; name: string; personal: boolean; canCreateTeam: boolean }) {
   const navigate = useNavigate();
-  // Model providers belong to the whole deployment: only a platform
-  // administrator adds them, whatever their role in this organization.
   const canAddModels = usePlatformRbacStore((s) => s.scopedPermissions["platform:"]?.has(PlatformPermissions.AdminModels) ?? false);
   const canInvite = useOrgPermission(PlatformPermissions.OrgMembersInvite, organizationId) && !personal;
   const canLimit = useOrgPermission(PlatformPermissions.OrgUsageLimits, organizationId) && !personal;
@@ -72,7 +65,6 @@ function Setup({ organizationId, name, personal, canCreateTeam }: { organization
     void loadCatalog();
     return () => { alive.current = false; };
   }, [loadCatalog]);
-  // Someone else may add the first model while this page is open.
   const waitingForModels = catalog !== null && catalog.length === 0 && !canAddModels;
   useEffect(() => {
     if (!waitingForModels) return;

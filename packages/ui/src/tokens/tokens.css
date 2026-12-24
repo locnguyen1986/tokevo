@@ -1,17 +1,5 @@
-/* @tokevo/ui — brand tokens.
- *
- * Color / radius / status / priority / identity tokens live in
- * _tokens.generated.css next to this file.
- *
- * This file keeps only the web-only machinery that has no React Native
- * equivalent. */
-
 @import "./_tokens.generated.css";
 
-/* Accessible web action colors. The upstream token generator is not part of
- * this repository; keep these overrides here rather than editing generated CSS.
- * Light primary text/buttons need a darker orange; dark surfaces keep the brand
- * orange with dark ink. Both button pairs retain contrast when hovered. */
 :root {
   --primary: #B83E00;
   --primary-foreground: #FFFFFF;
@@ -22,42 +10,21 @@
   --sidebar-primary-foreground: #191713;
 }
 
-/* Chart series 6–8. The generated file stops at --chart-5; a grouped usage
- * series (tokens by model, top N) needs up to eight distinct identities before
- * folding the tail into "other". These ride the palette vars, which the
- * generated .dark block re-points, so they track dark mode like chart-1..5.
- * Fold them into the generated tokens and delete this block when the
- * generator carries them. */
 :root {
   --chart-6: var(--palette-purple);
   --chart-7: var(--palette-teal);
   --chart-8: var(--palette-pink);
 }
 
-/* === Utilities ===
- *
- * Tailwind v4 @utility directive. Each entry below registers a class
- * (e.g. `text-eyebrow`) that consumers apply via the `className` prop on
- * any element or primitive. */
-
-/* Small-caps section label / panel-header treatment. Use for above-headline
- * eyebrow text: panel headers in dashboards, sidebar group labels, settings
- * subsection headers, table-section dividers. Not appropriate for body copy
- * or primary titles. */
 @utility text-eyebrow {
   font-family: ui-monospace, SFMono-Regular, "SF Mono", Consolas, monospace;
-  font-size: 0.6875rem; /* = 11px at default root font-size; scales with root */
+  font-size: 0.6875rem;
   font-weight: 600;
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--muted-foreground);
 }
 
-/* Filter-based hover/active brightness — for surfaces where a bg-color
- * overlay isn't appropriate (e.g. the default brand button, which sits on
- * a solid primary bg that doesn't have a semantic lighter/darker variant).
- * Reads from --state-hover-brightness and --state-active-brightness tokens
- * so theme overrides flow through without touching component code. */
 @utility interactive-brightness {
   transition-property: filter;
   transition-duration: 200ms;

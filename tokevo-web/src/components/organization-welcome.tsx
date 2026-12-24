@@ -19,8 +19,6 @@ export function OrganizationWelcome() {
   const navigate = useNavigate();
   const onHome = useLocation({ select: (location) => location.pathname === "/" });
 
-  // Someone who has not used Tokevo yet continues from Home on the setup page.
-  // Whoever followed a link to another page stays there.
   async function start() {
     dismiss();
     if (onHome && !(await hasStarted().catch(() => true))) void navigate({ to: "/setup" });

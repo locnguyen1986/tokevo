@@ -14,12 +14,8 @@ import (
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
-// longKey is a routing name longer than a model id (64 characters), which
-// the offerings backfill leaves unlinked.
 var longKey = "acme/" + strings.Repeat("l", 90)
 
-// longKeyOffering is an active offering of longKey with no model, priced 4
-// per prompt and completion token: the key's only route.
 type longKeyOffering struct {
 	svc *catalogadmin.Service
 	db  *gorm.DB
@@ -48,11 +44,6 @@ func (o longKeyOffering) row(t *testing.T) (amount int64, source string, legacyC
 	return r.Amount, r.Source, legacyCosts
 }
 
-// An unlinked offering of a routing name too long for a model id stays
-// editable: its price is written (manual, with a matching legacy cost
-// before cutover); a write over a price other than the one read is the
-// stale-version 409; and a prompt-only price that leaves the key's only
-// route unbillable is refused.
 func TestSetUnlinkedOfferingPriceOnALongKeyPostgres(t *testing.T) {
 	o := newLongKeyOffering(t)
 	ctx := context.Background()
@@ -77,11 +68,6 @@ func TestSetUnlinkedOfferingPriceOnALongKeyPostgres(t *testing.T) {
 	require.EqualValues(t, 6, amount)
 }
 
-// The price check runs under the key's offering-row lock: a transaction
-// holding that row reprices it (4 to 5) while a write read at 4 waits. Once
-// it commits the write reads 5 and is refused as stale, so the other
-// administrator's price is not overwritten unseen. A check read before the
-// lock would see 4, pass, and overwrite 5.
 func TestSetUnlinkedOfferingPriceChecksThePriceUnderTheLockPostgres(t *testing.T) {
 	o := newLongKeyOffering(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

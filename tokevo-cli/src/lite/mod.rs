@@ -1,19 +1,3 @@
-// `tokevo up` / `tokevo down`: Tokevo Lite on this machine without Docker.
-//
-// A Lite bundle (scripts/release/lite-bundle.py) holds the services, the apps
-// and a PostgreSQL. This module fetches it from the release source, starts its
-// `tokevo-lite local` in the background and stops it again; provider, prices
-// and API key are set up through the same admin API the console uses
-// (admin.rs).
-//
-//   <home>/bundles/<version>/   unpacked bundles
-//   <home>/settings.env         the operator's settings; an edit is applied by `tokevo up`
-//   <home>/state.json           ports, bundle and the administrator sign-in (0600)
-//   <home>/credentials.env      TOKEVO_API_KEY and TOKEVO_BASE_URL (0600)
-//   <home>/lite.lock            held by the running launcher; holds its pid
-//   <home>/lite.log             its output
-//   <home>/data, <home>/pg      Lite's own data and the database
-
 pub mod admin;
 pub mod doctor;
 mod setup_file;
@@ -32,10 +16,8 @@ pub const HOME_ENV: &str = "TOKEVO_LITE_HOME";
 pub const BUNDLE_ENV: &str = "TOKEVO_LITE_BUNDLE";
 const ADMIN_EMAIL: &str = "admin@tokevo.local";
 const START_TIMEOUT: Duration = Duration::from_secs(180);
-/// The launcher drains and stops its services within 40 seconds.
 const STOP_TIMEOUT: Duration = Duration::from_secs(70);
 
-/// A failure with the next thing to do, for people and for agents.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Failure {
     pub message: String,
@@ -57,8 +39,6 @@ impl From<String> for Failure {
     }
 }
 
-/// Where the install lives. PostgreSQL refuses to run as root, so for root it
-/// runs as another user, which cannot enter /root: root gets a system path.
 pub fn default_home() -> PathBuf {
     if let Some(home) = std::env::var_os(HOME_ENV).filter(|v| !v.is_empty()) {
         return std::path::absolute(&home).unwrap_or_else(|_| PathBuf::from(home));
@@ -80,7 +60,6 @@ fn is_root() -> bool {
     false
 }
 
-/// The release asset for this machine, or why there is none.
 pub fn bundle_asset(os: &str, arch: &str) -> Result<String, Failure> {
     let os = match os {
         "linux" => "linux",
@@ -134,7 +113,6 @@ impl Install {
         write_private(&self.home.join("state.json"), &text)
     }
 
-    /// A port: the environment, then what the last start used, then the default.
     fn port(&self, env: &str, key: &str, default: u16) -> u16 {
         std::env::var(env)
             .ok()
@@ -188,8 +166,6 @@ impl Install {
         self.home.join("lite.log")
     }
 
-    /// The running launcher's pid. The launcher holds a lock on the file for
-    /// its whole life, so a stale pid is never mistaken for a running one.
     pub fn running_pid(&self) -> Option<i32> {
         let path = self.home.join("lite.lock");
         let file = std::fs::File::open(&path).ok()?;
@@ -200,8 +176,6 @@ impl Install {
         std::fs::read_to_string(&path).ok()?.trim().parse().ok()
     }
 
-    /// The bundle to run, installing one when needed. True when it replaced
-    /// or added one.
     fn ensure_bundle(
         &mut self,
         source: Option<&str>,
@@ -251,9 +225,6 @@ impl Install {
         Ok((dir, true))
     }
 
-    /// Unpack beside the final place while the archive arrives, and rename once
-    /// it is complete and has the published checksum, so an interrupted or
-    /// altered download is never taken for a bundle.
     fn unpack(
         &mut self,
         archive: impl Read,
@@ -265,7 +236,6 @@ impl Install {
         let staging = bundles.join(format!(".unpack-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&staging);
         std::fs::create_dir(&staging).map_err(|err| err.to_string())?;
-        // The database runs as another user when this is root.
         make_enterable(&bundles)?;
         make_enterable(&staging)?;
         let result = (|| {
@@ -300,7 +270,6 @@ impl Install {
                 return Err(err);
             }
         };
-        // Replacing the files under a running install would break it.
         self.stop()?;
         let dir = bundles.join(&version);
         let _ = std::fs::remove_dir_all(&dir);
@@ -309,7 +278,6 @@ impl Install {
         Ok(dir)
     }
 
-    /// Bundles other than the one in use, once a new one has started.
     fn drop_old_bundles(&self, keep: &Path) {
         let Ok(entries) = std::fs::read_dir(self.home.join("bundles")) else {
             return;
@@ -337,7 +305,6 @@ impl Install {
             self.state.insert("admin_email".into(), json!(email));
             self.state.insert("admin_password".into(), json!(password));
         }
-        // Saved before the start: the first start creates this administrator.
         self.save()?;
         let (email, password) = self.admin_login().expect("just set");
 
@@ -358,8 +325,6 @@ impl Install {
             .stdin(std::process::Stdio::null())
             .stdout(log.try_clone().map_err(|err| err.to_string())?)
             .stderr(log);
-        // Provider keys reach Lite through its admin API, encrypted at rest,
-        // never through a long-lived process environment.
         for preset in admin::presets() {
             if let Some(name) = &preset.key_env {
                 command.env_remove(name);
@@ -409,7 +374,6 @@ impl Install {
         self.home.join("settings.env")
     }
 
-    /// Whether settings.env was edited after the launcher took its lock.
     fn settings_changed(&self) -> bool {
         let modified = |path: PathBuf| std::fs::metadata(path).and_then(|m| m.modified()).ok();
         match (
@@ -425,12 +389,10 @@ impl Install {
         self.state.get("billing").and_then(Value::as_bool) == Some(true)
     }
 
-    /// Whether the running server was started from a bundle other than this.
     fn runs_another_bundle(&self, bundle: &Path) -> bool {
         self.text("started_from") != bundle.to_str()
     }
 
-    /// Ask the running launcher to stop and wait for it. False: not running.
     pub fn stop(&self) -> Result<bool, Failure> {
         let Some(pid) = self.running_pid() else {
             return Ok(false);
@@ -450,8 +412,6 @@ impl Install {
     }
 }
 
-/// Feed a .tar.gz to `tar` as it is read. Returns the SHA-256 of all of it and
-/// whether `tar` succeeded; an error means it could not be read to its end.
 fn untar(mut archive: impl Read, dir: &Path) -> Result<(String, Result<(), String>), Failure> {
     use sha2::{Digest, Sha256};
     use std::process::Stdio;
@@ -465,7 +425,6 @@ fn untar(mut archive: impl Read, dir: &Path) -> Result<(String, Result<(), Strin
         .map_err(|err| Failure::new(format!("could not run tar: {err}"), "Install tar."))?;
     let mut stdin = tar.stdin.take();
     let mut stderr = tar.stderr.take().expect("piped");
-    // Read aside, so that a `tar` with much to report never blocks.
     let report = std::thread::spawn(move || {
         let mut text = Vec::new();
         let _ = stderr.read_to_end(&mut text);
@@ -478,8 +437,6 @@ fn untar(mut archive: impl Read, dir: &Path) -> Result<(String, Result<(), Strin
             Ok(0) => break Ok(()),
             Ok(n) => {
                 hash.update(&buffer[..n]);
-                // `tar` may stop at the archive's end mark or at an error; its
-                // exit status says which.
                 if let Some(pipe) = &mut stdin {
                     if pipe.write_all(&buffer[..n]).is_err() {
                         stdin = None;
@@ -516,7 +473,6 @@ fn launcher(bundle: &Path) -> PathBuf {
     bundle.join("app").join("tokevo-lite")
 }
 
-/// The launcher's own last error, without its log prefix.
 fn fatal_line(log: &str) -> String {
     log.lines()
         .rev()
@@ -577,9 +533,7 @@ pub struct UpOptions {
     pub bundle: Option<String>,
     pub upgrade: bool,
     pub json: bool,
-    /// Switch billing on or off; None keeps what the install has.
     pub billing: Option<bool>,
-    /// A setup file to apply once it runs (setup_file.rs).
     pub file: Option<PathBuf>,
     pub provider: admin::ProviderOptions,
 }
@@ -626,7 +580,6 @@ pub fn exit_with(err: &Failure) -> ! {
 fn up(options: &UpOptions, say: &dyn Fn(&str)) -> Result<Value, Failure> {
     let began = Instant::now();
     bundle_asset(std::env::consts::OS, std::env::consts::ARCH)?;
-    // A wrong flag fails before anything is downloaded or started.
     let plan = admin::plan(&options.provider, &|name| std::env::var(name).ok())?;
     let file = options.file.as_deref().map(setup_file::read).transpose()?;
     let home = default_home();
@@ -645,13 +598,11 @@ fn up(options: &UpOptions, say: &dyn Fn(&str)) -> Result<Value, Failure> {
 
     if let Some(billing) = options.billing.filter(|on| *on != install.billing()) {
         if billing && !options.upgrade && options.bundle.is_none() {
-            // Said before anything stops.
             if let Some(bundle) = install.text("started_from") {
                 can_bill(Path::new(bundle))?;
             }
         }
         install.state.insert("billing".into(), json!(billing));
-        // Billing is a program beside the others, so it needs a restart.
         if install.stop()? {
             say("Restarting Tokevo Lite to change billing");
         }
@@ -717,8 +668,6 @@ fn up(options: &UpOptions, say: &dyn Fn(&str)) -> Result<Value, Failure> {
     Ok(result)
 }
 
-/// Point a CLI with no saved sign-in at this install, so `tokevo launch`
-/// works next. An existing sign-in is never replaced.
 fn connect_cli(install: &Install, result: &mut Map<String, Value>) {
     let key = result.get("api_key").and_then(Value::as_str);
     let model = result.get("model").and_then(Value::as_str).unwrap_or("");
@@ -880,14 +829,12 @@ mod tests {
     fn a_bundle_directory_other_than_the_running_one_needs_a_restart() {
         let dir = tempfile::tempdir().unwrap();
         let mut install = Install::open(dir.path().to_path_buf()).unwrap();
-        // A server started before the bundle was recorded counts as another.
         assert!(install.runs_another_bundle(Path::new("/b/one")));
         install.state.insert("started_from".into(), json!("/b/one"));
         assert!(!install.runs_another_bundle(Path::new("/b/one")));
         assert!(install.runs_another_bundle(Path::new("/b/two")));
     }
 
-    /// A .tar.gz with the files a bundle is recognized by.
     #[cfg(unix)]
     fn small_bundle(dir: &Path) -> Vec<u8> {
         std::fs::create_dir_all(dir.join("b/app")).unwrap();

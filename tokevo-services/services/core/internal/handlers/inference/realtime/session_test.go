@@ -27,39 +27,21 @@ import (
 	"tokevo/core/internal/infra/realtimestore"
 )
 
-// fakeOpenAI is the slice of the OpenAI Realtime GA protocol the relay acts
-// on, with the behaviour verified live on 2026-11-02: session.created first,
-// session.updated per update, response.created + response.done (with usage)
-// per response.create, and input_audio_buffer.committed + a duration-billed
-// transcription per commit.
 type fakeOpenAI struct {
-	mu       sync.Mutex
-	received []map[string]any
-	header   http.Header
-	// callSession is the session OpenAI was sent when a call was created.
-	callSession map[string]any
-	// callScript, when set, replaces what a call's control channel sends
-	// after attaching.
-	callScript func(send func(v any), attach int)
-	// hungUp are the call ids hung up.
-	hungUp []string
-	// attaches counts control-channel attaches. dropFirst closes the first
-	// one after its script; goneAfterDrop answers 404 to any later one, as
-	// OpenAI does for a call that has ended (verified live 2026-11-03).
+	mu            sync.Mutex
+	received      []map[string]any
+	header        http.Header
+	callSession   map[string]any
+	callScript    func(send func(v any), attach int)
+	hungUp        []string
 	attaches      int
 	dropFirst     bool
 	goneAfterDrop bool
-	// dropEvery makes each of the first dropEvery+1 attaches drop after its
-	// script, as dropFirst does for the first.
-	dropEvery int
-	// spoken are the texts speech turns asked to read; speak, when set,
-	// answers what the model said for (model, text), else the text itself.
-	spoken []string
-	speak  func(model, text string) string
-	// attachStatus answers an attach (by number) with this HTTP status.
-	attachStatus map[int]int
-	// h is the Handler under test.
-	h *Handler
+	dropEvery     int
+	spoken        []string
+	speak         func(model, text string) string
+	attachStatus  map[int]int
+	h             *Handler
 }
 
 func (f *fakeOpenAI) frames(typ string) []map[string]any {
@@ -121,8 +103,6 @@ func (f *fakeOpenAI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx := context.Background()
 	send := func(v any) { raw, _ := json.Marshal(v); _ = conn.Write(ctx, websocket.MessageText, raw) }
 	if r.URL.Query().Get("call_id") != "" {
-		// A call's control channel: no session.created on attach, and the
-		// browser starts the next turn on its own a little later.
 		f.mu.Lock()
 		script := f.callScript
 		f.mu.Unlock()
@@ -169,8 +149,6 @@ func (f *fakeOpenAI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		switch m["type"] {
 		case "session.update":
 			if s, ok := m["session"].(map[string]any); ok {
-				// An input rate OpenAI does not decode is refused, and the
-				// session keeps decoding at 24 kHz.
 				if a, ok := s["audio"].(map[string]any); ok {
 					if in, ok := a["input"].(map[string]any); ok {
 						if f, ok := in["format"].(map[string]any); ok && f["rate"] != nil && f["rate"] != float64(24000) {
@@ -196,7 +174,6 @@ func (f *fakeOpenAI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			n++
 			id := "resp_" + string(rune('a'+n))
 			if resp, _ := m["response"].(map[string]any); resp != nil && resp["conversation"] == "none" {
-				// An out-of-band speech turn: read the <read> text aloud.
 				text := ""
 				if in, _ := resp["input"].([]any); len(in) > 0 {
 					content := in[0].(map[string]any)["content"].([]any)
@@ -234,7 +211,6 @@ func (f *fakeOpenAI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// callDone is a browser turn's response.done on a call's control channel.
 func callDone(id string) map[string]any {
 	return map[string]any{"type": "response.done", "response": map[string]any{"id": id, "status": "completed",
 		"usage": map[string]any{"input_tokens": 10, "output_tokens": 20,
@@ -243,14 +219,10 @@ func callDone(id string) map[string]any {
 }
 
 type fakeResolver struct {
-	// fail answers every lookup with a database error.
-	fail   bool
-	models map[string]*domainmodel.ProviderModel
-	// inactive are found only when inactive models are asked for.
+	fail     bool
+	models   map[string]*domainmodel.ProviderModel
 	inactive map[string]*domainmodel.ProviderModel
-	// byID are the offerings ProviderModelByID reads, whatever fail says:
-	// a read by id is no selection and no price lookup.
-	byID map[uint]*domainmodel.ProviderModel
+	byID     map[uint]*domainmodel.ProviderModel
 }
 
 func (r fakeResolver) ProviderModelByID(_ context.Context, id uint) (*domainmodel.ProviderModel, *domainmodel.Provider, error) {
@@ -261,9 +233,6 @@ func (r fakeResolver) ProviderModelByID(_ context.Context, id uint) (*domainmode
 	return pm, &domainmodel.Provider{ID: pm.ProviderID, DisplayName: "OpenAI", Kind: domainmodel.ProviderOpenAI, Active: true}, nil
 }
 
-// CallProviderForModelKey finds inactive models too. Like the production
-// lookup it reads no price: neither fail (a failed selection) nor the
-// installed price source affects it.
 func (r fakeResolver) CallProviderForModelKey(_ context.Context, id string) (*domainmodel.Provider, error) {
 	pm, ok := r.inactive[id]
 	if !ok {
@@ -275,8 +244,6 @@ func (r fakeResolver) CallProviderForModelKey(_ context.Context, id string) (*do
 	return &domainmodel.Provider{ID: pm.ProviderID, DisplayName: "OpenAI", Kind: domainmodel.ProviderOpenAI}, nil
 }
 
-// SelectProviderModelAtLegacyPrices returns the row as stored: like the
-// production selection it reads no offering price in any mode.
 func (r fakeResolver) SelectProviderModelAtLegacyPrices(_ context.Context, id string) (*domainmodel.ProviderModel, *domainmodel.Provider, error) {
 	if r.fail {
 		return nil, nil, errors.New("database unavailable")
@@ -316,15 +283,12 @@ func testSettings(maxSession time.Duration) settings {
 }
 
 type settled struct {
-	model     string
-	u         settledUsage
-	requestID string
-	// upstreamRequestID is the HTTP request id the client saw.
+	model             string
+	u                 settledUsage
+	requestID         string
 	upstreamRequestID string
 }
 
-// harness is a realtime Handler in front of fakeOpenAI, behind a gin route
-// that authenticates the way core's chain does.
 func harness(t *testing.T) (*fakeOpenAI, string, func() []settled) {
 	return harnessWith(t, time.Minute)
 }
@@ -366,7 +330,7 @@ func harnessWith(t *testing.T, maxSession time.Duration) (*fakeOpenAI, string, f
 	engine := gin.New()
 	auth := func(next gin.HandlerFunc) gin.HandlerFunc {
 		return func(c *gin.Context) {
-			c.Set("X-Request-Id", "req_http_1") // what middleware.RequestID stamps
+			c.Set("X-Request-Id", "req_http_1")
 			contract.SetAppUser(c, &contract.AppUser{ID: 7})
 			contract.SetAuthorizedRequest(c, contract.AuthorizedRequest{Principal: contract.Principal{ID: 7}})
 			next(c)
@@ -426,13 +390,9 @@ func TestSession_AppliesControlsAndSettlesEachTurn(t *testing.T) {
 	defer conn.CloseNow()
 	require.Equal(t, "realtime", resp.Header.Get("Sec-WebSocket-Protocol"))
 
-	// The provider key reached upstream; the session opened on the
-	// provider's model id.
 	require.Equal(t, "Bearer sk-provider", up.header.Get("Authorization"))
 	require.Empty(t, up.header.Get("Openai-Beta"))
 
-	// The client's first event is session.created, showing automatic
-	// responses as the client's own default, while upstream was told none.
 	created := readEvent(t, conn)
 	require.Equal(t, "session.created", created["type"])
 	td := created["session"].(map[string]any)["audio"].(map[string]any)["input"].(map[string]any)["turn_detection"].(map[string]any)
@@ -440,7 +400,6 @@ func TestSession_AppliesControlsAndSettlesEachTurn(t *testing.T) {
 	initial := up.frames("session.update")[0]["session"].(map[string]any)
 	require.EqualValues(t, 1000, initial["max_output_tokens"])
 
-	// A client update keeps the session's model, the cap, and core's VAD control.
 	write(t, conn, map[string]any{"type": "session.update", "session": map[string]any{"type": "realtime", "model": "gpt-other",
 		"max_output_tokens": "inf", "audio": map[string]any{"input": map[string]any{
 			"turn_detection": map[string]any{"type": "semantic_vad", "create_response": true},
@@ -453,7 +412,6 @@ func TestSession_AppliesControlsAndSettlesEachTurn(t *testing.T) {
 	require.Equal(t, false, sentTD["create_response"])
 	require.Equal(t, "semantic_vad", sentTD["type"])
 
-	// A client response.create is capped and settled from its response.done.
 	write(t, conn, map[string]any{"type": "response.create", "response": map[string]any{"max_output_tokens": 50000}})
 	readUntil(t, conn, "response.done")
 	creates := up.frames("response.create")
@@ -461,9 +419,6 @@ func TestSession_AppliesControlsAndSettlesEachTurn(t *testing.T) {
 	require.EqualValues(t, 1000, creates[0]["response"].(map[string]any)["max_output_tokens"])
 	require.NotEmpty(t, creates[0]["event_id"])
 
-	// A committed item: its transcription settles on the transcription
-	// model, and the automatic response the client asked for is started by
-	// core.
 	write(t, conn, map[string]any{"type": "input_audio_buffer.append", "audio": strings.Repeat("A", 64000)})
 	write(t, conn, map[string]any{"type": "input_audio_buffer.commit"})
 	readUntil(t, conn, "conversation.item.input_audio_transcription.completed")
@@ -492,8 +447,6 @@ func TestSession_AppliesControlsAndSettlesEachTurn(t *testing.T) {
 	}
 	require.Equal(t, 2, turns)
 	require.Equal(t, 1, items)
-	// One upgrade request, three rows: each needs its own request id, or an
-	// unpartitioned token_usage keeps only the first.
 	require.Len(t, ids, 3)
 	require.NotContains(t, ids, "")
 	_ = conn.Close(websocket.StatusNormalClosure, "")
@@ -541,8 +494,6 @@ func TestCalls_CreatesTheCallWithControlsAndSettlesFromTheControlChannel(t *test
 	td := sess["audio"].(map[string]any)["input"].(map[string]any)["turn_detection"].(map[string]any)
 	require.Equal(t, false, td["create_response"], "automatic responses are core's to start")
 
-	// The browser's own turn, seen only on the control channel, is admitted
-	// late and settled once.
 	eventually(t, func() bool { return len(settlements()) == 1 })
 	got := settlements()[0]
 	require.True(t, got.u.known)
@@ -583,9 +534,6 @@ func postCall(t *testing.T, url string, session map[string]any) *http.Response {
 	return resp
 }
 
-// A call created with input transcription meters each transcribed item on
-// the transcription model, bounded by the time the audio could have taken to
-// arrive (WebRTC media core never sees).
 func TestCalls_MetersInputTranscriptionOnTheCallsTranscriptionModel(t *testing.T) {
 	up, url, settlements := harness(t)
 	up.callScript = func(send func(v any), _ int) {
@@ -605,8 +553,6 @@ func TestCalls_MetersInputTranscriptionOnTheCallsTranscriptionModel(t *testing.T
 	require.EqualValues(t, 1, got.u.seconds)
 }
 
-// A transcription model the browser turns on over its data channel is
-// metered when it is a priced catalog model and turned off when it is not.
 func TestCalls_TracksTheBrowsersTranscriptionModel(t *testing.T) {
 	up, url, settlements := harness(t)
 	up.callScript = func(send func(v any), _ int) {
@@ -640,8 +586,6 @@ func TestCalls_TracksTheBrowsersTranscriptionModel(t *testing.T) {
 	require.True(t, off, "an unpriced transcription model must be turned off")
 }
 
-// A replica draining hands a call over: the answer the user is hearing is
-// not cancelled, and it is settled from its own response.done.
 func TestCalls_HandingOverDoesNotCancelTheAnswerInFlight(t *testing.T) {
 	up, url, settlements := harness(t)
 	created := make(chan struct{})
@@ -663,8 +607,6 @@ func TestCalls_HandingOverDoesNotCancelTheAnswerInFlight(t *testing.T) {
 	require.Empty(t, up.frames("response.cancel"))
 }
 
-// While a call is handed over both replicas' control channels see the same
-// events; the claim lets exactly one admit each response and commit.
 func TestSession_ClaimsLetOneReplicaMeterEachEvent(t *testing.T) {
 	up, _, settlements := harness(t)
 	h := up.h
@@ -705,8 +647,6 @@ func TestConnect_RefusesATranscriptionSessionTheOrganizationCannotAfford(t *test
 	require.Empty(t, up.frames("session.update"), "nothing was dialled upstream")
 }
 
-// A settlement that arrives while Dispatch is still doing its bookkeeping
-// waits for it instead of abandoning a turn the provider served.
 func TestTicket_SettlementWaitsForADispatchInFlight(t *testing.T) {
 	tk := &ticket{m: &meter{}}
 	ch := make(chan struct{})
@@ -724,8 +664,6 @@ func TestTicket_SettlementWaitsForADispatchInFlight(t *testing.T) {
 	require.False(t, (&ticket{m: &meter{}}).awaitDispatch(), "a ticket never dispatched")
 }
 
-// An unowned call whose model is no longer served is hung up, not forgotten
-// while it runs on unmetered at the provider.
 func TestSweep_HangsUpACallWhoseModelIsNoLongerServed(t *testing.T) {
 	up, _, _ := harness(t)
 	h := up.h
@@ -742,8 +680,6 @@ func TestSweep_HangsUpACallWhoseModelIsNoLongerServed(t *testing.T) {
 	require.False(t, found, "the record goes once the call is hung up")
 }
 
-// A client naming an input rate cannot shrink the seconds its audio is
-// admitted for: the bound uses the rate upstream decodes at.
 func TestSession_AClientRateCannotShrinkTheTranscriptionBound(t *testing.T) {
 	up, url, _ := harness(t)
 	var mu sync.Mutex
@@ -763,11 +699,9 @@ func TestSession_AClientRateCannotShrinkTheTranscriptionBound(t *testing.T) {
 	write(t, conn, map[string]any{"type": "session.update", "session": map[string]any{"type": "realtime",
 		"audio": map[string]any{"input": map[string]any{"turn_detection": nil, "transcription": map[string]any{"model": "gpt-transcribe"}}}}})
 	readUntil(t, conn, "session.updated")
-	// Upstream refuses this rate: no session.updated reports it.
 	write(t, conn, map[string]any{"type": "session.update", "session": map[string]any{"type": "realtime",
 		"audio": map[string]any{"input": map[string]any{"format": map[string]any{"type": "audio/pcm", "rate": 1e9}}}}})
 	readUntil(t, conn, "error")
-	// Five seconds of 24 kHz 16-bit PCM, base64: 240000 bytes.
 	write(t, conn, map[string]any{"type": "input_audio_buffer.append", "audio": strings.Repeat("A", 320000)})
 	write(t, conn, map[string]any{"type": "input_audio_buffer.commit"})
 	readUntil(t, conn, "conversation.item.input_audio_transcription.completed")
@@ -782,8 +716,6 @@ func (f *fakeOpenAI) hung() []string {
 	return append([]string(nil), f.hungUp...)
 }
 
-// A call whose next turn billing refuses is hung up, or the browser would go
-// on being served with nothing metered.
 func TestCalls_ARefusedTurnHangsUpTheCall(t *testing.T) {
 	up, url, _ := harness(t)
 	var admissions int
@@ -791,7 +723,7 @@ func TestCalls_ARefusedTurnHangsUpTheCall(t *testing.T) {
 	up.h.refuse = func(creditgate.Request) error {
 		mu.Lock()
 		defer mu.Unlock()
-		if admissions++; admissions > 1 { // the connect-time probe passes
+		if admissions++; admissions > 1 {
 			return &creditgate.RefusalError{Refusal: &billingadmission.Refusal{HTTPStatus: http.StatusPaymentRequired, Code: "insufficient_credit"}}
 		}
 		return nil
@@ -802,8 +734,6 @@ func TestCalls_ARefusedTurnHangsUpTheCall(t *testing.T) {
 	eventually(t, func() bool { _, found, _ := up.h.loadCall(context.Background(), "rtc_test"); return !found })
 }
 
-// A control channel that drops is attached again: the call outlives its
-// sideband, and the second channel goes on metering it.
 func TestCalls_ADroppedControlChannelIsAttachedAgain(t *testing.T) {
 	up, url, _ := harness(t)
 	up.dropFirst = true
@@ -816,8 +746,6 @@ func TestCalls_ADroppedControlChannelIsAttachedAgain(t *testing.T) {
 	require.Empty(t, up.hung())
 }
 
-// A dropped channel whose call has ended is answered 404 on re-attach: the
-// call is hung up (a no-op at the provider) and forgotten.
 func TestCalls_AnEndedCallIsForgottenWhenItsChannelDrops(t *testing.T) {
 	up, url, _ := harness(t)
 	up.dropFirst, up.goneAfterDrop = true, true
@@ -827,8 +755,6 @@ func TestCalls_AnEndedCallIsForgottenWhenItsChannelDrops(t *testing.T) {
 	eventually(t, func() bool { _, found, _ := up.h.loadCall(context.Background(), "rtc_test"); return !found })
 }
 
-// A lookup that fails is not an answer: the sweeper leaves the call for a
-// later sweep instead of hanging up a call that may well be servable.
 func TestSweep_ATransientLookupErrorDoesNotHangUp(t *testing.T) {
 	up, _, _ := harness(t)
 	up.h.resolver = fakeResolver{fail: true}
@@ -842,7 +768,6 @@ func TestSweep_ATransientLookupErrorDoesNotHangUp(t *testing.T) {
 	require.Empty(t, leased, "the lease is released for the next sweep")
 }
 
-// The caller can end a call whose model was deactivated mid-call.
 func TestHangup_EndsACallWhoseModelIsNoLongerServed(t *testing.T) {
 	up, url, _ := harness(t)
 	up.h.resolver = fakeResolver{models: map[string]*domainmodel.ProviderModel{},
@@ -856,11 +781,6 @@ func TestHangup_EndsACallWhoseModelIsNoLongerServed(t *testing.T) {
 	require.Equal(t, []string{"rtc_old"}, up.hung())
 }
 
-// Each attach holds the lease under its own token, so a control channel that
-// ended cannot release the lease of the attach that followed it on the same
-// replica (seen live: the sweeper adopted a dropped call during the
-// re-attach pause, the dropped channel's deferred release freed that lease,
-// and the next sweep attached a second channel).
 func TestLease_AnEndedAttachCannotReleaseItsSuccessorsLease(t *testing.T) {
 	up, _, _ := harness(t)
 	h, ctx := up.h, context.Background()
@@ -881,8 +801,6 @@ func TestLease_AnEndedAttachCannotReleaseItsSuccessorsLease(t *testing.T) {
 	require.Equal(t, second, holder)
 }
 
-// While a dropped channel re-attaches, sweeps racing it never put a second
-// control channel on the call.
 func TestCalls_ReattachingAndSweepingNeverDoubleAttach(t *testing.T) {
 	up, url, _ := harness(t)
 	up.dropFirst = true
@@ -899,9 +817,6 @@ func TestCalls_ReattachingAndSweepingNeverDoubleAttach(t *testing.T) {
 	require.Equal(t, 2, up.attaches, "one attach, then exactly one re-attach")
 }
 
-// A turn in flight when the control channel drops keeps its ticket: the
-// re-attached channel delivers its response.done, which settles it with its
-// real usage, once.
 func TestCalls_ATurnInFlightAcrossADropSettlesFromTheNewChannel(t *testing.T) {
 	up, url, settlements := harness(t)
 	up.dropFirst = true
@@ -910,7 +825,7 @@ func TestCalls_ATurnInFlightAcrossADropSettlesFromTheNewChannel(t *testing.T) {
 		if attach == 1 {
 			send(map[string]any{"type": "response.created", "response": map[string]any{"id": "resp_across", "status": "in_progress"}})
 			time.Sleep(100 * time.Millisecond)
-			return // the channel drops here
+			return
 		}
 		send(callDone("resp_across"))
 	}
@@ -924,8 +839,6 @@ func TestCalls_ATurnInFlightAcrossADropSettlesFromTheNewChannel(t *testing.T) {
 	require.EqualValues(t, 15, got[0].u.turn.AudioOutput)
 }
 
-// An attach that fails for any reason but "no such call" is retried, and the
-// call is never hung up for it.
 func TestCalls_ATransientAttachFailureIsRetriedNotHungUp(t *testing.T) {
 	up, url, _ := harness(t)
 	up.dropFirst = true
@@ -939,13 +852,11 @@ func TestCalls_ATransientAttachFailureIsRetriedNotHungUp(t *testing.T) {
 	require.True(t, found)
 }
 
-// maxReattach bounds failures in a row: a call whose channel has dropped
-// and come back more times than that still survives its next failed attach.
 func TestCalls_ReattachFailuresAreCountedInARow(t *testing.T) {
 	up, url, _ := harness(t)
 	drops := maxReattach + 1
 	up.callScript = func(send func(v any), attach int) { time.Sleep(50 * time.Millisecond) }
-	up.dropEvery = drops // the first drops+1 attaches each drop
+	up.dropEvery = drops
 	up.attachStatus = map[int]int{drops + 2: http.StatusBadGateway}
 	resp := postCall(t, url, map[string]any{"type": "realtime", "model": "gpt-realtime-2.1"}) //nolint:bodyclose // the post helper closes the body in t.Cleanup
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
@@ -954,9 +865,6 @@ func TestCalls_ReattachFailuresAreCountedInARow(t *testing.T) {
 	require.Empty(t, up.hung())
 }
 
-// A browser turn that starts while the control channel is being re-attached
-// has its response.created reach no channel; its response.done on the new
-// channel admits and settles it, once.
 func TestCalls_ATurnStartedInTheReattachGapIsStillMetered(t *testing.T) {
 	up, url, settlements := harness(t)
 	up.dropFirst = true
@@ -964,7 +872,7 @@ func TestCalls_ATurnStartedInTheReattachGapIsStillMetered(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 		if attach == 2 {
 			send(callDone("resp_gap"))
-			send(callDone("resp_gap")) // a duplicate is not settled twice
+			send(callDone("resp_gap"))
 		}
 	}
 	resp := postCall(t, url, map[string]any{"type": "realtime", "model": "gpt-realtime-2.1"}) //nolint:bodyclose // the post helper closes the body in t.Cleanup
@@ -976,8 +884,6 @@ func TestCalls_ATurnStartedInTheReattachGapIsStillMetered(t *testing.T) {
 	require.True(t, got[0].u.known)
 }
 
-// A turn carried over a re-attach whose response.done went to no channel is
-// released after carriedWait, not held until the call ends.
 func TestCalls_ACarriedTurnTheNewChannelNeverReportsIsReleased(t *testing.T) {
 	old := carriedWait
 	carriedWait = 300 * time.Millisecond
@@ -1001,8 +907,6 @@ func TestCalls_ACarriedTurnTheNewChannelNeverReportsIsReleased(t *testing.T) {
 	require.True(t, found, "the call goes on")
 }
 
-// A carried turn released unreported that does report later — a long turn —
-// is settled from its usage rather than lost.
 func TestCalls_ACarriedTurnReportingAfterItsReleaseIsStillBilled(t *testing.T) {
 	old := carriedWait
 	carriedWait = 300 * time.Millisecond
@@ -1016,7 +920,7 @@ func TestCalls_ACarriedTurnReportingAfterItsReleaseIsStillBilled(t *testing.T) {
 			time.Sleep(100 * time.Millisecond)
 			return
 		}
-		time.Sleep(800 * time.Millisecond) // past carriedWait
+		time.Sleep(800 * time.Millisecond)
 		send(callDone("resp_long"))
 	}
 	resp := postCall(t, url, map[string]any{"type": "realtime", "model": "gpt-realtime-2.1"}) //nolint:bodyclose // the post helper closes the body in t.Cleanup
@@ -1027,9 +931,6 @@ func TestCalls_ACarriedTurnReportingAfterItsReleaseIsStillBilled(t *testing.T) {
 	require.True(t, got[1].u.known, "then billed from its own response.done")
 }
 
-// A turn one replica settled unreported (its channel was lost, or it gave
-// up re-attaching) that reports on another replica's channel is billed
-// there, once.
 func TestSession_AReleasedTurnIsBilledByTheReplicaThatSeesItReport(t *testing.T) {
 	up, _, settlements := harness(t)
 	h := up.h
@@ -1057,7 +958,7 @@ func TestSession_AReleasedTurnIsBilledByTheReplicaThatSeesItReport(t *testing.T)
 	a, b := replica("a"), replica("b")
 	ctx := context.Background()
 	a.fromUpstream(ctx, mustJSON(map[string]any{"type": "response.created", "response": map[string]any{"id": "resp_r"}}))
-	a.drain(ctx, false, false) // a gives the call up before the turn reports
+	a.drain(ctx, false, false)
 	done := mustJSON(callDone("resp_r"))
 	b.fromUpstream(ctx, done)
 	b.fromUpstream(ctx, done)
@@ -1067,10 +968,6 @@ func TestSession_AReleasedTurnIsBilledByTheReplicaThatSeesItReport(t *testing.T)
 	require.True(t, got[1].u.known, "b billed it from its report, once")
 }
 
-// A report that arrives while its turn is being released on this replica
-// (between the ticket leaving the maps and the release mark being written)
-// is billed here, and the mark is then not written, so no replica bills it
-// again.
 func TestSession_AReportDuringItsOwnReleaseIsBilledOnce(t *testing.T) {
 	up, _, settlements := harness(t)
 	h := up.h
@@ -1091,8 +988,6 @@ func TestSession_AReportDuringItsOwnReleaseIsBilledOnce(t *testing.T) {
 	ctx := context.Background()
 	s.fromUpstream(ctx, mustJSON(map[string]any{"type": "response.created", "response": map[string]any{"id": "resp_w"}}))
 
-	// Take the ticket out as drain does, then let the report land before
-	// settleReleased runs.
 	s.mu.Lock()
 	left := map[string]*ticket{"response:resp_w": s.byResponse["resp_w"]}
 	delete(s.byResponse, "resp_w")
@@ -1111,9 +1006,6 @@ func TestSession_AReportDuringItsOwnReleaseIsBilledOnce(t *testing.T) {
 	require.Empty(t, released, "and no release mark invites a second bill")
 }
 
-// A browser's response.create goes straight to the provider, so a turn it
-// starts with a larger max_output_tokens (or "inf") than core's cap is
-// admitted at that figure, up to the model's limit — not at core's cap.
 func TestCalls_ABrowserTurnIsAdmittedAtItsOwnOutputLimit(t *testing.T) {
 	up, url, _ := harness(t)
 	var mu sync.Mutex
@@ -1137,14 +1029,11 @@ func TestCalls_ABrowserTurnIsAdmittedAtItsOwnOutputLimit(t *testing.T) {
 	eventually(t, func() bool { mu.Lock(); defer mu.Unlock(); return len(admitted) == 4 })
 	mu.Lock()
 	defer mu.Unlock()
-	// admitted[0] is the connect-time probe at core's cap (1000, + slack).
 	require.EqualValues(t, 3000+outputSlack, admitted[1])
 	require.EqualValues(t, realtimeOutputMax+outputSlack, admitted[2], `"inf" is the model's limit`)
 	require.EqualValues(t, 1000+outputSlack, admitted[3], "a smaller figure is still admitted at the session cap")
 }
 
-// Callers without an organization each have their own cap rather than all
-// sharing one.
 func TestCap_CallersWithoutAnOrganizationDoNotShareOneBucket(t *testing.T) {
 	up, _, _ := harness(t)
 	h := up.h
@@ -1169,8 +1058,6 @@ func TestCap_CallersWithoutAnOrganizationDoNotShareOneBucket(t *testing.T) {
 	leave()
 }
 
-// Offers racing on any number of replicas cannot all pass the cap: each
-// takes a slot with one SetNX.
 func TestCallSlots_ConcurrentOffersCannotExceedTheCap(t *testing.T) {
 	up, _, _ := harness(t)
 	h := up.h
@@ -1203,8 +1090,6 @@ func (failingStore) SetNX(context.Context, string, string, time.Duration) (bool,
 	return false, errors.New("store unavailable")
 }
 
-// A store that cannot say whether a slot is free places no call: it could
-// not be recorded, so it could not be metered.
 func TestCallSlots_AStoreErrorPlacesNoCall(t *testing.T) {
 	up, url, _ := harness(t)
 	up.h.store = failingStore{realtimestore.NewMemory()}
@@ -1215,8 +1100,6 @@ func TestCallSlots_AStoreErrorPlacesNoCall(t *testing.T) {
 	require.Nil(t, up.callSession, "no offer went upstream")
 }
 
-// A VAD commit can leave audio after its end in the buffer: the next item is
-// bounded from the VAD's audio_end_ms, not from the moment of the commit.
 func TestSession_AudioLeftAfterAVADCommitCountsForTheNextItem(t *testing.T) {
 	up, _, _ := harness(t)
 	h := up.h
@@ -1233,20 +1116,15 @@ func TestSession_AudioLeftAfterAVADCommitCountsForTheNextItem(t *testing.T) {
 	m := &meter{c: requestFor(callRecord{}), userID: 7, sessionID: "sess", turnKind: billingroute.ProducerRealtimeTurn, refuse: h.refuse}
 	s := newSession(h, "sess", m, typeRealtime, model, 1000)
 	s.transcription, s.wantAuto = &tm, false
-	s.audioTotal = 10 // one long append holding several utterances
+	s.audioTotal = 10
 	ctx := context.Background()
 	for i, end := range []float64{3000, 6000} {
 		s.fromUpstream(ctx, mustJSON(map[string]any{"type": "input_audio_buffer.speech_stopped", "audio_end_ms": end}))
 		s.fromUpstream(ctx, mustJSON(map[string]any{"type": "input_audio_buffer.committed", "item_id": fmt.Sprintf("item_%d", i)}))
 	}
-	// Each bound runs from the previous commit point to the end of the
-	// audio appended: 0-10 s, then 3-10 s.
 	require.Equal(t, []int64{11, 8}, admitted)
 }
 
-// A client secret that reaches core without the gateway's tkrt_ mark (from
-// inside the network) is used up and refused, so it never opens a session
-// without its single-use, model-bound record; an ordinary credential passes.
 func TestEphemeral_ASecretWithoutTheGatewayMarkIsRefused(t *testing.T) {
 	up, _, _ := harness(t)
 	h := up.h
@@ -1270,8 +1148,6 @@ func TestEphemeral_ASecretWithoutTheGatewayMarkIsRefused(t *testing.T) {
 	require.True(t, ok)
 }
 
-// With the store unreachable, a channel handing its call over claims nothing
-// (the other channel sees the same events), and a lone channel still meters.
 func TestClaim_AStoreErrorClaimsOnlyOnTheChannelNotHandingOver(t *testing.T) {
 	up, _, _ := harness(t)
 	h := up.h

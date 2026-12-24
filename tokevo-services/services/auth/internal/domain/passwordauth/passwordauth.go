@@ -1,14 +1,3 @@
-// Package passwordauth holds the rules for Tokevo's own email-and-password
-// sign-in: what a valid email, password and display name are, the typed
-// refusals the flow can produce, and the signed one-time links that carry
-// email verification and password reset.
-//
-// The credential lives in the configured directory. With Keycloak, the realm
-// holds the password hash, enforces its password policy and brute-force
-// lockout, and issues the session tokens; the local directory (package
-// localpassword) stores a hash in auth's own database. This package only
-// describes the contract around them, so it imports no HTTP or database
-// package (R1).
 package passwordauth
 
 import (
@@ -20,19 +9,12 @@ import (
 )
 
 const (
-	// MinPasswordLength is Tokevo's floor. The realm policy may be stricter;
-	// its refusal is passed through as ErrWeakPassword.
 	MinPasswordLength = 10
-	// MaxPasswordLength bounds the work a hash costs and the request size.
 	MaxPasswordLength = 128
-	// MaxEmailLength follows RFC 5321's path limit.
-	MaxEmailLength = 254
-	// MaxNameLength bounds the display name stored on the identity.
-	MaxNameLength = 120
+	MaxEmailLength    = 254
+	MaxNameLength     = 120
 )
 
-// Typed refusals. Handlers map each to a stable wire code; callers compare
-// with errors.Is.
 var (
 	ErrDisabled              = errors.New("password sign-in is not enabled")
 	ErrSignupDisabled        = errors.New("self-service sign-up is not enabled")
@@ -49,14 +31,10 @@ var (
 	ErrDirectoryUserNotFound = errors.New("directory user not found")
 )
 
-// WeakPasswordError reports a password the Tokevo floor or the realm policy
-// refused. Message is safe to show the person typing it.
 type WeakPasswordError struct{ Message string }
 
 func (e *WeakPasswordError) Error() string { return e.Message }
 
-// IsWeakPassword reports whether err is a password-policy refusal and returns
-// its user-facing message.
 func IsWeakPassword(err error) (string, bool) {
 	var weak *WeakPasswordError
 	if errors.As(err, &weak) {
@@ -65,9 +43,6 @@ func IsWeakPassword(err error) (string, bool) {
 	return "", false
 }
 
-// NormalizeEmail trims and lower-cases an address and checks that it is a
-// single bare address. Display-name forms ("Ann <a@b.c>") are refused so the
-// stored value is exactly what the person typed.
 func NormalizeEmail(raw string) (string, error) {
 	email := strings.ToLower(strings.TrimSpace(raw))
 	if email == "" || len(email) > MaxEmailLength || strings.ContainsAny(email, "\r\n\t ") {
@@ -84,8 +59,6 @@ func NormalizeEmail(raw string) (string, error) {
 	return email, nil
 }
 
-// ValidatePassword applies Tokevo's floor. It never trims: leading and
-// trailing spaces are part of the secret.
 func ValidatePassword(password string) error {
 	n := utf8.RuneCountInString(password)
 	if n < MinPasswordLength {
@@ -100,8 +73,6 @@ func ValidatePassword(password string) error {
 	return nil
 }
 
-// NormalizeName trims a display name and refuses control characters, which
-// would otherwise reach email headers and the profile.
 func NormalizeName(raw string) (string, error) {
 	name := strings.TrimSpace(raw)
 	if utf8.RuneCountInString(name) > MaxNameLength {
@@ -115,17 +86,12 @@ func NormalizeName(raw string) (string, error) {
 	return name, nil
 }
 
-// SplitName turns a display name into the first/last pair a directory stores.
-// Everything after the first space is the last name.
 func SplitName(name string) (first, last string) {
 	name = strings.TrimSpace(name)
 	first, last, _ = strings.Cut(name, " ")
 	return strings.TrimSpace(first), strings.TrimSpace(last)
 }
 
-// TokenSet is the session a successful password sign-in returns. It has the
-// same shape as the OIDC token response the redirect flow produces, so the
-// clients store and refresh it the same way.
 type TokenSet struct {
 	AccessToken      string
 	RefreshToken     string
@@ -133,26 +99,19 @@ type TokenSet struct {
 	ExpiresIn        int
 	RefreshExpiresIn int
 	Scope            string
-	// EmailVerified is read from the issued access token. It is a second
-	// check behind the realm's own verify-email requirement.
-	EmailVerified bool
+	EmailVerified    bool
 }
 
-// DirectoryUser is the identity-provider account behind an email address.
 type DirectoryUser struct {
-	ID            string
-	Email         string
-	EmailVerified bool
-	Enabled       bool
-	FirstName     string
-	LastName      string
-	// RequiredActions are the steps the directory still wants this account to
-	// complete (an authenticator to configure, a password to update, ...).
+	ID              string
+	Email           string
+	EmailVerified   bool
+	Enabled         bool
+	FirstName       string
+	LastName        string
 	RequiredActions []string
 }
 
-// PendingActions lists the required actions other than confirming the email
-// address, which a proven email code satisfies itself.
 func (u DirectoryUser) PendingActions() []string {
 	var out []string
 	for _, a := range u.RequiredActions {
@@ -163,15 +122,10 @@ func (u DirectoryUser) PendingActions() []string {
 	return out
 }
 
-// DisplayName joins the stored first and last names.
 func (u DirectoryUser) DisplayName() string {
 	return strings.TrimSpace(u.FirstName + " " + u.LastName)
 }
 
-// NewUser is a self-service registration request after validation. An
-// empty Password creates an account with no password (sign-in by emailed
-// code, or later through an identity provider); EmailVerified is set only
-// when the caller has already proven the address.
 type NewUser struct {
 	Email         string
 	Password      string

@@ -4,10 +4,6 @@ import { cn } from "../lib/cn";
 import { formatActive } from "./format";
 import type { InsightsActivitySeries } from "./types";
 
-// Two series on ONE axis: this window in the accent hue, the previous window
-// in the de-emphasis grey, aligned point for point (day 1 against day 1). A
-// legend names both; the tooltip carries the exact figures.
-
 interface Row {
   i: number;
   label: string;

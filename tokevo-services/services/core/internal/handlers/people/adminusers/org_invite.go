@@ -16,17 +16,6 @@ import (
 	"tokevo/core/internal/responses"
 )
 
-// OrgInviteHandler is an organization's front door.
-//
-// It is how an org's own admins bring somebody in. The platform invite flow is
-// an ACCESS request — "may this address use Tokevo at all" — with no
-// organization on it, and PUT /v1/admin/active-org/members/:user_id changes
-// only people who already belong.
-//
-// The invitation record lives in auth; joining is performed here. That split
-// is forced by where the writes are: a membership means core's roster row AND
-// auth's membership + RBAC rows, and the one proven path that writes all three
-// is organization.Service's member upsert with its outbox mirror.
 type OrgInviteHandler struct {
 	invites     contract.OrgInviteDirectory
 	workflow    *organizationinvite.Service
@@ -60,11 +49,8 @@ type orgInviteDTO struct {
 	DeliveryAttempts      int     `json:"delivery_attempts"`
 	DeliveryError         string  `json:"delivery_error,omitempty"`
 	DeliveredAt           string  `json:"delivered_at,omitempty"`
-	// The create response includes a manual-share fallback; listings omit the credential.
-	InviteToken string `json:"invite_token,omitempty"`
-	// AcceptURL is the ready-made link, saved from every caller having to
-	// reassemble it and get the path wrong.
-	AcceptURL string `json:"accept_url,omitempty"`
+	InviteToken           string  `json:"invite_token,omitempty"`
+	AcceptURL             string  `json:"accept_url,omitempty"`
 }
 
 func toOrgInviteDTO(in contract.OrgInvite) orgInviteDTO {
@@ -87,8 +73,6 @@ func toOrgInviteDTO(in contract.OrgInvite) orgInviteDTO {
 	return out
 }
 
-// ListOrgInvites returns the active organization's invitations.
-// GET /v1/admin/active-org/invites
 func (h *OrgInviteHandler) ListOrgInvites(c *gin.Context) {
 	orgID, ok := h.requireActiveOrg(c)
 	if !ok {
@@ -106,8 +90,6 @@ func (h *OrgInviteHandler) ListOrgInvites(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": out})
 }
 
-// CreateOrgInvite invites an address into the active organization.
-// POST /v1/admin/active-org/invites
 func (h *OrgInviteHandler) CreateOrgInvite(c *gin.Context) {
 	orgID, ok := h.requireActiveOrg(c)
 	if !ok {
@@ -131,8 +113,6 @@ func (h *OrgInviteHandler) CreateOrgInvite(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"data": toOrgInviteDTO(row)})
 }
 
-// RevokeOrgInvite withdraws an outstanding invitation.
-// DELETE /v1/admin/active-org/invites/:invite_id
 func (h *OrgInviteHandler) RevokeOrgInvite(c *gin.Context) {
 	orgID, ok := h.requireActiveOrg(c)
 	if !ok {
@@ -151,9 +131,6 @@ func (h *OrgInviteHandler) RevokeOrgInvite(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// PreviewInvite renders what an invitation offers without consuming it, so the
-// acceptance page can name the organization before the recipient commits.
-// GET /v1/invites/:token
 func (h *OrgInviteHandler) PreviewInvite(c *gin.Context) {
 	token := strings.TrimSpace(c.Param("token"))
 	if token == "" {
@@ -169,7 +146,6 @@ func (h *OrgInviteHandler) PreviewInvite(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": row})
 }
 
-// AcceptInvite grants or resumes the authenticated recipient's invitation.
 func (h *OrgInviteHandler) AcceptInvite(c *gin.Context) {
 	token := strings.TrimSpace(c.Param("token"))
 	if token == "" {
@@ -199,9 +175,6 @@ func (h *OrgInviteHandler) AcceptInvite(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": result})
 }
 
-// requireActiveOrg resolves the org the caller administers. The gateway has
-// already bound org.admin to it, so a zero here means an unscoped call rather
-// than a permission problem.
 func (h *OrgInviteHandler) requireActiveOrg(c *gin.Context) (uint, bool) {
 	if h == nil || h.invites == nil {
 		responses.HandleNewError(c, platformerrors.ErrorTypeInternal, "invitations are not configured",
@@ -218,8 +191,6 @@ func (h *OrgInviteHandler) requireActiveOrg(c *gin.Context) (uint, bool) {
 	return orgID, true
 }
 
-// callerEmail prefers the address on the forwarded principal and falls back to
-// the stored account, so an invitation matches whichever the IdP surfaced.
 func (h *OrgInviteHandler) callerEmail(c *gin.Context, userID uint) string {
 	if ar, ok := contract.AuthorizedRequestFromContext(c); ok {
 		if email := strings.TrimSpace(ar.Principal.Email); email != "" {
@@ -234,15 +205,10 @@ func (h *OrgInviteHandler) callerEmail(c *gin.Context, userID uint) string {
 	return ""
 }
 
-// writeInviteError translates auth's stable error codes into core's response
-// shape, so the frontend never has to match on a message string.
 func (h *OrgInviteHandler) writeInviteError(c *gin.Context, err error, fallback string) {
 	var coded contract.OrgInviteCoded
 	if errors.As(err, &coded) {
 		switch coded.OrgInviteCode() {
-		// Phrase these for the person filling in the form. coded.Error()
-		// carries the transport wrapper ("auth returned 400 (invalid_role):
-		// ..."), which is a log line, not something to show an admin.
 		case "invalid_email":
 			responses.HandleNewError(c, platformerrors.ErrorTypeValidation,
 				"enter a valid email address",
@@ -290,7 +256,6 @@ func (h *OrgInviteHandler) writeInviteError(c *gin.Context, err error, fallback 
 	responses.HandleError(c, err, fallback)
 }
 
-// callerUserID reads the authenticated user id off the forwarded principal.
 func callerUserID(c *gin.Context) int64 {
 	ar, ok := contract.AuthorizedRequestFromContext(c)
 	if !ok || ar.Principal.ID <= 0 {
@@ -299,7 +264,6 @@ func callerUserID(c *gin.Context) int64 {
 	return ar.Principal.ID
 }
 
-// UpdateOrgInviteTeams changes only an outstanding invitation's org-validated teams.
 func (h *OrgInviteHandler) UpdateOrgInviteTeams(c *gin.Context) {
 	orgID, ok := h.requireActiveOrg(c)
 	if !ok {
@@ -321,7 +285,6 @@ func (h *OrgInviteHandler) UpdateOrgInviteTeams(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": toOrgInviteDTO(row)})
 }
 
-// DeliverOrgInvite retries delivery of the same persisted, unexpired invitation.
 func (h *OrgInviteHandler) DeliverOrgInvite(c *gin.Context) {
 	orgID, ok := h.requireActiveOrg(c)
 	if !ok {

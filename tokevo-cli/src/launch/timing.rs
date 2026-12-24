@@ -1,14 +1,3 @@
-//! Opt-in launch phase timing.
-//!
-//! `TOKEVO_LAUNCH_TIMING=1` prints, to stderr, how long each preparation
-//! phase of `tokevo launch` took, right after the client process starts.
-//! Any other value that is not `0`/`false` is a file path the report is
-//! appended to instead, so a full-screen client cannot overwrite it.
-//!
-//! Rows carry fixed phase names and durations only: never a URL, header,
-//! credential, argument or model id. With the variable unset every call here
-//! is a cheap no-op and nothing is printed.
-
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -25,7 +14,6 @@ struct State {
 
 struct Row {
     name: &'static str,
-    /// Offset of the phase's start from the launch start.
     at: Duration,
     took: Duration,
 }
@@ -50,12 +38,10 @@ fn state() -> Option<&'static State> {
         .as_ref()
 }
 
-/// Start the launch clock. Call once, first thing in `tokevo launch`.
 pub fn start() {
     let _ = state();
 }
 
-/// Record a phase that began at `began`.
 pub fn record(name: &'static str, began: Instant) {
     let Some(state) = state() else { return };
     let row = Row {
@@ -70,7 +56,6 @@ pub fn record(name: &'static str, began: Instant) {
         .push(row);
 }
 
-/// Run `f` as the phase `name`.
 pub fn phase<T>(name: &'static str, f: impl FnOnce() -> T) -> T {
     if state().is_none() {
         return f();
@@ -81,8 +66,6 @@ pub fn phase<T>(name: &'static str, f: impl FnOnce() -> T) -> T {
     value
 }
 
-/// Write the report. Called once the client process has started (or, for a
-/// desktop launcher, once its handoff is done); later calls write nothing.
 pub fn report() {
     let Some(state) = state() else { return };
     static REPORTED: OnceLock<()> = OnceLock::new();

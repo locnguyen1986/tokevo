@@ -4,10 +4,6 @@ import { cn } from "@/lib/utils";
 
 import { kindMeta, type Tone } from "./byok-model";
 
-// Presentational pieces the BYOK screens share. Colour identity is fixed on
-// every screen: blue is "your key", the primary orange is Tokevo, amber is
-// fallback.
-
 export const SOURCE_COLOR = {
   tokevo: "var(--chart-1)",
   org_key: "var(--palette-blue)",
@@ -78,7 +74,6 @@ export function Callout({ tone = "info", title, children, actions, className, "d
   );
 }
 
-/** A selectable card with a radio dot; a real radio input underneath for keyboard and screen readers. */
 export function RadioCard({ name, value, checked, onSelect, title, description, badge, disabled, "data-testid": testId }: {
   name: string;
   value: string;
@@ -137,7 +132,6 @@ export function Stepper({ steps, current }: { steps: string[]; current: number }
   );
 }
 
-/** A Tokevo model id: short name over the full catalog id, with an optional colour swatch. */
 export function ModelCell({ name, sub, color }: { name: ReactNode; sub?: ReactNode; color?: string }) {
   return (
     <div className="flex min-w-0 items-center gap-2">
@@ -162,7 +156,6 @@ export function ShareBar({ share, color }: { share: number; color: string }) {
   );
 }
 
-/** Small table primitives matching the analytics tables (dense, uppercase headings). */
 export function DataTable({ head, children, "data-testid": testId, className }: { head: { label: ReactNode; right?: boolean; className?: string }[]; children: ReactNode; "data-testid"?: string; className?: string }) {
   return (
     <div className={cn("min-w-0 overflow-x-auto", className)}>

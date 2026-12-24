@@ -1,8 +1,3 @@
-// Port of lib/url-resolver.ts, band-aware: the placeholder dev/stag hosts map
-// to their band, any other http(s) host is a self-hosted deployment and is used
-// as given, and the fallback for an absent or unparseable base is the band this
-// binary runs as (see band.rs) — the local stack for the plain `tokevo`.
-
 use crate::band::Band;
 
 pub struct ResolvedUrls {
@@ -10,13 +5,8 @@ pub struct ResolvedUrls {
     pub web_url: String,
 }
 
-/// Where the multi-container stack publishes the web app on this machine.
 const STACK_WEB_URL: &str = "http://localhost:3001";
 
-/// Settle where a local stack serves the web app: Tokevo Lite on the API's own
-/// origin, the multi-container stack on its own port. The one that answers the login page
-/// with HTML is used. When neither does, the address stays and the caller is
-/// told, because a page opened there will not load.
 pub fn locate_local_web_app(urls: &mut ResolvedUrls) -> Result<(), String> {
     if !is_loopback(&urls.api_url) {
         return Ok(());
@@ -52,8 +42,6 @@ pub fn resolve_urls(base_url: Option<&str>) -> ResolvedUrls {
     resolve_urls_for_band(base_url, crate::band::current())
 }
 
-/// `default_band` is what an absent/empty base and an unrecognised host resolve
-/// to — the running binary's band in production code, injected in tests.
 pub fn resolve_urls_for_band(base_url: Option<&str>, default_band: Band) -> ResolvedUrls {
     let base = match base_url {
         Some(value) if !value.is_empty() => value,
@@ -61,10 +49,6 @@ pub fn resolve_urls_for_band(base_url: Option<&str>, default_band: Band) -> Reso
     };
     let trimmed = base.trim();
 
-    // Any loopback base is a local stack. The port given is the API's, except
-    // the multi-container stack's web port; without one it is the gateway's default 8080.
-    // Which origin serves the web app depends on the stack that runs there:
-    // see `locate_local_web_app`.
     if is_loopback(trimmed) {
         let api_url = match extract_port(trimmed) {
             Some(p) if p != "3001" => {
@@ -83,27 +67,21 @@ pub fn resolve_urls_for_band(base_url: Option<&str>, default_band: Band) -> Reso
         };
     }
 
-    // A placeholder dev/stag host names its band outright.
     if let Some(band) = Band::for_url(trimmed) {
         return ResolvedUrls {
             api_url: band.api_url().to_string(),
             web_url: band.web_url().to_string(),
         };
     }
-    // Any other http(s) host is the operator's own deployment.
     if let Some(urls) = custom_urls(trimmed) {
         return urls;
     }
-    // Neither (a typo): the band this binary runs as.
     ResolvedUrls {
         api_url: default_band.api_url().to_string(),
         web_url: default_band.web_url().to_string(),
     }
 }
 
-/// A self-hosted deployment named by an http(s) URL: the API is that origin,
-/// and the web app is the same origin, or the origin without a leading `api.`
-/// label when the gateway lives on an `api.` subdomain of the web host.
 fn custom_urls(base: &str) -> Option<ResolvedUrls> {
     let parsed = url::Url::parse(base).ok()?;
     if !matches!(parsed.scheme(), "http" | "https") {
@@ -122,7 +100,6 @@ fn custom_urls(base: &str) -> Option<ResolvedUrls> {
     })
 }
 
-// Mirrors /^(https?:\/\/)?(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i
 fn is_loopback(base: &str) -> bool {
     let lower = base.to_lowercase();
     let rest = lower
@@ -151,8 +128,6 @@ fn is_loopback(base: &str) -> bool {
     false
 }
 
-// Mirrors base.match(/:(\d+)/)?.[1] — the first `:digits` anywhere in the
-// string (which skips the scheme's `://` because no digit follows it).
 fn extract_port(base: &str) -> Option<String> {
     let bytes = base.as_bytes();
     for (i, b) in bytes.iter().enumerate() {
@@ -196,7 +171,6 @@ mod tests {
             resolve_urls_for_band(Some("not a url"), Band::Dev).web_url,
             "https://dev.example.com"
         );
-        // and the plain binary falls back to the local stack
         assert_eq!(
             resolve_urls_for_band(Some("not a url"), Band::Prod).web_url,
             "http://localhost:3001"
@@ -217,7 +191,6 @@ mod tests {
             "https://corp.example.com"
         );
 
-        // A lookalike of a placeholder host is not that band.
         let urls = resolve_urls_for_band(Some("https://dev.example.com.evil.example"), Band::Prod);
         assert_eq!(urls.api_url, "https://dev.example.com.evil.example");
     }
@@ -238,7 +211,6 @@ mod tests {
         let urls = resolve_urls(Some("http://127.0.0.1:8088/"));
         assert_eq!(urls.api_url, "http://localhost:8088");
 
-        // Any other port is the API's own, as given.
         let urls = resolve_urls(Some("http://127.0.0.1:18923"));
         assert_eq!(urls.api_url, "http://localhost:18923");
         let urls = resolve_urls(Some("https://localhost:9443/v1"));

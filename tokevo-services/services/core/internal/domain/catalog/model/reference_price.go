@@ -6,16 +6,11 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// Where a ReferencePricing suggestion came from.
 const (
-	ReferencePricingFromProvider   = "provider"    // the provider's own model list
-	ReferencePricingFromPublicList = "public_list" // TOKEVO_CORE_REFERENCE_PRICES_URL
+	ReferencePricingFromProvider   = "provider"
+	ReferencePricingFromPublicList = "public_list"
 )
 
-// referenceVendors maps a provider kind that sells its own models to the
-// vendor prefix public price lists use. A host of other companies' models
-// (Groq, Together, DeepInfra, a custom endpoint) sets its own prices, so
-// nothing is suggested for it.
 var referenceVendors = map[ProviderKind]string{
 	ProviderOpenAI:     "openai",
 	ProviderAnthropic:  "anthropic",
@@ -25,16 +20,11 @@ var referenceVendors = map[ProviderKind]string{
 	ProviderPerplexity: "perplexity",
 }
 
-// HasReferencePrices reports whether public list prices apply to this kind.
 func HasReferencePrices(kind ProviderKind) bool {
 	_, ok := referenceVendors[kind]
 	return ok
 }
 
-// ReferencePrice finds the public list price of an upstream model id. It
-// accepts the exact name, the same name with its version dotted
-// (claude-opus-4-6 for claude-opus-4.6) and the same name without an
-// eight-digit release date. It never falls back to a related model.
 func ReferencePrice(kind ProviderKind, upstreamID string, prices map[string]Pricing) (Pricing, bool) {
 	vendor, ok := referenceVendors[kind]
 	if !ok {
@@ -68,8 +58,6 @@ func withoutReleaseDate(name string) string {
 	return name
 }
 
-// dottedVersion joins neighbouring numeric segments: claude-opus-4-6 becomes
-// claude-opus-4.6.
 func dottedVersion(name string) string {
 	parts := strings.Split(name, "-")
 	out := parts[:1:1]
@@ -83,9 +71,6 @@ func dottedVersion(name string) string {
 	return strings.Join(out, "-")
 }
 
-// PricingFromUSDPerToken builds price lines from USD-per-token strings. It
-// answers false unless both the input and output prices are positive: a
-// missing or zero price is unknown, never free.
 func PricingFromUSDPerToken(prompt, completion, cacheWrite, cacheRead string) (Pricing, bool) {
 	input, inputOK := microUSDPer1K(prompt)
 	output, outputOK := microUSDPer1K(completion)
@@ -105,14 +90,8 @@ func PricingFromUSDPerToken(prompt, completion, cacheWrite, cacheRead string) (P
 	return Pricing{Lines: lines}, true
 }
 
-// maxUSDPerToken ($10,000 per million) is far above any real price: a larger
-// figure is a price per million tokens in the wrong field, not a price.
 var maxUSDPerToken = decimal.New(1, -2)
 
-// listedUSDPerToken reads a price from a provider's own model list in the
-// OpenRouter format: {"pricing": {"prompt": "0.000003", "completion": ...}},
-// strings in USD per token. A sync does not read this format, so it is only
-// ever a suggestion.
 func listedUSDPerToken(raw map[string]any) *Pricing {
 	pricing, ok := raw["pricing"].(map[string]any)
 	if !ok {
@@ -129,8 +108,6 @@ func listedUSDPerToken(raw map[string]any) *Pricing {
 	return &found
 }
 
-// microUSDPer1K converts USD per token to micro-USD per 1K tokens. A positive
-// price below one unit becomes one, so it never turns into free.
 func microUSDPer1K(usdPerToken string) (MicroUSD, bool) {
 	value, err := decimal.NewFromString(strings.TrimSpace(usdPerToken))
 	if err != nil || !value.IsPositive() || value.GreaterThan(maxUSDPerToken) {

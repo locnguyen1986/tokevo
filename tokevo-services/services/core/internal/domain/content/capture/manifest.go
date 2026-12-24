@@ -9,10 +9,6 @@ import (
 	"github.com/rs/zerolog"
 )
 
-// Manifester folds capture records into capture_sessions and writes one
-// session manifest per changed session to the bucket (docs §4.7): the ordered
-// record keys, tags, labels, telemetry counters and the governance fields a
-// dataset card needs.
 type Manifester struct {
 	svc      *Service
 	interval time.Duration
@@ -22,7 +18,6 @@ type Manifester struct {
 	done     chan struct{}
 }
 
-// NewManifester builds the job.
 func NewManifester(svc *Service, interval time.Duration, log zerolog.Logger) *Manifester {
 	if interval <= 0 {
 		interval = 2 * time.Minute
@@ -61,8 +56,6 @@ func (m *Manifester) Stop() {
 	<-m.done
 }
 
-// Pass folds and writes due manifests; it returns sessions folded and
-// manifests written.
 func (m *Manifester) Pass(ctx context.Context) (int64, int) {
 	br, err := m.svc.browse()
 	if err != nil {
@@ -73,8 +66,6 @@ func (m *Manifester) Pass(ctx context.Context) (int64, int) {
 	if since.IsZero() {
 		since = started.AddDate(0, 0, -MaxRetentionDays)
 	}
-	// A small overlap: a record whose upload committed during the last pass
-	// is folded again, which the upsert makes harmless.
 	folded, err := br.FoldSessions(ctx, since.Add(-2*time.Minute))
 	if err != nil {
 		m.log.Warn().Err(err).Msg("capture session fold failed")
@@ -132,7 +123,6 @@ func (m *Manifester) write(ctx context.Context, br BrowseRepository, orgID uint,
 	}
 	err = br.MarkManifest(ctx, orgID, se.SessionKey, key)
 	if errors.Is(err, ErrNotFound) {
-		// The session was deleted while its manifest was being written.
 		return deleteObject(ctx, store, key)
 	}
 	return err

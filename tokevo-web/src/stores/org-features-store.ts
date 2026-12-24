@@ -4,11 +4,6 @@ import { fetchJsonWithAuth } from "@tokevo/session/api-client";
 
 declare const TOKEVO_API_BASE_URL: string;
 
-// The active organization's resolved feature map (GET /v1/me/org-features):
-// every known key filled in, so a missing key never has to be guessed at in
-// the UI. Read on demand, cached per organization id, refreshed when the
-// caller asks; a platform administrator flipping a switch shows up on the
-// next load of a gated page rather than requiring a sign-out.
 interface OrgFeatures {
   organizationId: number;
   features: Record<string, boolean>;
@@ -19,13 +14,6 @@ interface OrgFeaturesState {
   loading: Record<string, boolean>;
   errors: Record<string, string | undefined>;
   load: (orgId: number | null | undefined, force?: boolean) => Promise<void>;
-  /**
-   * prefetchActive reads the features of the caller's SERVER-SIDE active
-   * organization before the organization list has answered, and files the
-   * answer under the organization id the response names (never a guess). A
-   * keyed `load` issued while it is in flight waits for it, so the common
-   * case costs one request that started a round trip earlier.
-   */
   prefetchActive: () => Promise<number | null>;
   reset: () => void;
 }
@@ -41,13 +29,8 @@ export const useOrgFeaturesStore = create<OrgFeaturesState>()((set, get) => ({
   loading: {},
   errors: {},
   load: async (orgId, force = false) => {
-    // The endpoint answers for the caller's server-side active organization.
-    // Until the client knows which one that is there is nothing to key the
-    // answer by, and asking early only duplicates the request made once the
-    // organization list resolves.
     if (!orgId) return;
     const k = key(orgId);
-    // The boot prefetch usually answers for this very organization.
     if (!force && pendingActive) await pendingActive;
     if (!force && (get().byOrg[k] || get().loading[k])) return;
     const started = generation;
@@ -76,7 +59,6 @@ export const useOrgFeaturesStore = create<OrgFeaturesState>()((set, get) => ({
     const request = (async () => {
       try {
         const res = await fetchJsonWithAuth<{ organization_id: number; features: Record<string, boolean> }>(ORG_FEATURES_URL());
-        // No active organization yet (a brand-new account): nothing to key by.
         if (started !== generation || !res.organization_id) return null;
         const k = key(res.organization_id);
         if (!get().byOrg[k]) {
@@ -87,7 +69,6 @@ export const useOrgFeaturesStore = create<OrgFeaturesState>()((set, get) => ({
         }
         return res.organization_id;
       } catch {
-        // Not recorded: the keyed load that follows reads (and reports) it.
         return null;
       }
     })();
@@ -104,7 +85,6 @@ export const useOrgFeaturesStore = create<OrgFeaturesState>()((set, get) => ({
   },
 }));
 
-/** Resolved features of the active organization; `undefined` while unknown. */
 export function useOrgFeatures(orgId: number | null | undefined): {
   features: Record<string, boolean> | undefined;
   loading: boolean;
@@ -124,17 +104,12 @@ export function useOrgFeatures(orgId: number | null | undefined): {
   };
 }
 
-/** True only when the organization has the feature resolved ON; unknown reads as off. */
 export function orgFeatureOn(features: Record<string, boolean> | undefined, feature: string): boolean {
   return features?.[feature] === true;
 }
 
 export const ORG_FEATURE_INSIGHTS = "insights";
-/** Prompt text is captured and summarised for this organization (off by default). */
 export const ORG_FEATURE_INSIGHTS_PROMPT_SUMMARIES = "insights_prompt_summaries";
-/** Bring your own key: the organization may route inference through its own provider keys (off by default). */
 export const ORG_FEATURE_BYOK = "byok";
-/** Requests and responses are recorded for search and training (off by default; platform console). */
 export const ORG_FEATURE_DATA_CAPTURE = "data_capture";
-/** Content policies that flag, mask, cloak or block PII and secrets (off by default; platform console). */
 export const ORG_FEATURE_GUARDRAILS = "guardrails";

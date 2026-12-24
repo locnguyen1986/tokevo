@@ -15,10 +15,6 @@ import (
 	"tokevo/core/internal/infra/database/repository/usage/tokenusagerepo"
 )
 
-// TestTagBreakdownCountsEachTagAndKeepsUntagged drives the tag dimension
-// through the real repository: a request with two tags counts under
-// both, an untagged request folds into the unattributed row, and the grouped
-// series reads the same lateral unnest.
 func TestTagBreakdownCountsEachTagAndKeepsUntagged(t *testing.T) {
 	h := New(t)
 	h.MigrateTo(t, baselineVersion)

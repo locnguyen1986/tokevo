@@ -15,8 +15,6 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// exportRepo is the stub repo with one exportable day so the handler has rows
-// to shape; everything else keeps the stub's answers.
 type exportRepo struct{ stubTokenUsageRepo }
 
 func (exportRepo) GetDailyExportRows(context.Context, tokenusage.AnalyticsQuery, int) ([]tokenusage.DailyExportRow, error) {
@@ -68,8 +66,6 @@ func TestAnalyticsExportFocus_CSVIsAnAttachmentWithTheSpecHeader(t *testing.T) {
 	if !strings.HasPrefix(lines[0], "BillingAccountId,BillingAccountName,") {
 		t.Errorf("header: %s", lines[0])
 	}
-	// The org directory resolves the account name; the sentinel key stays out
-	// of the tags; the sole cost column value is the price charged.
 	if !strings.Contains(lines[1], "org_test,Test Org,Organization,") {
 		t.Errorf("account columns: %s", lines[1])
 	}
@@ -125,8 +121,6 @@ func (r exportGrainRepo) GetDailyExportRows(_ context.Context, q tokenusage.Anal
 	return make([]tokenusage.DailyExportRow, r.rows), nil
 }
 
-// The platform reads aggregates per organization: its export is summed over
-// teams and keys, as its breakdown refuses both. An organization's own is not.
 func TestAnalyticsExportFocus_PlatformNamesNoTeamOrKey(t *testing.T) {
 	got := &tokenusage.AnalyticsQuery{}
 	h := NewUsageHandler(tokenusage.NewService(exportGrainRepo{got: got}), nil, nil, stubOrgDirectory{defaultID: 1}, nil, nil, nil, nil, nil, nil)
@@ -142,7 +136,6 @@ func TestAnalyticsExportFocus_PlatformNamesNoTeamOrKey(t *testing.T) {
 	}
 }
 
-// A CSV cut at the row limit says so in a header.
 func TestAnalyticsExportFocus_ATruncatedCSVSaysSo(t *testing.T) {
 	for rows, want := range map[int]string{1: "", tokenusage.MaxExportRows: "true"} {
 		h := NewUsageHandler(tokenusage.NewService(exportGrainRepo{rows: rows, got: &tokenusage.AnalyticsQuery{}}), nil, nil, stubOrgDirectory{defaultID: 1}, nil, nil, nil, nil, nil, nil)

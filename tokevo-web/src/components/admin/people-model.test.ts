@@ -56,7 +56,6 @@ describe("assignableRoles", () => {
 });
 
 describe("filterPeople", () => {
-  // Engineering(10) ⊃ Research(11) ⊃ ML(12); Support(20) separate.
   const paths = new Map<number, number[]>([[10, [10]], [11, [10, 11]], [12, [10, 11, 12]], [20, [20]]]);
   const t = (id: number, name: string) => ({ id, public_id: `team_${id}`, name, path: name });
   const people = [

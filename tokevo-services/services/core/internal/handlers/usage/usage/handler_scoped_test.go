@@ -17,9 +17,6 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// stubTokenUsageRepo is a no-op tokenusage.Repository whose scoped/org
-// aggregation methods return small canned results so the scoped handlers can
-// run their full success path without a database.
 type stubTokenUsageRepo struct{}
 
 func (stubTokenUsageRepo) Create(context.Context, *tokenusage.TokenUsage) error { return nil }
@@ -144,15 +141,11 @@ func (stubTokenUsageRepo) GetAnalyticsReliabilitySeries(context.Context, tokenus
 	return nil, nil
 }
 
-// stubOrgDirectory returns a configurable default org (or an error).
 type stubOrgDirectory struct {
 	defaultID uint
 	err       error
-	// byPublic maps an `org_…` id to the internal id it resolves to.
-	byPublic map[string]uint
-	// features holds the member-usage-transparency switch per org id; an
-	// absent org has it off, exactly like a real organization that never set it.
-	features map[uint]bool
+	byPublic  map[string]uint
+	features  map[uint]bool
 }
 
 func (s stubOrgDirectory) GetOrganizationByPublicID(_ context.Context, publicID string) (*organization.Organization, error) {
@@ -177,9 +170,6 @@ func (s stubOrgDirectory) GetDefaultOrganization(context.Context) (*organization
 	return &organization.Organization{ID: s.defaultID, IsDefault: true}, nil
 }
 
-// FeatureEnabled answers from the stub's per-org feature map; an org absent
-// from it has the feature at its default, which for the member usage opt-in
-// is off.
 func (s stubOrgDirectory) FeatureEnabled(_ context.Context, orgID uint, key string) (bool, error) {
 	if s.err != nil {
 		return false, s.err
@@ -194,8 +184,6 @@ func newScopedTestHandler(dir OrgDirectory) *UsageHandler {
 	return NewUsageHandler(tokenusage.NewService(stubTokenUsageRepo{}), nil, nil, dir, nil, nil, nil, nil, nil, nil)
 }
 
-// testContext builds a gin context with an http.Request so handlers can read
-// query params and c.Request.Context(); orgID > 0 stamps an active org.
 func testContext(orgID uint, params gin.Params) (*gin.Context, *httptest.ResponseRecorder) {
 	gin.SetMode(gin.TestMode)
 	rec := httptest.NewRecorder()
@@ -227,10 +215,6 @@ func TestRequirePathOrgRejectsInvalidAndZero(t *testing.T) {
 	}
 }
 
-// TestRequirePathOrgAcceptsThePublicID pins the form callers actually hold.
-// Every organization listing returns `public_id`, the admin console displays
-// and searches on it, and this route used to answer 400 "invalid orgId" to
-// exactly that value.
 func TestRequirePathOrgAcceptsThePublicID(t *testing.T) {
 	dir := stubOrgDirectory{byPublic: map[string]uint{"org_00000000000000c2": 4}}
 	h := newScopedTestHandler(dir)
@@ -307,9 +291,6 @@ func TestPlatformUsageByOrganizationSucceeds(t *testing.T) {
 	}
 }
 
-// TestActiveOrgMemberUsageAllowsOptedInOrg: an organization with member usage
-// transparency switched on answers every member variant — whether or not it
-// is the platform default organization.
 func TestActiveOrgMemberUsageAllowsOptedInOrg(t *testing.T) {
 	h := newScopedTestHandler(stubOrgDirectory{defaultID: 1, features: map[uint]bool{1: true, 7: true}})
 	for _, tc := range []struct {
@@ -335,7 +316,7 @@ func TestActiveOrgMemberUsageAllowsOptedInOrg(t *testing.T) {
 func TestActiveOrgMemberUsageGate(t *testing.T) {
 	t.Run("an organization that has not opted in is forbidden", func(t *testing.T) {
 		h := newScopedTestHandler(stubOrgDirectory{defaultID: 1, features: map[uint]bool{1: true}})
-		c, rec := testContext(7, nil) // org 7 never switched the feature on
+		c, rec := testContext(7, nil)
 		h.GetActiveOrgMemberUsage(c)
 		if rec.Code != http.StatusForbidden {
 			t.Fatalf("expected 403 for an org without the opt-in, got %d", rec.Code)
@@ -343,8 +324,6 @@ func TestActiveOrgMemberUsageGate(t *testing.T) {
 	})
 
 	t.Run("the default organization is no exception", func(t *testing.T) {
-		// Being the platform default org used to open this surface by itself;
-		// it no longer does — the switch is the only key.
 		h := newScopedTestHandler(stubOrgDirectory{defaultID: 1})
 		for _, fn := range []func(*gin.Context){h.GetActiveOrgMemberUsage, h.GetActiveOrgMemberUsageTrends, h.GetActiveOrgMemberUsageMembers} {
 			c, rec := testContext(1, nil)
@@ -357,7 +336,7 @@ func TestActiveOrgMemberUsageGate(t *testing.T) {
 
 	t.Run("no active org is forbidden", func(t *testing.T) {
 		h := newScopedTestHandler(stubOrgDirectory{defaultID: 1})
-		c, rec := testContext(0, nil) // no AuthorizedRequest -> no active org
+		c, rec := testContext(0, nil)
 		h.GetActiveOrgMemberUsage(c)
 		if rec.Code != http.StatusForbidden {
 			t.Fatalf("expected 403 without active org, got %d", rec.Code)

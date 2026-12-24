@@ -52,7 +52,7 @@ func (r *handlerRepo) RecordsInRange(_ context.Context, _ uint, userID string, _
 		}
 	}
 	if after.ID != "" {
-		return nil, nil // one page is enough for these fixtures
+		return nil, nil
 	}
 	return out, nil
 }
@@ -195,8 +195,6 @@ func TestPurgeReportsPartialFailure(t *testing.T) {
 	require.Contains(t, w.Body.String(), `"deleted":1`)
 }
 
-// An agent's captured data can be purged on its own: user_id narrows the
-// purge to that principal, and anything but a numeric id is refused.
 func TestPurgeNarrowedToOnePrincipal(t *testing.T) {
 	now := time.Now().UTC()
 	repo := &handlerRepo{records: map[string]capture.IndexRow{}}

@@ -39,8 +39,6 @@ func TestSessionIdentityAndAllowlistedAttributesSurvive(t *testing.T) {
 		t.Fatalf("parse: %v %d %+v", err, rejected, events)
 	}
 	e := events[0]
-	// A bare short event name is promoted into the Claude Code namespace, so
-	// the projection can count prompts.
 	if e.Name != "claude_code.user_prompt" {
 		t.Fatalf("event name = %q", e.Name)
 	}
@@ -102,7 +100,6 @@ func TestMetricPointCarriesSessionValueAndTemporality(t *testing.T) {
 	if commits.Numeric == nil || *commits.Numeric != 7 || commits.Delta {
 		t.Fatalf("cumulative point must be marked non-delta: %+v", commits)
 	}
-	// The persisted metric payload still carries no attributes.
 	if strings.Contains(string(tokens.Data), "sess-1") || strings.Contains(string(tokens.Data), "attributes") {
 		t.Fatalf("attributes leaked into data: %s", tokens.Data)
 	}

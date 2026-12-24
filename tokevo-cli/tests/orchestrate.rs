@@ -1,6 +1,3 @@
-//! `tokevo orchestrate` end to end, with a shell script in place of Claude
-//! Code: what is reported as verified, what a stop keeps, and that no agent
-//! work is thrown away.
 #![cfg(unix)]
 
 use std::os::unix::fs::PermissionsExt;
@@ -30,9 +27,6 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
-/// `agent` is a shell script body run in the agent's work directory with the
-/// prompt in `$PROMPT` and the task id in `$TASK`. `batches` gives each task's
-/// batch number: task `1.<n>` is the n-th.
 fn stack(agent: &str, batches: &[u32], validators: serde_json::Value) -> Stack {
     let dir = tempfile::tempdir().unwrap();
     let root = std::fs::canonicalize(dir.path()).unwrap();
@@ -216,7 +210,6 @@ fn a_check_that_keeps_failing_fails_its_task_and_fixes_do_not_pile_up() {
         tasks.push(stack.statuses().len());
     }
     assert_eq!(tasks[0], tasks[1], "old fix tasks are replaced");
-    // Once the check passes, the task is verified and its old fixes are gone.
     std::fs::write(stack.repo.join("ok"), "").unwrap();
     let (output, out) = stack.run(&[]);
     assert!(output.status.success(), "{out}");

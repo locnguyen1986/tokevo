@@ -11,18 +11,11 @@ export interface McpConfiguration {
   enabled: boolean;
   resource: string;
   authorization_endpoint: string;
-  /** RFC 7591 dynamic client registration; absent on an older auth. */
   registration_endpoint?: string;
   scopes: McpScope[];
   email_header: string;
 }
 
-/**
- * What the consent page shows about the client asking for access. Verified
- * clients are Tokevo's own CLI and operator-configured ones; a client that
- * registered itself (RFC 7591) is never verified. The name is self-declared:
- * render it as text only.
- */
 export interface McpClientInfo {
   client_id: string;
   name: string;
@@ -32,34 +25,17 @@ export interface McpClientInfo {
 export interface McpOrganizationSettings {
   organization_id: number;
   enabled: boolean;
-  /** Email domains one directory serves: x@ on each is the same person. */
   identity_domains?: string[];
-  /**
-   * Whether a service token may still act for a member named by email
-   * (X-Tokevo-User-Email). Off, it acts for a member only under that
-   * member's delegation (X-Tokevo-Act-For).
-   */
   legacy_email_actor?: boolean;
 }
 
-/**
- * identityDomainsDraft reads typed domains the way auth stores them:
- * lowercased, without a leading "@", deduplicated and sorted. Auth validates
- * the result; this only keeps the editor's chips honest.
- */
 export function identityDomainsDraft(values: string[]): string[] {
   return [...new Set(values.flatMap((value) => value.split(/[\s,]+/)).map((value) => value.trim().toLowerCase().replace(/^@/, "")).filter(Boolean))].sort();
 }
 
-/** Scopes an MCP service token may hold. Generated summaries are never issuable. */
 export type OrganizationMcpScope = "tokevo.usage.read" | "tokevo.insights.read";
 export const ORGANIZATION_MCP_SCOPES: readonly OrganizationMcpScope[] = ["tokevo.usage.read", "tokevo.insights.read"];
 
-/**
- * An organization's read-only credential for the insights MCP (organization-owned). It belongs to the organization, not to a
- * person or an agent; every token of one organization acts as the
- * organization's MCP principal (principal_user_id).
- */
 export interface OrganizationMcpToken {
   id: string;
   principal_user_id: number;
@@ -72,7 +48,6 @@ export interface OrganizationMcpToken {
   revoked_at?: string;
   last_used_at?: string;
   status: "active" | "expired" | "revoked";
-  /** The connected application the token was issued to, if any. */
   application_id?: string;
 }
 
@@ -110,10 +85,6 @@ export interface McpAuthorization {
   resource: string;
   scope: string;
   state: string;
-  /**
-   * The organization the client asked for. Standard MCP clients send none:
-   * the member chooses one on the consent page.
-   */
   organization_id: number | null;
 }
 
@@ -150,7 +121,6 @@ export const mcpService = {
     return result.connections;
   },
   revoke: (grantId: string) => fetchJsonWithAuth<void>(`${base}/connections/${encodeURIComponent(grantId)}`, { method: "DELETE" }),
-  /** The organization's MCP service tokens; organization admins only. */
   async serviceTokens(organizationId: number): Promise<OrganizationMcpTokenList> {
     const result = await fetchJsonWithAuth<{ organization_id: number; tokens?: OrganizationMcpToken[]; issuable_scopes?: OrganizationMcpScope[]; max_active?: number }>(`${base}/service-tokens?organization_id=${validOrganizationId(organizationId)}`);
     const tokens = result.tokens ?? [];
@@ -171,7 +141,6 @@ export const mcpService = {
   async revokeServiceToken(organizationId: number, tokenId: string): Promise<void> {
     await fetchJsonWithAuth<void>(`${base}/service-tokens/${encodeURIComponent(tokenId)}?organization_id=${validOrganizationId(organizationId)}`, { method: "DELETE" });
   },
-  /** The client asking for access, for the consent page. */
   async client(clientId: string): Promise<McpClientInfo> {
     const result = await fetchJsonWithAuth<McpClientInfo>(`${base}/clients/${encodeURIComponent(clientId)}`);
     if (result.client_id !== clientId || typeof result.verified !== "boolean") {
@@ -179,11 +148,6 @@ export const mcpService = {
     }
     return { client_id: result.client_id, name: typeof result.name === "string" ? result.name : "", verified: result.verified };
   },
-  /**
-   * Approves or denies an authorization for the organization the member
-   * chose. Approval needs that organization's configuration (MCP on); a
-   * denial does not, so a member can always refuse.
-   */
   async decide(request: McpAuthorization, organizationId: number | null, approve: boolean, scopes: readonly McpScope[], configuration: McpConfiguration | null): Promise<string> {
     const requested = request.scope.split(" ");
     if (approve && (organizationId === null || !Number.isSafeInteger(organizationId) || organizationId <= 0 || (request.organization_id !== null && request.organization_id !== organizationId)
@@ -191,9 +155,6 @@ export const mcpService = {
       || !configuration.enabled || !configuration.configured || !validMcpScopes(scopes) || scopes.some((scope) => !requested.includes(scope)))) {
       throw new Error("Invalid consent. Restart the connection from your client.");
     }
-    // A denial needs no organization: it sends the request exactly as the
-    // client made it (a pinned organization the member cannot access
-    // included), so a member can always refuse.
     const body = approve
       ? { ...request, organization_id: organizationId, scope: scopes.join(" "), approve }
       : { ...request, organization_id: request.organization_id ?? undefined, approve };
@@ -201,8 +162,6 @@ export const mcpService = {
     const original = new URL(request.redirect_uri);
     const redirect = new URL(result.redirect_uri);
     const issuer = new URL(request.resource).origin;
-    // The registered query comes back first and unchanged; the response
-    // parameters follow it.
     const keptQuery = original.search === "" || redirect.search.startsWith(`${original.search}&`);
     if (redirect.origin !== original.origin || redirect.pathname !== original.pathname || redirect.username || redirect.password || redirect.hash || !keptQuery
       || redirect.searchParams.get("state") !== request.state || redirect.searchParams.get("iss") !== issuer
@@ -231,28 +190,21 @@ export function validMcpScopes(scopes: readonly string[]): scopes is McpScope[] 
     && (!scopes.includes("tokevo.insights.summaries.read") || scopes.includes("tokevo.insights.read"));
 }
 
-/** What a client that names no scope asks for: auth's DefaultMCPScope. */
 export const DEFAULT_MCP_SCOPE = "tokevo.usage.read tokevo.insights.read";
 
-/** OAuth's state bound, in UTF-8 bytes like auth's (16 to 512). */
 export function validMcpState(state: string | undefined): state is string {
   if (!state) return false;
   const bytes = new TextEncoder().encode(state).length;
   return bytes >= 16 && bytes <= 512;
 }
 
-/** Names auth adds to the callback; a registered redirect query never uses them. */
 const MCP_RESPONSE_PARAMETERS = ["code", "state", "iss", "error", "error_description", "error_uri"];
 
 export function parseMcpAuthorization(search: string): McpAuthorization | null {
   const query = new URLSearchParams(search);
   if (!["client_id", "redirect_uri", "response_type", "code_challenge", "code_challenge_method", "resource", "scope", "state", "organization_id"].some((name) => query.has(name))) return null;
   const values = Object.fromEntries(query);
-  // Auth reads organization_id as a base-10 integer (Go's ParseInt), which
-  // admits a leading "+": accept the same spelling so a link auth passed on
-  // is never refused here.
   const organizationId = query.has("organization_id") ? Number(values.organization_id) : null;
-  // A standard client may name no scope; auth then grants the default.
   const scopes = ((values.scope ?? "").trim() || DEFAULT_MCP_SCOPE).split(/\s+/);
   if ([...query.keys()].some((key) => query.getAll(key).length !== 1) || values.response_type !== "code"
     || values.code_challenge_method !== "S256" || !/^[A-Za-z0-9_-]{43}$/.test(values.code_challenge ?? "")
@@ -266,8 +218,6 @@ export function parseMcpAuthorization(search: string): McpAuthorization | null {
     if ((address.protocol !== "https:" && !(address.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(address.hostname)))
       || address.username || address.password || address.hash || values.redirect_uri.includes("#")) throw new Error("Invalid authorization address.");
   }
-  // A registered client's redirect URI may carry its own query (auth checks
-  // it against the registration); the resource never does.
   if (resource.search || MCP_RESPONSE_PARAMETERS.some((name) => redirect.searchParams.has(name))) throw new Error("Invalid authorization address.");
   return { client_id: values.client_id, redirect_uri: values.redirect_uri, resource: values.resource, response_type: "code", code_challenge: values.code_challenge,
     code_challenge_method: "S256", state: values.state, scope: scopes.join(" "), organization_id: organizationId };

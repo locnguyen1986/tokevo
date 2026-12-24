@@ -11,9 +11,6 @@ import (
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
-// gatedLookup serves the current price, and on demand holds one read
-// after it has taken the price: reading is closed when it has, and the
-// read returns only once release is closed. The price is guarded by mu.
 type gatedLookup struct {
 	mu      sync.Mutex
 	prompt  int64
@@ -49,10 +46,6 @@ func (g *gatedLookup) holdNext() {
 	g.release = make(chan struct{})
 }
 
-// TestALookupReadBeforeAnInvalidationDoesNotRefillTheCache covers both caches: a lookup that read the old price, then saw an
-// invalidation (a price write committed and cleared the cache) before it
-// stored its result, must not store it; the next lookup reads the new
-// price. The interleaving is forced with channels, bounded at 30 s.
 func TestALookupReadBeforeAnInvalidationDoesNotRefillTheCache(t *testing.T) {
 	for name, read := range map[string]func(*DBSource) int64{
 		"admission catalog": func(d *DBSource) int64 {
@@ -79,8 +72,6 @@ func TestALookupReadBeforeAnInvalidationDoesNotRefillTheCache(t *testing.T) {
 			case <-time.After(30 * time.Second):
 				t.Fatal("the lookup never reached its read")
 			}
-			// The price write commits and invalidates while the lookup holds
-			// the old price.
 			lookup.set(5000)
 			src.Invalidate()
 			close(lookup.release)

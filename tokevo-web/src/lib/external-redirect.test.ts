@@ -10,8 +10,6 @@ describe("isAllowedExternalRedirect", () => {
   });
 
   it("rejects the userinfo open-redirect bypass", () => {
-    // Host is evil.com; "localhost:1234" is userinfo. The old regex
-    // /^http:\/\/localhost:\d+/ accepted this.
     expect(isAllowedExternalRedirect("http://localhost:1234@evil.com/steal")).toBe(false);
     expect(isAllowedExternalRedirect("http://127.0.0.1:1234@evil.com")).toBe(false);
   });

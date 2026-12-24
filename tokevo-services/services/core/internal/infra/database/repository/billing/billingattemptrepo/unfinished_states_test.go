@@ -6,19 +6,6 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// TestUnfinishedStateGroupsCoverEveryNonTerminalState is the guard on
-// CountUnfinished's optimisation.
-//
-// The three groups exist to match the partial indexes the schema installs, so the
-// boot probe can be answered from an index instead of a sequential scan. That
-// optimisation is only sound if the groups are EXACTLY the non-terminal states —
-// and it fails silently in the dangerous direction: a state missing from the
-// groups is a state the probe cannot see, so an attempt sitting in it would be
-// reported as "no durable work outstanding" and its credit hold would be
-// abandoned when the operator disabled the loops.
-//
-// A new AttemptState added to the contract therefore has to fail here rather than
-// quietly narrow the probe.
 func TestUnfinishedStateGroupsCoverEveryNonTerminalState(t *testing.T) {
 	grouped := map[string]int{}
 	for _, group := range unfinishedStateGroups {
@@ -43,7 +30,6 @@ func TestUnfinishedStateGroupsCoverEveryNonTerminalState(t *testing.T) {
 					"an attempt in that state would be reported as no outstanding work and its "+
 					"credit hold abandoned", name)
 			case 1:
-				// Exactly once, as required.
 			default:
 				t.Errorf("state %s appears in %d groups; it would be counted more than once",
 					name, grouped[name])
@@ -51,7 +37,6 @@ func TestUnfinishedStateGroupsCoverEveryNonTerminalState(t *testing.T) {
 		}
 	}
 
-	// And nothing invented: every grouped value must be a real contract state.
 	known := map[string]bool{}
 	for _, s := range billingcontract.AllAttemptStates() {
 		known[string(s)] = true

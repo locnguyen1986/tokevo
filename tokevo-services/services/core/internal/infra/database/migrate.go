@@ -22,11 +22,6 @@ import (
 	"tokevo/core/migrations"
 )
 
-// AutoMigrate applies all pending SQL migrations bundled with the service
-// into the given schema. The schema is created if missing, the
-// schema_migrations bookkeeping table lives inside it, and the literal
-// "{{SCHEMA}}" inside any migration file is replaced with the (validated)
-// schema identifier before the SQL is handed to the migration runner.
 func AutoMigrate(gormDB *gorm.DB, schema string) (err error) {
 	log := logger.GetLogger()
 
@@ -35,7 +30,6 @@ func AutoMigrate(gormDB *gorm.DB, schema string) (err error) {
 		return fmt.Errorf("invalid db schema %q", schema)
 	}
 
-	// List migration files
 	log.Info().Msg("Scanning migration files...")
 	entries, err := fs.ReadDir(migrations.FS, ".")
 	if err != nil {
@@ -57,7 +51,6 @@ func AutoMigrate(gormDB *gorm.DB, schema string) (err error) {
 		return fmt.Errorf("retrieve sql db: %w", err)
 	}
 
-	// Ensure target schema exists before running migrations
 	if err := gormDB.Exec(fmt.Sprintf("CREATE SCHEMA IF NOT EXISTS %s", schema)).Error; err != nil {
 		log.Warn().Err(err).Str("schema", schema).Msg("Failed to create schema, may already exist")
 	} else {
@@ -98,12 +91,8 @@ func AutoMigrate(gormDB *gorm.DB, schema string) (err error) {
 		return fmt.Errorf("create migrator: %w", err)
 	}
 
-	// The versions that actually have a migration file, ascending. Both the
-	// dirty recovery and the orphan check below resolve against this set rather
-	// than against arithmetic on the recorded number.
 	versions := migrationVersions(entries)
 
-	// Check current version and dirty state
 	version, dirty, err := migrator.Version()
 	if err != nil && !errors.Is(err, migrate.ErrNilVersion) {
 		log.Warn().Err(err).Msg("Error getting migration version")
@@ -113,22 +102,6 @@ func AutoMigrate(gormDB *gorm.DB, schema string) (err error) {
 		log.Info().Uint("version", version).Bool("dirty", dirty).Msg("Current migration state")
 	}
 
-	// If the database is dirty, force back to the newest version that ACTUALLY
-	// EXISTS below the dirty one, so the failed migration is retried rather than
-	// skipped.
-	//
-	// This deliberately does not decrement. `version-1` is a real version only
-	// when the numbering is contiguous, and this tree has gaps - 000070, 000072
-	// and 000073 are retired (see TestNoUnclaimedVersionGaps). Decrementing into
-	// a gap turns a legible failure into a permanent one: the pointer then names
-	// a version with no file, and every later boot dies on "no migration found
-	// for version N" instead of on the migration that actually failed. That is
-	// exactly how dev stayed down for 24 hours - a failure at 000074 was
-	// "recovered" to 000073, which does not exist.
-	//
-	// Below the first migration there is no version to return to, so that case
-	// goes back to "nothing applied" and only when the schema is empty. A
-	// recorded 0 is the same state: no migration has that number.
 	prev, hasPrev := previousMigrationVersion(versions, version)
 	switch {
 	case err == nil && !hasPrev && (dirty || version == 0):
@@ -152,11 +125,6 @@ func AutoMigrate(gormDB *gorm.DB, schema string) (err error) {
 		version, dirty = uint(targetVersion), false
 	}
 
-	// A pointer at a version with no migration file cannot be resolved by the
-	// runner: Up() must locate the current version in the source to know what
-	// comes next. golang-migrate reports only "no migration found for version N",
-	// which names neither the cause nor the fix. Say both, and fail with that
-	// rather than with a message that sends the reader to the wrong place.
 	if !dirty && version > 0 && len(versions) > 0 && !hasMigrationVersion(versions, version) {
 		return fmt.Errorf(
 			"schema_migrations records version %d, but no migration file has that version "+
@@ -185,7 +153,6 @@ func AutoMigrate(gormDB *gorm.DB, schema string) (err error) {
 		log.Info().Msg("Migrations applied successfully")
 	}
 
-	// Get final version
 	finalVersion, _, versionErr := migrator.Version()
 	if versionErr == nil {
 		log.Info().Uint("version", finalVersion).Msg("Current migration version")
@@ -194,11 +161,6 @@ func AutoMigrate(gormDB *gorm.DB, schema string) (err error) {
 	return nil
 }
 
-// resetFirstMigration records "no version" (NilVersion, not 0) so the first
-// migration runs again. Migrations run in one transaction each, so one that
-// failed leaves the schema empty. Anything found there means it may have been
-// committed without being recorded, or that the objects belong to somebody
-// else; neither can be told from here, so the operator decides.
 func resetFirstMigration(conn *sql.Conn, migrator *migrate.Migrate, schema string, version uint, dirty bool) error {
 	var objects int
 	var example sql.NullString
@@ -238,8 +200,6 @@ WHERE NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = o.cat AND d.objid 
 
 var migrationVersionRE = regexp.MustCompile(`^(\d+)_`)
 
-// migrationVersions returns every version that has an up migration in entries,
-// ascending and deduplicated.
 func migrationVersions(entries []fs.DirEntry) []uint {
 	seen := make(map[uint]struct{})
 	for _, entry := range entries {
@@ -274,9 +234,6 @@ func hasMigrationVersion(versions []uint, target uint) bool {
 	return false
 }
 
-// previousMigrationVersion returns the highest version strictly below target.
-// target itself need not exist - that is the point: the recorded pointer may
-// name a version this tree no longer carries.
 func previousMigrationVersion(versions []uint, target uint) (uint, bool) {
 	var found uint
 	var ok bool
@@ -289,7 +246,6 @@ func previousMigrationVersion(versions []uint, target uint) (uint, bool) {
 	return found, ok
 }
 
-// nextMigrationVersion returns the lowest version strictly above target.
 func nextMigrationVersion(versions []uint, target uint) (uint, bool) {
 	for _, version := range versions {
 		if version > target {

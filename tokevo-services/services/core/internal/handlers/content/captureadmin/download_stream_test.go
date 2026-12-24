@@ -23,7 +23,6 @@ import (
 	"tokevo/core/internal/domain/content/capture"
 )
 
-// failingReader yields good bytes and then fails, like a disk read error.
 type failingReader struct{ r io.Reader }
 
 func (f *failingReader) Read(p []byte) (int, error) {
@@ -34,7 +33,6 @@ func (f *failingReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// brokenStore opens objects through readers that fail after their bytes.
 type brokenStore struct{ *localLikeStore }
 
 func (s brokenStore) Open(_ context.Context, k string) (io.ReadCloser, int64, error) {
@@ -43,7 +41,6 @@ func (s brokenStore) Open(_ context.Context, k string) (io.ReadCloser, int64, er
 		return nil, 0, capture.ErrNotFound
 	}
 	if bytes.HasSuffix([]byte(k), []byte(".jsonl.gz")) {
-		// The export part claims twice its readable length.
 		return io.NopCloser(&failingReader{bytes.NewReader(b)}), int64(2 * len(b)), nil
 	}
 	return io.NopCloser(bytes.NewReader(b)), int64(len(b)), nil
@@ -66,14 +63,11 @@ func gzipped(t *testing.T, b []byte) []byte {
 	return buf.Bytes()
 }
 
-// streamServer serves the three download routes over a real HTTP server.
 func streamServer(t *testing.T, objects map[string][]byte) *httptest.Server {
 	srv, _ := streamServerAudited(t, objects)
 	return srv
 }
 
-// auditLog collects the handler's audit entries (written from server
-// goroutines).
 type auditLog struct {
 	mu      sync.Mutex
 	entries []audit.AdminAuditEntry
@@ -97,8 +91,6 @@ func streamServerAudited(t *testing.T, objects map[string][]byte) (*httptest.Ser
 	t.Helper()
 	repo := downloadFixture(t).svc.Repo().(*downloadRepo)
 	repo.records[1]["exec_small"] = capture.Row{ExecutionID: "exec_small", StorageProvider: "platform", ObjectKey: "captures/org=1/small.json.gz"}
-	// The export recorded the length the broken reader declares, so the
-	// size check passes and the failure happens mid-stream.
 	ex := repo.exports[1]["cex_a"]
 	files := append([]capture.ExportFile(nil), ex.Files...)
 	for i := range files {
@@ -113,7 +105,7 @@ func streamServerAudited(t *testing.T, objects map[string][]byte) (*httptest.Ser
 	log := &auditLog{}
 	h.observe = log.add
 	gin.SetMode(gin.TestMode)
-	e := gin.New() // like core's engine: no recovery middleware
+	e := gin.New()
 	auth := func(c *gin.Context) { contract.SetAuthorizedRequest(c, contract.AuthorizedRequest{Principal: admin1}) }
 	e.GET("/records/:executionId/raw", auth, h.RecordRaw)
 	e.GET("/exports/:exportId/files/*fileName", auth, h.ExportFile)
@@ -122,8 +114,6 @@ func streamServerAudited(t *testing.T, objects map[string][]byte) (*httptest.Ser
 	return srv, log
 }
 
-// fetch returns the status, the body read so far and the read error; the
-// response itself never escapes, so its body is always closed here.
 func fetch(t *testing.T, url string) (int, []byte, error) {
 	t.Helper()
 	resp, err := http.Get(url)
@@ -134,7 +124,7 @@ func fetch(t *testing.T, url string) (int, []byte, error) {
 }
 
 func TestServedDownloadFailuresAreNeverComplete(t *testing.T) {
-	big := make([]byte, 512<<10) // incompressible, well past headBytes
+	big := make([]byte, 512<<10)
 	_, _ = rand.Read(big)
 	gzBig := gzipped(t, big)
 	gzSmall := gzipped(t, []byte(`{"request":{}}`))
@@ -144,20 +134,16 @@ func TestServedDownloadFailuresAreNeverComplete(t *testing.T) {
 		"captures/org=1/exports/cex_a/data/part-00000.jsonl.gz": big,
 	})
 
-	// A truncated gzip record fails after the status is committed: the
-	// transfer is cut, never a clean 200.
 	status, body, err := fetch(t, srv.URL+"/records/exec_1/raw")
 	require.Equal(t, http.StatusOK, status)
 	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 	require.Less(t, len(body), len(big))
 
-	// An export part whose read fails mid-way is cut short as well.
 	status, body, err = fetch(t, srv.URL+"/exports/cex_a/files/data/part-00000.jsonl.gz")
 	require.Equal(t, http.StatusOK, status)
 	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 	require.LessOrEqual(t, len(body), len(big))
 
-	// A failure before anything is committed is an error response.
 	status, body, err = fetch(t, srv.URL+"/records/exec_small/raw")
 	require.NoError(t, err)
 	require.Equal(t, http.StatusInternalServerError, status)
@@ -184,32 +170,26 @@ func TestDownloadAuditRecordsRealOutcome(t *testing.T) {
 		return entries[0]
 	}
 
-	// A complete transfer.
 	e := one("/exports/cex_a/files/manifest.json")
 	require.Equal(t, http.StatusOK, e.StatusCode)
 	require.NoError(t, e.Error)
 	require.Equal(t, "complete", e.Payload.(gin.H)["outcome"])
 
-	// A failure before anything was committed.
 	e = one("/records/exec_small/raw")
 	require.Equal(t, http.StatusInternalServerError, e.StatusCode)
 	require.Error(t, e.Error)
 	require.Equal(t, "failed", e.Payload.(gin.H)["outcome"])
 
-	// Transfers aborted after the headers: audited, then the connection drops.
 	for _, url := range []string{"/records/exec_1/raw", "/exports/cex_a/files/data/part-00000.jsonl.gz"} {
 		e = one(url)
 		require.Error(t, e.Error, url)
 		require.Equal(t, "aborted", e.Payload.(gin.H)["outcome"], url)
 	}
 
-	// A refused open is audited once, with its error status.
 	e = one("/exports/cex_a/files/nope.json")
 	require.Equal(t, http.StatusNotFound, e.StatusCode)
 }
 
-// shortStore declares a length its reader does not reach: the reader ends
-// in an ordinary EOF.
 type shortStore struct{ *localLikeStore }
 
 func (s shortStore) Open(_ context.Context, k string) (io.ReadCloser, int64, error) {
@@ -233,7 +213,7 @@ func TestShortEOFIsNeverComplete(t *testing.T) {
 	repo := downloadFixture(t).svc.Repo().(*downloadRepo)
 	ex := repo.exports[1]["cex_a"]
 	files := append([]capture.ExportFile(nil), ex.Files...)
-	files[0].Bytes = int64(len(big) + 100) // the length the store declares
+	files[0].Bytes = int64(len(big) + 100)
 	files[1].Bytes = 7 + 100
 	ex.Files = files
 	repo.exports[1]["cex_a"] = ex
@@ -252,7 +232,6 @@ func TestShortEOFIsNeverComplete(t *testing.T) {
 	srv := httptest.NewServer(e)
 	t.Cleanup(srv.Close)
 
-	// Short within the buffered head: an error response, audited failed.
 	status, _, err := fetch(t, srv.URL+"/exports/cex_a/files/manifest.json")
 	require.NoError(t, err)
 	require.Equal(t, http.StatusInternalServerError, status)
@@ -261,7 +240,6 @@ func TestShortEOFIsNeverComplete(t *testing.T) {
 	require.Equal(t, "failed", entries[0].Payload.(gin.H)["outcome"])
 	require.ErrorIs(t, entries[0].Error, io.ErrUnexpectedEOF)
 
-	// Short after the headers: the transfer is cut, audited aborted.
 	status, _, err = fetch(t, srv.URL+"/exports/cex_a/files/data/part-00000.jsonl.gz")
 	require.Equal(t, http.StatusOK, status)
 	require.ErrorIs(t, err, io.ErrUnexpectedEOF)

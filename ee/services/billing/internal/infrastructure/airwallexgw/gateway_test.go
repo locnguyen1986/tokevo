@@ -14,15 +14,11 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// The adapter over an httptest fake of exactly the Airwallex shapes it uses.
-// What these tests pin is the adapter's OWN contract — boot behaviour, exact
-// amounts, the derived request_id, the HMAC, the mappings — not Airwallex.
-
 type fakeAWX struct {
 	t        *testing.T
 	srv      *httptest.Server
 	logins   atomic.Int32
-	loginRC  atomic.Int32 // 0 = ok
+	loginRC  atomic.Int32
 	handlers map[string]http.HandlerFunc
 }
 
@@ -82,8 +78,6 @@ func testGateway(t *testing.T, f *fakeAWX, mutate func(*Config)) *Gateway {
 	return g
 }
 
-// TestNewRefusesEveryBandDisagreement pins MP-8 / MP-12's local checks: prod ⇔
-// live, no base URL on live, env required, currency known.
 func TestNewRefusesEveryBandDisagreement(t *testing.T) {
 	f := newFakeAWX(t)
 	base := Config{ClientID: "cid", APIKey: "key", Env: EnvDemo, BaseURL: f.srv.URL, Currency: "USD", BootTimeout: time.Second}
@@ -110,9 +104,6 @@ func TestNewRefusesEveryBandDisagreement(t *testing.T) {
 	}
 }
 
-// TestBootLoginDistinguishesConfigurationFromOutage pins MP-12: a rejected
-// credential refuses boot; an unreachable provider registers unavailable and its
-// calls answer a retryable 503 until a background login succeeds.
 func TestBootLoginDistinguishesConfigurationFromOutage(t *testing.T) {
 	f := newFakeAWX(t)
 	f.loginRC.Store(401)
@@ -134,7 +125,6 @@ func TestBootLoginDistinguishesConfigurationFromOutage(t *testing.T) {
 	if pe == nil || pe.Status != 503 || !pe.Retryable {
 		t.Fatalf("a call on an unavailable adapter must answer a retryable 503, got %v", cerr)
 	}
-	// The background retry picks up once the provider answers.
 	f.loginRC.Store(0)
 	deadline := time.Now().Add(15 * time.Second)
 	for !g.Available() && time.Now().Before(deadline) {
@@ -145,10 +135,8 @@ func TestBootLoginDistinguishesConfigurationFromOutage(t *testing.T) {
 	}
 }
 
-// TestDerivedRequestIDIsFixedLengthAndFromTheKeyAlone pins MP-10's derivation:
-// 61 characters, under Airwallex's 64, computed from the persisted key only.
 func TestDerivedRequestIDIsFixedLengthAndFromTheKeyAlone(t *testing.T) {
-	key := "setup-intent:" + strings.Repeat("a", 36) + ":" + strings.Repeat("b", 32) // 82 chars
+	key := "setup-intent:" + strings.Repeat("a", 36) + ":" + strings.Repeat("b", 32)
 	got := DerivedRequestID(key)
 	if len(got) != 61 || !strings.HasPrefix(got, "awx1-") {
 		t.Fatalf("derived key = %q (len %d), want awx1- + 56 hex", got, len(got))
@@ -165,7 +153,6 @@ func TestDerivedRequestIDIsFixedLengthAndFromTheKeyAlone(t *testing.T) {
 	}
 }
 
-// TestAmountsCrossThePortAsIntegersWithoutFloats pins MP-9.
 func TestAmountsCrossThePortAsIntegersWithoutFloats(t *testing.T) {
 	for _, tc := range []struct {
 		minor int64
@@ -198,8 +185,6 @@ func TestAmountsCrossThePortAsIntegersWithoutFloats(t *testing.T) {
 	}
 }
 
-// TestWebhookVerifiesHMACOverTimestampAndBody pins the order: signature
-// first, then the tolerance window, then the band on our own metadata.
 func TestWebhookVerifiesHMACOverTimestampAndBody(t *testing.T) {
 	g := testGateway(t, newFakeAWX(t), nil)
 	now := time.Now()
@@ -238,9 +223,6 @@ func TestWebhookVerifiesHMACOverTimestampAndBody(t *testing.T) {
 	}
 }
 
-// TestClassifyFollowsMP16 pins the table: failures are RE-READ requests
-// with no status hint, success is a paid claim, consents attach/detach, and the
-// `mtd_` detach carries the customer.
 func TestClassifyFollowsMP16(t *testing.T) {
 	g := testGateway(t, newFakeAWX(t), nil)
 	classify := func(name string, object map[string]any) billing.EventClassification {
@@ -304,9 +286,6 @@ func TestClassifyFollowsMP16(t *testing.T) {
 	}
 }
 
-// TestDisputeStateMappingParksTheUnconfirmedRow pins the table,
-// including the PRE-CHARGEBACK ACCEPTED/EXPIRED/LOST row that stays UNMAPPED
-// until Q2 is answered.
 func TestDisputeStateMappingParksTheUnconfirmedRow(t *testing.T) {
 	for _, tc := range []struct {
 		stage, status string
@@ -349,7 +328,6 @@ func TestDisputeStateMappingParksTheUnconfirmedRow(t *testing.T) {
 	}
 }
 
-// TestCapabilitiesAreTheInverseOfStripes pins §5.9's declaration.
 func TestCapabilitiesAreTheInverseOfStripes(t *testing.T) {
 	g := testGateway(t, newFakeAWX(t), nil)
 	c := g.Capabilities()
@@ -368,8 +346,6 @@ func TestCapabilitiesAreTheInverseOfStripes(t *testing.T) {
 	}
 }
 
-// TestCreatePaymentIntentIsCreateOnlyAndConfirmDeclinesOffSessionChallenge
-// pins MP-15 and the confirm semantics, plus the exact decimal body.
 func TestCreatePaymentIntentIsCreateOnlyAndConfirmDeclinesOffSessionChallenge(t *testing.T) {
 	f := newFakeAWX(t)
 	var created map[string]any
@@ -403,7 +379,6 @@ func TestCreatePaymentIntentIsCreateOnlyAndConfirmDeclinesOffSessionChallenge(t 
 	if md, _ := created["metadata"].(map[string]any); md["tokevo_livemode"] != "false" || md["tokevo_deposit_id"] != "dep_1" {
 		t.Fatalf("metadata = %v", created["metadata"])
 	}
-	// A merchant-triggered confirm answered REQUIRES_CUSTOMER_ACTION is a DECLINE.
 	confirmed, err := g.ConfirmPaymentIntent(context.Background(), billing.ConfirmPaymentIntentInput{
 		DepositID: "dep_1", PaymentIntentID: "int_1", PaymentMethodID: "cst_1", OffSession: true,
 		IdempotencyKey: billing.ConfirmIdempotencyKey("dep_1"),
@@ -414,7 +389,6 @@ func TestCreatePaymentIntentIsCreateOnlyAndConfirmDeclinesOffSessionChallenge(t 
 	if !confirmed.Declined || confirmed.FailureCode != "authentication_required" || confirmed.Succeeded() {
 		t.Fatalf("off-session challenge must be a decline: %+v", confirmed)
 	}
-	// SaveForFutureUse is refused (Q4).
 	if _, err := g.CreatePaymentIntent(context.Background(), billing.CreatePaymentIntentInput{
 		DepositID: "dep_2", CustomerID: "cus_1", GrossMinor: 100, Currency: "USD", IdempotencyKey: "k", SaveForFutureUse: true,
 	}); err == nil {
@@ -422,11 +396,6 @@ func TestCreatePaymentIntentIsCreateOnlyAndConfirmDeclinesOffSessionChallenge(t 
 	}
 }
 
-// TestConfirmRefusalIsReReadNotAssumed pins the confirm's 4xx branch (MP-16):
-// the intent's own state decides, the re-read's failure is the answer when it
-// fails, a foreign intent is a provenance refusal, and only a decline code on
-// THIS refusal makes a decline — the intent's `last_error` may be an earlier
-// attempt's.
 func TestConfirmRefusalIsReReadNotAssumed(t *testing.T) {
 	f := newFakeAWX(t)
 	confirmStatus, confirmCode := 402, "card_declined"
@@ -450,32 +419,25 @@ func TestConfirmRefusalIsReReadNotAssumed(t *testing.T) {
 	in := billing.ConfirmPaymentIntentInput{DepositID: "dep_1", PaymentIntentID: "int_1", PaymentMethodID: "cst_1",
 		OffSession: true, IdempotencyKey: billing.ConfirmIdempotencyKey("dep_1")}
 
-	// A decline code on the refusal itself + a payable intent = the decline, in
-	// THIS refusal's words.
 	pi, err := g.ConfirmPaymentIntent(context.Background(), in)
 	if err != nil || !pi.Declined || pi.FailureCode != "card_declined" || pi.State != billing.PaymentIntentFailed {
 		t.Fatalf("decline = %+v, %v", pi, err)
 	}
-	// A non-decline 4xx is NOT promoted to a decline by the intent's last_error.
 	confirmStatus, confirmCode = 400, "validation_error"
 	if _, err = g.ConfirmPaymentIntent(context.Background(), in); err == nil || billing.AsProtocolError(err) == nil ||
 		!billing.AsProtocolError(err).Terminal || !strings.Contains(err.Error(), "validation_error") {
 		t.Fatalf("a request refusal must propagate as the refusal, got %v", err)
 	}
-	// The intent already charged: the re-read's SUCCEEDED is the answer.
 	intent["status"] = "SUCCEEDED"
 	intent["latest_payment_attempt"] = map[string]any{"id": "att_1", "payment_intent_id": "int_1"}
 	if pi, err = g.ConfirmPaymentIntent(context.Background(), in); err != nil || !pi.Succeeded() || pi.LatestChargeID != "att_1" {
 		t.Fatalf("a charged intent behind a refused confirm = %+v, %v", pi, err)
 	}
-	// The re-read failed: ITS failure is returned (retryable, so the caller parks
-	// or retries), not the confirm's terminal 4xx.
 	readStatus = 503
 	_, err = g.ConfirmPaymentIntent(context.Background(), in)
 	if pe := billing.AsProtocolError(err); pe == nil || !pe.Retryable || pe.Terminal || !strings.Contains(pe.Message, "retrieve payment intent") {
 		t.Fatalf("the re-read's own failure must be the answer, got %v", err)
 	}
-	// The re-read answered another intent: a provenance refusal.
 	readStatus = 0
 	intent["id"] = "int_2"
 	_, err = g.ConfirmPaymentIntent(context.Background(), in)
@@ -484,9 +446,6 @@ func TestConfirmRefusalIsReReadNotAssumed(t *testing.T) {
 	}
 }
 
-// TestDecimalOfRefusesAnUnknownExponent: the outbound bridge fails closed like
-// the inbound one — no currency or an unknown one is a refusal, never the
-// deployment's default scale.
 func TestDecimalOfRefusesAnUnknownExponent(t *testing.T) {
 	g := testGateway(t, newFakeAWX(t), nil)
 	if got, err := g.decimalOf(1050, "USD"); err != nil || got != "10.50" {
@@ -503,7 +462,6 @@ func TestDecimalOfRefusesAnUnknownExponent(t *testing.T) {
 	}
 }
 
-// TestReadPaymentIntentIsPaidOnlyWhenCapturedEqualsAmount pins §5.2's facts.
 func TestReadPaymentIntentIsPaidOnlyWhenCapturedEqualsAmount(t *testing.T) {
 	f := newFakeAWX(t)
 	f.handlers["GET /api/v1/pa/payment_intents/int_1"] = func(w http.ResponseWriter, r *http.Request) {
@@ -526,9 +484,6 @@ func TestReadPaymentIntentIsPaidOnlyWhenCapturedEqualsAmount(t *testing.T) {
 		facts.BalanceTransactionID != "" || facts.ReceiptURL != "" {
 		t.Fatalf("facts = %+v", facts)
 	}
-	// An embedded attempt that names NO parent has its provenance READ, never
-	// assumed: the attempt's own record decides, and a foreign or parentless one
-	// is refused before it can become the charge handle.
 	f.handlers["GET /api/v1/pa/payment_intents/int_1"] = func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"id": "int_1", "status": "SUCCEEDED", "amount": json.Number("10.50"),
 			"captured_amount": json.Number("10.50"), "currency": "USD",
@@ -577,7 +532,6 @@ func TestReadPaymentIntentIsPaidOnlyWhenCapturedEqualsAmount(t *testing.T) {
 	}
 }
 
-// TestTokenIsRefreshedOnA401Once pins the token client's one retry.
 func TestTokenIsRefreshedOnA401Once(t *testing.T) {
 	f := newFakeAWX(t)
 	var calls atomic.Int32

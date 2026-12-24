@@ -5,7 +5,6 @@ import { InsightsWorkspace, type InsightsViewState, useDigest } from "./insights
 import { TrendChart } from "./trend-chart";
 import type { InsightsActivitySeries, InsightsQuery, InsightsSource } from "./types";
 
-// Draws charts at a fixed size: jsdom measures every container as zero.
 vi.mock("recharts", async (original) => {
   const actual = await original<typeof import("recharts")>();
   const { cloneElement } = await import("react");

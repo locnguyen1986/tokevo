@@ -3,11 +3,6 @@ package rbac
 import "testing"
 
 func TestPermissionCallSiteCountsAnnotateCatalog(t *testing.T) {
-	// Pick permissions the generator finds at real RequirePermission gates
-	// (org.admin; admin.settings.manage gained its gate with the platform
-	// settings routes) and one no route gates on
-	// (admin.example.manage is no real permission, so the manifest generator
-	// never sees it).
 	perms := []Permission{
 		{Name: "org.admin"},
 		{Name: "admin.settings.manage"},

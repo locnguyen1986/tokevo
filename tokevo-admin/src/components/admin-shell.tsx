@@ -39,13 +39,6 @@ import {
 import { useAuth } from "@/stores/auth-store";
 import { useBillingEnabled } from "@tokevo/session/deployment-store";
 
-// The console's whole navigation, in one model the rail, the breadcrumbs and
-// the ⌘K palette all read from.
-//
-// Every entry is platform-scoped: there is no organization area here, because
-// platform standing does not reach inside an organization. To act in one, an
-// operator uses "Impersonate owner" on the Organizations page, which signs
-// them into the customer app as that owner.
 interface AdminNavItem {
   id: string;
   label: string;
@@ -60,7 +53,6 @@ interface AdminNavGroup {
   id: string;
   label: string;
   items: AdminNavItem[];
-  /** Needs the deployment's billing service; hidden where it is absent (Tokevo Lite). */
   billing?: boolean;
 }
 
@@ -143,8 +135,6 @@ export const ADMIN_NAV: AdminNavGroup[] = [
   },
 ];
 
-// Icons for the Models sub-pages, used by the palette only (the rail shows
-// children as plain text under their parent).
 const CHILD_ICON: Record<string, typeof Building2> = {
   providers: Database,
   "provider-models": Package,
@@ -158,11 +148,6 @@ const CHILD_ICON: Record<string, typeof Building2> = {
   "billing-fee-schedules": ReceiptText,
 };
 
-/**
- * The navigation this deployment can serve. billingEnabled is the server's
- * `billing_enabled` (unknown counts as on); it only ever removes the Billing
- * section, it never grants anything.
- */
 export function visibleAdminNav(billingEnabled: boolean): AdminNavGroup[] {
   return ADMIN_NAV.filter((group) => billingEnabled || !group.billing);
 }
@@ -206,8 +191,6 @@ export function AdminShell({ children }: { children: ReactNode }) {
             title: item.label,
             href: item.to,
             icon: <Icon />,
-            // A parent with children is "active" for its own index page only;
-            // the child rows carry their own active state.
             active: pathname === item.to || (!item.children && isAdminPathActive(pathname, item.to)) || childActive,
             children: item.children?.map((c) => ({
               id: c.id,
@@ -278,7 +261,6 @@ export function AdminShell({ children }: { children: ReactNode }) {
   );
 }
 
-// The operator at the foot of the rail: who is signed in, the theme, the exit.
 function OperatorMenu() {
   const user = useAuth((s) => s.user);
   const logout = useAuth((s) => s.logout);

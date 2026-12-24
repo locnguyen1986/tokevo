@@ -15,9 +15,6 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// recordingAnalyticsRepo captures the scope every analytics query resolved
-// to, so the surface tests can assert the containment rules rather than
-// only the status code.
 type recordingAnalyticsRepo struct {
 	stubTokenUsageRepo
 	lastQuery *tokenusage.AnalyticsQuery
@@ -48,8 +45,6 @@ func (r *recordingAnalyticsRepo) ListUserRequests(_ context.Context, f tokenusag
 	return nil, nil
 }
 
-// fakeTeamStore is the smallest team.Store the team surface needs: one
-// team, one roster.
 type fakeTeamStore struct {
 	teams   map[uint]*team.Team
 	members map[uint]map[uint]team.Role
@@ -101,8 +96,6 @@ func newAnalyticsTestHandler(repo tokenusage.Repository, dir OrgDirectory, teams
 	return NewUsageHandler(tokenusage.NewService(repo), nil, nil, dir, teams, nil, nil, nil, nil, nil)
 }
 
-// analyticsContext builds a request with query params, optionally stamping
-// an app user (the caller) and an active org.
 func analyticsContext(target string, userID uint, orgID uint, params gin.Params) (*gin.Context, *httptest.ResponseRecorder) {
 	gin.SetMode(gin.TestMode)
 	rec := httptest.NewRecorder()
@@ -160,9 +153,6 @@ func TestMeSurfaceRejectsUnauthenticatedAndForeignFilters(t *testing.T) {
 		t.Fatalf("expected 401 without an app user, got %d", rec.Code)
 	}
 
-	// A filter the surface does not honour is refused, never silently ignored:
-	// an ignored user_id would report the caller's own numbers as somebody
-	// else's.
 	for _, q := range []string{"user_id=4", "team_id=2", "organization_id=-1"} {
 		c, rec := analyticsContext("/v1/usage/me/analytics/summary?"+q, 9, 0, nil)
 		h.AnalyticsSummary(h.MeAnalyticsSurface())(c)
@@ -211,9 +201,6 @@ func TestReliabilityWindowIsCappedButAggregatesAreNot(t *testing.T) {
 	h := newAnalyticsTestHandler(repo, nil, nil)
 	me := h.MeAnalyticsSurface()
 
-	// A day-aligned window well past the reliability cap (~244 days): it clears
-	// the general validation (date-only bounds may span the year) but the
-	// reliability endpoints, which scan the raw table, must refuse it.
 	long := "?start_date=2026-01-01&end_date=2026-09-02"
 	for _, fn := range []gin.HandlerFunc{h.AnalyticsReliability(me), h.AnalyticsReliabilitySeries(me)} {
 		c, rec := analyticsContext("/x"+long, 9, 0, nil)
@@ -222,7 +209,6 @@ func TestReliabilityWindowIsCappedButAggregatesAreNot(t *testing.T) {
 			t.Fatalf("reliability over a %s window: expected 400, got %d (%s)", "long", rec.Code, rec.Body.String())
 		}
 	}
-	// The rollup-backed aggregates answer the same long window fine.
 	for _, fn := range []gin.HandlerFunc{h.AnalyticsSummary(me), h.AnalyticsSeries(me), h.AnalyticsBreakdown(me)} {
 		target := "/x" + long
 		if fn == nil {
@@ -234,7 +220,6 @@ func TestReliabilityWindowIsCappedButAggregatesAreNot(t *testing.T) {
 			t.Fatalf("aggregate over the long window: expected 200, got %d (%s)", rec.Code, rec.Body.String())
 		}
 	}
-	// A window within the cap is served.
 	c, rec := analyticsContext("/x?start_date=2026-08-01&end_date=2026-09-02", 9, 0, nil)
 	h.AnalyticsReliability(me)(c)
 	if rec.Code != http.StatusOK {
@@ -295,7 +280,6 @@ func TestOrgAdminSurfaceConjoinsDrilldownsWithTheActiveOrg(t *testing.T) {
 		t.Fatalf("team and member filters must ride along as conjuncts, got %+v", s)
 	}
 
-	// "none" selects the unattributed rows, encoded as a pointer to zero.
 	c, rec = analyticsContext("/x?by=team&team_id=none", 9, 5, nil)
 	h.AnalyticsBreakdown(org)(c)
 	if rec.Code != http.StatusOK {
@@ -305,14 +289,12 @@ func TestOrgAdminSurfaceConjoinsDrilldownsWithTheActiveOrg(t *testing.T) {
 		t.Fatalf("team_id=none must select the unattributed team, got %+v", repo.lastQuery.Scope.TeamID)
 	}
 
-	// No active org: the org surfaces refuse rather than widen.
 	c, rec = analyticsContext("/x", 9, 0, nil)
 	h.AnalyticsSummary(org)(c)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 without an active org, got %d", rec.Code)
 	}
 
-	// The org admin listing is org-scoped, never user-scoped by default.
 	c, rec = analyticsContext("/x?status=error&limit=10", 9, 5, nil)
 	h.AnalyticsRequests(org)(c)
 	if rec.Code != http.StatusOK {
@@ -327,7 +309,6 @@ func TestOrgAdminSurfaceConjoinsDrilldownsWithTheActiveOrg(t *testing.T) {
 }
 
 func TestOrgMemberSurfaceHasNoRequestListing(t *testing.T) {
-	// Org 1 has opted in to member usage transparency; org 7 has not.
 	h := newAnalyticsTestHandler(&recordingAnalyticsRepo{}, stubOrgDirectory{defaultID: 1, features: map[uint]bool{1: true}}, nil)
 	member := h.OrgMemberAnalyticsSurface()
 	if member.requests {
@@ -399,7 +380,6 @@ func TestTeamSurfaceIsRosterGated(t *testing.T) {
 		t.Fatalf("no active org: expected 403, got %d", rec.Code)
 	}
 
-	// Without a team service the surface is simply absent.
 	none := newAnalyticsTestHandler(repo, nil, nil)
 	c, rec = analyticsContext("/x", 9, 5, params("3"))
 	none.AnalyticsSummary(none.TeamAnalyticsSurface())(c)
@@ -431,10 +411,6 @@ func TestPlatformSurfaceAcceptsOrganizationFilter(t *testing.T) {
 		t.Fatalf("organization_id filter lost: %+v", repo.lastQuery.Scope)
 	}
 
-	// The wall: platform standing reads cross-organization AGGREGATES. A
-	// tenant's members and raw requests are its internals, reached only by
-	// impersonating its owner — so the member filter, the member dimension and
-	// the listing are refused here rather than honoured.
 	for _, q := range []string{"team_id=3", "user_id=7", "api_key_id=none"} {
 		c, rec = analyticsContext("/x?"+q, 9, 0, nil)
 		h.AnalyticsSummary(platform)(c)
@@ -483,9 +459,6 @@ func TestAnalyticsRefusesMalformedInputsInsteadOfDefaulting(t *testing.T) {
 		})
 	}
 
-	// A date-only end is the whole day; an RFC 3339 end is taken as given.
-	// (Breakdown issues exactly one query, so the recorded scope is the
-	// current window rather than the summary's trailing previous-window call.)
 	c, rec := analyticsContext("/x?by=model&start_date=2026-08-20&end_date=2026-08-26", 9, 0, nil)
 	h.AnalyticsBreakdown(me)(c)
 	if rec.Code != http.StatusOK {
@@ -498,8 +471,6 @@ func TestAnalyticsRefusesMalformedInputsInsteadOfDefaulting(t *testing.T) {
 		t.Fatalf("date-only start must be the start of that day, got %s", got)
 	}
 
-	// Day-aligned windows keep the general ceiling; an unaligned one inside a
-	// month is fine.
 	for _, target := range []string{
 		"/x?by=model&start_date=2025-09-10&end_date=2026-09-02",
 		"/x?by=model&start_date=2026-08-01T12:00:00Z&end_date=2026-08-20T12:00:00Z",
@@ -513,8 +484,6 @@ func TestAnalyticsRefusesMalformedInputsInsteadOfDefaulting(t *testing.T) {
 }
 
 func TestGetMyTeams(t *testing.T) {
-	// Org 5 holds Platform, org 8 holds Research; the caller belongs to both.
-	// Org 12 is one they do not belong to.
 	newHandler := func() *UsageHandler {
 		store := &fakeTeamStore{
 			teams: map[uint]*team.Team{
@@ -547,9 +516,6 @@ func TestGetMyTeams(t *testing.T) {
 		t.Fatalf("unexpected teams: %+v", data)
 	}
 
-	// The nomination is the point of the parameter: the key-creation forms let
-	// a caller pick a payer organization that is NOT the one they last
-	// switched to, and the team has to come from that one.
 	c, rec = analyticsContext("/x?organization_id=8", 9, 5, nil)
 	newHandler().GetMyTeams(c)
 	if rec.Code != http.StatusOK {
@@ -559,26 +525,18 @@ func TestGetMyTeams(t *testing.T) {
 		t.Fatalf("nominated org returned the wrong teams: %+v", data)
 	}
 
-	// A nomination the caller does not belong to is refused, not answered
-	// empty: an empty list reads as "that org has no teams", which is a claim
-	// about someone else's organization.
 	c, rec = analyticsContext("/x?organization_id=12", 9, 5, nil)
 	newHandler().GetMyTeams(c)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 for a foreign org, got %d (%s)", rec.Code, rec.Body.String())
 	}
 
-	// No active org → empty list, not an error.
 	c, rec = analyticsContext("/x", 9, 0, nil)
 	newHandler().GetMyTeams(c)
 	if rec.Code != http.StatusOK || rec.Body.String() != `{"data":[]}` {
 		t.Fatalf("expected empty data without an active org, got %d %s", rec.Code, rec.Body.String())
 	}
 
-	// An active org the caller has been removed from is DROPPED rather than
-	// refused: the token's organization_id survives removal (PB-8), so it is
-	// not proof of membership, but a request that nominated nothing should not
-	// fail either.
 	c, rec = analyticsContext("/x", 9, 12, nil)
 	newHandler().GetMyTeams(c)
 	if rec.Code != http.StatusOK || rec.Body.String() != `{"data":[]}` {
@@ -592,8 +550,6 @@ func TestGetMyTeams(t *testing.T) {
 	}
 }
 
-// The surfaces are the security model; pin their shape so a widening is a
-// deliberate diff rather than a drive-by.
 func TestSurfaceCapabilities(t *testing.T) {
 	h := newAnalyticsTestHandler(&recordingAnalyticsRepo{}, nil, nil)
 	cases := []struct {
@@ -602,14 +558,7 @@ func TestSurfaceCapabilities(t *testing.T) {
 		dims     string
 		requests bool
 	}{
-		// The agent dimension/filter is an ORGANIZATION-internal view:
-		// every caller-facing surface carries it, the platform surface does not.
-		// The tag filter follows the tag dimension: every surface that
-		// breaks down by tag can narrow to one, the platform surface included.
 		{h.MeAnalyticsSurface(), []string{filterModel, filterProvider, filterAPIKey, filterOrganization, filterAgent, filterTag}, "model, provider, api_key, workload_class, agent, tag", true},
-		// The client filter (Insights) narrows client-session reads to one coding
-		// tool; every surface that lists sessions carries it, the platform and
-		// "me" surfaces do not.
 		{h.OrgAdminAnalyticsSurface(), []string{filterModel, filterProvider, filterAPIKey, filterUser, filterTeam, filterAgent, filterTag, filterClient}, "model, provider, api_key, user, team, workload_class, agent, tag", true},
 		{h.OrgMemberAnalyticsSurface(), []string{filterModel, filterProvider, filterAPIKey, filterUser, filterTeam, filterAgent, filterTag, filterClient}, "model, provider, api_key, user, team, workload_class, agent, tag", false},
 		{h.TeamAnalyticsSurface(), []string{filterModel, filterProvider, filterAPIKey, filterUser, filterAgent, filterTag, filterClient}, "model, provider, api_key, user, workload_class, agent, tag", false},
@@ -633,8 +582,6 @@ func TestSurfaceCapabilities(t *testing.T) {
 	}
 }
 
-// Personal organization selection is a conjunction with the caller, even for
-// historical organizations where the caller no longer holds membership.
 func TestMeOrganizationFilterCannotWidenCaller(t *testing.T) {
 	repo := &recordingAnalyticsRepo{}
 	h := newAnalyticsTestHandler(repo, nil, nil)
@@ -650,8 +597,6 @@ func TestMeOrganizationFilterCannotWidenCaller(t *testing.T) {
 	}
 }
 
-// Hierarchy — the analytics tests do not exercise structure;
-// the stubs keep fakeTeamStore a team.Store.
 func (f *fakeTeamStore) WithTreeLock(_ context.Context, _ uint, fn func(team.Store) error) error {
 	return fn(f)
 }

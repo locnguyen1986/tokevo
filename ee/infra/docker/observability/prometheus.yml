@@ -24,7 +24,6 @@ scrape_configs:
         labels:
           service: tokevo-auth
 
-  # Billing's source listener and Compose default both use port 9094.
   - job_name: tokevo-billing
     static_configs:
       - targets: ["tokevo-billing:9094"]

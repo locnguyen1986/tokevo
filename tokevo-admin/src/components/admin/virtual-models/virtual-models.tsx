@@ -41,7 +41,6 @@ function errorMessage(err: unknown, fallback: string): string {
   return fallback;
 }
 
-// The candidate picker lists catalog ids; its failure degrades to typing ids.
 async function loadModelIds(): Promise<string[]> {
   const rows = await fetchAllPages(
     (offset, limit) => providerModelService.listProviderModels({ limit, offset }),

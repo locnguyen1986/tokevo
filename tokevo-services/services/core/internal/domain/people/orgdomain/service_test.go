@@ -315,8 +315,6 @@ func TestManualChecksCannotPostponeRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	delete(dns.records, d.RecordName())
-	// Checked by hand more often than the scheduled interval: the grace
-	// clock still runs, and the check past the grace revokes.
 	for i := 0; i < 3; i++ {
 		clock = clock.Add(30 * time.Minute)
 		if _, err := svc.Verify(ctx, 1, d.PublicID); !errors.Is(err, ErrDNSMismatch) {
@@ -341,8 +339,6 @@ func TestStaleRecheckDoesNotUndoAFreshVerification(t *testing.T) {
 	since := clock.Add(-10 * time.Hour)
 	store.rows[d.ID].FailingSince = &since
 
-	// The re-check read the row, then a manual verification succeeded while
-	// its lookup was in flight.
 	stale := *store.rows[d.ID]
 	clock = clock.Add(2 * time.Hour)
 	if _, err := svc.Verify(ctx, 1, d.PublicID); err != nil {
@@ -388,7 +384,6 @@ func TestRemoveAndUnverifyReleaseFromSSOFirst(t *testing.T) {
 		t.Fatalf("remove must fail while SSO cannot release: %v", err)
 	}
 
-	// Past the grace with SSO unreachable: stays verified, retried later.
 	delete(dns.records, d.RecordName())
 	clock = clock.Add(2 * time.Hour)
 	svc.RecheckDue(ctx, time.Hour, 10)

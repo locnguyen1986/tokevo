@@ -10,8 +10,6 @@ import (
 	"tokevo/auth/internal/domain/identity"
 )
 
-// SetAPIKeyAgent mirrors the store's compare-and-set: only a LIVE key whose
-// agent_revision equals the expectation is written, and the revision moves.
 func (f *fakeAPIKeyRepo) SetAPIKeyAgent(_ context.Context, keyID string, expectedRevision int64, agentType, agentLabel, agentKey string, _ int64) (apikey.Key, bool, error) {
 	k, ok := f.keys[keyID]
 	if !ok || k.RevokedAt != nil || k.AgentRevision != expectedRevision {
@@ -72,12 +70,10 @@ func TestSetAgentIsOwnerOnlyAndRevisioned(t *testing.T) {
 	}
 	id := created.Key.ID
 
-	// Another principal cannot even see the key.
 	if _, err := svc.SetAgent(ctx, identity.User{ID: 8}, id, SetAgentInput{AgentType: "codex"}); !errors.Is(err, apikey.ErrNotFound) {
 		t.Fatalf("foreign owner must read as not found, got %v", err)
 	}
 
-	// Assign at revision 0 → 1.
 	updated, err := svc.SetAgent(ctx, user, id, SetAgentInput{AgentType: "claude_code", ExpectedRevision: 0})
 	if err != nil {
 		t.Fatal(err)
@@ -85,12 +81,10 @@ func TestSetAgentIsOwnerOnlyAndRevisioned(t *testing.T) {
 	if updated.AgentType != "claude_code" || updated.AgentID != "claude_code" || updated.AgentRevision != 1 || updated.AgentAssignedAt == nil {
 		t.Fatalf("assignment not applied: %+v", updated)
 	}
-	// Payer, class, team and lifecycle are untouched.
 	if updated.BillingSubjectID != created.Key.BillingSubjectID || updated.OrganizationID != created.Key.OrganizationID || updated.Kind != created.Key.Kind || updated.DisabledAt != nil || updated.RevokedAt != nil {
 		t.Fatalf("classification edit changed something other than agent columns: %+v", updated)
 	}
 
-	// A stale expectation is refused and changes nothing.
 	if _, err := svc.SetAgent(ctx, user, id, SetAgentInput{AgentType: "codex", ExpectedRevision: 0}); !errors.Is(err, apikey.ErrAgentRevisionStale) {
 		t.Fatalf("stale revision must be refused, got %v", err)
 	}
@@ -98,7 +92,6 @@ func TestSetAgentIsOwnerOnlyAndRevisioned(t *testing.T) {
 		t.Fatal("a refused edit must not write")
 	}
 
-	// Clearing at the current revision → Unassigned, revision 2.
 	cleared, err := svc.SetAgent(ctx, user, id, SetAgentInput{ExpectedRevision: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -112,7 +105,6 @@ func TestSetAgentEligibility(t *testing.T) {
 	svc, repo, user := newAgentTestService(t)
 	ctx := context.Background()
 
-	// Revoked: terminal, never editable.
 	revoked, _ := svc.Create(ctx, CreateAPIKeyInput{User: user, Name: "old", OrganizationID: 42})
 	if err := svc.Revoke(ctx, user, revoked.Key.ID); err != nil {
 		t.Fatal(err)
@@ -121,13 +113,11 @@ func TestSetAgentEligibility(t *testing.T) {
 		t.Fatalf("revoked key must refuse, got %v", err)
 	}
 
-	// Legacy unbound: bind first.
 	legacy := repo.seedLegacyKey(user.ID, "legacy")
 	if _, err := svc.SetAgent(ctx, user, legacy.ID, SetAgentInput{AgentType: "codex"}); !errors.Is(err, apikey.ErrBindingRequired) {
 		t.Fatalf("unbound key must require binding, got %v", err)
 	}
 
-	// Management class: not applicable.
 	mgmt, err := svc.Create(ctx, CreateAPIKeyInput{User: user, Name: "mgmt", OrganizationID: 42, Kind: apikey.KindManagement})
 	if err != nil {
 		t.Fatal(err)
@@ -136,7 +126,6 @@ func TestSetAgentEligibility(t *testing.T) {
 		t.Fatalf("management key must refuse, got %v", err)
 	}
 
-	// Disabled: metadata edit allowed, and it does not enable the key.
 	disabled, err := svc.Create(ctx, CreateAPIKeyInput{User: user, Name: "paused", OrganizationID: 42})
 	if err != nil {
 		t.Fatal(err)
@@ -152,7 +141,6 @@ func TestSetAgentEligibility(t *testing.T) {
 		t.Fatal("classification must not enable a disabled key")
 	}
 
-	// System keys carry real inference traffic and may be classified.
 	system, err := svc.Create(ctx, CreateAPIKeyInput{User: user, Name: "system", OrganizationID: 42, IsSystem: true})
 	if err != nil {
 		t.Fatal(err)
@@ -161,7 +149,6 @@ func TestSetAgentEligibility(t *testing.T) {
 		t.Fatalf("a system key may be classified: %v", err)
 	}
 
-	// Validation surfaces as a 400-class error.
 	target, _ := svc.Create(ctx, CreateAPIKeyInput{User: user, Name: "t", OrganizationID: 42})
 	if _, err := svc.SetAgent(ctx, user, target.Key.ID, SetAgentInput{AgentType: "custom"}); !errors.Is(err, apikey.ErrInvalidRequest) {
 		t.Fatalf("custom without a label must be invalid, got %v", err)
@@ -171,9 +158,6 @@ func TestSetAgentEligibility(t *testing.T) {
 	}
 }
 
-// A repository without the capability degrades to an availability error, not
-// a 500 and not a silent no-op. Embedding the INTERFACE (not the fake) hides
-// every method outside APIKeyRepository, including SetAPIKeyAgent.
 type agentlessRepo struct{ APIKeyRepository }
 
 func TestSetAgentWithoutRepositoryCapability(t *testing.T) {

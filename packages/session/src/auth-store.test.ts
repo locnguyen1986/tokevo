@@ -11,7 +11,6 @@ const request = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const refreshCalls = () => request.mock.calls.filter(([url]) => url.endsWith("auth/refresh-token"));
 
-/** An auth service whose refresh tokens work once. */
 function singleUseServer(delay = 5) {
   const live = new Set(["r1"]);
   request.mockImplementation(async (url, init) => {
@@ -26,7 +25,6 @@ function singleUseServer(delay = 5) {
   });
 }
 
-/** One browser tab: its own module instances over the shared localStorage. */
 async function openTab() {
   vi.resetModules();
   return (await import("./auth-store")).useAuth;
@@ -35,7 +33,6 @@ const stored = () => JSON.parse(localStorage.getItem("auth-storage") ?? "{}").st
 const signIn = (tab: Awaited<ReturnType<typeof openTab>>, sub: string, refresh: string) =>
   tab.getState().loginWithOAuth({ access_token: token(sub), refresh_token: refresh } as OAuthTokenResponse);
 
-/** Navigator.locks as browsers implement it, for one lock name. */
 function webLocks() {
   let tail: Promise<unknown> = Promise.resolve();
   return { request: vi.fn((_name: string, run: () => Promise<unknown>) => {

@@ -1,14 +1,5 @@
 package ledger
 
-// The deterministic wallet -> provider customer binding (MP-2, MP-10).
-//
-// One customer PER PROVIDER, in `wallet_provider_customers`.
-// `wallets.stripe_customer_id` is the Stripe mirror column an old replica still
-// reads and writes during the expand release; the store writes BOTH for a
-// Stripe customer and reads both before creating one, so a customer either
-// replica bound is adopted, never duplicated. The sync trigger on `wallets`
-// covers the other direction.
-
 import (
 	"context"
 	"errors"
@@ -22,34 +13,6 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// EnsureProviderCustomer binds a provider customer to a wallet, exactly once
-// per provider.
-//
-// This is the "serialized per-wallet customer creation". The
-// serialization is a per-(wallet, provider) ADVISORY lock, not the wallet row
-// lock, and the distinction is deliberate: this call makes an outbound HTTP
-// request while it holds the lock, and holding a `FOR UPDATE` row lock across a
-// network round trip would block every money operation on that wallet —
-// including a settlement — for as long as the provider takes to answer.
-//
-// The recovery rule is explicit because a second provider's
-// idempotency retention is undocumented:
-//
-//  1. the row is written `creating` WITH the request body and the key BEFORE the
-//     call, so an ambiguous result (the create worked, the response was lost)
-//     leaves something to recover from;
-//  2. a retry first asks the provider (Lookup) and ADOPTS a customer carrying our
-//     binding; finding none, it re-presents the persisted body under the same
-//     key, counting the attempt;
-//  3. after [billing.CustomerBindAttempts] attempts OUTSIDE the provider's
-//     documented idempotency window the row is PARKED, the provider's purchase
-//     surface answers 503, and an operator supplies the id. Inside a documented
-//     window (Stripe, 24h) a retry is a replay and never parks — Stripe keeps
-//     behaving as it did.
-//
-// Neither a customer create nor its retry moves money: the worst outcome is an
-// orphan customer at the provider with no card and no charge, while
-// `UNIQUE (wallet_id, provider)` keeps exactly one bound locally.
 func (s *Store) EnsureProviderCustomer(
 	ctx context.Context, subjectID string, provider billing.ProviderName,
 	bind billing.CustomerBinding,
@@ -64,8 +27,6 @@ func (s *Store) EnsureProviderCustomer(
 		return "", false, billing.ErrInternal("EnsureProviderCustomer requires a create function", nil)
 	}
 
-	// Fast path with no lock and no provider call: the overwhelmingly common
-	// case is a wallet that already has a customer at this provider.
 	var walletID, existing string
 	err := s.pool.QueryRow(ctx, `
 SELECT w.wallet_id::text,
@@ -94,22 +55,12 @@ FROM wallets w WHERE w.org_public_id = $1`, subjectID, string(provider)).Scan(&w
 		}
 	}()
 
-	// Transaction-scoped, so it is released by the commit or the rollback below
-	// and cannot leak on a panic. Keyed per (wallet, provider) so two providers'
-	// binds for one wallet do not serialise on each other — EXCEPT that Stripe
-	// keeps the bare wallet key the previous release locks on: during a rolling
-	// deploy an old replica (EnsureStripeCustomer) and a new one binding the same
-	// wallet's Stripe customer must take the SAME lock, or the serialisation
-	// the schema's sync trigger relies on holds only within one release.
 	if _, err := tx.Exec(ctx,
 		`SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`,
 		customerLockNamespace, customerLockKey(walletID, provider)); err != nil {
 		return "", false, billing.ErrInternal("take customer advisory lock", err)
 	}
 
-	// Re-read under the lock, from BOTH representations. The loser of a race
-	// arrives here after the winner committed, sees the bound id, and returns it
-	// without calling the provider.
 	var (
 		state, customerID, mirrored string
 		attempts                    int
@@ -139,18 +90,9 @@ WHERE w.wallet_id = $1::uuid`, walletID, string(provider))
 		return s.commitBinding(ctx, tx, &committed, customerID, false)
 	}
 	if found && state == "parked" {
-		// A park is cleared by an operator and nothing else
-		// (BindParkedProviderCustomer, audited) — including when an old replica
-		// has since bound a Stripe customer into the mirror column: adopting it
-		// here would flip the parked row to bound with no actor, no reason and
-		// no audit row. The refusal names the wallet; the operator binds the
-		// mirrored id by hand, on the record.
 		return "", false, billing.ErrProviderCustomerParked(provider, walletID)
 	}
 	if mirrored != "" {
-		// An OLD replica bound a Stripe customer into the mirror column while this
-		// row was absent or unbound (not parked). Adopt it: the trigger direction
-		// handles the mirror's writes, this handles the read.
 		if err := upsertBoundCustomer(ctx, tx, walletID, provider, mirrored, bind); err != nil {
 			return "", false, err
 		}
@@ -158,7 +100,6 @@ WHERE w.wallet_id = $1::uuid`, walletID, string(provider))
 	}
 
 	if !found {
-		// Step 1: the operation row, BEFORE the provider is contacted.
 		if _, err := tx.Exec(ctx, `
 INSERT INTO wallet_provider_customers
   (wallet_id, provider, state, provider_request, provider_idempotency_key,
@@ -169,8 +110,6 @@ VALUES ($1::uuid, $2, 'creating', $3::jsonb, nullif($4,''), nullif($5,''), 0, $6
 			return "", false, translateCommitError(err)
 		}
 	} else if attempts > 0 && bind.Lookup != nil {
-		// Step 2: a previous attempt ended ambiguously. Ask the provider before
-		// presenting anything.
 		id, ok, lerr := bind.Lookup(ctx)
 		if lerr != nil {
 			return "", false, lerr
@@ -183,8 +122,6 @@ VALUES ($1::uuid, $2, 'creating', $3::jsonb, nullif($4,''), nullif($5,''), 0, $6
 		}
 	}
 
-	// Step 3: the bound. Inside a documented window a re-present is a replay and
-	// never parks; outside one the attempt count is the safety.
 	var createdAtAge = s.Now()
 	if found {
 		var createdAt = createdAtAge
@@ -208,21 +145,16 @@ WHERE wallet_id = $1::uuid AND provider = $2 AND state = 'creating'`, walletID, 
 		return "", false, billing.ErrProviderCustomerParked(provider, walletID)
 	}
 
-	// The attempt is counted BEFORE the call, so a crash mid-call counts.
 	if _, err := tx.Exec(ctx, `
 UPDATE wallet_provider_customers SET attempts = attempts + 1
 WHERE wallet_id = $1::uuid AND provider = $2`, walletID, string(provider)); err != nil {
 		return "", false, translateCommitError(err)
 	}
-	// The count has to survive a create that fails, so it is committed on its own
-	// and the create runs in a fresh transaction under a fresh lock.
 	if err := tx.Commit(ctx); err != nil {
 		return "", false, translateCommitError(err)
 	}
 	committed = true
 
-	// The PERSISTED bytes are what the provider sees — the first attempt's on a
-	// retry, this attempt's (persisted above) on the first.
 	request := []byte(storedRequest)
 	if len(request) == 0 {
 		request = bind.Request
@@ -250,9 +182,6 @@ WHERE wallet_id = $1::uuid AND provider = $2`, walletID, string(provider)); err 
 		customerLockNamespace, customerLockKey(walletID, provider)); err != nil {
 		return "", false, billing.ErrInternal("take customer advisory lock", err)
 	}
-	// Bind-once. A row another binder completed meanwhile is compared, never
-	// overwritten: two customers for one wallet at one provider is the duplicate
-	// the UNIQUE exists to prevent.
 	var already string
 	if err := tx2.QueryRow(ctx, `SELECT coalesce(provider_customer_id,'') FROM wallet_provider_customers
 WHERE wallet_id = $1::uuid AND provider = $2 FOR UPDATE`, walletID, string(provider)).Scan(&already); err != nil {
@@ -271,9 +200,6 @@ WHERE wallet_id = $1::uuid AND provider = $2 FOR UPDATE`, walletID, string(provi
 	return s.commitBinding(ctx, tx2, &committed2, created, already == "")
 }
 
-// bindCustomerRow moves a `creating`/`parked` row to `bound` and, for Stripe,
-// mirrors the id into `wallets.stripe_customer_id` (the dual write of the expand
-// release; the sync trigger sees equal ids and no-ops).
 func bindCustomerRow(ctx context.Context, tx pgx.Tx, walletID string, provider billing.ProviderName, customerID string) error {
 	tag, err := tx.Exec(ctx, `
 UPDATE wallet_provider_customers SET provider_customer_id = $3, state = 'bound', bound_at = now(), park_reason = NULL
@@ -296,8 +222,6 @@ WHERE wallet_id = $1::uuid AND stripe_customer_id IS NULL`, walletID, customerID
 	return nil
 }
 
-// upsertBoundCustomer records a customer an old replica bound into the mirror
-// column, so the new table agrees with it.
 func upsertBoundCustomer(ctx context.Context, tx pgx.Tx, walletID string, provider billing.ProviderName,
 	customerID string, bind billing.CustomerBinding) error {
 	if _, err := tx.Exec(ctx, `
@@ -322,7 +246,6 @@ func (s *Store) commitBinding(ctx context.Context, tx pgx.Tx, committed *bool, c
 	return customerID, created, nil
 }
 
-// nullIfEmptyJSON renders an optional JSON body for a `$n::jsonb` parameter.
 func nullIfEmptyJSON(b []byte) any {
 	if len(b) == 0 {
 		return nil
@@ -330,9 +253,6 @@ func nullIfEmptyJSON(b []byte) any {
 	return string(b)
 }
 
-// ReadProviderCustomers lists the wallet's bound customers, one per provider,
-// without creating any. The Stripe mirror column is consulted too during the
-// expand release.
 func (s *Store) ReadProviderCustomers(ctx context.Context, subjectID string) (map[billing.ProviderName]string, error) {
 	if err := billing.ValidateSubjectID(subjectID); err != nil {
 		return nil, err
@@ -374,9 +294,6 @@ WHERE wallet_id = $1::uuid AND state = 'bound'`, walletID)
 
 const customerLockNamespace = "tokevo_billing:wallet_customer"
 
-// customerLockKey is the second half of the customer advisory lock: the bare
-// wallet id for Stripe (the key every deployed replica takes, see
-// EnsureProviderCustomer), wallet-qualified-by-provider for any other provider.
 func customerLockKey(walletID string, provider billing.ProviderName) string {
 	if provider == billing.ProviderStripe {
 		return walletID
@@ -391,13 +308,6 @@ func walletNotFound(subjectID string) error {
 	}
 }
 
-// BindParkedProviderCustomer is the operator's answer to a parked binding (plan
-// §5.5): the row moves to `bound` with the supplied id and the audit row is
-// written in the same transaction. The service has already verified the id
-// through the adapter's own lookup; this method enforces the STATE rule — only a
-// `parked` row is bindable by hand. A `creating` row recovers on its own on the
-// next purchase, and a `bound` row is write-once (the id column, the guard
-// trigger and the mirror column all refuse a second value).
 func (s *Store) BindParkedProviderCustomer(ctx context.Context, cmd billing.BindProviderCustomerCommand) error {
 	if err := billing.ValidateSubjectID(cmd.SubjectID); err != nil {
 		return err

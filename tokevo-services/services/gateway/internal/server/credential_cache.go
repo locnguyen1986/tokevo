@@ -7,11 +7,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// credentialRouteCacheHeaders protects browser-session credential responses at
-// the public edge, including refusals produced before the request reaches Auth
-// or Core. The downstream services enforce the same policy for responses they
-// generate; this layer covers gateway body, admission, access, rate and
-// transport errors.
 func credentialRouteCacheHeaders() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !isCredentialRoute(c.Request.URL.Path) {
@@ -30,8 +25,6 @@ func isCredentialRoute(path string) bool {
 	case "/v1/auth/oidc/token", "/auth/preview-login", "/auth/refresh-token", "/auth/logout":
 		return true
 	default:
-		// /auth/mcp/ mirrors Auth's own no-store scope for MCP OAuth, whose
-		// token and approval responses carry codes and tokens.
 		return strings.HasPrefix(path, "/auth/password/") || strings.HasPrefix(path, "/auth/email-code/") ||
 			strings.HasPrefix(path, "/auth/google/") ||
 			strings.HasPrefix(path, "/auth/mcp/")
@@ -40,8 +33,6 @@ func isCredentialRoute(path string) bool {
 
 type credentialCacheWriter struct{ gin.ResponseWriter }
 
-// Unwrap preserves net/http ResponseController capabilities for middleware
-// installed after this wrapper, including request-body read deadlines.
 func (w *credentialCacheWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (w *credentialCacheWriter) protect() { protectCredentialCacheHeaders(w.ResponseWriter) }

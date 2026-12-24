@@ -15,8 +15,6 @@ import (
 	"tokevo/core/internal/domain/usage/usagetracking"
 )
 
-// Journal stores no prompts, responses or credentials. Its directory must be
-// on persistent storage owned by this replica; files are private (0600).
 type Journal struct {
 	dir, after string
 	mu         sync.Mutex
@@ -26,8 +24,6 @@ func New(dir string) (*Journal, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	// Verify the actual durability operations under the runtime UID, including
-	// existing mounts whose ownership MkdirAll cannot validate.
 	probe, err := os.CreateTemp(dir, ".probe-*")
 	if err != nil {
 		return nil, fmt.Errorf("usage journal is not writable: %w", err)
@@ -112,7 +108,6 @@ func (j *Journal) Pending(limit int) ([]usagetracking.JournalEntry, error) {
 		}
 		var event usagetracking.UsageEvent
 		if err := json.Unmarshal(body, &event); err != nil {
-			// Preserve corrupt evidence for operator repair; never silently delete it.
 			return out, fmt.Errorf("usage journal %s requires repair: %w", name, err)
 		}
 		out = append(out, usagetracking.JournalEntry{ID: name, Event: event})
@@ -144,9 +139,6 @@ func (j *Journal) Depth() (int, error) {
 	return n, nil
 }
 
-// Stats returns the backlog depth and the modification time of its oldest
-// entry (the time Put made it durable), for the oldest-pending-age gauge. An
-// entry removed between the listing and its stat is skipped.
 func (j *Journal) Stats() (int, time.Time, error) {
 	files, err := os.ReadDir(j.dir)
 	if err != nil {

@@ -4,8 +4,6 @@ import (
 	"testing"
 )
 
-// seedOrg inserts an organization and returns its id. archived controls the
-// archived_at column so tests can exercise IsOrgMember's archived-org exclusion.
 func seedOrg(t *testing.T, store *Store, name string, archived bool) int64 {
 	t.Helper()
 	var id int64
@@ -23,7 +21,6 @@ RETURNING id`, "org_"+name, name).Scan(&id)
 	return id
 }
 
-// seedMembership inserts a membership row with the given status.
 func seedMembership(t *testing.T, store *Store, orgID, userID int64, status string) {
 	t.Helper()
 	if _, err := store.db.ExecContext(ctx(), `
@@ -33,11 +30,6 @@ VALUES ($1, $2, 'admin', $3)`, orgID, userID, status); err != nil {
 	}
 }
 
-// TestIsOrgMember pins the predicate that authorizes pinning a new API key to
-// an explicitly-requested org: only an ACTIVE, non-deleted membership in a
-// non-archived org counts. Everything else (no row, inactive/soft-deleted
-// membership, archived org, non-positive ids) must return false so a caller
-// can never mint a key scoped to an org they don't actively belong to.
 func TestIsOrgMember(t *testing.T) {
 	store := openTestStore(t)
 
@@ -74,7 +66,6 @@ func TestIsOrgMember(t *testing.T) {
 		})
 	}
 
-	// An inactive membership must not count, even in an active org.
 	inactiveUser := mustUser(t, store, "inactive", "inactive@example.com")
 	seedMembership(t, store, activeOrg, inactiveUser.ID, "inactive")
 	if got, err := store.IsOrgMember(ctx(), inactiveUser.ID, activeOrg); err != nil || got {

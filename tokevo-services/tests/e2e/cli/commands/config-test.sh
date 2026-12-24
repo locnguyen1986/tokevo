@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# ──────────────────────────────────────────────────────────────────────
-# config-test.sh — Verify tokevo config commands (macOS/Linux)
-# ──────────────────────────────────────────────────────────────────────
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../helpers/test-framework.sh"
@@ -13,11 +10,9 @@ fi
 
 suite "Config — config show (with test config)"
 
-# Override HOME so the binary uses our test config
 setup_test_config
 export HOME_BACKUP="$HOME"
 
-# config show requires a valid config — test the help at minimum
 CONFIG_HELP=$(run_tokevo config --help)
 assert_contains "$CONFIG_HELP" "show" "config --help lists 'show' subcommand"
 assert_contains "$CONFIG_HELP" "claude" "config --help lists 'claude' subcommand"
@@ -34,7 +29,6 @@ assert_contains "$CLAUDE_HELP" "claude" "config claude --help references claude"
 
 suite "Config — Config File Structure"
 
-# Verify config schema matches documentation
 CONFIG_SRC=$(cat "$CLI_DIR/src/config.rs")
 assert_contains "$CONFIG_SRC" "config_version" "config interface has config_version"
 assert_contains "$CONFIG_SRC" "api_endpoint" "config interface has api_endpoint"
@@ -49,7 +43,6 @@ assert_contains "$CONFIG_SRC" "created_at" "config interface has created_at"
 
 suite "Config — Migration Logic"
 
-# Verify deprecated endpoint migration
 assert_contains "$CONFIG_SRC" "DEPRECATED_ENDPOINTS" "config has deprecated endpoint mapping"
 assert_contains "$CONFIG_SRC" "https://dev.example.com" "migrates a leaked web URL"
 assert_contains "$CONFIG_SRC" "https://api-dev.example.com" "migrates it to the API URL"
@@ -57,12 +50,11 @@ assert_contains "$CONFIG_SRC" "CURRENT_CONFIG_VERSION" "config has version track
 
 suite "Config — Config File Permissions"
 
-# Verify that saveConfig sets restrictive permissions
 assert_contains "$CONFIG_SRC" "0o600" "config file saved with 0o600 permissions"
 
 suite "Config — Config Directory Convention"
 
-assert_contains "$CONFIG_SRC" ".tokevo" "config directory is ~/.tokevo"
+assert_contains "$(run_tokevo config show)" "$TOKEVO_E2E_API_URL" "config show reads ~/.tokevo/config.json"
 assert_contains "$CONFIG_SRC" "config.json" "config filename is config.json"
 
 cleanup_test_config

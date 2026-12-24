@@ -38,8 +38,6 @@ jobs:
           cache-dependency-path: |
             tokevo-services/services/*/go.sum
             ee/services/billing/go.sum
-      # The linters gate only lines added since the base, so the existing backlog
-      # (`make golangci-all`) does not block unrelated work.
       - name: golangci-lint
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -77,8 +75,6 @@ jobs:
           cache-dependency-path: |
             tokevo-services/services/contract/go.sum
             ${{ matrix.module }}/go.sum
-      # -short: the "no infrastructure" tier. Database-backed suites skip without a DSN
-      # and run in the database job below. -race: the detector stays on.
       - name: go test -race -short
         working-directory: ${{ matrix.module }}
         run: go test -race -count=1 -short ./...
@@ -110,15 +106,12 @@ jobs:
           cache-dependency-path: |
             tokevo-services/services/*/go.sum
             ee/services/billing/go.sum
-      # Each harness drops and recreates its own schema, so point it at a throwaway one.
       - name: Core migration and settlement suite
         working-directory: tokevo-services/services/core
         env:
           TOKEVO_TEST_DATABASE_URL: postgres://tokevo:tokevo@localhost:5432/tokevo?sslmode=disable
           TOKEVO_CORE_DB_SCHEMA: migtest_ci
         run: go test -count=1 -timeout 25m ./internal/infra/database/migrationtest/...
-      # Every core package whose tests read a database setting, one at a time: they share a
-      # database. The opt-in fixtures accept only a database with this name.
       - name: Core repository and service suites
         working-directory: tokevo-services/services/core
         env:
@@ -167,7 +160,6 @@ jobs:
           pnpm --filter @tokevo/session typecheck
           pnpm --filter @tokevo/ui test
           pnpm --filter @tokevo/ui typecheck
-      # The browser suites need a running stack; these two do not.
       - name: Browser suite contracts
         run: |
           pnpm --filter @tokevo/qa test:contracts
@@ -175,7 +167,6 @@ jobs:
       - name: Customer web
         run: |
           pnpm --filter @tokevo/web test
-          # build = vite build (generates the route tree) then tsc -b
           pnpm --filter @tokevo/web build
         env:
           TOKEVO_API_BASE_URL: http://localhost:8080/
@@ -205,7 +196,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Build only: nothing is pushed from this repository's CI.
       - name: docker build
         run: >-
           docker build

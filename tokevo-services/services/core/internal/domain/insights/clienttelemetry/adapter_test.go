@@ -57,18 +57,13 @@ func TestRegistryClassifiesEveryClientOntoOneVocabulary(t *testing.T) {
 		{"jan-agent", "jan_agent.cost.usage", "jan_agent.cost.usage", KindCost},
 		{"jan-agent", "jan_agent.active_time.total", "jan_agent.active_time.total", KindActiveTime},
 		{"jan-agent", "jan_agent.turn.count", "jan_agent.turn.count", KindTurn},
-		// Jan's other counters restate its log events: sampled, never folded.
 		{"jan-agent", "jan_agent.prompt.count", "jan_agent.prompt.count", KindUnknown},
 		{"jan-agent", "jan_agent.api_request.count", "jan_agent.api_request.count", KindUnknown},
 		{"jan-agent", "jan_agent.tool.count", "jan_agent.tool.count", KindUnknown},
-		// An undeclared exporter reads Jan's names through the union too.
 		{"unknown", "jan_agent.tool_result", "jan_agent.tool_result", KindToolResult},
-		// Known namespace, unmapped name: kept verbatim so the sampler shows it.
 		{"codex-cli", "codex.something_new", "codex.something_new", KindUnknown},
-		// An undeclared client still reads the union.
 		{"unknown", "claude_code.commit.count", "claude_code.commit.count", KindCommit},
 		{"unknown", "api_request", "claude_code.api_request", KindAPIRequest},
-		// Nobody's namespace.
 		{"claude-code", "goose.tool_call", "other", KindUnknown},
 	}
 	for _, c := range cases {
@@ -89,18 +84,6 @@ func TestRegistryClassifiesEveryClientOntoOneVocabulary(t *testing.T) {
 		}
 	}
 }
-
-// The helpers below build a Jan Agent export the way janhq/jan's hand-rolled
-// encoder writes it (src-tauri/src/core/agent/otel/encode.rs and mod.rs):
-//   - resource: service.name=jan-agent, the launcher's OTEL_RESOURCE_ATTRIBUTES
-//     (tokevo.launch.id), then service.version, os.type and host.arch;
-//   - scope: jan-agent/<version>;
-//   - LogRecord: time and observed time, severity 9/INFO or 17/ERROR, the full
-//     event name as event_name AND as the string body, and the attributes
-//     event.name (the full name again), session.id, prompt.id, agent.run_id +
-//     subagent.name for a subagent, then the event's own fields;
-//   - Metric: name, description, unit and a monotonic Sum whose points carry
-//     start/time, asInt or asDouble and string attributes.
 
 func janValue(k string, v *common.AnyValue) *common.KeyValue {
 	return &common.KeyValue{Key: k, Value: v}
@@ -158,10 +141,6 @@ func janPoint(start, at time.Time, value float64, double bool, attrs ...*common.
 	return p
 }
 
-// janExport is one prompt of a Jan Agent session: the prompt, a main-run and a
-// subagent inference call, one tool decided by config and run, the subagent's
-// result, a failed run and a compaction, plus the delta metrics of the export
-// interval, every point carrying session.id.
 func janExport(now time.Time, session, launch string) (*logs.ExportLogsServiceRequest, *metrics.ExportMetricsServiceRequest) {
 	const prompt, model = "5d0c1f7e-0a54-4c1b-9e8e-2f0f2b1a9c33", "claude-sonnet-4-6"
 	child := []*common.KeyValue{attr("agent.run_id", "run-7"), attr("subagent.name", "explore")}
@@ -223,8 +202,6 @@ func TestJanAgentProtobufExportParsesOntoTheVocabulary(t *testing.T) {
 	logWire, _ := proto.Marshal(logReq)
 	metricWire, _ := proto.Marshal(metricReq)
 
-	// Hand-run Jan declares nothing but its service.name; the launcher adds the
-	// X-Client-Name and launch id headers. Both read as jan-agent.
 	for _, export := range []ExportContext{{}, {Client: "jan-agent", LaunchID: launch}} {
 		res, err := ParseExport("logs", logWire, true, export, now)
 		if err != nil || res.Rejected != 0 || len(res.Events) != 8 {
@@ -243,8 +220,6 @@ func TestJanAgentProtobufExportParsesOntoTheVocabulary(t *testing.T) {
 			if e.Name != want[i].name || e.Kind != want[i].kind || e.Client != "jan-agent" {
 				t.Errorf("record %d: %s/%s/%s, want %s/%s/jan-agent", i, e.Name, e.Kind, e.Client, want[i].name, want[i].kind)
 			}
-			// The subagent's records keep the parent's session: agent.run_id is
-			// not a session key.
 			if e.SessionID != session || e.LaunchID != launch || e.PromptID != "5d0c1f7e-0a54-4c1b-9e8e-2f0f2b1a9c33" {
 				t.Errorf("record %d identity: session %q launch %q prompt %q", i, e.SessionID, e.LaunchID, e.PromptID)
 			}
@@ -252,7 +227,6 @@ func TestJanAgentProtobufExportParsesOntoTheVocabulary(t *testing.T) {
 				t.Errorf("record %d failed = %v", i, e.Failed)
 			}
 			for k := range e.Attrs {
-				// app_version is the resource service.version (allowlisted).
 				if k != "tool_name" && k != "decision" && k != "app_version" {
 					t.Errorf("record %d kept attribute %q outside the allowlist", i, k)
 				}
@@ -323,7 +297,6 @@ func TestJanAgentProtobufExportParsesOntoTheVocabulary(t *testing.T) {
 		t.Errorf("an unmapped Jan metric must reach the vocabulary sampler: %+v", res.Samples)
 	}
 
-	// Jan's OTLP/JSON encoding describes the same messages.
 	js, _ := protojson.Marshal(logReq)
 	fromJSON, _, err := Parse("logs", js, false, "", now)
 	fromProto, _, _ := Parse("logs", logWire, true, "", now)
@@ -334,12 +307,10 @@ func TestJanAgentProtobufExportParsesOntoTheVocabulary(t *testing.T) {
 
 func TestSessionIdentityChainAndLaunchFallback(t *testing.T) {
 	now := time.Now().UTC()
-	// Codex: conversation.id on the record.
 	events, _, err := Parse("logs", logExport("codex", logRecord(now, "codex.api_request", attr("conversation.id", "conv-1"))), true, "", now)
 	if err != nil || len(events) != 1 || events[0].SessionID != "conv-1" || events[0].Client != "codex-cli" {
 		t.Fatalf("codex identity: %v %+v", err, events)
 	}
-	// OMP: no session identity; the launch id header names the session.
 	res, err := ParseExport("logs", logExport("omp", logRecord(now, "pi.omp.agent.run.completed")), true, ExportContext{LaunchID: "0f1e2d3c4b5a69788796a5b4c3d2e1f0"}, now)
 	if err != nil || len(res.Events) != 1 {
 		t.Fatalf("omp: %v %+v", err, res)
@@ -347,7 +318,6 @@ func TestSessionIdentityChainAndLaunchFallback(t *testing.T) {
 	if e := res.Events[0]; e.SessionID != "launch:0f1e2d3c4b5a69788796a5b4c3d2e1f0" || e.LaunchID != "0f1e2d3c4b5a69788796a5b4c3d2e1f0" || e.Kind != KindUserPrompt {
 		t.Fatalf("launch fallback: %+v", e)
 	}
-	// The resource attribute is the other carrier of the launch id.
 	req := &logs.ExportLogsServiceRequest{ResourceLogs: []*logpb.ResourceLogs{{
 		Resource:  &resource.Resource{Attributes: []*common.KeyValue{attr("service.name", "claude-code"), attr("tokevo.launch.id", "abc123")}},
 		ScopeLogs: []*logpb.ScopeLogs{{LogRecords: []*logpb.LogRecord{logRecord(now, "claude_code.api_request", attr("event.name", "api_request"), attr("session.id", "s-9"), attr("request_id", "req_011CT"))}}},
@@ -360,8 +330,6 @@ func TestSessionIdentityChainAndLaunchFallback(t *testing.T) {
 	if e := res.Events[0]; e.LaunchID != "abc123" || e.SessionID != "s-9" || e.RequestRef != "req_011CT" || e.Kind != KindAPIRequest {
 		t.Fatalf("resource launch id / request ref: %+v", e)
 	}
-	// A record nobody knows is kept as "other" / unknown (never a body or an
-	// attribute of it) and sampled under that name.
 	res, err = ParseExport("logs", logExport("mystery-tool", logRecord(now, "mystery.thing")), true, ExportContext{}, now)
 	if err != nil || len(res.Events) != 1 || res.Rejected != 0 || res.Events[0].Name != "other" || res.Events[0].Kind != KindUnknown {
 		t.Fatalf("unknown vocabulary: %v %+v", err, res)
@@ -382,9 +350,6 @@ func TestTokenTypesAreCanonicalAcrossClients(t *testing.T) {
 	hist := &metricpb.Metric{Name: "gen_ai.client.token.usage", Data: &metricpb.Metric_Histogram{Histogram: &metricpb.Histogram{AggregationTemporality: metricpb.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA, DataPoints: []*metricpb.HistogramDataPoint{{TimeUnixNano: uint64(now.UnixNano()), Count: 2, Sum: proto.Float64(1234), Attributes: []*common.KeyValue{attr("gen_ai.token.type", "input"), attr("session.id", "c-1")}}}}}}
 	req := &metrics.ExportMetricsServiceRequest{ResourceMetrics: []*metricpb.ResourceMetrics{
 		{Resource: &resource.Resource{Attributes: []*common.KeyValue{attr("service.name", "claude-code")}}, ScopeMetrics: []*metricpb.ScopeMetrics{{Metrics: []*metricpb.Metric{sum("claude_code.token.usage", point(attr("type", "cacheRead"), attr("session.id", "a")))}}}},
-		// Codex's real shape: a delta histogram whose points carry token_type
-		// and metadata tags but no conversation.id (codex-rs
-		// core/src/state/turn_token_usage.rs).
 		{Resource: &resource.Resource{Attributes: []*common.KeyValue{attr("service.name", "codex_cli_rs")}}, ScopeMetrics: []*metricpb.ScopeMetrics{{Metrics: []*metricpb.Metric{{Name: "codex.turn.token_usage", Data: &metricpb.Metric_Histogram{Histogram: &metricpb.Histogram{AggregationTemporality: metricpb.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA, DataPoints: []*metricpb.HistogramDataPoint{{TimeUnixNano: uint64(now.UnixNano()), Count: 1, Sum: proto.Float64(5), Attributes: []*common.KeyValue{attr("token_type", "cached_input"), attr("originator", "codex-tui")}}}}}}}}}},
 		{Resource: &resource.Resource{Attributes: []*common.KeyValue{attr("service.name", "copilot")}}, ScopeMetrics: []*metricpb.ScopeMetrics{{Metrics: []*metricpb.Metric{hist}}}},
 	}}
@@ -397,8 +362,6 @@ func TestTokenTypesAreCanonicalAcrossClients(t *testing.T) {
 		if e.Attrs["type"] != TypeCacheRead || !e.Delta || e.Numeric == nil || *e.Numeric != 5 {
 			t.Fatalf("token class not canonical: %+v", e)
 		}
-		// Codex's histogram is kept, never folded: its tokens fold per
-		// conversation from response.completed instead.
 		if want := []Kind{KindTokenUsage, KindTokenTotals}[i]; e.Kind != want {
 			t.Fatalf("token kind %s, want %s: %+v", e.Kind, want, e)
 		}

@@ -30,10 +30,6 @@ import { useGuardrailSettings } from "./guardrail-data";
 import { RETENTION_DAYS, SCAN_BUDGETS, formatMiB } from "./guardrail-model";
 import { Callout, Field } from "./guardrail-ui";
 
-// Guardrails → Settings: what happens when screening cannot run, what is kept
-// and for how long, the scan budget, and the key behind cloaked stand-ins.
-// Each change saves at once and is audit-logged by the server.
-
 export function SettingsTab({ orgId }: { orgId: number }) {
   const settings = useGuardrailSettings(orgId);
   if (settings.error && !settings.data) return <ErrorBanner message={`Could not load guardrail settings: ${settings.error}`} onRetry={settings.reload} />;

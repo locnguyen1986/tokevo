@@ -2,27 +2,11 @@ import type * as React from "react";
 
 import { cn } from "../lib/utils";
 
-/**
- * `PageHeader` is the page-level intro block rendered inside a layout's main
- * content area — title, description, and an optional actions slot on the
- * right. Pair with a layout chrome strip (top navbar + tabs) so the
- * `PageHeader` sits *below* navigation, not as a replacement for it. Use one
- * per page (or one per active tab within a page).
- *
- * Composition rules:
- * - `title` renders as an `<h2>` by default. Pass `as="h1"` for layout-level
- *   usage (a column-spanning page title above section content) so the page
- *   keeps a real `<h1>` for assistive tech.
- * - `icon` is a slot — any ReactNode. Consumers typically pass a lucide
- *   icon at `size-6 text-muted-foreground` size.
- * - `actions` sit top-right and align to the title row, not the description.
- */
 interface PageHeaderProps extends Omit<React.ComponentProps<"div">, "title"> {
   title: React.ReactNode;
   description?: React.ReactNode;
   icon?: React.ReactNode;
   actions?: React.ReactNode;
-  /** Heading level for the title. Default `h2` for section-level use. */
   as?: "h1" | "h2" | "h3";
 }
 

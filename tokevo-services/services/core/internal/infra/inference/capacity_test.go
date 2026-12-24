@@ -19,8 +19,7 @@ type capacityRepository struct {
 	active   map[string]bool
 	cool     map[string]bool
 	acquires int
-	// parked is the duration each scope was cooled for, as the store saw it.
-	parked map[string]time.Duration
+	parked   map[string]time.Duration
 }
 
 func (r *capacityRepository) Acquire(_ context.Context, id string, b []trafficlimit.Bucket, _ int64, _ time.Duration) error {
@@ -74,9 +73,6 @@ func TestGatewayCooldownAndLeaseReleaseReachActualForward(t *testing.T) {
 	if err != nil || status != 429 || hits != 1 || len(repo.active) != 0 {
 		t.Fatalf("forward status=%d hits=%d active=%d err=%v", status, hits, len(repo.active), err)
 	}
-	// A different provider row and gateway API key still share the gateway pool.
-	// This forward named no model, so the cooldown fell back to the endpoint —
-	// see TestAModelScopedCooldownSparesSiblingModels for the normal path.
 	provider.PublicID = "alias"
 	_, lease, err := ip.ReservePassthrough(context.Background(), provider, credentialsource.ProviderKey("another-fixture"), 0, "")
 	if err == nil || lease != nil || hits != 1 {
@@ -128,8 +124,6 @@ func TestRetryCapacityRefusalPreservesProviderResponse(t *testing.T) {
 	}
 }
 
-// A configured ceiling must bound every branch of retryDelay, so one upstream
-// 429 cannot park a provider for longer than the environment allows.
 func TestRetryDelayHonoursConfiguredCeiling(t *testing.T) {
 	future := time.Now().Add(time.Hour).UTC().Format(http.TimeFormat)
 	for _, tc := range []struct {
@@ -155,9 +149,6 @@ func TestRetryDelayHonoursConfiguredCeiling(t *testing.T) {
 	}
 }
 
-// forwardRefusing429 runs one forward against an upstream that always answers
-// 429, returning the provider and the capacity repository so a test can inspect
-// exactly which scopes were parked.
 func forwardRefusing429(t *testing.T, model string, cred *credentialsource.Credential) (*InferenceProvider, *domainmodel.Provider, *capacityRepository) {
 	t.Helper()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -183,18 +174,13 @@ func forwardRefusing429(t *testing.T, model string, cred *credentialsource.Crede
 	return ip, provider, repo
 }
 
-// TestAModelScopedCooldownSparesSiblingModels is the behaviour this change
-// exists for. One model's 429 used to park the whole endpoint, taking out every
-// other model on it — on this deployment, three times in an hour.
 func TestAModelScopedCooldownSparesSiblingModels(t *testing.T) {
 	cred := credentialsource.ProviderKey("fixture-not-a-real-secret")
 	ip, provider, repo := forwardRefusing429(t, "openai/gpt-5", cred)
 
-	// The refused model is parked...
 	if _, lease, err := ip.ReservePassthrough(context.Background(), provider, cred, 0, "openai/gpt-5"); err == nil || lease != nil {
 		t.Fatal("the model that was refused is not in cooldown")
 	}
-	// ...and nothing else is.
 	for _, sibling := range []string{"openai/gpt-5-mini", "anthropic/claude-opus-5", ""} {
 		_, lease, err := ip.ReservePassthrough(context.Background(), provider, cred, 0, sibling)
 		if err != nil || lease == nil {
@@ -203,8 +189,6 @@ func TestAModelScopedCooldownSparesSiblingModels(t *testing.T) {
 		lease.Release()
 	}
 
-	// Stated as scope keys, because that is what the operator sees in
-	// inference_capacity_cooldowns.
 	if !repo.cool["model:lab-shared|openai/gpt-5"] {
 		t.Fatalf("expected the model scope to be parked, got %v", repo.cool)
 	}
@@ -217,9 +201,6 @@ func TestAModelScopedCooldownSparesSiblingModels(t *testing.T) {
 	}
 }
 
-// TestAPoolStillCoolsTheAccount guards the exception. A pool's mechanism is
-// rotating away from an exhausted token, which needs the ACCOUNT parked;
-// parking the model instead would block it across every token in the pool.
 func TestAPoolStillCoolsTheAccount(t *testing.T) {
 	cred := credentialsource.ProviderKey("fixture-not-a-real-token")
 	cred.Source = credentialsource.SourcePool
@@ -232,7 +213,6 @@ func TestAPoolStillCoolsTheAccount(t *testing.T) {
 	if repo.cool["model:lab-shared|openai/gpt-5"] {
 		t.Fatal("a pool 429 parked the model, which would block it across every token in the pool")
 	}
-	// Another token of the same pool is unaffected.
 	other := credentialsource.ProviderKey("second-fixture-token")
 	other.Source = credentialsource.SourcePool
 	other.AccountFingerprint = "acct-9"
@@ -241,8 +221,6 @@ func TestAPoolStillCoolsTheAccount(t *testing.T) {
 	}
 }
 
-// TestAnUnknownModelFallsBackToTheEndpoint keeps a real refusal from being
-// dropped on the floor when nothing identified the model.
 func TestAnUnknownModelFallsBackToTheEndpoint(t *testing.T) {
 	cred := credentialsource.ProviderKey("fixture-not-a-real-secret")
 	_, _, repo := forwardRefusing429(t, "", cred)
@@ -252,10 +230,6 @@ func TestAnUnknownModelFallsBackToTheEndpoint(t *testing.T) {
 }
 
 func TestModelScopeKeyIsNotForgeable(t *testing.T) {
-	// A model name is caller-supplied and may contain a colon. trafficlimit
-	// splits an override key on its FIRST colon, so the group has to come
-	// first — otherwise "provider:lab-shared" as a model name would address a
-	// different scope entirely.
 	key := "model:" + modelScopeKey("lab-shared", "provider:lab-shared")
 	if key[:len("model:")] != "model:" {
 		t.Fatalf("scope kind lost: %q", key)

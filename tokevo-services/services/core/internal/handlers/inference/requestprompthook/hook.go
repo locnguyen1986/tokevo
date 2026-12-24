@@ -1,8 +1,3 @@
-// Package requestprompthook is the request-path glue of request prompt
-// staging (domain/insights/requestprompt): it reads the service off the gin context,
-// decides per request, and hands the turns to the service's non-blocking
-// writer. It never blocks, never fails a request, and does nothing when the
-// organization has prompt summaries off.
 package requestprompthook
 
 import (
@@ -19,8 +14,6 @@ import (
 
 const serviceKey = "tokevo.requestprompt.service"
 
-// Middleware puts the service on every request's context so the inference
-// path can find it without carrying the dependency.
 func Middleware(svc *requestprompt.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if svc.Available() {
@@ -42,14 +35,6 @@ func serviceFrom(c *gin.Context) *requestprompt.Service {
 	return svc
 }
 
-// Observe stages the prompts of a request that continues a conversation the
-// client named no session for (usagemeta.ConversationFor), under the
-// organization and owner its usage row is written for. body is the bytes the
-// forward sends, so a guardrail mask or cloak applies to what is kept.
-//
-// Only a person's own key qualifies: an assigned agent key, or any principal
-// that is not an API key, stages nothing, so product traffic served on behalf
-// of others is never summarised as a member's work.
 func Observe(c *gin.Context, orgID, userID uint, body []byte) {
 	svc := serviceFrom(c)
 	if svc == nil || orgID == 0 || userID == 0 {
@@ -66,9 +51,6 @@ func Observe(c *gin.Context, orgID, userID uint, body []byte) {
 		return
 	}
 	if raw, ok := middlewares.RawBody(c); !ok || !bytes.Equal(raw, body) {
-		// The protected body is what may be kept; its turns sit at the same
-		// positions, and its opening turn still anchors the session derived
-		// from the caller's bytes.
 		conv = usagemeta.ConversationFromBody(body)
 	}
 	rowID := clientsessions.RowID(orgID, userID, sessionID)
@@ -81,7 +63,5 @@ func Observe(c *gin.Context, orgID, userID uint, body []byte) {
 		captures = append(captures, requestprompt.Capture{EventID: requestprompt.EventID(rowID, t.Index, t.Text),
 			OrganizationID: orgID, UserID: userID, SessionRowID: rowID, OccurredAt: now, Prompt: t.Text})
 	}
-	// The opening turn rides on every request; Stage skips event ids this
-	// replica already wrote, so it costs no write slot after the first.
 	svc.Stage(captures)
 }

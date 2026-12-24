@@ -1,6 +1,3 @@
-// config.yaml parsing, session management, global-dir init.
-// Port of src/orchestrator/config.ts.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -33,9 +30,6 @@ pub const MAX_PHASE_PLANNER_ATTEMPTS: u32 = 2;
 pub const DEFAULT_PROFILE_NAME: &str = "default";
 pub const TEMPLATE_WORKER: &str = "worker";
 
-/// ~/.tokevo/orchestrator — config, templates, skills, sessions. Lives under the
-/// band's config dir (`~/.tokevo-stag/orchestrator` for `tokevo-stag`), so
-/// sessions and templates are isolated per band like everything else there.
 pub fn global_orchestrator_dir() -> PathBuf {
     crate::config::config_dir().join("orchestrator")
 }
@@ -76,23 +70,17 @@ limits:
     .to_string()
 }
 
-// ── YAML parsing ─────────────────────────────────────────────────────
-
-/// Replace $ENV_VAR / ${ENV_VAR} with environment values, warning on unset.
 fn interpolate_env(value: &str) -> String {
     let bytes = value.as_bytes();
     let mut out = String::with_capacity(value.len());
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] != b'$' {
-            // Copy up to the next '$': it is ASCII, so this never cuts a
-            // multi-byte character.
             let end = value[i..].find('$').map_or(bytes.len(), |at| i + at);
             out.push_str(&value[i..end]);
             i = end;
             continue;
         }
-        // ${NAME}
         if i + 1 < bytes.len() && bytes[i + 1] == b'{' {
             if let Some(end) = value[i + 2..].find('}') {
                 let name = &value[i + 2..i + 2 + end];
@@ -101,7 +89,6 @@ fn interpolate_env(value: &str) -> String {
                 continue;
             }
         }
-        // $NAME
         let start = i + 1;
         let mut end = start;
         while end < bytes.len()
@@ -319,7 +306,6 @@ pub fn default_config() -> OrchestratorConfig {
     }
 }
 
-/// Global config first, project-local .tokevo/orchestrator/config.yaml second.
 pub fn discover_config(start_dir: &Path) -> Option<PathBuf> {
     let global = global_orchestrator_dir().join(CONFIG_FILENAME);
     if global.exists() {
@@ -389,8 +375,6 @@ pub fn merge_cli_overrides(config: &mut OrchestratorConfig, overrides: &CliOverr
     }
 }
 
-// ── Sessions ─────────────────────────────────────────────────────────
-
 const ADJECTIVES: [&str; 30] = [
     "bold", "calm", "cool", "dark", "fast", "keen", "loud", "pure", "rare", "warm", "blue", "gold",
     "iron", "jade", "ruby", "sage", "teal", "wild", "wise", "zany", "deep", "fair", "grim", "hazy",
@@ -422,8 +406,6 @@ fn read_session_meta(session_dir: &Path) -> Option<SessionMeta> {
     serde_json::from_str(&text).ok()
 }
 
-/// Create ~/.tokevo/orchestrator/sessions/<random-name>/ stamped with the
-/// workDir it belongs to.
 pub fn create_session() -> Result<PathBuf, String> {
     let sessions = sessions_dir();
     std::fs::create_dir_all(&sessions).map_err(|err| err.to_string())?;
@@ -492,7 +474,6 @@ fn count_runs(runs_path: &Path) -> (usize, String) {
     (count, last_run_at)
 }
 
-/// Sessions created from the current workDir, newest-first by last use.
 pub fn list_sessions() -> Vec<SessionInfo> {
     let sessions = sessions_dir();
     let cwd = std::env::current_dir()
@@ -552,7 +533,6 @@ pub fn get_runs_dir(config: &OrchestratorConfig) -> PathBuf {
     }
 }
 
-/// Ensure ~/.tokevo/orchestrator exists with config.yaml, templates, skills.
 pub fn init_orchestrator() -> Result<PathBuf, String> {
     let dir = global_orchestrator_dir();
     std::fs::create_dir_all(&dir).map_err(|err| err.to_string())?;

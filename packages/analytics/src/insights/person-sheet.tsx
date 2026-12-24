@@ -11,7 +11,6 @@ import { LivePill, clientLabel } from "./sessions-table";
 import { Sparkline } from "./sparkline";
 import type { InsightsMemberStats, InsightsQuery, InsightsSession, InsightsSource } from "./types";
 
-/** How many of the person's sessions the panel lists. */
 const RECENT_SESSIONS = 10;
 
 function Fact({ label, value, hint, mono, tone }: { label: string; value: string; hint?: string; mono?: boolean; tone?: "good" | "bad" }) {
@@ -23,15 +22,9 @@ function Fact({ label, value, hint, mono, tone }: { label: string; value: string
   );
 }
 
-/**
- * One person at a glance, in the side panel: their figures for the range,
- * what they are working on, and their latest sessions — each of which opens
- * in the same panel. The full page stays one click away.
- */
 export function PersonSheet({ member, source, query, onClose, onOpenPage, onOpenSession }: {
   member: InsightsMemberStats | undefined;
   source: InsightsSource;
-  /** The page's query; the person's sessions are read with it plus their id. */
   query: InsightsQuery;
   onClose: () => void;
   onOpenPage?: () => void;
@@ -42,7 +35,6 @@ export function PersonSheet({ member, source, query, onClose, onOpenPage, onOpen
   const recent = useAnalyticsQuery(
     listSessions && personQuery ? `${source.key}|insights-person-sessions|${JSON.stringify(personQuery)}` : null,
     (signal) => (listSessions && personQuery ? listSessions(personQuery, { limit: RECENT_SESSIONS }, signal) : Promise.reject(new Error("sessions unavailable"))),
-    // Another person's sessions must never stand in while this one's load.
     { scope: source.key, keepPrevious: false },
   );
   const m = member;

@@ -10,17 +10,6 @@ import (
 	"tokevo/core/internal/domain/catalog/offeringprice"
 )
 
-// ── PRICE_SOURCE=offerings: routable ⇒ priced, kept in every write ──
-//
-// After the cutover admission prices every routable offering from its own
-// versions. The boot preflight establishes "every routable offering has a
-// model, a sell version that bills its dialect and a cost version"; these
-// tests pin that every catalog admin write keeps it inside its own
-// transaction: a write that would break it answers 409 and is rolled back.
-
-// pricedCutover is newHarness after the cutover with the model default sold
-// at prompt(100) and a manual cost on the two active offerings, 10 and 11:
-// both routable offerings pass the preflight. 12 is inactive, with no cost.
 func pricedCutover(t *testing.T) *harness {
 	t.Helper()
 	h := newHarness(t)
@@ -73,10 +62,6 @@ func TestOfferingsResumingAnUncostedOfferingConflicts(t *testing.T) {
 	}
 }
 
-// TestOfferingsRevertingTheOnlyCostConflictsAndKeepsIt: closing the manual
-// cost of a routable offering that has no other cost version is refused,
-// and the version stays open. With a synced cost beside it the revert goes
-// through.
 func TestOfferingsRevertingTheOnlyCostConflictsAndKeepsIt(t *testing.T) {
 	h := pricedCutover(t)
 	_, err := h.svc.RevertCostToSynced(ctx(), "5", 10, "revert")
@@ -97,9 +82,6 @@ func TestOfferingsRevertingTheOnlyCostConflictsAndKeepsIt(t *testing.T) {
 	}
 }
 
-// TestOfferingsASellPriceThatDoesNotBillTheDialectConflicts: a default sell
-// price missing a unit text admission requires would leave both routable
-// offerings unbillable.
 func TestOfferingsASellPriceThatDoesNotBillTheDialectConflicts(t *testing.T) {
 	h := pricedCutover(t)
 	promptOnly := domainmodel.Pricing{Lines: []domainmodel.PriceLine{{Unit: domainmodel.Per1KPromptTokens, Amount: 100, Currency: "USD"}}}
@@ -109,9 +91,6 @@ func TestOfferingsASellPriceThatDoesNotBillTheDialectConflicts(t *testing.T) {
 		t.Fatalf("the refused price reached the mirror: %v", h.s.offerings[10].Pricing)
 	}
 
-	// The guard judges every key of the model, not only those whose legacy
-	// mirror the write changed: here the mirror already holds that price,
-	// so it changes nothing, and the write is still refused.
 	for _, id := range []uint{10, 11, 12} {
 		pm := h.s.offerings[id]
 		pm.Pricing = promptOnly
@@ -121,12 +100,6 @@ func TestOfferingsASellPriceThatDoesNotBillTheDialectConflicts(t *testing.T) {
 	requireConflictNaming(t, err, "does not price every unit")
 }
 
-// TestOfferingsPausingIgnoresTheLegacyColumn pins that once prices
-// come from offerings a pause or deactivation is judged without
-// provider_models.pricing. The remaining offering's legacy price is empty
-// and, with 10 deactivated, no active row of the key gives it a model-wide
-// rate, which the legacy rule refuses; under offerings only "the key keeps
-// an offering" counts, and pausing the last one is refused.
 func TestOfferingsPausingIgnoresTheLegacyColumn(t *testing.T) {
 	h := pricedCutover(t)
 	pm := h.s.offerings[11]
@@ -139,11 +112,6 @@ func TestOfferingsPausingIgnoresTheLegacyColumn(t *testing.T) {
 	requireConflictNaming(t, err, "no other eligible offering")
 }
 
-// TestOfferingsPausingOntoAnUnpricedSiblingConflicts, the
-// pause case: 11 is eligible but its only cost version
-// was closed, so inference would not route to it (D-6a1). Pausing or
-// deactivating 10, the key's only priced offering, is refused and rolled
-// back; an unpriced sibling does not count.
 func TestOfferingsPausingOntoAnUnpricedSiblingConflicts(t *testing.T) {
 	for name, change := range map[string]OfferingChange{
 		"pause":      {Paused: ptrBool(true)},
@@ -170,8 +138,6 @@ func TestOfferingsPausingOntoAnUnpricedSiblingConflicts(t *testing.T) {
 	}
 }
 
-// TestOfferingsGoLiveNeedsACostVersion: under offerings going live makes
-// the model's offerings routable, so each needs a cost version too.
 func TestOfferingsGoLiveNeedsACostVersion(t *testing.T) {
 	h := newHarness(t)
 	h.cutover = true
@@ -196,10 +162,6 @@ func TestOfferingsGoLiveNeedsACostVersion(t *testing.T) {
 	}
 }
 
-// TestOfferingsDefaultSellProjectsOntoEveryInheritor: after the cutover provider_models.pricing is the rollback
-// projection, so a default sell write projects onto EVERY inheritor,
-// including one priced only by its versions (no legacy price), and the
-// preview names the same set the write reprices.
 func TestOfferingsDefaultSellProjectsOntoEveryInheritor(t *testing.T) {
 	h := pricedCutover(t)
 	pm := h.s.offerings[11]
@@ -225,9 +187,6 @@ func TestOfferingsDefaultSellProjectsOntoEveryInheritor(t *testing.T) {
 	}
 }
 
-// TestOfferingsGoLiveProjectsAVersionOnlyRowBeforeItIsRoutable: a draft model whose offering has sell and
-// cost versions but no legacy price goes live with its projection written
-// in the same transaction, so a rollback to legacy finds it priced.
 func TestOfferingsGoLiveProjectsAVersionOnlyRowBeforeItIsRoutable(t *testing.T) {
 	h := newHarness(t)
 	h.cutover = true
@@ -255,10 +214,6 @@ func TestOfferingsGoLiveProjectsAVersionOnlyRowBeforeItIsRoutable(t *testing.T) 
 	h.assertMirror(t)
 }
 
-// TestOfferingsKeepTheLegacyMirrorForRollback is the rollback guarantee: after the cutover a sell price still writes
-// provider_models.pricing (the compatibility projection), so switching
-// PRICE_SOURCE back to legacy charges the latest sell price, not a stale
-// one.
 func TestOfferingsKeepTheLegacyMirrorForRollback(t *testing.T) {
 	h := pricedCutover(t)
 	if _, err := h.svc.AppendSellPrice(ctx(), "5", 1, nil, prompt(250), "reprice"); err != nil {
@@ -271,7 +226,6 @@ func TestOfferingsKeepTheLegacyMirrorForRollback(t *testing.T) {
 	if h.s.offerings[10].Pricing.Lines[0].Amount != 250 || h.s.offerings[11].Pricing.Lines[0].Amount != 400 {
 		t.Fatalf("legacy column after cutover: 10=%v 11=%v; want 250 and 400", h.s.offerings[10].Pricing, h.s.offerings[11].Pricing)
 	}
-	// Rolled back to legacy, the guards judge that column again and pass.
 	h.cutover = false
 	if _, err := h.svc.UpdateOffering(ctx(), "5", 11, OfferingChange{Paused: ptrBool(true)}, "maintenance"); err != nil {
 		t.Fatalf("after the rollback the mirrored column is billable: %v", err)

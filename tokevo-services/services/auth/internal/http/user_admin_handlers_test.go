@@ -16,9 +16,6 @@ func TestInternalUserActionFromPath(t *testing.T) {
 		{"/auth/internal/users/42/deactivate", 42, "deactivate", true},
 		{"/api/auth/internal/users/42/activate", 42, "activate", true},
 		{"/api/auth/internal/users/42/activate/", 42, "activate", true},
-		// The shared /internal/users/{id}/ prefix also carries system-key; the
-		// parser returns it so the dispatcher can decline and let the api-key
-		// route claim it.
 		{"/api/auth/internal/users/42/system-key", 42, "system-key", true},
 		{"/api/auth/internal/users/0/deactivate", 0, "", false},
 		{"/api/auth/internal/users/nope/deactivate", 0, "", false},

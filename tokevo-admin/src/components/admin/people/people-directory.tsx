@@ -1,12 +1,3 @@
-// people-directory.tsx — the platform People list.
-//
-// Replaces the five-column table that could only say who existed and when
-// they were created. Every column here answers an operator question: where
-// does this person belong, are they working right now, how often do they come
-// back, what are they running, and is any of it failing.
-//
-// The row actions (activate / suspend / make platform admin / impersonate)
-// are carried over unchanged; opening a row is the new part.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -76,15 +67,6 @@ import {
 
 const PAGE_SIZE = 20;
 
-/**
- * The quick filters.
- *
- * Every one of these is answerable by core alone, from its own tables,
- * BEFORE pagination. A filter that needed auth's key data could only narrow a
- * page already chosen, which would report wrong totals and skip rows — so
- * "never used a key" is deliberately absent and "never made a request" is
- * here instead. It is also the more useful operational question.
- */
 const QUICK_FILTERS: { id: string; label: string; hint: string }[] = [
   { id: "active_today", label: "Active today", hint: "Signed in or made a request today" },
   { id: "idle_14d", label: "Idle 14d+", hint: "No sign of life for a fortnight" },
@@ -110,9 +92,7 @@ export function PeopleDirectory({
   search,
   onSearchChange,
 }: {
-  /** The filter state, from the /people route's search params. */
   search: PeopleSearch;
-  /** Writes a new filter state back to the URL. */
   onSearchChange: (next: PeopleSearch) => void;
 }) {
   const navigate = useNavigate();
@@ -132,10 +112,6 @@ export function PeopleDirectory({
   const enabled = search.status === undefined ? undefined : search.status === "enabled";
   const orgSelected = Boolean(search.org);
 
-  // Every filter change goes through here: raise the spinner where the
-  // change originates, then write the URL; `load` lowers it. A change that
-  // leaves the search as it is (the same org, team or role re-applied) starts
-  // no load, so it must not raise the spinner either.
   const update = useCallback(
     (next: PeopleSearch) => {
       if (sameSearch(next, search)) return;
@@ -146,8 +122,6 @@ export function PeopleDirectory({
   );
   const set = (patch: Partial<PeopleSearch>) => update(patchSearch(search, patch));
 
-  // Keep the box in step when the URL changes underneath it (back button,
-  // Clear all), without clobbering what is being typed.
   const lastQ = useRef(search.q ?? "");
   useEffect(() => {
     if ((search.q ?? "") !== lastQ.current) {
@@ -156,7 +130,6 @@ export function PeopleDirectory({
     }
   }, [search.q]);
 
-  // Debounced so typing an email does not fire a query per keystroke.
   useEffect(() => {
     const value = normalizePeopleQuery(searchInput);
     if (value === (search.q ?? "")) return;
@@ -167,8 +140,6 @@ export function PeopleDirectory({
     return () => clearTimeout(handle);
   }, [searchInput, search, update]);
 
-  // Responses can arrive out of order when filters change quickly; only the
-  // latest request may write the table.
   const requestSeq = useRef(0);
   const params = useMemo(() => toListParams(search, PAGE_SIZE), [search]);
   const load = useCallback(async () => {
@@ -178,17 +149,10 @@ export function PeopleDirectory({
       if (seq !== requestSeq.current) return;
       setPeople(response.data ?? []);
       setTotal(response.total ?? 0);
-      // Cleared on success rather than at the top of the call: clearing it up
-      // front is a synchronous state change inside the effect, which costs an
-      // extra render of the whole table for every load.
       setError(null);
     } catch (err) {
       if (seq !== requestSeq.current) return;
       console.error("Failed to load the directory:", err);
-      // Suspension and platform roles are the authorization service's facts.
-      // When it cannot answer, the backend refuses rather than returning an
-      // unfiltered page under a filtered heading — so say which filter
-      // failed instead of blaming the directory.
       const authFilters = [
         params.enabled !== undefined ? "Enabled / Suspended" : "",
         params.platformRoles?.length ? "Platform role" : "",
@@ -209,8 +173,6 @@ export function PeopleDirectory({
     void load();
   }, [load]);
 
-  // The header strip is independent of the page: it always describes the
-  // whole platform, so a filtered view still shows what it is a subset of.
   useEffect(() => {
     let alive = true;
     peopleService
@@ -295,8 +257,6 @@ export function PeopleDirectory({
     () => [
       filtered
         ? {
-            // A filtered view says what it is a subset of: the platform total
-            // stays visible as "of N".
             label: "Accounts",
             value: loading ? "…" : compactNumber(total),
             hint: stats ? `of ${compactNumber(stats.total)} · filtered` : "filtered",
@@ -700,15 +660,6 @@ export function PeopleDirectory({
   );
 }
 
-/**
- * The row's ⋮ menu. Radix DropdownMenu, portalled to <body>: the table sits
- * in an `overflow-x-auto` scroller (which also clips vertically) inside an
- * `overflow-hidden` card, and an absolutely positioned menu inside it was cut
- * off — with a single result the whole menu was hidden. The portal
- * escapes both, `collisionPadding` keeps it inside the viewport and flips it
- * above the trigger near the bottom edge, and Radix supplies Esc, outside
- * click and keyboard navigation.
- */
 export function RowActions({
   person,
   onOpen,
@@ -771,12 +722,10 @@ export function RowActions({
   );
 }
 
-/** The organization cell when the list is narrowed to one organization. */
 function SelectedOrgCell({ person, orgRef }: { person: Person; orgRef: string }) {
   const m = person.memberships?.find(
     (x) => x.public_id === orgRef || String(x.organization_id) === orgRef,
   );
-  // Listed only with Show disabled; the backend says so per row.
   const disabled = person.org_disabled ? (
     <Pill tone="bad" dot>
       <span title={person.org_disabled_at ? `Since ${new Date(person.org_disabled_at).toLocaleString()}` : undefined}>
@@ -824,11 +773,6 @@ function TeamsCell({ person }: { person: Person }) {
   );
 }
 
-/**
- * Direct platform roles from auth. Everyone holds the platform member
- * baseline, so it is shown only when it is all the person has; null means
- * auth did not answer, which is "unknown", not "none".
- */
 function PlatformRoleCell({ roles }: { roles?: string[] | null }) {
   if (roles === null || roles === undefined) return <Unknown />;
   const notable = roles.filter((r) => r !== "member");

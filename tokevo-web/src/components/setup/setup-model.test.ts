@@ -61,7 +61,6 @@ describe("providers", () => {
     const id = (key: string) => presetOfKey(key)?.id ?? null;
     expect(["sk-or-v1-x", "sk-proj-x", " sk-svcacct-x ", ["sk-abc", "def"].join("T3BlbkFJ"), "sk-ant-api03-x", "AIzaSyx", "gsk_x", "xai-x", "tgp_v1_x", "pplx-x"].map(id))
       .toEqual(["openrouter", "openai", "openai", "openai", "anthropic", "google", "groq", "xai", "togetherai", "perplexity"]);
-    // DeepSeek and many gateways use a plain sk- key: that one is never sent on a guess.
     expect(["sk-0123456789abcdef0123456789abcdef", "0123456789", "", "my-sk-ant-x"].map(id)).toEqual([null, null, null, null]);
   });
   it("lists ticked models first and unpriced ones after priced ones", () => {
@@ -109,7 +108,6 @@ describe("people", () => {
     expect(perPersonLimit([policy], 5)).toBe(policy);
     expect(perPersonLimit([policy], 6)).toBeUndefined();
     expect(perPersonLimit([{ ...policy, enabled: false }, { ...policy, model: "gpt-5" }], 5)).toBeUndefined();
-    // Another period, a budget that only watches, or one that leaves requests out is not that limit.
     for (const other of [{ window_kind: "calendar_week" }, { window_kind: "rolling" }, { enforcement_mode: "observe" }, { exclude_org_key: true }]) {
       expect(perPersonLimit([{ ...policy, ...other } as UsageLimitPolicy], 5)).toBeUndefined();
     }

@@ -79,13 +79,6 @@ import {
 import { platformOrgUsageService } from "@/services/usage-limits-service";
 import { useAuth } from "@/stores/auth-store";
 
-// Per-org feature catalog, mirroring the backend
-// (services/core/internal/domain/people/organization/features.go). The always-on
-// surfaces (Model API, API keys, usage) are intentionally absent. The backend
-// resolves every known key to its default — on — before it answers, so the
-// checkbox reads the resolved value and an organization narrows what it wants
-// narrowed by storing an explicit false. `defaultEnabled: false` marks an
-// opt-in feature, so a key an older backend does not report yet reads as off.
 const FEATURE_LABELS: Array<{ key: string; label: string; hint: string; defaultEnabled?: boolean }> = [
   { key: "analytics", label: "Analytics", hint: "Usage charts and the activity page in the customer app." },
   {
@@ -147,14 +140,6 @@ type Dialogs =
   | { kind: "owner"; org: PlatformOrganization }
   | null;
 
-// OrganizationAdmin is the console's home: every tenant on the platform, one
-// row each, with the row's actions in a menu and everything that used to open
-// inline (features, Claude Pool, owner, usage) in a side panel. The table stays
-// scannable at any number of organizations; the panel is where you work on one.
-//
-// `initialOrgId` / `initialTab` deep-link into the panel (/organizations?org=
-// 12&tab=byok, used by the BYOK overview); `onSheetClose` lets the route drop
-// that link so a reload does not reopen a panel the operator closed.
 export function OrganizationAdmin({
   initialOrgId,
   initialTab,
@@ -215,9 +200,6 @@ export function OrganizationAdmin({
     };
   }, []);
 
-  // The catalog only feeds the internal-model picker in an organization's
-  // sheet, so it is read the first time a sheet opens, not on every visit to
-  // the list.
   const wantsCatalogs = inspectId != null;
   const catalogsRequested = useRef(false);
   useEffect(() => {
@@ -260,10 +242,6 @@ export function OrganizationAdmin({
         { access_token: session.access_token },
         { id: session.user.id, email: session.user.email, name: session.user.name, picture: session.user.picture },
       );
-      // No active-organization switch here, unlike the customer app: every
-      // route this console ships is platform scope. Report which organization
-      // the session was opened against — the server resolves it from the org's
-      // recorded owner, so it is the same value the audit row carries.
       setImpersonated({ orgID: session.organization_id ?? o.id, orgName: o.name });
     } catch (e) {
       toast.error(errText(e));
@@ -771,8 +749,6 @@ function RowDialogs({
   onSetOwner: (o: PlatformOrganization, email: string) => Promise<void>;
 }) {
   const org = dialog?.org;
-  // The parent keys this component on (kind, org), so a different dialog mounts
-  // fresh and the initial value is the right one without an effect.
   const [value, setValue] = useState(dialog?.kind === "rename" && org ? org.name : "");
 
   if (!dialog || !org) return null;

@@ -1,7 +1,3 @@
-/**
- * OAuth 2.0 PKCE (Proof Key for Code Exchange) utilities for Keycloak integration
- */
-
 import { getAuthConfig, type IdentityProvider } from "./auth-config";
 import { sessionConfig } from "./config";
 import { isInternalPath } from "./redirects";
@@ -10,9 +6,6 @@ import type { OAuthTokenResponse, User } from "./types";
 
 declare const TOKEVO_API_BASE_URL: string;
 
-/**
- * Generate a cryptographically secure random string for OAuth state/verifier
- */
 function generateRandomString(length: number): string {
   const charset =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
@@ -23,18 +16,12 @@ function generateRandomString(length: number): string {
     .join("");
 }
 
-/**
- * Generate SHA-256 hash of the code verifier for PKCE challenge
- */
 async function sha256(plain: string): Promise<ArrayBuffer> {
   const encoder = new TextEncoder();
   const data = encoder.encode(plain);
   return crypto.subtle.digest("SHA-256", data);
 }
 
-/**
- * Base64-URL encode the hash
- */
 function base64URLEncode(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
   let binary = "";
@@ -44,9 +31,6 @@ function base64URLEncode(buffer: ArrayBuffer): string {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
 }
 
-/**
- * Generate PKCE code verifier and challenge
- */
 async function generatePKCE() {
   const codeVerifier = generateRandomString(128);
   const hashed = await sha256(codeVerifier);
@@ -54,9 +38,6 @@ async function generatePKCE() {
   return { codeVerifier, codeChallenge };
 }
 
-/**
- * Generate OAuth state parameter
- */
 function generateState(): string {
   return generateRandomString(32);
 }
@@ -68,9 +49,7 @@ type OAuthFlow = {
   createdAt: number;
 };
 
-/** Prefix of the sessionStorage key of a sign-in under way; the state follows it. */
 export const OAUTH_STATE_KEY = "oauth_state";
-/** Where releases before per-state storage kept a sign-in. */
 const RETIRED_KEYS = [OAUTH_STATE_KEY, "oauth_code_verifier", "oauth_redirect_url"];
 const oauthFlowTTL = 10 * 60 * 1000;
 const oauthStatePattern = /^[A-Za-z0-9._~-]{32}$/;
@@ -127,15 +106,6 @@ export function retrieveOAuthState(state: string): {
   }
 }
 
-/**
- * Build the Keycloak authorization URL for a brokered identity provider.
- *
- * `provider` becomes `kc_idp_hint`, which sends the browser straight to that
- * provider instead of Keycloak's own page. Passing `null` omits the hint and
- * lands on the realm's hosted sign-in, which is the fallback when an account
- * has a step only Keycloak can complete (for example an administrator-
- * required one-time-password setup).
- */
 export async function buildIdpAuthUrl(
   provider: IdentityProvider | string | null,
   redirectUrl?: string,
@@ -173,30 +143,19 @@ export async function buildIdpAuthUrl(
     params.set("kc_idp_hint", provider);
   }
   if (provider === "google" || provider === "microsoft") {
-    // Both providers honour select_account, so a person signed in to several
-    // Google or Microsoft accounts is asked which one to use.
     params.set("prompt", "select_account");
   }
   if (loginHint) {
-    // An organization's own provider (single sign-on) receives the address
-    // the person typed, so they are not asked for it twice.
     params.set("login_hint", loginHint);
   }
 
   return `${authEndpoint}?${params.toString()}`;
 }
 
-/**
- * The token grants the browser is allowed to ask the backend to perform.
- * The backend fills in `client_id` and, for the customer app, `redirect_uri`
- * from its own config. An application with its own callback names it, and the
- * backend checks it against an allowlist; it must equal the authorize request's.
- */
 type OIDCTokenGrant =
   | { grant_type: "authorization_code"; code: string; code_verifier: string; redirect_uri?: string }
   | { grant_type: "refresh_token"; refresh_token: string };
 
-/** A refresh request that got an answer other than a new token pair. */
 export class TokenRefreshError extends Error {
   readonly status: number;
 
@@ -206,29 +165,11 @@ export class TokenRefreshError extends Error {
     this.status = status;
   }
 
-  /** The server refused this token, as opposed to being unable to answer. */
   get refused(): boolean {
     return this.status === 400 || this.status === 401 || this.status === 403;
   }
 }
 
-/**
- * POST a grant to the backend's token proxy.
- *
- * This goes to Tokevo's own origin, NOT straight to Keycloak, and that is
- * load-bearing rather than incidental. A deployment can serve the app from a
- * public origin while Keycloak resolves to a private network address, and Chrome refuses
- * a public-origin `fetch()` aimed at a local-address subresource unless the
- * user has granted a per-origin, per-Chrome-profile permission — killing the
- * request with `net::ERR_FAILED` and "Permission was denied for this request
- * to access the `local` address space". The login-page redirect is a top-level
- * navigation and so is never blocked, which is why the symptom used to be a
- * perfectly good authorization code that could never be redeemed.
- *
- * Talking only to our own origin also keeps the code exchange off the
- * `getAuthConfig()` path, so a slow config probe can no longer eat into
- * Keycloak's 60-second authorization-code lifetime.
- */
 function postOIDCTokenGrant(grant: OIDCTokenGrant, signal?: AbortSignal): Promise<Response> {
   return fetch(`${TOKEVO_API_BASE_URL}v1/auth/oidc/token`, {
     method: "POST",
@@ -285,10 +226,6 @@ export async function linkGoogleAccount(password: string): Promise<OAuthTokenRes
   return response.json();
 }
 
-// Response bodies of a failed grant are never carried into an error: they can
-// echo authorization codes, verifiers or other credential material.
-
-/** Exchange a brokered authorization code for tokens. */
 export async function exchangeCodeForTokens(
   code: string,
   codeVerifier: string,
@@ -303,9 +240,6 @@ export async function exchangeCodeForTokens(
   return response.json();
 }
 
-/**
- * Refresh Keycloak access token using refresh_token grant
- */
 export async function refreshKeycloakToken(
   refreshToken: string,
 ): Promise<OAuthTokenResponse> {
@@ -317,9 +251,6 @@ export async function refreshKeycloakToken(
   return response.json();
 }
 
-/**
- * Refresh locally issued Tokevo tokens via the backend refresh endpoint.
- */
 export async function refreshLocalToken(
   refreshToken: string,
 ): Promise<OAuthTokenResponse> {
@@ -336,9 +267,6 @@ export async function refreshLocalToken(
   return response.json();
 }
 
-/**
- * Bootstrap a local preview session inside sandbox previews.
- */
 export async function previewLogin(): Promise<OAuthTokenResponse> {
   const response = await fetch(`${TOKEVO_API_BASE_URL}auth/preview-login`, {
     method: "POST",
@@ -355,13 +283,6 @@ export async function previewLogin(): Promise<OAuthTokenResponse> {
   return response.json();
 }
 
-/**
- * Whether a session token was issued by Tokevo itself (HS256: preview
- * login and emailed-code sign-in) rather than by Keycloak (RS256: Google,
- * Microsoft, password). The two refresh through different endpoints, and one
- * deployment can hold both kinds, so the token decides, not the deployment
- * mode. Returns null when the header cannot be read.
- */
 export function isSelfIssuedSession(accessToken: string | null | undefined): boolean | null {
   if (!accessToken) return null;
   try {
@@ -373,10 +294,6 @@ export function isSelfIssuedSession(accessToken: string | null | undefined): boo
   }
 }
 
-/**
- * Decode JWT token to extract user info (without verification)
- * Note: This is for reading claims only. Token validation happens server-side.
- */
 export function decodeJWT(token: string): Record<string, unknown> {
   try {
     const parts = token.split(".");
@@ -394,14 +311,10 @@ export function decodeJWT(token: string): Record<string, unknown> {
     const decoded = decoder.decode(bytes);
     return JSON.parse(decoded);
   } catch {
-    // The parse error can echo token bytes.
     throw new Error("Failed to decode JWT token");
   }
 }
 
-/**
- * Extract user information from OAuth tokens
- */
 export function extractUserFromTokens(
   tokens: OAuthTokenResponse,
 ): User & { accessToken: string; refreshToken: string } {

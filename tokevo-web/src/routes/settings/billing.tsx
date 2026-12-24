@@ -16,18 +16,11 @@ import {
 } from "@/stores/platform-rbac-store";
 import { useBillingAvailability, useBillingProbeFailed, useDeploymentStore } from "@tokevo/session/deployment-store";
 
-/**
- * The deployment decides first: on a deployment without the billing service
- * (Tokevo Lite) nothing here may request `/v1/billing/*`, so the billing
- * page mounts only once the server has said billing exists.
- */
 function SettingsBillingRoute() {
   const billing = useBillingAvailability();
   const probeFailed = useBillingProbeFailed();
   const retry = useDeploymentStore((s) => s.loadCapabilities);
   if (billing === null && probeFailed) {
-    // The deployment could not be asked whether it has billing: keep the
-    // billing page unmounted (no billing request) and offer a retry.
     return (
       <div role="alert" className="space-y-2 text-sm" data-testid="billing-probe-failed">
         <p className="text-muted-foreground">
@@ -50,7 +43,6 @@ function SettingsBillingRoute() {
   return <SettingsBillingPage />;
 }
 
-/** Shown where the deployment has no billing: usage is still metered and priced. */
 function BillingNotAvailable() {
   const activeOrganizationId = useOrganizationStore(
     (s) => s.activeOrganizationId,
@@ -118,7 +110,6 @@ function SettingsBillingPage() {
         }
       />
       <BillingTab />
-      {/* Bring your own key: renders only where the organization has it on. */}
       <ByokBillingSection key={activeOrganizationId ?? 0} />
       <details className="border-t pt-4 text-sm text-muted-foreground">
         <summary className="cursor-pointer">How billing works</summary>
@@ -159,7 +150,6 @@ function SettingsBillingPage() {
 export const Route = createFileRoute("/settings/billing")({
   validateSearch: (search: Record<string, unknown>) => search,
   beforeLoad: ({ search }) => {
-    // Payment return parameters keep priority over an old Spend bookmark.
     if (search.tab === "spend" && !search.deposit && !search.setup) {
       const carried: Record<string, string | number> = { scope: "me" };
       for (const name of [

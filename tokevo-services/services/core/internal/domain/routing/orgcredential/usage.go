@@ -9,19 +9,12 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// The usage split answers one question for every BYOK surface: of this
-// organization's metered traffic, what did Tokevo serve (and bill at list),
-// what did the organization's own keys serve (metered at the internal price,
-// charged nothing), and what fell back from a failed key to Tokevo.
-
-// Source labels on the split.
 const (
 	SourceTokevo         = "tokevo"
 	SourceOrgKey         = "org_key"
 	SourceOrgKeyFallback = "org_key_fallback"
 )
 
-// UsageSplit is GET /v1/admin/active-org/byok/usage.
 type UsageSplit struct {
 	From, To  time.Time
 	Days      int
@@ -29,24 +22,19 @@ type UsageSplit struct {
 	BySource  []SourceLine
 	Daily     []DayLine
 	TopModels []ModelLine
-	// ByMember is the top members by metered cost, with their key share.
-	ByMember []MemberLine
+	ByMember  []MemberLine
 }
 
-// MemberLine is one member's traffic in the window.
 type MemberLine struct {
 	UserID         string
 	Email          string
 	Requests       int64
 	ViaKeyRequests int64
 	UsageCostUSD   string
-	// Name and PrincipalKind ("agent") label an organization's agent, which
-	// has no email. Empty for people.
-	Name          string
-	PrincipalKind string
+	Name           string
+	PrincipalKind  string
 }
 
-// UsageTotals are the window's headline figures (decimal strings).
 type UsageTotals struct {
 	UsageCostUSD        string
 	TokevoUSD           string
@@ -59,7 +47,6 @@ type UsageTotals struct {
 	FallbackUSD         string
 }
 
-// SourceLine is one source (and, for org keys, one key).
 type SourceLine struct {
 	Source       string
 	CredentialID string
@@ -69,7 +56,6 @@ type SourceLine struct {
 	ChargedUSD   string
 }
 
-// DayLine is one UTC day.
 type DayLine struct {
 	Date        string
 	TokevoUSD   string
@@ -77,10 +63,9 @@ type DayLine struct {
 	FallbackUSD string
 }
 
-// ModelLine is one model.
 type ModelLine struct {
 	Model        string
-	ServedBy     string // org_key | tokevo | mixed
+	ServedBy     string
 	Requests     int64
 	ListValueUSD string
 	UsageCostUSD string
@@ -95,13 +80,8 @@ func dec(s string) decimal.Decimal {
 	return d
 }
 
-// money is a decimal string exact to a millionth of a dollar: BYOK traffic is
-// often priced in fractions of a cent, and rounding to cents here would make
-// an internal price and its list value read the same.
 func money(d decimal.Decimal) string { return d.Round(6).StringFixed(6) }
 
-// BudgetSplit is the Budgets page's "Tokevo · your keys" line under each
-// shared organization or team budget.
 func (s *Service) BudgetSplit(ctx context.Context, orgID uint) ([]BudgetSplitLine, error) {
 	if err := s.requireEnabled(ctx, orgID); err != nil {
 		return nil, err
@@ -113,14 +93,13 @@ func (s *Service) BudgetSplit(ctx context.Context, orgID uint) ([]BudgetSplitLin
 	for i := range lines {
 		used, key := dec(lines[i].UsedCostUSD), dec(lines[i].OrgKeyCostUSD)
 		if key.GreaterThan(used) {
-			key = used // rows still settling; never show more than the budget counted
+			key = used
 		}
 		lines[i].UsedCostUSD, lines[i].OrgKeyCostUSD, lines[i].TokevoCostUSD = money(used), money(key), money(used.Sub(key))
 	}
 	return lines, nil
 }
 
-// Usage computes the split over the last `days` days (1–90).
 func (s *Service) Usage(ctx context.Context, orgID uint, days int) (UsageSplit, error) {
 	if err := s.requireEnabled(ctx, orgID); err != nil {
 		return UsageSplit{}, err
@@ -128,7 +107,6 @@ func (s *Service) Usage(ctx context.Context, orgID uint, days int) (UsageSplit, 
 	if days <= 0 || days > 90 {
 		days = 7
 	}
-	// Whole UTC days, today included, so the daily series adds up to the totals.
 	to := s.now().UTC()
 	from := time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -(days - 1))
 	rows, err := s.repo.UsageRows(ctx, orgID, from, to)

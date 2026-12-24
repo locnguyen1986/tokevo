@@ -21,9 +21,6 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// Provider models are platform-wide, not org-scoped — same as their parent
-// Provider (see provider_repository.go). This repository intentionally
-// never filters by organization_id.
 type ProviderModelGormRepository struct {
 	db *transaction.Database
 }
@@ -72,16 +69,12 @@ func (repo *ProviderModelGormRepository) applyFilter(query *gormgen.Query, sql g
 		cond2 := query.ProviderModel.ModelDisplayName.Like(pat)
 		cond3 := query.ProviderModel.ProviderOriginalModelID.Like(pat)
 		cond4 := query.ProviderModel.Kind.Like(pat)
-		// One parenthesised group. Chaining .Or() onto the query made it
-		// `... AND active AND a OR b OR c OR d`, so a row matching b, c or d
-		// escaped every other filter (active, provider, catalog).
 		sql = sql.Where(field.Or(cond1, cond2, cond3, cond4))
 	}
 	return sql
 }
 
 func (repo *ProviderModelGormRepository) Create(ctx context.Context, model *domainmodel.ProviderModel) error {
-	// Any write can change what a model id resolves to (domainmodel.ResolutionCache).
 	defer domainmodel.NoteCatalogWrite()
 	schemaModel, err := dbschema.NewSchemaProviderModel(model)
 	if err != nil {
@@ -98,7 +91,6 @@ func (repo *ProviderModelGormRepository) Create(ctx context.Context, model *doma
 }
 
 func (repo *ProviderModelGormRepository) Update(ctx context.Context, model *domainmodel.ProviderModel) error {
-	// Any write can change what a model id resolves to (domainmodel.ResolutionCache).
 	defer domainmodel.NoteCatalogWrite()
 	schemaModel, err := dbschema.NewSchemaProviderModel(model)
 	if err != nil {
@@ -110,9 +102,6 @@ func (repo *ProviderModelGormRepository) Update(ctx context.Context, model *doma
 	return err
 }
 
-// UpdateEditableColumns writes only the named columns, so the fields a stale
-// read carries for price, price source, activation and the offering columns
-// are never written.
 func (repo *ProviderModelGormRepository) UpdateEditableColumns(ctx context.Context, model *domainmodel.ProviderModel, columns []string) error {
 	if model == nil {
 		return platformerrors.NewError(ctx, platformerrors.LayerRepository, platformerrors.ErrorTypeValidation, "provider model cannot be nil", nil, "b72999ed-8063-474c-beb9-eafc95bb92ee")
@@ -130,13 +119,8 @@ func (repo *ProviderModelGormRepository) UpdateEditableColumns(ctx context.Conte
 		})
 }
 
-// editableColumnUUIDs are the error ids of one updateSelectedColumns caller.
 type editableColumnUUIDs struct{ notEditable, dbError, notFound string }
 
-// updateSelectedColumns writes the named columns of one live row from values,
-// a schema struct, plus updated_at. Selecting the columns makes GORM write
-// them even when zero, and leaves every other column alone. A name outside
-// allowed is refused before anything is written.
 func updateSelectedColumns(ctx context.Context, tx *gorm.DB, model any, id uint, values any, updatedAt *time.Time,
 	columns, allowed []string, what string, ids editableColumnUUIDs) error {
 	if len(columns) == 0 {
@@ -163,12 +147,7 @@ func updateSelectedColumns(ctx context.Context, tx *gorm.DB, model any, id uint,
 	return nil
 }
 
-// UpdateDiscovered never writes Active or upstream identity. A concurrent admin
-// disable/alias edit must not be overwritten by a stale discovery snapshot.
-// It writes the price only while the row's pricing_source is 'synced', so a
-// manual price survives sync.
 func (repo *ProviderModelGormRepository) UpdateDiscovered(ctx context.Context, model *domainmodel.ProviderModel) error {
-	// Any write can change what a model id resolves to (domainmodel.ResolutionCache).
 	defer domainmodel.NoteCatalogWrite()
 	schema, err := dbschema.NewSchemaProviderModel(model)
 	if err != nil {
@@ -185,14 +164,7 @@ func (repo *ProviderModelGormRepository) UpdateDiscovered(ctx context.Context, m
 	})
 }
 
-// UpdateListed is legacy sync's write of a listed row (a provider without
-// native discovery). It writes the row as before, except the price and
-// pricing_source: the price goes through the same conditional write as
-// UpdateDiscovered, and the source is never written from sync's read.
-// priced says whether the listing carried a price: without one the row's
-// price is the stale one sync read, so the price is not written at all.
 func (repo *ProviderModelGormRepository) UpdateListed(ctx context.Context, model *domainmodel.ProviderModel, priced bool) error {
-	// Any write can change what a model id resolves to (domainmodel.ResolutionCache).
 	defer domainmodel.NoteCatalogWrite()
 	schema, err := dbschema.NewSchemaProviderModel(model)
 	if err != nil {
@@ -210,9 +182,6 @@ func (repo *ProviderModelGormRepository) UpdateListed(ctx context.Context, model
 	})
 }
 
-// writeSyncedPrice is sync's one price write. The price moves only while the
-// row is still 'synced' at write time, so an admin edit that landed after
-// sync read the row keeps its price.
 func (repo *ProviderModelGormRepository) writeSyncedPrice(ctx context.Context, model *domainmodel.ProviderModel, schema *dbschema.ProviderModel) error {
 	return repo.db.GetTx(ctx).WithContext(ctx).Model(&dbschema.ProviderModel{}).
 		Where("id = ? AND provider_original_model_id = ? AND pricing_source = ?",
@@ -221,7 +190,6 @@ func (repo *ProviderModelGormRepository) writeSyncedPrice(ctx context.Context, m
 }
 
 func (repo *ProviderModelGormRepository) DeleteByID(ctx context.Context, id uint) error {
-	// Any write can change what a model id resolves to (domainmodel.ResolutionCache).
 	defer domainmodel.NoteCatalogWrite()
 	query := repo.db.GetQuery(ctx)
 	sql := query.ProviderModel.WithContext(ctx).Where(query.ProviderModel.ID.Eq(id))
@@ -293,12 +261,6 @@ func (repo *ProviderModelGormRepository) FindByFilter(ctx context.Context, filte
 	return result, nil
 }
 
-// ListActiveModelPublicIDs returns every distinct model_public_id of an
-// ACTIVE row (soft-deleted rows excluded). The bare-id index is its only
-// reader: an inactive or retired row can serve nothing, so it must neither
-// answer a bare id nor block one. A retired bare "deepseek-flash" row would
-// otherwise stop a request for "deepseek-flash" reaching the canonical
-// "deepseek/deepseek-flash" that replaced it.
 func (repo *ProviderModelGormRepository) ListActiveModelPublicIDs(ctx context.Context) ([]string, error) {
 	// orgscope:exempt platform-wide by design.
 	query := repo.db.GetQuery(ctx)
@@ -321,7 +283,6 @@ func (repo *ProviderModelGormRepository) Count(ctx context.Context, filter domai
 }
 
 func (repo *ProviderModelGormRepository) BatchUpdateActive(ctx context.Context, filter domainmodel.ProviderModelFilter, active bool) (int64, error) {
-	// Any write can change what a model id resolves to (domainmodel.ResolutionCache).
 	defer domainmodel.NoteCatalogWrite()
 	query := repo.db.GetQuery(ctx)
 	sql := query.ProviderModel.WithContext(ctx)
@@ -334,7 +295,6 @@ func (repo *ProviderModelGormRepository) BatchUpdateActive(ctx context.Context, 
 }
 
 func (repo *ProviderModelGormRepository) BatchUpdateModelDisplayName(ctx context.Context, filter domainmodel.ProviderModelFilter, modelDisplayName string) (int64, error) {
-	// Any write can change what a model id resolves to (domainmodel.ResolutionCache).
 	defer domainmodel.NoteCatalogWrite()
 	query := repo.db.GetQuery(ctx)
 	sql := query.ProviderModel.WithContext(ctx)
@@ -346,12 +306,6 @@ func (repo *ProviderModelGormRepository) BatchUpdateModelDisplayName(ctx context
 	return result.RowsAffected, nil
 }
 
-// The writers below set only the columns they name, with UpdateColumns on a
-// map, so NULL and 0 are written; a struct Updates would skip them. Each one
-// changes what a model id resolves to, so each notes a catalog write.
-
-// SetRoutePositions sets route_position per offering, in id order so two
-// concurrent reorders lock rows in the same order. nil writes NULL.
 func (repo *ProviderModelGormRepository) SetRoutePositions(ctx context.Context, positions map[uint]*int) error {
 	defer domainmodel.NoteCatalogWrite()
 	return repo.db.WithinTransaction(ctx, func(ctx context.Context) error {
@@ -365,7 +319,6 @@ func (repo *ProviderModelGormRepository) SetRoutePositions(ctx context.Context, 
 	})
 }
 
-// Pause sets paused_at and paused_reason together.
 func (repo *ProviderModelGormRepository) Pause(ctx context.Context, id uint, reason string, at time.Time) error {
 	if !domainmodel.ValidPausedReason(reason) {
 		return platformerrors.NewError(ctx, platformerrors.LayerRepository, platformerrors.ErrorTypeValidation, "invalid pause reason", nil, "92f8a49d-23fb-4b21-93b0-ca4057edefcd")
@@ -375,30 +328,24 @@ func (repo *ProviderModelGormRepository) Pause(ctx context.Context, id uint, rea
 		"f1215b8d-67ff-4f25-9bc5-bc1f7663ed72", "e8f5acc5-2e22-4d79-8ae2-b00e0541ee0d")
 }
 
-// Resume writes NULL to paused_at and paused_reason.
 func (repo *ProviderModelGormRepository) Resume(ctx context.Context, id uint) error {
 	defer domainmodel.NoteCatalogWrite()
 	return repo.updateColumns(ctx, id, map[string]any{"paused_at": nil, "paused_reason": nil},
 		"b9de2eff-dbe8-4f98-af6e-f3e8ed442335", "50411136-384e-41c4-9448-d160bd45a584")
 }
 
-// SetActive writes active and nothing else.
 func (repo *ProviderModelGormRepository) SetActive(ctx context.Context, id uint, active bool) error {
 	defer domainmodel.NoteCatalogWrite()
 	return repo.updateColumns(ctx, id, map[string]any{"active": active, "updated_at": time.Now().UTC()},
 		"3f6c2a91-8e4d-4b7a-9c15-d2e8a7b40f63", "b81e5d07-4c2a-49f3-a6d8-1f93c0e7b25a")
 }
 
-// SetUpstreamModelID sets provider_original_model_id alone.
 func (repo *ProviderModelGormRepository) SetUpstreamModelID(ctx context.Context, id uint, upstream string) error {
 	defer domainmodel.NoteCatalogWrite()
 	return repo.updateColumns(ctx, id, map[string]any{"provider_original_model_id": upstream, "updated_at": time.Now().UTC()},
 		"6b0d8e57-2f43-4c9a-a1e6-93d7c5f20b18", "e4a19c70-8b35-4f62-9d0e-5c7f1a2b8d93")
 }
 
-// SetModelKey sets model_public_id alone on the offerings ids, in one
-// UPDATE ... WHERE id IN (ids). A soft-deleted or missing id is a not-found
-// error, so a caller never re-keys fewer rows than it read.
 func (repo *ProviderModelGormRepository) SetModelKey(ctx context.Context, ids []uint, modelPublicID string) error {
 	if len(ids) == 0 {
 		return nil
@@ -406,8 +353,6 @@ func (repo *ProviderModelGormRepository) SetModelKey(ctx context.Context, ids []
 	defer domainmodel.NoteCatalogWrite()
 	res := repo.db.GetTx(ctx).WithContext(ctx).Model(&dbschema.ProviderModel{}).Where("id IN ?", ids).
 		UpdateColumns(map[string]any{"model_public_id": modelPublicID, "updated_at": time.Now().UTC()})
-	// Another offering of one of their providers already carries the key, a
-	// soft-deleted one included: the admin's to resolve, so a conflict.
 	var pgErr *pgconn.PgError
 	if errors.As(res.Error, &pgErr) && pgErr.Code == uniqueViolationCode && pgErr.ConstraintName == "ux_provider_model_public_id" {
 		return platformerrors.NewError(ctx, platformerrors.LayerRepository, platformerrors.ErrorTypeConflict,
@@ -422,7 +367,6 @@ func (repo *ProviderModelGormRepository) SetModelKey(ctx context.Context, ids []
 	return nil
 }
 
-// SetMissedSyncs sets missed_syncs per offering, in id order.
 func (repo *ProviderModelGormRepository) SetMissedSyncs(ctx context.Context, counts map[uint]int) error {
 	defer domainmodel.NoteCatalogWrite()
 	return repo.db.WithinTransaction(ctx, func(ctx context.Context) error {
@@ -436,9 +380,6 @@ func (repo *ProviderModelGormRepository) SetMissedSyncs(ctx context.Context, cou
 	})
 }
 
-// SetMissListedAt sets last_miss_listed_at to at on the offerings ids, unless
-// it is already later: a miss applied late, from an older listing, never
-// moves it backwards.
 func (repo *ProviderModelGormRepository) SetMissListedAt(ctx context.Context, ids []uint, at time.Time) error {
 	if len(ids) == 0 {
 		return nil
@@ -453,8 +394,6 @@ func (repo *ProviderModelGormRepository) SetMissListedAt(ctx context.Context, id
 	return nil
 }
 
-// SetPricingMirror writes pricing and pricing_source = 'manual', so native
-// sync no longer rewrites the price.
 func (repo *ProviderModelGormRepository) SetPricingMirror(ctx context.Context, id uint, p domainmodel.Pricing) error {
 	raw, err := json.Marshal(p)
 	if err != nil {
@@ -467,9 +406,6 @@ func (repo *ProviderModelGormRepository) SetPricingMirror(ctx context.Context, i
 	}, "95b5633a-938e-4be9-9fa6-d1446173bf2d", "f4516ba5-4a15-448c-94ac-4d20887714a3")
 }
 
-// LockByModelKey locks every offering of the model key, in id order, until
-// the caller's transaction ends. Outside a transaction the lock would be
-// released at once, so that is refused.
 func (repo *ProviderModelGormRepository) LockByModelKey(ctx context.Context, modelPublicID string) error {
 	tx, ok := ctx.Value(transaction.TransactionContextKey{}).(*gorm.DB)
 	if !ok || tx == nil {
@@ -484,8 +420,6 @@ func (repo *ProviderModelGormRepository) LockByModelKey(ctx context.Context, mod
 	return nil
 }
 
-// HasDeletedOffering looks past soft deletion: the unique key on
-// (provider_id, model_public_id) still counts a deleted row.
 func (repo *ProviderModelGormRepository) HasDeletedOffering(ctx context.Context, providerID uint, modelPublicID string) (bool, error) {
 	var n int64
 	if err := repo.db.GetTx(ctx).WithContext(ctx).Unscoped().Model(&dbschema.ProviderModel{}).
@@ -496,8 +430,6 @@ func (repo *ProviderModelGormRepository) HasDeletedOffering(ctx context.Context,
 	return n > 0, nil
 }
 
-// updateColumns writes the named columns of one live offering and reports a
-// missing one as not found.
 func (repo *ProviderModelGormRepository) updateColumns(ctx context.Context, id uint, cols map[string]any, dbErrUUID, notFoundUUID string) error {
 	res := repo.db.GetTx(ctx).WithContext(ctx).Model(&dbschema.ProviderModel{}).Where("id = ?", id).UpdateColumns(cols)
 	if res.Error != nil {

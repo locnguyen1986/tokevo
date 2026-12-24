@@ -11,8 +11,6 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// The charge, the usage estimate and the routing quote of one request agree,
-// whichever cache lines the price leaves out.
 func TestChargeEstimateAndQuoteAgree(t *testing.T) {
 	base := []domainmodel.PriceLine{
 		{Unit: domainmodel.Per1KPromptTokens, Amount: 3001},

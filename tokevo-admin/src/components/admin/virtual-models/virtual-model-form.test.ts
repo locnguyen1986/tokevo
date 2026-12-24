@@ -19,7 +19,6 @@ describe("virtual model form", () => {
     expect(draftError({ ...ok, candidates: [] }, true)).toContain("candidate");
     expect(draftError({ ...ok, candidates: ["a/x", "a/x"] }, true)).toContain("twice");
     expect(draftError({ ...ok, fallback_on: [] }, true)).toContain("status");
-    // The id is not checked on edit: it cannot change.
     expect(draftError({ ...ok, id: "" }, false)).toBeNull();
   });
 

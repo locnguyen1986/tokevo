@@ -1,6 +1,3 @@
-// Port of lib/embedded-skills.ts + lib/skill-installer.ts. The skill content
-// is embedded at compile time (the successor to generate-embedded.ts).
-
 use std::path::PathBuf;
 
 use sha2::{Digest, Sha256};
@@ -8,14 +5,11 @@ use sha2::{Digest, Sha256};
 use crate::platform::home_dir;
 use crate::ui::logger::{log_step_quiet, StepStatus};
 
-/// skills/tokevo_cli/SKILL.md, embedded verbatim into the binary.
 pub const EMBEDDED_TOKEVO_CLI_SKILL: &str = include_str!("../skills/tokevo_cli/SKILL.md");
 
 const CLAUDE_SKILL_DIR_NAME: &str = "tokevo-cli";
 const HASH_FILENAME: &str = ".tokevo-version";
 
-// Hex, matching the TS crypto digest("hex") so existing .tokevo-version hash
-// files stay valid across the rewrite.
 fn hash_content_hex(content: &str) -> String {
     Sha256::digest(content.as_bytes())
         .iter()
@@ -30,10 +24,6 @@ pub fn claude_skill_dir() -> PathBuf {
         .join(CLAUDE_SKILL_DIR_NAME)
 }
 
-/// Installs the tokevo-cli Claude skill into the user's global skill
-/// directory (`~/.claude/skills/tokevo-cli/SKILL.md`). Idempotent: only
-/// rewrites when the embedded content changes. Fails silently — never blocks
-/// launch.
 pub fn install_tokevo_skill_for_claude() {
     let content = EMBEDDED_TOKEVO_CLI_SKILL;
     let skill_dir = claude_skill_dir();
@@ -63,13 +53,11 @@ pub fn install_tokevo_skill_for_claude() {
     }
 }
 
-/// Installs a namespaced Codex skill without replacing global instructions.
 pub fn install_tokevo_skill_for_codex(codex_home: &std::path::Path) {
     let dir = codex_home.join("skills").join("tokevo-cli");
     let install = || -> std::io::Result<()> {
         std::fs::create_dir_all(&dir)?;
         let path = dir.join("SKILL.md");
-        // Preserve an existing user-maintained skill too. Version updates are explicit.
         use std::io::Write;
         match std::fs::OpenOptions::new()
             .write(true)
@@ -99,8 +87,6 @@ fn strip_frontmatter(md: &str) -> String {
         return md.to_string();
     };
     let after_frontmatter = &md[end + 4..];
-    // Strip the leading whitespace run through its last newline, like the TS
-    // /^\s*\n/ replace (which greedily eats blank lines).
     let ws_len = after_frontmatter.len() - after_frontmatter.trim_start().len();
     let leading = &after_frontmatter[..ws_len];
     match leading.rfind('\n') {
@@ -129,7 +115,6 @@ mod tests {
 
     #[test]
     fn hex_hash_matches_the_node_crypto_format() {
-        // sha256("abc") well-known vector.
         assert_eq!(
             hash_content_hex("abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"

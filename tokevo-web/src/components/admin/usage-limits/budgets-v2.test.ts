@@ -21,7 +21,6 @@ describe("budget periods", () => {
     expect(formatPeriod({ ...base, window_kind: "calendar_week" })).toBe("calendar week, Monday start (Asia/Ho_Chi_Minh)");
     expect(formatPeriod({ ...base, window_kind: "calendar_quarter", time_zone: undefined })).toBe("calendar quarter (UTC)");
     expect(formatPeriod({ ...base, window_kind: "fixed" })).toBe("24 hours");
-    // A range ending (exclusively) at 1 Jan 00:00 in Ho Chi Minh City ends on 31 Dec there.
     expect(formatPeriod({ ...base, window_kind: "date_range", starts_at: "2026-09-30T17:00:00Z", ends_at: "2026-12-31T17:00:00Z" })).toBe("1 Oct 2026 – 31 Dec 2026");
   });
 
@@ -39,7 +38,6 @@ describe("budget periods", () => {
   });
 
   it("sends only the fields of the chosen kind", () => {
-    // Last day 31 Dec: the half-open range ends at the midnight after it.
     const form = { ...defaultFormValues, window_kind: "date_range" as const, starts_on: "2026-10-01", ends_on: "2026-12-31", time_zone: "UTC", rolling_days: "7" };
     expect(periodFields(form)).toEqual({ rolling_days: null, starts_at: "2026-10-01T00:00:00.000Z", ends_at: "2027-01-01T00:00:00.000Z" });
     expect(periodFields({ ...form, time_zone: "Asia/Ho_Chi_Minh" }).ends_at).toBe("2026-12-31T17:00:00.000Z");
@@ -59,8 +57,6 @@ describe("budget periods", () => {
 
   it("checks the duration only for a fixed-duration budget", () => {
     const base = { ...defaultFormValues, scope_kind: "organization" as const, scope_id: "1", limit_usd: "10" };
-    // "Custom duration" empties window_seconds; switching to a calendar period
-    // unmounts that input, so its rule must not block the save.
     expect(policyFormSchema.safeParse({ ...base, window_kind: "calendar_month", window_seconds: "" }).success).toBe(true);
     const fixed = policyFormSchema.safeParse({ ...base, window_kind: "fixed", window_seconds: "" });
     expect(fixed.success).toBe(false);
@@ -78,7 +74,6 @@ describe("budget periods", () => {
 describe("model sets", () => {
   it("offers model-line and vendor patterns, skipping version tails", () => {
     expect(patternsFor("anthropic/claude-opus-5-5")).toEqual(["anthropic/claude-opus-*", "anthropic/claude-*", "anthropic/*"]);
-    // "6" is a version segment, so a gpt-6-* line is not offered.
     expect(patternsFor("openai/gpt-6-sol")).toEqual(["openai/gpt-*", "openai/*"]);
     expect(patternsFor("no-vendor")).toEqual([]);
     expect(patternMatches("anthropic/claude-opus-*", "anthropic/claude-opus-4-8")).toBe(true);

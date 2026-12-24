@@ -1,8 +1,3 @@
-// Remembers, per user on this device, that the post-login organization popup
-// has been answered. The active organization itself is remembered by auth and
-// restored by the login bootstrap, so a returning user lands in it directly
-// and changes it from the organization switcher. Kept outside auth-storage so
-// signing out does not forget it.
 const STORAGE_KEY = "organization-welcome-seen";
 
 function read(): string[] {
@@ -27,6 +22,5 @@ export function rememberOrganizationWelcome(userId: string | number | null | und
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify([...seen, id]));
   } catch {
-    // Storage unavailable (private mode, quota): the popup shows again next login.
   }
 }

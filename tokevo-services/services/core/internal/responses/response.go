@@ -21,8 +21,6 @@ type ErrorResponse struct {
 	RequestID     string `json:"request_id,omitempty"`
 }
 
-// HandleInternalError answers a failure of ours: 500 with a fixed message and an
-// error id, and the cause logged under that id.
 func HandleInternalError(reqCtx *gin.Context, err error, message string) {
 	ctx := context.Background()
 	if reqCtx.Request != nil {
@@ -44,15 +42,11 @@ func NewInternalServerError(reqCtx *gin.Context, errResp ErrorResponse) {
 	reqCtx.AbortWithStatusJSON(http.StatusInternalServerError, errResp)
 }
 
-// HandleError handles domain errors and returns appropriate HTTP responses
-// The message parameter is used directly as the error message in the response
-// Status code is automatically determined from the error type
 func HandleError(reqCtx *gin.Context, err error, message string) {
 	var domainErr *platformerrors.PlatformError
 	if errors.As(err, &domainErr) {
 		statusCode := platformerrors.ErrorTypeToHTTPStatus(domainErr.GetErrorType())
 
-		// Use the domain error's message for the response message field if available
 		responseMessage := domainErr.Message
 		if responseMessage == "" {
 			responseMessage = message
@@ -69,7 +63,6 @@ func HandleError(reqCtx *gin.Context, err error, message string) {
 		reqCtx.AbortWithStatusJSON(statusCode, errResp)
 		return
 	} else {
-		// assign generic error response for non-domain errors
 		errResp := ErrorResponse{
 			Error:         message,
 			Message:       message,
@@ -79,8 +72,6 @@ func HandleError(reqCtx *gin.Context, err error, message string) {
 	}
 }
 
-// ErrorText is err as a client may read it. A PlatformError's Error() carries
-// its layer, type and cause, which are for the log.
 func ErrorText(err error) string {
 	var domainErr *platformerrors.PlatformError
 	if errors.As(err, &domainErr) && domainErr.Message != "" {
@@ -89,8 +80,6 @@ func ErrorText(err error) string {
 	return err.Error()
 }
 
-// HandleErrorWithStatus handles domain errors with a custom status code
-// Use this when you need to override the default status code mapping
 func HandleErrorWithStatus(reqCtx *gin.Context, statusCode int, err error, message string) {
 	var domainErr *platformerrors.PlatformError
 	if errors.As(err, &domainErr) {
@@ -105,7 +94,6 @@ func HandleErrorWithStatus(reqCtx *gin.Context, statusCode int, err error, messa
 		reqCtx.AbortWithStatusJSON(statusCode, errResp)
 		return
 	} else {
-		// assign generic error response for non-domain errors
 		errResp := ErrorResponse{
 			Error:         message,
 			Message:       message,
@@ -115,12 +103,8 @@ func HandleErrorWithStatus(reqCtx *gin.Context, statusCode int, err error, messa
 	}
 }
 
-// HandleNewError creates a new typed error at the route layer and handles it
-// This is a convenience function for route-level validations and errors
-// The uuid parameter should be provided from the route for error tracking
 func HandleNewError(reqCtx *gin.Context, errorType platformerrors.ErrorType, message string, uuid string) {
 	ctx := reqCtx.Request.Context()
-	// Use the provided UUID
 	err := platformerrors.NewError(ctx, platformerrors.LayerRoute, errorType, message, nil, uuid)
 
 	statusCode := platformerrors.ErrorTypeToHTTPStatus(err.GetErrorType())
@@ -183,8 +167,6 @@ func BuildCursorPage[T any](
 }
 
 func NewCookieWithSecurity(name string, value string, expires time.Time) *http.Cookie {
-	// For cross-origin requests (e.g., frontend at different domain), we need SameSite=None with Secure
-	// This is required for both dev and production when the frontend is on a different origin
 	if config.IsDev() {
 		return &http.Cookie{ //nolint:gosec // G124: SameSite=None is required for the cross-origin frontend; Secure and HttpOnly are set
 			Name:     name,

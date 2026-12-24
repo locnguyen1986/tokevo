@@ -1,23 +1,10 @@
 import { fetchJsonWithAuth, fetchWithAuth } from "@tokevo/session/api-client";
 import { apiOrigin } from "@/lib/api-origin";
 
-// Data capture, organization side: the active organization's capture
-// settings and destination, the captured records an administrator browses,
-// session labels and training-dataset exports. Every route sits on the
-// org-admin surface (`/v1/admin/active-org/…`, gated org.admin) and answers
-// `{ "data": … }`; a few carry siblings next to `data` (a cursor, a summary,
-// a verify verdict), so each call unwraps exactly what it reads.
-// Contract: tokevo-services/docs/reference/data-capture.md.
-//
-// Secrets are WRITE-ONLY: a destination's secret access key leaves this module
-// only in a PUT body; responses carry `secret_set` and a masked key id.
-// Opening a record is audit-logged by the server; nothing here caches bodies.
-
 declare const TOKEVO_API_BASE_URL: string;
 
 const ADMIN = `${TOKEVO_API_BASE_URL}v1/admin/active-org`;
 const CAPTURES = `${ADMIN}/captures`;
-/** The caller's own captured data in their active organization (any member). */
 const ME = `${TOKEVO_API_BASE_URL}v1/me/captures`;
 
 export type CaptureMode = "off" | "metadata_only" | "full";
@@ -30,7 +17,6 @@ export interface CaptureSettings {
   raw_sse: boolean;
   retention_days: number;
   member_opt_out_allowed: boolean;
-  /** Members may export the requests they sent themselves. */
   member_self_export: boolean;
   require_tag: boolean;
   redact: boolean;
@@ -49,7 +35,6 @@ export interface CaptureDestination {
   endpoint: string;
   prefix: string;
   path_style: boolean;
-  /** Masked by the server (AKIA••••7QXF). */
   access_key_id: string;
   secret_set: boolean;
   verified_at?: string | null;
@@ -64,7 +49,6 @@ export interface CaptureDestinationInput {
   prefix: string;
   path_style: boolean;
   access_key_id: string;
-  /** Empty keeps the stored secret. */
   secret_access_key: string;
 }
 
@@ -82,9 +66,7 @@ export interface CaptureStats {
 }
 
 export interface CaptureOverview {
-  /** The deployment runs capture at all (CAPTURE_ENABLED). */
   available: boolean;
-  /** The platform operator switched `data_capture` on for this organization. */
   feature_enabled: boolean;
   settings: CaptureSettings;
   destination: CaptureDestination | null;
@@ -147,16 +129,11 @@ interface CapturePage {
   summary: CaptureSummary | null;
 }
 
-/** The stored record as the server rehydrated it; shape varies by dialect. */
 export type CaptureEnvelope = Record<string, unknown>;
 
 export interface CaptureDetail {
   record: CaptureRow;
   envelope: CaptureEnvelope;
-  /**
-   * Presigned and valid for 15 minutes, or, when the deployment stores
-   * captures on local disk, a served API path (see isServedLink).
-   */
   raw_url: string;
 }
 
@@ -187,7 +164,6 @@ export interface SessionRow {
 
 export interface SessionTelemetry {
   prompts: number;
-  /** Tool permission decisions the client reported (no accept/reject split). */
   tool_decisions: number;
   tool_results: number;
   api_errors: number;
@@ -201,7 +177,6 @@ export interface SessionTelemetry {
 
 export interface SessionDetail {
   session: SessionRow;
-  /** Ascending time. */
   records: CaptureRow[];
   telemetry: SessionTelemetry | null;
 }
@@ -217,14 +192,11 @@ interface SessionLabelsInput {
 export type ExportFormat = "atif" | "trl" | "sharegpt" | "lerobot" | "native";
 export type ExportMedia = "ref" | "inline" | "omit";
 export type ExportState = "queued" | "running" | "done" | "failed";
-/** org: an administrator's export; self: a member's export of their own requests. */
 export type ExportScope = "org" | "self";
 
 export interface ExportFilters {
   resolved_only: boolean;
-  /** 0: no limit. */
   max_turns: number;
-  /** 0: no limit. */
   max_tokens: number;
   drop_limit_exits: boolean;
   one_per_task: boolean;
@@ -236,7 +208,6 @@ export interface ExportRequest {
   to: string;
   tags: string[];
   user_ids: string[];
-  /** Exact sessions to export ("Export this session"); empty means all that match. */
   session_keys?: string[];
   format: ExportFormat;
   filters: ExportFilters;
@@ -250,15 +221,12 @@ export interface CaptureExport {
   state: ExportState;
   sessions: number;
   steps: number;
-  /** Records selected but unreadable from the bucket, left out of the dataset. */
   skipped: number;
   bytes: number;
   error: string | null;
   request: ExportRequest;
   object_prefix: string;
-  /** Older servers omit it: read a missing scope as "org". */
   scope?: ExportScope;
-  /** The requester's email, when known. */
   created_by_email?: string;
   created_at: string;
   started_at: string | null;
@@ -274,9 +242,7 @@ export interface ExportPreview {
   steps: number;
   labelled: number;
   approx_bytes: number;
-  /** True when a body-level filter is set: the export may select fewer. */
   upper_bound?: boolean;
-  /** Steps recorded without content (metadata-only), left out of an export. */
   metadata_only?: number;
 }
 
@@ -287,13 +253,10 @@ export interface SelfCaptureCounts {
   active_exports: number;
 }
 
-/** The member's view of data capture in their active organization. */
 export interface SelfCaptureSummary {
   enabled: boolean;
   mode: CaptureMode;
-  /** The administrators allow members' own exports. */
   member_export: boolean;
-  /** member_export and mode full: what "Export my data" needs. */
   can_export: boolean;
   retention_days: number;
   redact: boolean;
@@ -327,11 +290,6 @@ interface SessionListQuery {
 
 type QueryValue = string | number | boolean | string[] | null | undefined;
 
-/**
- * `?a=1&tags=x,y` from a record, dropping empty values: an unset filter is
- * absent, never `model=` (which the server would read as "model is empty").
- * Lists travel comma-separated.
- */
 export function buildQuery(params: Record<string, QueryValue>): string {
   const out = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
@@ -348,14 +306,12 @@ export function buildQuery(params: Record<string, QueryValue>): string {
   return s ? `?${s}` : "";
 }
 
-/** The export request flattened into preview query params (filters inline). */
 export function exportPreviewQuery(req: ExportRequest): string {
   return buildQuery({
     from: req.from,
     to: req.to,
     tags: req.tags,
     user_ids: req.user_ids,
-    // "Export this session": without it the preview would count every match.
     session_keys: req.session_keys,
     format: req.format,
     media: req.media,
@@ -371,14 +327,8 @@ export function exportPreviewQuery(req: ExportRequest): string {
 
 const seg = (s: string) => encodeURIComponent(s);
 
-// One path segment as core's url.PathEscape writes it: unreserved and
-// sub-delim characters or a %XX escape, never a raw "/", "?", "#" or "\".
 const SEG = String.raw`(?:[A-Za-z0-9\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})+`;
 
-/**
- * The only routes core serves capture bytes from (download.go). Anything else,
- * even another `v1/` path, is not a served capture link.
- */
 const SERVED_ROUTES: Record<ServedLinkKind, RegExp> = {
   admin_export_file: new RegExp(`^v1/admin/active-org/captures/exports/${SEG}/files/${SEG}(?:/${SEG})*$`),
   self_export_file: new RegExp(`^v1/me/captures/exports/${SEG}/files/${SEG}(?:/${SEG})*$`),
@@ -387,17 +337,6 @@ const SERVED_ROUTES: Record<ServedLinkKind, RegExp> = {
 
 type ServedLinkKind = "admin_export_file" | "self_export_file" | "record_raw";
 
-/**
- * Which served capture route a link is, or null. A served link is a path
- * relative to the API base, returned when the capture store cannot presign
- * (local disk); it needs the bearer token, so it is fetched, never opened as a
- * plain href. A presigned bucket URL is absolute and never matches.
- *
- * Checked on the raw string (exact route shape, no "." or ".." segment, no
- * percent-encoded dot, slash or backslash the browser could normalise into
- * traversal) and again after resolving against the API base (same origin,
- * unchanged path), so the token is only ever sent to these routes.
- */
 export function servedLinkKind(url: string | undefined | null): ServedLinkKind | null {
   const resolved = resolveServedLink(url);
   return resolved ? resolved.kind : null;
@@ -423,20 +362,12 @@ function resolveServedLink(url: string | undefined | null): { kind: ServedLinkKi
   return { kind, href: resolved.href };
 }
 
-/** True for a link one of the served capture routes answers (see servedLinkKind). */
 export function isServedLink(url: string | undefined | null): url is string {
   return servedLinkKind(url) !== null;
 }
 
 type DownloadLinkKind = "served" | "presigned" | "unavailable";
 
-/**
- * How a capture download link may be offered. "served": one of core's served
- * routes, fetched with the bearer token. "presigned": an absolute http(s)
- * object-store URL, opened as a plain anchor (no token). Anything else is
- * "unavailable": a relative or malformed link that failed the served-route
- * check would resolve against the web app, not the API, so it gets no link.
- */
 export function downloadLinkKind(url: string | undefined | null): DownloadLinkKind {
   if (isServedLink(url)) return "served";
   if (!url || !/^https?:\/\//i.test(url)) return "unavailable";
@@ -448,13 +379,11 @@ export function downloadLinkKind(url: string | undefined | null): DownloadLinkKi
   }
 }
 
-/** The last path segment of a file name, for the saved file. */
 export function downloadName(name: string): string {
   const base = name.split("/").filter(Boolean).pop();
   return base || "download";
 }
 
-/** Fetches a served link with the caller's token. */
 export async function fetchServedFile(url: string): Promise<Blob> {
   const served = resolveServedLink(url);
   if (!served) throw new Error("not a served capture link");
@@ -465,14 +394,12 @@ export async function fetchServedFile(url: string): Promise<Blob> {
       const body = (await res.json()) as { error?: string; message?: string };
       message = body.message || body.error || message;
     } catch {
-      // not JSON: keep the status message
     }
     throw new Error(message);
   }
   return res.blob();
 }
 
-/** Fetches a served link with the caller's token and saves it as filename. */
 export async function downloadServedFile(url: string, filename: string): Promise<void> {
   const blob = await fetchServedFile(url);
   const href = URL.createObjectURL(blob);
@@ -490,7 +417,6 @@ async function data<T>(url: string, init?: { method: string; body?: unknown }): 
   return res?.data as T;
 }
 
-/** A body that is `{data: {...}}` on one route and flat on another reads the same. */
 function unwrap<T>(res: unknown): T {
   if (res && typeof res === "object" && "data" in res && (res as { data: unknown }).data && typeof (res as { data: unknown }).data === "object" && !Array.isArray((res as { data: unknown }).data)) {
     return (res as { data: T }).data;
@@ -506,13 +432,10 @@ interface CaptureFacets {
 }
 
 export const captureService = {
-  /** Filter values present in the window (default: the last 30 days). */
   facets: (from?: string, to?: string) =>
     data<CaptureFacets>(`${ADMIN}/captures/facets${from || to ? `?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) })}` : ""}`),
-  // ---- settings and destination ----------------------------------------
   getOverview: () => data<CaptureOverview>(`${ADMIN}/capture-settings`),
   updateSettings: (patch: CaptureSettingsPatch) => data<CaptureSettings>(`${ADMIN}/capture-settings`, { method: "PUT", body: patch }),
-  /** Verified on save: read verified_at / last_error off the answer. */
   saveDestination: (input: CaptureDestinationInput) => data<CaptureDestination>(`${ADMIN}/capture-destination`, { method: "PUT", body: input }),
   deleteDestination: async (): Promise<void> => {
     await fetchJsonWithAuth<void>(`${ADMIN}/capture-destination`, { method: "DELETE" });
@@ -525,20 +448,17 @@ export const captureService = {
     const res = await fetchJsonWithAuth<unknown>(`${CAPTURES}/dead-letters/retry`, { method: "POST" });
     return unwrap<{ requeued?: number }>(res)?.requeued ?? 0;
   },
-  /** userId narrows the purge to one principal: a person, or an agent's principal_user_id. */
   purge: async (from: string, to: string, userId?: string): Promise<number> => {
     const res = await fetchJsonWithAuth<unknown>(`${CAPTURES}/purge`, { method: "POST", body: JSON.stringify({ from, to, ...(userId ? { user_id: userId } : {}) }) });
     return unwrap<{ deleted?: number }>(res)?.deleted ?? 0;
   },
 
-  // ---- browse ----------------------------------------------------------
   list: async (query: CaptureListQuery): Promise<CapturePage> => {
     const res = await fetchJsonWithAuth<{ data: CaptureRow[] | null; next_cursor: string | null; summary?: CaptureSummary }>(
       `${CAPTURES}${buildQuery({ ...query, limit: query.limit ?? 50 })}`,
     );
     return { rows: res.data ?? [], nextCursor: res.next_cursor ?? null, summary: res.summary ?? null };
   },
-  /** Audit-logged by the server. `records/` keeps the id clear of the `sessions` and `exports` segments. */
   get: async (executionId: string): Promise<CaptureDetail> => unwrap<CaptureDetail>(await fetchJsonWithAuth<unknown>(`${CAPTURES}/records/${seg(executionId)}`)),
   listSessions: async (query: SessionListQuery): Promise<{ rows: SessionRow[]; nextCursor: string | null }> => {
     const res = await fetchJsonWithAuth<{ data: SessionRow[] | null; next_cursor: string | null }>(`${CAPTURES}/sessions${buildQuery({ ...query })}`);
@@ -550,7 +470,6 @@ export const captureService = {
   },
   saveLabels: (sessionKey: string, input: SessionLabelsInput) => data<SessionRow>(`${CAPTURES}/sessions/${seg(sessionKey)}/labels`, { method: "POST", body: input }),
 
-  // ---- exports ---------------------------------------------------------
   createExport: (req: ExportRequest) => data<CaptureExport>(`${CAPTURES}/exports`, { method: "POST", body: req }),
   listExports: async (): Promise<CaptureExport[]> => (await data<CaptureExport[] | null>(`${CAPTURES}/exports`)) ?? [],
   getExport: async (id: string): Promise<CaptureExportDetail> => {
@@ -560,10 +479,6 @@ export const captureService = {
   previewExport: async (req: ExportRequest): Promise<ExportPreview> => unwrap<ExportPreview>(await fetchJsonWithAuth<unknown>(`${CAPTURES}/exports/preview${exportPreviewQuery(req)}`)),
 };
 
-/**
- * The member's own captured data (/v1/me/captures). The server pins the
- * subject to the caller: these never send user_ids or annotations.
- */
 export const selfCaptureService = {
   summary: (from?: string, to?: string) =>
     data<SelfCaptureSummary>(`${ME}/summary${from || to ? `?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) })}` : ""}`),
@@ -577,7 +492,6 @@ export const selfCaptureService = {
     unwrap<ExportPreview>(await fetchJsonWithAuth<unknown>(`${ME}/exports/preview${exportPreviewQuery(selfExportRequest(req))}`)),
 };
 
-/** A member's request: no person filter and no annotations (the server refuses both). */
 function selfExportRequest(req: ExportRequest): ExportRequest {
   return { ...req, user_ids: [], annotations: false };
 }

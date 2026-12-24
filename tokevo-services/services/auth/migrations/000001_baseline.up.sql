@@ -1,20 +1,3 @@
--- 000001: auth baseline.
---
--- One-time squash of the historical auth chain (000001..000048) into a single
--- schema for the open-source release. Applying this file to an empty schema
--- yields the same tables, constraints, indexes, trigger functions, triggers,
--- comments and seed rows that the full chain produced.
---
--- Seed rows kept (a fresh install cannot function without them):
---   rbac_permission_catalog, rbac_role_definitions, rbac_role_grants,
---   rbac_meta, api_key_binding_policy, identity_event_floor.
--- public_id values of catalog/role rows are generated per install, as before.
--- Rows the old chain only ever moved around (backfills of existing orgs, users,
--- keys, assignments) are not reproduced: there is no data to backfill.
---
--- The runner wraps this file in one transaction and substitutes {{SCHEMA}}.
--- pg_dump emitted check_function_bodies = false so a function may name a table
--- created later in the file.
 SET LOCAL check_function_bodies = false;
 
 CREATE FUNCTION {{SCHEMA}}.api_key_agent_revisions_append_only() RETURNS trigger
@@ -1703,7 +1686,6 @@ ALTER TABLE ONLY {{SCHEMA}}.sso_connection_domains
 ALTER TABLE ONLY {{SCHEMA}}.users
     ADD CONSTRAINT users_active_organization_id_fkey FOREIGN KEY (active_organization_id) REFERENCES {{SCHEMA}}.organizations(id) ON DELETE SET NULL;
 
--- Seed data
 INSERT INTO {{SCHEMA}}.api_key_binding_policy (id, legacy_cutover_at, created_at) VALUES (1, now(), now());
 INSERT INTO {{SCHEMA}}.identity_event_floor (id, pruned_txid, pruned_at) VALUES (1, '0', NULL);
 INSERT INTO {{SCHEMA}}.rbac_meta (id, schema_version, updated_at, team_derivation_cutoff) VALUES (1, 14, now(), now());

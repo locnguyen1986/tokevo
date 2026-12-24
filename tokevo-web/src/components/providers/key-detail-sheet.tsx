@@ -24,7 +24,6 @@ import { headersFromRows, rowsFromHeaders, upstreamHeadersError, type UpstreamHe
 interface Props {
   orgId: number;
   credentialId: string | null;
-  /** Open the rotate dialog as soon as the key loads (the list's "Rotate key"). */
   rotateOnOpen?: boolean;
   settings?: ByokSettings;
   templates: ByokTemplate[];
@@ -32,7 +31,6 @@ interface Props {
   onChanged: () => void;
 }
 
-/** One key: health, metadata, per-model switches and its event feed. Never its secret. */
 export function KeyDetailSheet({ credentialId, onClose, ...rest }: Props) {
   return (
     <Sheet open={credentialId !== null} onOpenChange={(open) => !open && onClose()}>
@@ -46,9 +44,7 @@ function Detail({ orgId, credentialId, rotateOnOpen, settings, templates, onClos
   const [rotating, setRotating] = useState(Boolean(rotateOnOpen));
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
-  // The header rows being edited; null when the headers are only shown.
   const [headerRows, setHeaderRows] = useState<UpstreamHeaderRow[] | null>(null);
-  // Optimistic switch positions while a PUT is in flight, by model id.
   const [pending, setPending] = useState<Record<string, boolean>>({});
   const key = detail.data;
   const meta = key ? kindMeta(key.kind) : undefined;

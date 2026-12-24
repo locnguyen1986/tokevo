@@ -1,7 +1,5 @@
 import type { OrganizationDomain, SSOConnection, SSOInput, SSOProtocol } from "@/services/admin-service";
 
-// Pure helpers for the single sign-on panel, unit tested without rendering.
-
 export interface SSODraft {
   protocol: SSOProtocol;
   displayName: string;
@@ -29,11 +27,6 @@ export function draftFrom(connection: SSOConnection | null, verified: string[]):
   };
 }
 
-/**
- * The draft after a reload: the server's values, unless the admin changed the
- * draft since the last load. A changed draft is kept, without the domains that
- * are no longer verified.
- */
 export function draftAfterReload(draft: SSODraft | null, loaded: SSODraft | null, next: SSODraft, verified: string[]): SSODraft {
   if (!draft || !loaded || JSON.stringify(draft) === JSON.stringify(loaded)) return next;
   return { ...draft, domains: draft.domains.filter((d) => verified.includes(d)) };
@@ -43,8 +36,6 @@ export function verifiedDomainNames(domains: OrganizationDomain[]): string[] {
   return domains.filter((d) => d.status === "verified").map((d) => d.domain).sort();
 }
 
-// validateDraft returns the first problem an admin must fix, or null. The
-// server checks the same things; this keeps obvious mistakes off the wire.
 export function validateDraft(draft: SSODraft, existing: SSOConnection | null): string | null {
   if (!/^https?:\/\/[^\s/]+/i.test(draft.metadataUrl.trim())) {
     return draft.protocol === "oidc" ? "Enter the provider's OpenID discovery URL." : "Enter the provider's SAML metadata URL.";

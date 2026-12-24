@@ -14,23 +14,12 @@ import {
 } from "./command";
 import { Kbd, KbdGroup } from "./kbd";
 
-/**
- * `CommandPalette` is the ⌘K / Ctrl+K jump box a workspace expects: a searchable
- * list of destinations and actions, grouped, opened from a keyboard shortcut or
- * the trigger button in the navbar.
- *
- * It is data-driven so the host app owns the items (routes, permissions) and
- * this primitive owns the behaviour (shortcut, dialog, search, grouping).
- */
 interface CommandPaletteItem {
   id: string;
-  /** Group heading the item sits under, e.g. "Organization" or "Actions". */
   group: string;
   title: string;
-  /** Extra text shown quietly beside the title and searched too. */
   hint?: string;
   icon?: React.ReactNode;
-  /** Right-aligned shortcut label, e.g. "G then K". Display only. */
   shortcut?: string;
   keywords?: string[];
   onSelect: () => void;
@@ -39,10 +28,8 @@ interface CommandPaletteItem {
 interface CommandPaletteProps {
   items: CommandPaletteItem[];
   placeholder?: string;
-  /** Controlled open state; omit to let the palette manage it. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-  /** Set false to disable the global ⌘K / Ctrl+K binding. */
   hotkey?: boolean;
 }
 
@@ -118,10 +105,6 @@ function CommandPalette({
   );
 }
 
-/**
- * `CommandPaletteTrigger` is the navbar button that opens the palette: a quiet
- * search field look on wide screens, an icon on narrow ones.
- */
 function CommandPaletteTrigger({
   onClick,
   className,

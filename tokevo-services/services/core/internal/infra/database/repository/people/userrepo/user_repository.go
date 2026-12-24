@@ -113,9 +113,6 @@ func (repo *UserGormRepository) List(ctx context.Context, params user.ListParams
 		return &user.ListResult{Users: users, Total: int64(len(users))}, nil
 	}
 
-	// An organization's agent is mirrored here as its backing
-	// principal; it is not a person and never appears in a people listing.
-	// Lookups by id (above) still resolve it, for usage labels.
 	query := repo.db.WithContext(ctx).Model(&dbschema.User{}).
 		Where("auth_provider IS DISTINCT FROM ?", "service_account")
 
@@ -169,9 +166,6 @@ func (repo *UserGormRepository) UpdateLastLogin(ctx context.Context, id uint) er
 		Error
 }
 
-// RenameServicePrincipal renames an agent's backing row. The predicate keeps
-// it to service_account rows, so a person's name can never be written here,
-// and skips the write when the name is already current.
 func (repo *UserGormRepository) RenameServicePrincipal(ctx context.Context, id uint, name string) error {
 	if err := repo.db.WithContext(ctx).
 		Model(&dbschema.User{}).
@@ -190,7 +184,6 @@ func (repo *UserGormRepository) RenameServicePrincipal(ctx context.Context, id u
 }
 
 func (repo *UserGormRepository) Upsert(ctx context.Context, usr *user.User) (*user.User, error) {
-	// Prepare schema model from domain user
 	schemaUser := dbschema.NewSchemaUser(usr)
 
 	assignments := map[string]any{
@@ -218,9 +211,6 @@ func (repo *UserGormRepository) Upsert(ctx context.Context, usr *user.User) (*us
 		)
 	}
 
-	// Retrieve the persisted user to capture ID and timestamps
-	// Use a background context with timeout for the reload to avoid context cancellation
-	// if the client disconnects after the upsert succeeds
 	reloadCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
@@ -242,12 +232,6 @@ func (repo *UserGormRepository) Upsert(ctx context.Context, usr *user.User) (*us
 	return domainUser, nil
 }
 
-// ProvisionByID inserts usr under its caller-supplied primary key, leaving
-// any conflicting row (same id, or same issuer/subject) untouched, then
-// reloads by id so the caller gets the canonical row whether it was just
-// created or already existed. See user.Repository.ProvisionByID for why Core
-// mirrors an Auth account under the Auth user id rather than letting the
-// sequence assign one.
 func (repo *UserGormRepository) ProvisionByID(ctx context.Context, usr *user.User) (*user.User, error) {
 	schemaUser := dbschema.NewSchemaUser(usr)
 	if err := repo.db.WithContext(ctx).

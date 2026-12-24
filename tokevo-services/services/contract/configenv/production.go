@@ -6,11 +6,6 @@ import (
 	"strings"
 )
 
-// permissive reports whether the value selects the permissive revocation stub.
-// Resolve normalizes this key to exactly "1" or "0" before validation runs, but
-// this reads the general shape anyway: a validator that only recognizes the
-// normalized form silently stops protecting anything if that normalization is
-// ever moved or removed.
 func permissive(v string) bool {
 	switch strings.ToLower(strings.TrimSpace(v)) {
 	case "", "0", "false", "no", "off":
@@ -59,10 +54,6 @@ func validateProduction(service string, env map[string]string) error {
 		if permissive(env["TOKEVO_DELEGATION_PERMISSIVE_REVOCATION"]) {
 			return fmt.Errorf("PROD_BILLING_DELEGATION_PERMISSIVE_REVOCATION: permissive revocation is forbidden")
 		}
-		// The default payment provider is the payments switch: while it is unset
-		// billing drops every provider credential at load (httpapi.LoadConfig), so
-		// a key that arrives with a whole-item secret store turns nothing on and
-		// needs no band.
 		if strings.TrimSpace(env["TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER"]) != "" {
 			if env["TOKEVO_BILLING_DEPLOYMENT_BAND"] != "live" {
 				return fmt.Errorf("PROD_BILLING_DEPLOYMENT_BAND: configured payments require live band")

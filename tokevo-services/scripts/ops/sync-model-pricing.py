@@ -176,16 +176,10 @@ from decimal import Decimal, ROUND_HALF_UP
 OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
 DEFAULT_API_BASE = "http://localhost:3003"
 
-# An admin host behind Cloudflare may ban the default
-# "Python-urllib/3.x" agent outright (error 1010, browser_signature_banned) before
-# the request ever reaches core. The token is fine; the agent string is not. Send
-# a normal browser agent so the admin API is reachable at all.
 USER_AGENT = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36")
 
-# Per-token rates: USD/token -> micro-USD per 1000 tokens.
 PER_TOKEN_SCALE = Decimal(10) ** 9
-# Flat rates: USD/occurrence -> micro-USD per occurrence.
 PER_UNIT_SCALE = Decimal(10) ** 6
 
 TOKEN_UNITS = [
@@ -195,37 +189,15 @@ TOKEN_UNITS = [
     ("per_1k_cache_read_tokens", "input_cache_read"),
 ]
 
-# Tokevo model_public_id -> OpenRouter model id.
-#
-# Only the pairs a rule cannot derive live here. The normaliser below already
-# handles the mechanical cases: dotted versions written with dashes
-# ('claude-opus-4-6' -> 'claude-opus-4.6'), trailing release dates
-# ('claude-sonnet-4-5-20250929' -> 'claude-sonnet-4.5'), the reasoning-effort
-# suffixes tokevo appends to one upstream model ('-low', '-high', '-medium'),
-# and OpenRouter's '-preview' suffix.
-#
-# A value of None means "no OpenRouter equivalent" - the model is skipped and
-# reported, never guessed at. Guessing a sibling model's price here would be
-# indistinguishable from a correct row once it is in the database.
 EXPLICIT_MAP = {
-    # Retired Anthropic models: OpenRouter has dropped the listings, so there is
-    # no live rate to copy. Anthropic's own published rates are in the fallback
-    # table below rather than being invented here.
     "anthropic/claude-3-5-haiku-20241022": None,
     "anthropic/claude-3-7-sonnet-20250219": None,
-    # Thinking variants bill at the parent model's token rates.
     "anthropic/claude-opus-4-6-thinking": "anthropic/claude-opus-4.6",
-    # Internal routing aliases with no upstream listing.
     "codex-auto-review": None,
     "google/gemini-pro-agent": None,
     "openai/gpt-image-2": None,
 }
 
-# Rates Anthropic/OpenAI publish but OpenRouter no longer lists, in USD per 1M
-# tokens as (prompt, completion). Cache lines are derived with the Anthropic
-# multipliers the schema already uses: creation = 1.25x prompt, read =
-# 0.10x prompt. Kept separate from EXPLICIT_MAP so it is obvious which numbers
-# came from a live feed and which are pinned here by hand.
 FALLBACK_USD_PER_M = {
     "anthropic/claude-3-5-haiku-20241022": (Decimal("0.80"), Decimal("4.00")),
     "anthropic/claude-3-7-sonnet-20250219": (Decimal("3.00"), Decimal("15.00")),
@@ -263,27 +235,20 @@ def fetch_json(url: str, token: str | None = None, method: str = "GET",
 
 
 def normalise(model_public_id: str) -> list[str]:
-    """Candidate OpenRouter ids for a tokevo model id, best guess first."""
     base = model_public_id.strip()
     cands: list[str] = [base]
 
-    # 'anthropic/claude-opus-4-6' -> 'anthropic/claude-opus-4.6'; also strips a
-    # trailing release date, which OpenRouter does not carry.
     if "/" in base:
         vendor, name = base.split("/", 1)
     else:
         vendor, name = "", base
 
     parts = name.split("-")
-    # Drop a trailing 8-digit release date.
     if parts and len(parts[-1]) == 8 and parts[-1].isdigit():
         parts = parts[:-1]
-    # Drop reasoning-effort / variant suffixes tokevo appends locally.
     while parts and parts[-1] in ("low", "medium", "high", "thinking", "minimal"):
         parts = parts[:-1]
 
-    # Rejoin trailing numeric segments with dots: ['claude','opus','4','6'] ->
-    # 'claude-opus-4.6'.
     rebuilt: list[str] = []
     for part in parts:
         if rebuilt and part.isdigit() and rebuilt[-1][-1].isdigit():
@@ -301,7 +266,6 @@ def normalise(model_public_id: str) -> list[str]:
 
 
 def resolve(model_public_id: str, catalog: dict) -> tuple[str | None, str]:
-    """Return (openrouter_id, how) - how is 'explicit', 'exact', 'derived' or ''."""
     if model_public_id in EXPLICIT_MAP:
         target = EXPLICIT_MAP[model_public_id]
         if target is None:
@@ -318,7 +282,6 @@ def resolve(model_public_id: str, catalog: dict) -> tuple[str | None, str]:
 
 
 def micro_per_1k(usd_per_token: str | float, margin: Decimal) -> int | None:
-    """USD/token -> micro-USD per 1K tokens, never silently collapsing to free."""
     try:
         raw = Decimal(str(usd_per_token))
     except Exception:
@@ -327,15 +290,12 @@ def micro_per_1k(usd_per_token: str | float, margin: Decimal) -> int | None:
         return None
     value = raw * PER_TOKEN_SCALE * margin
     rounded = int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
-    # A nonzero rate that rounds to zero would be billed as free. Floor it at the
-    # smallest representable amount instead; the report flags every such line.
     if rounded == 0 and value > 0:
         return 1
     return rounded
 
 
 def micro_per_unit(usd: str | float, margin: Decimal) -> int | None:
-    """USD/occurrence -> micro-USD per occurrence (per_image, per_web_search)."""
     try:
         raw = Decimal(str(usd))
     except Exception:
@@ -357,7 +317,6 @@ def is_image_model(row: dict) -> bool:
 
 
 def build_limits(or_model: dict | None) -> dict | None:
-    """OpenRouter context/output caps -> tokevo TokenLimits, or None."""
     if not or_model:
         return None
     top = or_model.get("top_provider") or {}
@@ -365,8 +324,6 @@ def build_limits(or_model: dict | None) -> dict | None:
             if isinstance(c, int) and c > 0]
     if not ctxs:
         return None
-    # The smaller of the two: the serving provider may accept less than the model
-    # advertises, and the clamp must never permit more than it will take.
     limits = {"context_length": min(ctxs)}
     mx = top.get("max_completion_tokens")
     limits["max_completion_tokens"] = mx if isinstance(mx, int) and mx > 0 else 0
@@ -391,7 +348,6 @@ def build_lines(row: dict, or_model: dict | None, margin: Decimal,
         if not fallback:
             return [], ["no OpenRouter listing and no pinned fallback"]
         prompt_m, completion_m = fallback
-        # USD per 1M -> micro-USD per 1K is a factor of 1000.
         p = int((prompt_m * 1000 * margin).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
         c = int((completion_m * 1000 * margin).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
         lines = [
@@ -409,9 +365,6 @@ def build_lines(row: dict, or_model: dict | None, margin: Decimal,
 
     pricing = or_model.get("pricing") or {}
     if "overrides" in pricing:
-        # Time-of-day or long-context tiers. The base rate is the one billed for
-        # ordinary traffic; a tiered ceiling has no representation in
-        # Pricing.Lines, so the base is taken and the divergence is reported.
         notes.append("upstream has tiered overrides; base rate used")
 
     for unit, or_key in TOKEN_UNITS:
@@ -440,8 +393,6 @@ def build_lines(row: dict, or_model: dict | None, margin: Decimal,
         if amount is not None:
             lines.append({"unit": "per_web_search", "amount_micro_usd": amount, "currency": "USD"})
 
-    # quote.go marks a Pricing with a duplicated unit as Completeness "unknown",
-    # which silently disables costing for the model. Refuse to emit one.
     seen = [l["unit"] for l in lines]
     if len(seen) != len(set(seen)):
         return [], ["INTERNAL: duplicate units computed, refusing"]
@@ -452,7 +403,6 @@ def build_lines(row: dict, or_model: dict | None, margin: Decimal,
 
 
 def usd_per_m(amount_micro_usd: int) -> str:
-    """Render a micro-USD-per-1K rate the way humans quote it: USD per 1M."""
     return f"${Decimal(amount_micro_usd) / 1000:,.4f}"
 
 
@@ -508,11 +458,6 @@ def plan(args) -> list[dict]:
     margin = Decimal(str(args.margin))
     out: list[dict] = []
     for row in sorted(rows, key=lambda r: r["model_public_id"]):
-        # The offering is priced as the upstream model it forwards to: an
-        # offering of model A remapped to upstream model B bills B's tokens.
-        # upstream_model_key is that model's key in the form model_public_id
-        # takes (the server's NormalizeModelKey), so the same rules resolve
-        # it; it equals model_public_id unless the offering was remapped.
         priced_as = row.get("upstream_model_key") or row["model_public_id"]
         or_id, how = resolve(priced_as, catalog)
         or_model = catalog.get(or_id) if or_id else None
@@ -526,19 +471,13 @@ def plan(args) -> list[dict]:
         if args.with_limits and limits is None and or_model is not None:
             notes.append("no upstream context length")
         out.append({
-            # The row's numeric id, which /manage/offerings/:offeringId takes.
             "offering_id": row.get("offering_id"),
             "limits": limits,
             "current_limits": current_limits,
-            # The admin listing returns the pmdl_ public id as `id`.
             "public_id": row["id"],
             "model_public_id": row["model_public_id"],
-            # The upstream id the offering forwards to, which every write is
-            # conditional on (expected_upstream_model_id), and its key, which
-            # the tariff was resolved from. None when the listing omits them.
             "upstream_model_id": row.get("provider_original_model_id"),
             "upstream_model_key": row.get("upstream_model_key"),
-            # The owning catalog model's public id (the provider model's link).
             "catalog_public_id": row.get("model_catalog_id"),
             "openrouter_id": or_id,
             "match": how,
@@ -602,8 +541,6 @@ def cmd_sql(args) -> int:
     print("BEGIN;")
     for e in entries:
         if not e.get("upstream_model_id"):
-            # Without the upstream id the limits were computed for, the UPDATE
-            # could not be conditional on it.
             log(f"skip {e['model_public_id']} ({e['public_id']}): the listing does not name the upstream "
                 "model it forwards to (provider_original_model_id)")
             continue
@@ -613,8 +550,6 @@ def cmd_sql(args) -> int:
         print(f" WHERE public_id = {sql_literal(e['public_id'])}"
               f" AND provider_original_model_id = {sql_literal(e['upstream_model_id'])}"
               " AND deleted_at IS NULL;")
-    # Verification runs INSIDE the transaction, before COMMIT: with
-    # ON_ERROR_STOP=1 a failure here aborts and nothing is written.
     print("\n-- Verify before COMMIT. Abort (\\q or ROLLBACK) if these are not what you expect.")
     print("SELECT count(*) AS live,")
     print("       count(token_limits) AS with_limits,")
@@ -625,12 +560,10 @@ def cmd_sql(args) -> int:
 
 
 def sql_literal(value: str) -> str:
-    """A SQL string literal: single-quoted, embedded quotes doubled."""
     return "'" + str(value).replace("'", "''") + "'"
 
 
 def canonical(lines: list[dict] | None) -> list[tuple[str, int]]:
-    """A price's lines as sorted (unit, amount) pairs, for comparison."""
     return sorted((l["unit"], int(l["amount_micro_usd"])) for l in (lines or []))
 
 
@@ -638,21 +571,10 @@ def manage_url(args, path: str) -> str:
     return f"{args.api_base}/v1/admin/models/manage{path}"
 
 
-# The prefix every write of this script carries in its reason, so the audit
-# log shows which versions it wrote. It is a label only: no version is
-# classified by its reason.
 SCRIPT_REASON_PREFIX = "sync-model-pricing"
 
 
 def classify_sell_prices(args, token: str, model_id: int, offerings: list[dict]) -> None:
-    """Classifies each offering's sell price from ONE read, the model's price
-    history: whether an override is open, the price in effect and the open
-    override version (0 when none). It replaces o["sell"] (source
-    "override", "default" or "none", and the price) with what the history
-    shows and sets o["open_override_version_id"]. The model detail read
-    before it is a separate snapshot: an override opened between the two
-    reads is seen here as open, so it is skipped (plan_writes never replaces
-    an open override)."""
     status, hist = fetch_json(manage_url(args, f"/models/{model_id}/prices"), token=token,
                               insecure=args.insecure)
     if status != 200:
@@ -676,13 +598,6 @@ def classify_sell_prices(args, token: str, model_id: int, offerings: list[dict])
 
 
 def locate_offerings(args, token: str, entries: list[dict]) -> dict:
-    """Maps each linked entry's provider-model public id to (model, offering)
-    from the catalog admin API. The owning model is the provider model's own
-    link (model_catalog_id in the provider-model listing, the model's public
-    id), never a text match on the routing key. An unlinked entry is priced by its numeric offering_id (see
-    plan_writes); one the listing gives no offering_id, or a linked entry
-    whose model or offering cannot be resolved, is reported and the run exits
-    1: nothing in scope is silently left unpriced."""
     found: dict = {}
     unresolved: list[str] = []
     by_catalog: dict[str, set[str]] = {}
@@ -697,9 +612,6 @@ def locate_offerings(args, token: str, entries: list[dict]) -> dict:
                                   "model and the listing gives no offering_id")
             continue
         by_catalog.setdefault(e["catalog_public_id"], set()).add(e["public_id"])
-    # The model list is read once per run (the endpoint is unpaginated) and
-    # indexed by exact public id; only the detail and price history are read
-    # per model.
     models_by_public_id: dict[str, dict] = {}
     if by_catalog:
         status, body = fetch_json(manage_url(args, "/models"), token=token, insecure=args.insecure)
@@ -734,43 +646,24 @@ def locate_offerings(args, token: str, entries: list[dict]) -> dict:
 
 
 def plan_writes(entries: list[dict], located: dict, reason: str) -> tuple[list[dict], list[str]]:
-    """The catalog writes that bring each offering in the run to its computed
-    price (and limits), and notes for what is skipped. Every price write is
-    per offering and conditional on that offering's own state as read: a
-    linked offering with no open override gets one (expected_open_version_id
-    0; an open override is never replaced, only noted), an unlinked one the guarded
-    PUT /offerings/{offering_id}/price (expected_price, its legacy price from
-    the listing). No write is a model default, which would also reprice any
-    offering that starts to inherit it after this run read the model."""
     writes: list[dict] = []
     notes: list[str] = []
     for e in entries:
         if not e.get("catalog_public_id"):
             writes.extend(unlinked_writes(e, reason))
             continue
-        # locate_offerings resolves every linked entry or stops the run.
         model, o = located[e["public_id"]]
         lines = e["lines"]
-        # What a request is charged is the offering's legacy billing price
-        # (provider_models.pricing, the listing row's pricing, e["current"]),
-        # not its resolved sell price: an offering can inherit a default that
-        # matches the computed rate while its own legacy lines bill another
-        # one, or have no legacy price at all. Either mismatch needs a
-        # write, an open override aside.
         sell_differs = canonical((o["sell"]["price"] or {}).get("lines")) != canonical(lines)
         legacy_differs = canonical(e["current"]) != canonical(lines)
         if lines and (sell_differs or legacy_differs):
             if o["sell"]["source"] == "override":
-                # An open override is never replaced, whoever wrote it: no
-                # provenance is inferred from its reason.
                 notes.append(f"{model['public_id']} offering {o['id']} ({o['upstream_model_id']}): "
                              "skipped (open override)")
             else:
                 label = f"{model['public_id']}: override for offering {o['id']} ({o['upstream_model_id']})"
                 if not sell_differs:
                     label += " (its legacy billing price differs)"
-                # Conditional on no override being open (version 0): one
-                # opened after the read is a stale-version 409, skipped.
                 writes.append({"label": label,
                                "method": "POST", "path": f"/models/{model['id']}/prices",
                                "body": {"offering_id": o["id"], "price": {"lines": lines}, "reason": reason,
@@ -787,9 +680,6 @@ def plan_writes(entries: list[dict], located: dict, reason: str) -> tuple[list[d
 
 
 def unlinked_writes(e: dict, reason: str) -> list[dict]:
-    """The writes for an offering with no model: its price through the guarded
-    PUT /offerings/{offering_id}/price, conditional on the legacy price the
-    listing showed (expected_price), and its token limits."""
     oid = e["offering_id"]
     out: list[dict] = []
     if e["lines"] and canonical(e["current"]) != canonical(e["lines"]):
@@ -815,7 +705,6 @@ def cmd_apply(args) -> int:
         return 0
     token = read_token(args)
     reason = args.reason or f"OpenRouter rates, margin={args.margin}"
-    # Every version this script writes carries its name in the audit log.
     if reason != SCRIPT_REASON_PREFIX and not reason.startswith(SCRIPT_REASON_PREFIX + ":"):
         reason = f"{SCRIPT_REASON_PREFIX}: {reason}"
     located = locate_offerings(args, token, entries)
@@ -834,27 +723,16 @@ def cmd_apply(args) -> int:
     return apply_writes(args, token, writes)
 
 
-# STALE_SELL_VERSION_CODE is the error code the catalog admin API answers a
-# sell price write with when its expected_open_version_id is no longer the
-# target's open version (catalogadmin AppendSellPriceIfOpen). Only that 409
-# means "changed concurrently"; every other 409 is a refusal of the write
-# itself, such as the routed-billability guard.
 STALE_SELL_VERSION_CODE = "5d0f8a3e-7c41-4b9e-a2d6-91e3f0b4c8a7"
-# STALE_UPSTREAM_CODE is the 409 of a write whose expected_upstream_model_id is
-# no longer the upstream id the offering forwards to: it was remapped after
-# the listing was read (catalogadmin.ErrStaleUpstreamCode).
 STALE_UPSTREAM_CODE = "e1c7a4f2-9b38-4d65-8a0e-3f52d6b9c871"
 
 
 def is_stale_version_conflict(status: int, body: dict) -> bool:
-    """The write lost a race with another write (409 with the stale-version
-    or the stale-upstream code), not refused for what it would do."""
     return (status == 409 and isinstance(body, dict)
             and body.get("code") in (STALE_SELL_VERSION_CODE, STALE_UPSTREAM_CODE))
 
 
 def error_message(body: dict) -> str:
-    """The API's own words for a refusal, with its error code."""
     if not isinstance(body, dict):
         return str(body)
     text = body.get("message") or body.get("error") or body.get("raw") or json.dumps(body)
@@ -862,9 +740,6 @@ def error_message(body: dict) -> str:
 
 
 def apply_writes(args, token: str, writes: list[dict]) -> int:
-    """Make the writes in order. A conditional write that lost the race with
-    another sell price write is skipped; any other failure, a 409 refusal
-    included, is reported with the API's message and stops the run with 1."""
     ok = 0
     skipped = 0
     for w in writes:
@@ -874,8 +749,6 @@ def apply_writes(args, token: str, writes: list[dict]) -> int:
             ok += 1
             log(f"  ok   {w['label']}")
         elif w.get("conditional") and is_stale_version_conflict(status, body):
-            # The sell price changed after this run read it (an administrator
-            # saved one): leave it, and do not touch the rest of the run.
             skipped += 1
             log(f"  skip {w['label']}: changed concurrently (the sell price or the upstream model is no "
                 "longer the one read); left as is, rerun to reprice it")

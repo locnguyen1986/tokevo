@@ -12,7 +12,6 @@ import (
 	"tokevo/auth/internal/domain/identity"
 )
 
-// seedUser provisions a live user and returns its numeric id.
 func seedUser(t *testing.T, store *Store, subject, email string) int64 {
 	t.Helper()
 	u, err := store.UpsertUser(context.Background(), identity.ExternalIdentity{
@@ -25,12 +24,6 @@ func seedUser(t *testing.T, store *Store, subject, email string) int64 {
 	return u.ID
 }
 
-// seedAPIKey inserts a live (non-revoked, unexpired) API key for a user and
-// returns the raw secret that ValidateAPIKey expects.
-// seedAPIKey inserts an unbound key. The user-suspension gates under test are
-// orthogonal to the org binding, so these fixtures stay pre-migration rows
-// rather than acquiring an organization they do not need — which also keeps
-// this suite exercising the grandfathered population's credential path.
 func seedAPIKey(t *testing.T, store *Store, userID int64, raw string) {
 	t.Helper()
 	insertBypassingBindingGuard(t, store, func() error {
@@ -42,8 +35,6 @@ VALUES ($1, 'integration', 'sk_test', 'tail', $2, 'manual', now() + interval '1 
 	})
 }
 
-// hmacBearer mints an HS256 token whose numeric subject drives the
-// findUserForToken lookup (the delegation/HMAC identity path).
 func hmacBearer(t *testing.T, userID int64) string {
 	t.Helper()
 	raw, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
@@ -58,12 +49,6 @@ func hmacBearer(t *testing.T, userID int64) string {
 	return raw
 }
 
-// TestUserDisabledGatesAllCredentialPaths is the core of the deactivation
-// feature: suspending a user in tokevo_auth must reject BOTH their API keys
-// and their live bearer sessions, and re-activating must restore both. It
-// drives the real SQL gates (ValidateAPIKey, findUserForToken via
-// IdentityFromBearer) against a real Postgres, then confirms the lifecycle is
-// reversible and side-effect-free for other users.
 func TestUserDisabledGatesAllCredentialPaths(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -73,12 +58,10 @@ func TestUserDisabledGatesAllCredentialPaths(t *testing.T) {
 	seedAPIKey(t, store, uid, rawKey)
 	bearer := hmacBearer(t, uid)
 
-	// A second, always-active user proves the gate is per-user, not global.
 	otherID := seedUser(t, store, "uuid-active-1", "active@example.com")
 	const otherRawKey = "sk_test_other_active_secret"
 	seedAPIKey(t, store, otherID, otherRawKey)
 
-	// --- while active: every path resolves ---
 	if id, ok, err := store.ValidateAPIKey(ctx, rawKey); !ok || err != nil || id.ID != strconv.FormatInt(uid, 10) {
 		t.Fatalf("active: ValidateAPIKey = (%+v, %v, %v), want ok id=%d", id, ok, err, uid)
 	}
@@ -89,26 +72,20 @@ func TestUserDisabledGatesAllCredentialPaths(t *testing.T) {
 		t.Fatalf("active: userDisabledByID = (%v, %v), want (false, nil)", disabled, err)
 	}
 
-	// --- suspend ---
 	found, err := store.SetUserDisabled(ctx, uid, true)
 	if err != nil || !found {
 		t.Fatalf("SetUserDisabled(true) = (%v, %v), want (true, nil)", found, err)
 	}
 
-	// API key is now rejected (mirrors deleted_at: no row -> ErrIdentityNotFound).
 	if id, ok, err := store.ValidateAPIKey(ctx, rawKey); ok || !errors.Is(err, ErrIdentityNotFound) {
 		t.Fatalf("suspended: ValidateAPIKey = (%+v, ok=%v, err=%v), want ok=false err=ErrIdentityNotFound", id, ok, err)
 	}
-	// Live bearer session is rejected on the next request (findUserForToken
-	// filters disabled_at -> HMAC path maps the empty row to ErrInvalidCredential).
 	if id, ok, err := store.IdentityFromBearer(ctx, bearer); ok || !errors.Is(err, ErrInvalidCredential) {
 		t.Fatalf("suspended: IdentityFromBearer = (%+v, ok=%v, err=%v), want ok=false err=ErrInvalidCredential", id, ok, err)
 	}
-	// The predicate the OIDC bearer path consults.
 	if disabled, err := store.userDisabledByID(ctx, uid); err != nil || !disabled {
 		t.Fatalf("suspended: userDisabledByID = (%v, %v), want (true, nil)", disabled, err)
 	}
-	// The People-list badge source reports exactly the suspended id.
 	got, err := store.DisabledUserIDs(ctx, []int64{uid, otherID})
 	if err != nil {
 		t.Fatalf("DisabledUserIDs: %v", err)
@@ -117,12 +94,10 @@ func TestUserDisabledGatesAllCredentialPaths(t *testing.T) {
 		t.Fatalf("DisabledUserIDs = %v, want only %d disabled", got, uid)
 	}
 
-	// The other user is untouched by the suspension.
 	if _, ok, err := store.ValidateAPIKey(ctx, otherRawKey); !ok || err != nil {
 		t.Fatalf("other user's key must still validate while a different user is suspended: ok=%v err=%v", ok, err)
 	}
 
-	// --- re-activate: everything works again (reversible) ---
 	found, err = store.SetUserDisabled(ctx, uid, false)
 	if err != nil || !found {
 		t.Fatalf("SetUserDisabled(false) = (%v, %v), want (true, nil)", found, err)
@@ -138,9 +113,6 @@ func TestUserDisabledGatesAllCredentialPaths(t *testing.T) {
 	}
 }
 
-// TestSetUserDisabledIdempotentAndPreservesInstant: repeated deactivate is a
-// no-op that keeps the original suspend timestamp (COALESCE), and re-activate
-// clears it. Guards against a double-click resetting the audit trail.
 func TestSetUserDisabledIdempotentAndPreservesInstant(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -178,8 +150,6 @@ func TestSetUserDisabledIdempotentAndPreservesInstant(t *testing.T) {
 	}
 }
 
-// TestSetUserDisabledNotFound: a missing or soft-deleted user yields found=false
-// so the HTTP layer can 404 instead of silently no-op'ing.
 func TestSetUserDisabledNotFound(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()

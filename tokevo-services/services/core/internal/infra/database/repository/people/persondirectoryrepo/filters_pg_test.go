@@ -1,13 +1,5 @@
 package persondirectoryrepo
 
-// filters_pg_test.go — the People filters against a REAL Postgres with
-// the real core migrations applied into a throwaway schema. The predicates
-// are SQL (an array containment, an owner_id leg, a bigint[] bind), so a fake
-// cannot observe them.
-//
-//	TOKEVO_CORE_TEST_DB_DSN=postgres://user:pass@localhost:5432/db?sslmode=disable \
-//	  go test ./internal/infra/database/repository/people/persondirectoryrepo/ -run TestFilterPG -v
-
 import (
 	"context"
 	"crypto/rand"
@@ -100,8 +92,6 @@ func openFilterFixture(t *testing.T) *filterFixture {
 		exec(`INSERT INTO organization_members (public_id, organization_id, user_id, role) VALUES (?, ?, ?, ?)`,
 			"om_fpg_"+orgKey+"_"+user, f.orgs[orgKey], f.users[user], role)
 	}
-	// olga owns acme; her legacy roster row says admin and must not make
-	// her match "admin" (owner is owner_id's answer).
 	member("acme", "olga", "admin")
 	member("acme", "ava", "admin")
 	member("acme", "ben", "billing_admin")
@@ -140,7 +130,6 @@ VALUES (?, ?, ?, ?, (SELECT id FROM team_kinds WHERE organization_id IS NULL AND
 	return f
 }
 
-// names lists the matching people by name, sorted, with the total.
 func (f *filterFixture) names(t *testing.T, q persondirectory.ListQuery) ([]string, int64) {
 	t.Helper()
 	if q.Limit == 0 {
@@ -183,15 +172,12 @@ func TestFilterPGOrgRoleOwnerViaOwnerID(t *testing.T) {
 	got, _ := f.names(t, persondirectory.ListQuery{OrgID: acme, OrgRoles: []string{"owner"}})
 	want(t, "acme owners", got, "olga")
 
-	// Olga's roster row says admin; she is the owner, so only Ava matches.
 	got, _ = f.names(t, persondirectory.ListQuery{OrgID: acme, OrgRoles: []string{"admin"}})
 	want(t, "acme admins", got, "ava")
 
 	got, _ = f.names(t, persondirectory.ListQuery{OrgID: acme, OrgRoles: []string{"billing_admin", "member"}})
 	want(t, "acme billing admins + members", got, "ben", "carla", "dmitri")
 
-	// No org: owners of real companies only — Carla owns her personal org
-	// and must not appear.
 	got, _ = f.names(t, persondirectory.ListQuery{OrgRoles: []string{"owner"}})
 	want(t, "company owners", got, "ema", "olga")
 }
@@ -206,8 +192,6 @@ func TestFilterPGTeamAndDescendants(t *testing.T) {
 	got, _ = f.names(t, persondirectory.ListQuery{OrgID: acme, TeamID: f.teams["engineering"], IncludeDescendants: true})
 	want(t, "engineering incl. sub-teams", got, "ava", "carla")
 
-	// A team of another organization cannot match inside acme even if a
-	// caller skipped the handler's check.
 	got, _ = f.names(t, persondirectory.ListQuery{OrgID: acme, TeamID: f.teams["ops"]})
 	want(t, "globex team inside acme", got)
 }
@@ -216,7 +200,6 @@ func TestFilterPGPlatformRole(t *testing.T) {
 	f := openFilterFixture(t)
 	u := f.users
 
-	// "none": everybody except the holders.
 	none := persondirectory.PlatformRoleFilter{Exclude: true, IDs: []uint{u["olga"], u["ava"]}}
 	got, _ := f.names(t, persondirectory.ListQuery{PlatformRole: &none})
 	want(t, "platform none", got, "ben", "carla", "dmitri", "ema", "zed")
@@ -244,8 +227,6 @@ func TestFilterPGCombinedWithPagination(t *testing.T) {
 	})
 	want(t, "acme members under engineering", got, "carla")
 
-	// All five acme people, then the platform filter drops Ava; the total
-	// counts the whole filtered set while the page holds two of them.
 	staffless := persondirectory.PlatformRoleFilter{Exclude: true, IDs: []uint{u["ava"]}}
 	all, total := f.names(t, persondirectory.ListQuery{OrgID: acme, PlatformRole: &staffless})
 	want(t, "acme without ava", all, "ben", "carla", "dmitri", "olga")
@@ -256,7 +237,6 @@ func TestFilterPGCombinedWithPagination(t *testing.T) {
 	if total != 4 || len(page) != 2 {
 		t.Fatalf("page 2 = %v total %d, want 2 rows of 4", page, total)
 	}
-	// Sorted by name: ben, carla | dmitri, olga.
 	want(t, "page 2", page, "dmitri", "olga")
 }
 
@@ -306,9 +286,6 @@ func TestFilterPGTeamReads(t *testing.T) {
 	}
 }
 
-// M1: an ARCHIVED sub-team whose only member sits nowhere else
-// does not widen "include sub-teams" — Dmitri belongs only to an archived
-// child of Engineering and must not be listed.
 func TestFilterPGArchivedSubTeamDoesNotWidenDescendants(t *testing.T) {
 	f := openFilterFixture(t)
 	acme, eng := f.orgs["acme"], f.teams["engineering"]
@@ -325,10 +302,6 @@ VALUES ('tm_fpg_legacy_dmitri', (SELECT id FROM teams WHERE public_id = 'team_fp
 	want(t, "engineering incl. live sub-teams", got, "ava", "carla")
 }
 
-// With an org filter, members DISABLED in that org are
-// hidden by default (org_role and team filters included); include_disabled
-// lists them, flagged with the date. Without an org filter nothing changes
-// and rows carry no org state.
 func TestFilterPGOrgDisabledHiddenUnlessIncluded(t *testing.T) {
 	f := openFilterFixture(t)
 	acme := f.orgs["acme"]
@@ -355,7 +328,6 @@ func TestFilterPGOrgDisabledHiddenUnlessIncluded(t *testing.T) {
 	got, _ = f.names(t, persondirectory.ListQuery{OrgID: acme, OrgRoles: []string{"member"}, IncludeDisabled: true})
 	want(t, "acme members include_disabled", got, "carla", "dmitri")
 
-	// The flag and date are on the row, and only for the disabled members.
 	res, err := f.repo.List(context.Background(), persondirectory.ListQuery{
 		OrgID: acme, IncludeDisabled: true, Limit: 50, Sort: persondirectory.SortName, Window: testWindow(),
 	})
@@ -369,8 +341,6 @@ func TestFilterPGOrgDisabledHiddenUnlessIncluded(t *testing.T) {
 		}
 	}
 
-	// Disabled in acme says nothing about globex, and no org filter means no
-	// narrowing and no org state (Carla and Dmitri are still listed).
 	got, _ = f.names(t, persondirectory.ListQuery{})
 	want(t, "no org filter", got, "ava", "ben", "carla", "dmitri", "ema", "olga", "zed")
 	res, err = f.repo.List(context.Background(), persondirectory.ListQuery{Limit: 50, Sort: persondirectory.SortName, Window: testWindow()})
@@ -382,7 +352,6 @@ func TestFilterPGOrgDisabledHiddenUnlessIncluded(t *testing.T) {
 			t.Fatalf("person %d carries org state %+v without an org filter", p.ID, p.OrgState)
 		}
 	}
-	// include_disabled without an org filter has no effect.
 	got, _ = f.names(t, persondirectory.ListQuery{IncludeDisabled: true})
 	want(t, "include_disabled without org", got, "ava", "ben", "carla", "dmitri", "ema", "olga", "zed")
 }

@@ -31,8 +31,6 @@ func gather(t *testing.T) map[string]map[string]float64 {
 	return out
 }
 
-// The three jobs are pre-created at zero, so "never ran" is visible before the
-// first tick, and the job label is the only label.
 func TestJobSeriesPreCreated(t *testing.T) {
 	got := gather(t)
 	for _, name := range []string{
@@ -51,8 +49,6 @@ func TestJobSeriesPreCreated(t *testing.T) {
 	}
 }
 
-// A success moves both timestamps; a failure moves the run, not the success.
-// An unknown job name lands on "other".
 func TestObserveRun(t *testing.T) {
 	ObserveRun(InsightsLink, time.Now().Add(-1500*time.Millisecond), nil)
 	ok := gather(t)

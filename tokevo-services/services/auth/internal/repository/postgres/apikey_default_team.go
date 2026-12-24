@@ -10,9 +10,6 @@ import (
 	"tokevo/contract/utils/platformerrors"
 )
 
-// The membership fact must name the same organization as the key's immutable
-// payer. A team grant from another organization is never a valid attribution.
-// Fixed role names are not consulted: a live team.view grant is required.
 const defaultTeamMembershipQuery = `
 SELECT a.id FROM rbac_assignments a
 JOIN memberships m ON m.user_id = $1 AND m.organization_id = $2
@@ -43,7 +40,7 @@ func (s *Store) createDefaultTeamKey(ctx context.Context, key apikey.Key) (apike
 	if err != nil {
 		return apikey.Key{}, platformerrors.AsErrorWithUUID(ctx, platformerrors.LayerRepository, err, "failed to begin team key creation", "3e1701bc-a9b4-43b2-b888-3d0eb5d32ddd")
 	}
-	defer func() { _ = tx.Rollback() }() // no-op once committed
+	defer func() { _ = tx.Rollback() }()
 	var id int64
 	err = tx.QueryRowContext(ctx, defaultTeamMembershipQuery+" FOR SHARE OF a, m, o", key.UserID, key.OrganizationID, key.DefaultTeamID, strconv.FormatInt(key.UserID, 10)).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {

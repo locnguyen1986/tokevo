@@ -83,9 +83,6 @@ function ScopedMemberInsights() {
     invalidateAnalytics();
   }, [identity]);
 
-  // Identity from the directory where readable; the sessions carry name and
-  // email too, so a usage administrator without directory access still sees
-  // who this is.
   const members = useOrgMembers(authority.canViewDirectory ? activeOrg?.id : null, authority.canViewDirectory);
   const member = members.data?.find((m) => m.user_id === memberId);
 
@@ -103,8 +100,6 @@ function ScopedMemberInsights() {
   const fallbackName = `Member ${memberId}`;
   const source = useMemo(() => (available ? memberInsightsSource(identity, { id: memberId, name: member?.name || member?.email || fallbackName }) : null), [available, identity, memberId, member?.name, member?.email, fallbackName]);
   const orgSource = useMemo(() => (available ? orgInsightsSource(identity, { orgName: activeOrg?.name }) : null), [available, identity, activeOrg?.name]);
-  // The member's own name from their sessions, for the header when the
-  // directory is not readable.
   const firstPage = useAnalyticsQuery(
     source?.sessions ? `${source.key}|insights-name|${JSON.stringify(window)}` : null,
     (signal) => (source?.sessions ? source.sessions({ window, filters: {} }, { limit: 1 }, signal) : Promise.reject(new Error("unavailable"))),

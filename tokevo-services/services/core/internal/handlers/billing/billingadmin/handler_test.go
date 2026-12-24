@@ -16,7 +16,6 @@ import (
 	billingclient "tokevo/core/internal/infra/billing"
 )
 
-// upstream is a fake billing ops surface that records what reached it.
 type upstream struct {
 	mu      sync.Mutex
 	method  string
@@ -48,8 +47,6 @@ func newRouter(h *Handler, principal *domain.Principal) *gin.Engine {
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
 		if principal != nil {
-			// The key the auth middleware uses; RequireAdmin has already run in
-			// production by the time these handlers see a request.
 			c.Set("principal", *principal)
 		}
 		c.Next()
@@ -102,17 +99,12 @@ func TestRelay_GetForwardsQueryAndReturnsBillingsAnswerVerbatim(t *testing.T) {
 		t.Errorf("ops token not presented: %q", up.auth)
 	}
 
-	// A path parameter is escaped, not interpolated.
 	do(r, http.MethodGet, "/v1/admin/billing/ops/wallets/org_00000000000000c1", "")
 	if up.path != "/internal/v1/ops/wallets/org_00000000000000c1" {
 		t.Errorf("wallet path: %q", up.path)
 	}
 }
 
-// TestRelay_MutationNamesTheAdministratorAndRequiresAReason is the audit
-// contract: billing records the actor as a token fingerprint and has one slot
-// for a human, on_behalf_of. It must be the verified administrator, never what
-// the body said, and a mutation without a reason must not leave core.
 func TestRelay_MutationNamesTheAdministratorAndRequiresAReason(t *testing.T) {
 	up := &upstream{status: http.StatusAccepted, payload: `{"refund_order":{"state":"REQUESTED"}}`}
 	srv := httptest.NewServer(up.handler())
@@ -135,7 +127,6 @@ func TestRelay_MutationNamesTheAdministratorAndRequiresAReason(t *testing.T) {
 		t.Errorf("operator fields must pass through: %v", up.body)
 	}
 
-	// No reason: refused here, billing never sees it.
 	up.path = ""
 	rec = do(r, http.MethodPost, "/v1/admin/billing/ops/wallets/org_1/activation", `{"state":"SHADOW"}`)
 	if rec.Code != http.StatusBadRequest {
@@ -145,7 +136,6 @@ func TestRelay_MutationNamesTheAdministratorAndRequiresAReason(t *testing.T) {
 		t.Errorf("a refused mutation reached billing at %s", up.path)
 	}
 
-	// Not JSON: refused.
 	rec = do(r, http.MethodPost, "/v1/admin/billing/ops/wallets/org_1/activation", `not json`)
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("non-JSON body: got %d, want 400", rec.Code)
@@ -161,7 +151,6 @@ func TestRelay_UnconfiguredIs503WithAHint(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "TOKEVO_BILLING_OPS_TOKEN") {
 		t.Errorf("the 503 should tell the operator which knob is missing: %s", rec.Body.String())
 	}
-	// A nil handler is equally safe.
 	var none *Handler
 	rec = do(newRouter(none, admin()), http.MethodGet, "/v1/admin/billing/ops/report", "")
 	if rec.Code != http.StatusServiceUnavailable {
@@ -170,7 +159,6 @@ func TestRelay_UnconfiguredIs503WithAHint(t *testing.T) {
 }
 
 func TestRelay_UnreachableIs502AndBillingErrorsPassThrough(t *testing.T) {
-	// Closed server: transport failure.
 	srv := httptest.NewServer(http.NotFoundHandler())
 	url := srv.URL
 	srv.Close()
@@ -180,7 +168,6 @@ func TestRelay_UnreachableIs502AndBillingErrorsPassThrough(t *testing.T) {
 		t.Fatalf("unreachable: got %d, want 502", rec.Code)
 	}
 
-	// Billing's own refusal comes back as billing said it.
 	up := &upstream{status: http.StatusNotFound, payload: `{"error":{"code":"wallet_not_found"}}`}
 	live := httptest.NewServer(up.handler())
 	defer live.Close()

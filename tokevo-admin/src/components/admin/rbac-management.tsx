@@ -115,8 +115,6 @@ import { ScopeRoleGrantsPanel } from "./scope-role-grants-panel";
 import { SCOPE_KINDS } from "./rbac-scope-tree";
 import { ScopeSelect } from "./scope-select";
 
-// Lazy-loaded so the reactflow + elkjs bundle is fetched only when the user
-// opens Diagram view. List/Tree modes (default) are unaffected.
 const RBACDiagram = lazy(() => import("./rbac-diagram"));
 
 function PermissionsScopeSections({
@@ -226,8 +224,6 @@ export function RBACManagement() {
     </div>
   );
 }
-
-// My access banner
 
 function MyAccessBanner() {
   const [snapshot, setSnapshot] = useState<RBACSnapshot | null>(null);
@@ -342,8 +338,6 @@ function MyAccessBanner() {
     </Card>
   );
 }
-
-// Roles tab
 
 type RolesViewMode = "list" | "tree" | "diagram";
 
@@ -892,10 +886,6 @@ function RoleTreeNode({
   );
 }
 
-/**
- * Changes a custom role that already exists. The server refuses new roles and
- * new inheritance, so a parent can only be removed here.
- */
 function RoleEditor({
   role,
   roles,
@@ -1263,8 +1253,6 @@ function RoleEditor({
   );
 }
 
-// ── Permissions tab ─────────────────────────────────────────────────
-
 function PermissionsTab({
   onOpenRole,
 }: {
@@ -1367,7 +1355,6 @@ function PermissionsTab({
     return { total: perms.length, byScope, resources };
   }, [perms]);
 
-  // Group visible perms by (scope, resource) for a cleaner read.
   const groupedByScopeResource = useMemo(() => {
     const out = new Map<ScopeKind, Map<string, RBACPermission[]>>();
     for (const p of visible) {
@@ -1604,8 +1591,6 @@ function PermissionsTab({
     </section>
   );
 }
-
-// ── Assignments tab ─────────────────────────────────────────────────
 
 function GrantSection({
   title,
@@ -2029,8 +2014,6 @@ function organizationIDFromSnapshot(snapshot: RBACSnapshot) {
   return null;
 }
 
-// Audit tab
-
 function AuditTab() {
   const [rows, setRows] = useState<RBACAuditEntry[]>([]);
   const [page, setPage] = useState(1);
@@ -2329,8 +2312,6 @@ function AuditTab() {
   );
 }
 
-// People tab
-
 function PeopleTab() {
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
@@ -2382,8 +2363,6 @@ function PeopleTab() {
     };
   }, [debouncedQuery]);
 
-  // Rows are only ever shown for the person they were loaded for: they are
-  // dropped before each load, and an answer that a later load overtook is ignored.
   const loadUserAccess = async (user: UserProfile) => {
     const request = ++accessRequest.current;
     setAssignments([]);
@@ -2709,7 +2688,6 @@ function PrincipalCell({
   users: Map<number, PrincipalUserInfo>;
 }) {
   if (assignment.PrincipalKind === "api_key") {
-    // TODO: resolve API-key labels when the backend exposes a listing endpoint.
     return (
       <span className="font-mono text-xs">API key #{assignment.PrincipalID}</span>
     );
@@ -3005,7 +2983,6 @@ function PersonPicker({
   );
 }
 
-/** The two roles most people need; every other role is listed under Advanced. */
 function isStartingRole(role: RBACRole) {
   return role.Name === "admin" || role.Name === "member";
 }

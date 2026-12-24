@@ -25,9 +25,6 @@ var mcpOAuthLimiter = newRateLimiter(120, time.Minute)
 var mcpOAuthGlobalLimiter = newRateLimiter(6000, time.Minute)
 var mcpApprovalLimiter = newRateLimiter(10, time.Minute)
 
-// Dynamic client registration is unauthenticated: per-address and global
-// limits bound how fast anyone can fill the table (cleanup empties unused
-// registrations after a day).
 var mcpRegisterLimiter = newRateLimiter(20, time.Minute)
 var mcpRegisterGlobalLimiter = newRateLimiter(600, time.Minute)
 
@@ -91,8 +88,6 @@ func mcpScopes() []string {
 	return []string{insightsaccess.UsageRead, insightsaccess.InsightsRead, insightsaccess.SummariesRead}
 }
 
-// mcpAuthorizationQuery reads an authorization request. organization_id is
-// optional; one that is present must be a positive integer (-1 refuses it).
 func mcpAuthorizationQuery(query url.Values) application.MCPAuthorizeRequest {
 	var organizationID int64
 	if raw, present := query["organization_id"]; present {
@@ -106,9 +101,6 @@ func mcpAuthorizationQuery(query url.Values) application.MCPAuthorizeRequest {
 }
 
 func handleMCPAuthorizeRedirect(c *gin.Context, service *application.MCPService) {
-	// Parse the raw query once and refuse it if any pair fails to decode:
-	// URL.Query() silently drops such a pair, which would turn a malformed
-	// scope into an absent one and hand out the default scope.
 	query, err := url.ParseQuery(c.Request.URL.RawQuery)
 	if err != nil {
 		writeMCPError(c, mcpgrant.ErrInvalidRequest)
@@ -124,8 +116,6 @@ func handleMCPAuthorizeRedirect(c *gin.Context, service *application.MCPService)
 		writeMCPError(c, err)
 		return
 	}
-	// A client that sends no scope gets the default; the consent page shows
-	// what it would grant.
 	query.Set("scope", application.MCPRequestedScope(query.Get("scope")))
 	redirect := service.AppURL() + "/mcp/authorize?" + query.Encode()
 	c.Header("Referrer-Policy", "no-referrer")
@@ -187,9 +177,6 @@ func handleMCPApprove(c *gin.Context, authz *authorizer, service *application.MC
 	c.JSON(http.StatusOK, gin.H{"redirect_uri": redirect})
 }
 
-// handleMCPRegister is RFC 7591 dynamic client registration for public MCP
-// clients. It needs no credential: a registration grants nothing until a
-// member approves a connection on the consent page.
 func handleMCPRegister(c *gin.Context, service *application.MCPService) {
 	if !mcpRegisterLimiter.allow(c.ClientIP()) || !mcpRegisterGlobalLimiter.allow("global") {
 		c.Header("Retry-After", "60")
@@ -205,8 +192,6 @@ func handleMCPRegister(c *gin.Context, service *application.MCPService) {
 	decoder := json.NewDecoder(c.Request.Body)
 	err := decoder.Decode(&request)
 	if err == nil {
-		// One JSON object and nothing after it. Read on to the end so a
-		// body padded past the cap is reported as too large.
 		if trailing := decoder.Decode(new(any)); trailing != io.EOF {
 			err = trailing
 			if err == nil {
@@ -236,8 +221,6 @@ func handleMCPRegister(c *gin.Context, service *application.MCPService) {
 	}
 }
 
-// handleMCPClient tells the consent page which client asks for access and
-// whether Tokevo vouches for it.
 func handleMCPClient(c *gin.Context, authz *authorizer, service *application.MCPService, clientID string) {
 	if _, ok := mcpBrowserUser(c, authz); !ok {
 		return
@@ -304,9 +287,6 @@ func handleMCPIdentity(c *gin.Context, authz *authorizer, service *application.M
 		return
 	}
 	mcpobserve.FromContext(c.Request.Context()).Identity(identity.UserID, identity.Grant.OrganizationID, identity.Grant.ID)
-	// A person's OAuth grant names its account, so a standard MCP client
-	// sends no email header; one that is sent must name that account.
-	// Presence decides, not content: a supplied blank email is a mismatch.
 	if values, present := c.Request.Header[http.CanonicalHeaderKey(insightsaccess.EmailHeader)]; present && (len(values) != 1 || insightsaccess.NormalizeEmail(values[0]) == "" || insightsaccess.NormalizeEmail(values[0]) != insightsaccess.NormalizeEmail(identity.Email)) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "caller email must match the authenticated account", "code": "email_mismatch"})
 		return
@@ -321,12 +301,9 @@ func handleMCPIdentity(c *gin.Context, authz *authorizer, service *application.M
 		return
 	}
 	grant := &insightsaccess.Grant{ID: identity.Grant.ID, OrganizationID: identity.Grant.OrganizationID, Scopes: identity.Grant.Scopes, Permissions: mcpPermissions(snapshot, identity.Grant.OrganizationID)}
-	// Resolve checks the persisted verification state on every HTTP message.
 	c.JSON(http.StatusOK, gin.H{"id": strconv.FormatInt(identity.UserID, 10), "subject": identity.Subject, "email": identity.Email, "email_verified": true, "auth_method": "mcp", "organization_id": grant.OrganizationID, "rbac_version": snapshot.Version, "mcp_grant": grant})
 }
 
-// mcpPermissions is the organization read authority a member's live roles
-// hold on the MCP resource.
 func mcpPermissions(snapshot rbac.Snapshot, organizationID int64) []string {
 	permissions := []string{}
 	for _, permission := range []string{insightsaccess.UsagePermission, insightsaccess.InsightsPermission} {
@@ -359,8 +336,6 @@ func writeMCPError(c *gin.Context, err error) {
 	case errors.Is(err, mcpgrant.ErrInvalidRequest):
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_request"})
 	case errors.Is(err, mcpgrant.ErrInvalidClient):
-		// RFC 6749 §5.2: an unknown client is 401 invalid_client. MCP clients
-		// drop their cached registration on it and register again.
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid_client", "error_description": "This client's registration is unknown or expired. Reconnect the server in your MCP client to register again."})
 	case errors.Is(err, mcpgrant.ErrIdentityDomains):
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_identity_domains", "message": mcpgrant.ErrIdentityDomains.Error()})

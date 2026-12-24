@@ -9,13 +9,6 @@ import (
 	"tokevo/core/internal/domain/routing/responseroute"
 )
 
-// ResponseRouteReaperJob prunes response_routes — the index that remembers
-// which provider minted a Responses-API id — once the rows are older than the
-// retention window. Every successful POST /v1/responses writes one row and
-// nothing else ever removes it (a DELETE is forwarded to the provider, not
-// mirrored locally), so without this sweep the table grows without bound. A
-// provider keeps a stored response for a bounded time (OpenAI: 30 days); a
-// route older than that could only ever resolve to the provider's own 404.
 type ResponseRouteReaperJob struct {
 	routes    responseroute.Repository
 	interval  time.Duration
@@ -26,13 +19,8 @@ type ResponseRouteReaperJob struct {
 	done      chan struct{}
 }
 
-// maxRetentionDays bounds the configured window: ten years is already far past
-// any provider's retention, and it keeps the day→Duration conversion from
-// overflowing into a negative window that would prune everything.
 const maxRetentionDays = 3650
 
-// NewResponseRouteReaperJob constructs the reaper: one sweep at start, then
-// daily; retention is 30 days.
 func NewResponseRouteReaperJob(routes responseroute.Repository, retentionDays int, log zerolog.Logger) *ResponseRouteReaperJob {
 	if retentionDays <= 0 {
 		retentionDays = 30
@@ -49,7 +37,6 @@ func NewResponseRouteReaperJob(routes responseroute.Repository, retentionDays in
 	}
 }
 
-// Start kicks off the reaper loop in a background goroutine.
 func (j *ResponseRouteReaperJob) Start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	j.cancel = cancel
@@ -58,8 +45,6 @@ func (j *ResponseRouteReaperJob) Start() {
 	j.log.Info().Dur("interval", j.interval).Dur("retention", j.retention).Msg("response route reaper job started")
 }
 
-// Stop cancels an in-flight sweep and waits for the loop to exit, so shutdown
-// never proceeds into database teardown with a DELETE still running.
 func (j *ResponseRouteReaperJob) Stop() {
 	close(j.stop)
 	if j.cancel != nil {

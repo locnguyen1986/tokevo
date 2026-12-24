@@ -1,20 +1,3 @@
-// Package delegation is the verifier-only side of the gateway-minted
-// X-Tokevo-Authz-Delegated-Token.
-//
-// What lives here:
-//   - Claim shape (Claims, plus the marshaling helpers)
-//   - Public-key verification (Verify) backed by a JWKS the caller plugs in
-//   - A small RevocationChecker interface so the gateway-owned Redis cache
-//     stays out of this package
-//
-// What does NOT live here:
-//   - Private keys
-//   - Token minting
-//   - Any Redis or HTTP transport
-//
-// The split is intentional: this package is exposed under pkg/ so external
-// consumers (the core binary, the auth binary, connector MCPs) can verify
-// tokens without needing to import internal/ packages.
 package delegation
 
 import (
@@ -25,16 +8,10 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// Issuer is the only permitted iss value — every gateway must self-identify
-// with this string, every verifier must reject anything else.
 const Issuer = "tokevo-gateway"
 
-// MaxTTLSeconds caps `exp - iat`. Verifiers MUST reject tokens whose lifetime
-// exceeds this, regardless of issuer claims.
 const MaxTTLSeconds = 300
 
-// PrincipalType mirrors contract.PrincipalType. The two constants live in
-// separate packages because pkg/ cannot import internal/.
 type PrincipalType string
 
 const (
@@ -43,8 +20,6 @@ const (
 	PrincipalService PrincipalType = "service"
 )
 
-// Claims is the structured projection of the JWS payload. Fields beginning
-// with `Tokevo` are the namespaced custom claims.
 type Claims struct {
 	jwt.RegisteredClaims
 	TokevoMCPGrant *insightsaccess.Grant `json:"tokevo.mcp.grant,omitempty"`
@@ -55,91 +30,24 @@ type Claims struct {
 	TokevoOnboardingEligible      bool          `json:"tokevo.principal.onboarding_eligible,omitempty"`
 	TokevoPrincipalOrganizationID int64         `json:"tokevo.principal.organization_id,omitempty"`
 
-	// TokevoPrincipalAPIKeyID is the canonical tokevo_auth.api_keys id
-	// (UUID) of the key the caller authenticated with. Minted ONLY when the
-	// principal type is api_key; omitted entirely for session bearers and
-	// service tokens, so an absent claim is not a defaulted value. Carried
-	// so downstream services can attribute a request to one specific
-	// credential (billing plan: per-key spend limits, per-key cost
-	// rollups). It is NOT an authorization input.
 	TokevoPrincipalAPIKeyID string `json:"tokevo.principal.api_key_id,omitempty"`
 
-	// TokevoPrincipalCredentialClass is the CLASS of the credential that
-	// authorized the call — "inference" or "management" (A2a's
-	// api_keys.kind). Minted ONLY for api_key principals; absent for session
-	// bearers and service tokens, which have no class by construction.
-	//
-	// Absent MUST NOT be read as "management" (contract PB-7). The gateway
-	// already refuses a classless API key on a classed route, so a core-side
-	// consumer seeing an absent class on an api_key principal is looking at
-	// version skew, not at a management key.
 	TokevoPrincipalCredentialClass string `json:"tokevo.principal.credential_class,omitempty"`
 
-	// TokevoBillingSubjectID is the canonical billing_subject_id (the core
-	// organizations.public_id, `org_…`) of the org that PAYS for this
-	// request. Contract BS-1/PB-7.
-	//
-	// It is deliberately independent of TokevoPrincipalOrganizationID
-	// (PB-8): one addresses an RBAC scope and an analytics dimension, the
-	// other addresses a payer. Empty/absent means the principal is UNBOUND
-	// and is therefore free-models-only (PB-3) — it must never be
-	// substituted with the numeric org claim, which is ambiguous between two
-	// independently-sequenced tables (BS-3).
 	TokevoBillingSubjectID string `json:"tokevo.billing.subject_id,omitempty"`
 
-	// Deprecated: accepted while old delegation JWTs are still live. New
-	// gateway minters emit tokevo.principal.organization_id.
 	TokevoPrincipalOrgID int64 `json:"tokevo.principal.org_id,omitempty"`
 
-	// TokevoPrincipalTeamID is the CREDENTIAL's container: the team a
-	// service-account key belongs to, or a personal key's validated default
-	// team. It is derived from the key at authentication time and signed here.
-	//
-	// Distinct from TokevoScopeParentTeamID below, which is REQUEST-derived
-	// (resolved from the path, body and query) and answers "which entity is
-	// this request about". This one answers "which container is the caller
-	// acting in", and it is the only team attribution downstream services may
-	// trust for attribution or budget: caller-supplied values reach the
-	// gateway from untrusted input, which is why X-Tokevo-Team-ID is stripped
-	// on the way in.
-	//
-	// Zero for a personal key with no default team, for session/JWT callers,
-	// and on tokens minted before this claim existed.
 	TokevoPrincipalTeamID int64 `json:"tokevo.principal.team_id,omitempty"`
 
-	// TokevoPrincipalAgentType / AgentID / AgentRevision carry the API key's
-	// MANUAL agent classification (contract/agentattr) exactly as auth
-	// observed it when the credential was validated for this request. They
-	// are minted ONLY for api_key principals and omitted when the key is
-	// unassigned. Core persists them on the usage fact so a later
-	// reassignment changes future requests only; the revision says which
-	// assignment a row saw. They are attribution metadata, never an
-	// authorization input, and they never alter routing, payer or pricing.
 	TokevoPrincipalAgentType     string `json:"tokevo.principal.agent_type,omitempty"`
 	TokevoPrincipalAgentID       string `json:"tokevo.principal.agent_id,omitempty"`
 	TokevoPrincipalAgentRevision int64  `json:"tokevo.principal.agent_revision,omitempty"`
 
-	// TokevoPrincipalServiceAccountID is the owning agent's public id (sa_…)
-	// when the api_key principal is an agent key.
-	// The subject is then the agent's backing principal, which has no email:
-	// core admits it on this claim and mirrors it without the person-only
-	// bootstrap. Minted ONLY for api_key principals. Not an authorization
-	// input beyond that admission.
 	TokevoPrincipalServiceAccountID string `json:"tokevo.principal.service_account_id,omitempty"`
 
-	// TokevoPrincipalCaptureCap is the agent's own data-capture ceiling
-	// (contract/capturecap: "metadata_only" or "off"; absent = inherit) as
-	// auth read it when it validated the agent key. Minted ONLY alongside
-	// TokevoPrincipalServiceAccountID. Core applies it after the
-	// organization's capture decision and it can only lower that decision; it
-	// is never an authorization, routing or billing input.
 	TokevoPrincipalCaptureCap string `json:"tokevo.principal.capture_cap,omitempty"`
 
-	// TokevoPrincipalServiceAccountName is the agent's display name as auth
-	// read it when it validated the agent key (contract/serviceaccount
-	// ValidName). Minted ONLY alongside TokevoPrincipalServiceAccountID so
-	// core can label the agent's usage and follow a rename. A label, never an
-	// authorization, routing or billing input.
 	TokevoPrincipalServiceAccountName string `json:"tokevo.principal.service_account_name,omitempty"`
 
 	TokevoDelegationPurpose     string   `json:"tokevo.delegation.purpose"`
@@ -154,8 +62,6 @@ type Claims struct {
 	TokevoRequestID       string `json:"tokevo.request_id"`
 }
 
-// PrincipalOrganizationID returns the explicit organization_id claim, falling
-// back to the deprecated org_id claim while old tokens age out.
 func (c *Claims) PrincipalOrganizationID() int64 {
 	if c == nil {
 		return 0
@@ -166,52 +72,28 @@ func (c *Claims) PrincipalOrganizationID() int64 {
 	return c.TokevoPrincipalOrgID
 }
 
-// VerifyOptions narrows what a particular consumer is willing to accept.
-// Each consumer (core, tokevo-mcp, ...) configures its own.
 type VerifyOptions struct {
-	// AcceptedAudience is the single audience this verifier matches against.
-	// Multi-audience consumers should run multiple verifiers, not stuff a
-	// list here — keeping this scalar makes audit unambiguous.
 	AcceptedAudience string
 
-	// AllowedPurposes is the closed set of tokevo.delegation.purpose values
-	// this consumer accepts. Each verifier must check the
-	// purpose against an allowlist.
 	AllowedPurposes []string
 
-	// PublicKeys resolves a JWS `kid` header to its Ed25519 public key.
-	// Gateway publishes these via /.well-known/tokevo-authz-jwks.json
-	// with two active keys during quarterly rotation.
 	PublicKeys KeyResolver
 
-	// Revocation is consulted with the token's jti. If nil, the verifier
-	// fails closed: any presented token is rejected with ErrRevocationUnavailable.
-	// A checker that is unavailable is a 401 too: a token whose revocation
-	// status cannot be established is never accepted.
 	Revocation RevocationChecker
 
-	// Now returns the current time, injected so tests can pin clock skew.
-	// nil means time.Now().
 	Now NowFunc
 }
 
-// KeyResolver maps a JWS `kid` to its public key. Implementations typically
-// cache the JWKS document and refresh on rotation.
 type KeyResolver interface {
 	PublicKey(kid string) (ed25519.PublicKey, error)
 }
 
-// RevocationChecker reports whether a jti has been revoked. The gateway
-// owns the Redis-backed implementation; tests can pass an in-memory map.
 type RevocationChecker interface {
 	IsRevoked(jti string) (bool, error)
 }
 
-// NowFunc abstracts time.Now for testing. Returning unix seconds keeps the
-// math obvious next to exp/nbf/iat.
 type NowFunc func() int64
 
-// Sentinel errors. Verifiers MUST translate these to HTTP 401, never 500.
 var (
 	ErrMalformed             = errors.New("delegation: malformed token")
 	ErrSignatureInvalid      = errors.New("delegation: signature invalid")

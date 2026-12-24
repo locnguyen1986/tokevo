@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# ──────────────────────────────────────────────────────────────────────
-# run-tests.sh — Master test runner for Tokevo CLI E2E (macOS/Linux)
-#
-# Usage:
-#   ./run-tests.sh                  # Run all suites
-#   ./run-tests.sh --suite install  # Run only install suite
-#   ./run-tests.sh --suite commands # Run only command tests
-#   ./run-tests.sh --suite setup    # Run only setup flow
-#   ./run-tests.sh --list           # List available suites
-# ──────────────────────────────────────────────────────────────────────
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -27,7 +17,6 @@ TOTAL_FAIL=0
 TOTAL_SUITES=0
 FAILED_SUITES=()
 
-# Parse args
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --suite|-s)
@@ -58,7 +47,6 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# Available test files
 declare -A SUITES
 SUITES[install]="$SCRIPT_DIR/install/install-test.sh"
 SUITES[commands_version]="$SCRIPT_DIR/commands/version-test.sh"
@@ -92,10 +80,6 @@ run_suite() {
   local name="$1"
   local script="$2"
 
-  # Record a missing suite as a failure and keep going. Returning non-zero here
-  # would abort the whole runner under `set -e` at the unguarded call sites
-  # below, silently skipping every remaining suite *and* the results summary —
-  # so a renamed or deleted script would look like a clean short run.
   if [[ ! -f "$script" ]]; then
     echo -e "${RED}Suite script not found: ${script}${NC}"
     TOTAL_SUITES=$((TOTAL_SUITES + 1))
@@ -159,7 +143,6 @@ if [[ -n "$SUITE" ]]; then
       ;;
   esac
 else
-  # Run all suites in order
   run_suite "Install" "${SUITES[install]}"
   run_suite "Version" "${SUITES[commands_version]}"
   run_suite "Config" "${SUITES[commands_config]}"

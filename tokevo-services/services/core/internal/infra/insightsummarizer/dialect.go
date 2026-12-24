@@ -9,13 +9,6 @@ import (
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
-// dialect is the wire shape a provider speaks. Two are enough for the routed
-// catalog today: OpenAI chat completions for OpenAI-compatible providers
-// (custom, jan, openai, openrouter, … — this is also how the Model Router serves
-// Claude, GPT/Codex and Gemini models), and Anthropic Messages for providers
-// of kind `anthropic`, whose native route (and Claude Pool) only understands
-// that shape. The Responses API is not spoken: no catalog provider needs it
-// for a one-shot, non-streaming text answer.
 type dialect struct {
 	kind    string
 	path    string
@@ -49,7 +42,6 @@ func dialectFor(provider *domainmodel.Provider) dialect {
 	return dialectOpenAI
 }
 
-// Anthropic Messages shapes — only the fields a one-shot text answer needs.
 type anthropicRequest struct {
 	Model       string             `json:"model"`
 	MaxTokens   int                `json:"max_tokens"`
@@ -75,8 +67,6 @@ type anthropicResponse struct {
 	} `json:"error"`
 }
 
-// parseAnthropicResponse reads a Messages API body and returns the joined
-// text blocks, turning the error envelope or an empty answer into an error.
 func parseAnthropicResponse(raw []byte, status int) (string, error) {
 	var out anthropicResponse
 	if err := json.Unmarshal(raw, &out); err != nil {

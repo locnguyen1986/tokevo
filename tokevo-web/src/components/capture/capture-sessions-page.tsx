@@ -11,10 +11,6 @@ import { InsightsTabs, TagChips, TagInput } from "./capture-ui";
 import { SessionOutcome } from "./capture-session-page";
 import { useCursorList } from "./use-cursor-list";
 
-// Insights → Captured data → Sessions (/insights/captures/sessions): captured
-// records grouped by (person, client session), with their post-hoc labels.
-// Filters live in the URL: ?tags=a,b&user=31&range=7d&q=…
-
 export function CaptureSessionsPage({ search, onSearch }: { search: Record<string, string>; onSearch: (patch: Record<string, string | undefined>) => void }) {
   return (
     <div className="min-w-0 space-y-6">

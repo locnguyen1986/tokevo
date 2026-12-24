@@ -104,7 +104,6 @@ func TestCLIRotationRollbackPreservesCredential(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Force the INSERT to violate hash uniqueness after the old key was revoked.
 	key.ReplaceKeyID = old.ID
 	if _, err = s.CreateAPIKey(ctx, key); err == nil {
 		t.Fatal("expected hash conflict")

@@ -7,9 +7,6 @@ import { searchAsStrings, tidySearch, validateSearchRecord, type SearchRecord } 
 import { useAuth } from "@/stores/auth-store";
 import { useOrganizationStore } from "@/stores/organization-store";
 
-// /insights/captures — Insights → Captured data: every recorded request of the
-// active organization (org.admin, `data_capture` on). Filters and the open
-// record live in the URL; see components/capture/captures-page.tsx.
 export const Route = createFileRoute("/insights_/captures")({
   validateSearch: (search: Record<string, unknown>): SearchRecord => validateSearchRecord(search),
   component: CapturesRoute,
@@ -25,7 +22,6 @@ function CapturesRoute() {
     (patch: Record<string, string | undefined>) => {
       const merged: Record<string, string> = {};
       for (const [k, v] of Object.entries({ ...search, ...patch })) if (v !== undefined && v !== "") merged[k] = v;
-      // Record ids and tag lists stay strings; tidySearch only numbers digit-only values.
       void navigate({ to: "/insights/captures", search: tidySearch(merged), replace: true });
     },
     [navigate, search],

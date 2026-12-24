@@ -24,7 +24,6 @@ describe("cliCommandName", () => {
   });
 
   it("defaults to this deployment's API origin", () => {
-    // vitest stubs TOKEVO_API_BASE_URL to "/" against a localhost page.
     expect(cliCommandName()).toBe("tokevo");
   });
 });

@@ -40,23 +40,6 @@ import { IncidentControls } from "./incident-controls";
 import { EnvironmentView } from "./environment-view";
 import { settingsAccess, usePlatformRbacStore } from "@/stores/platform-rbac-store";
 
-// Platform Settings — typed editor over the non-sensitive, admin-manageable
-// runtime settings core exposes at /v1/admin/config. Core rows apply to core
-// itself: hot ones online, restart ones at the next core boot.
-//
-// A bounded set of PEER rows is editable too — today the gateway's rate-limit
-// and admission-control knobs. Core cannot see another binary's environment,
-// so those are not written anywhere near the gateway: core stores the
-// override, and the gateway polls for it and republishes it into its own
-// running configuration. The edit is therefore durable at once and live
-// within about a poll interval, on every replica. Every other peer row stays
-// catalog metadata, and credentials and security/financial policy never
-// appear here at all.
-
-// Entry identity is the (service, config_key) pair — core rows use the
-// legacy reader key while peer-service rows use the runtime name, and the
-// two namespaces are only disjoint by convention. Every per-row state map
-// keys on this, never on the bare config_key.
 function rowId(entry: AdminConfigEntry): string {
   return `${entry.service}:${entry.config_key}`;
 }
@@ -69,8 +52,6 @@ const SERVICE_LABEL: Record<string, string> = {
   gateway: "Gateway",
 };
 
-// The tab labels carry a "(read-only)" suffix for services with nothing
-// editable; prose wants the bare name.
 function serviceName(service: string): string {
   return (SERVICE_LABEL[service] ?? service).replace(" (read-only)", "");
 }
@@ -82,17 +63,11 @@ function savedMessage(entry: AdminConfigEntry): string {
   if (entry.service === "core") {
     return `${entry.config_key} applied online`;
   }
-  // A peer service pulls its overrides from core on a timer, so the write is
-  // durable immediately but the running binary is a poll behind. Saying
-  // "applied" here would have the operator watching for an effect that has
-  // not happened yet and concluding the setting does not work.
   return `${entry.config_key} saved — ${serviceName(entry.service)} picks it up within about a minute`;
 }
 
 export function PlatformSettings() {
   const [view, setView] = useState("settings");
-  // Opening this page directly loads no platform access, so it does so itself;
-  // with an empty permission set every operator would be refused.
   const loadPlatformAccess = usePlatformRbacStore((s) => s.loadPlatformAccess);
   const access = usePlatformRbacStore(settingsAccess);
   const accessError = usePlatformRbacStore((s) => s.lastError);
@@ -144,14 +119,11 @@ function SettingsEditor() {
   const [reloading, setReloading] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
-  // No synchronous setState before the first await: `loading` starts true,
-  // and manual retries flip it back in their event handlers.
   async function load() {
     try {
       const result = await platformSettingsService.list();
       setError(null);
       setEntries(result.data);
-      // Collapse quiet categories by default; keep overridden/pending ones open.
       const quiet = new Set<string>();
       const loud = new Set<string>();
       for (const entry of result.data) {
@@ -172,8 +144,6 @@ function SettingsEditor() {
   }
 
   useEffect(() => {
-    // Initial data fetch, the console-wide idiom (no query cache in this
-    // app). All state updates inside load() happen after the first await.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, []);
@@ -283,8 +253,6 @@ function SettingsEditor() {
     return [...acc.entries()].sort(([a], [b]) => a.localeCompare(b));
   }, [visible]);
 
-  // Counted per tab: an override on another service's tab is not something
-  // the number beside "N settings" can honestly claim.
   const overriddenCount = entries.filter(
     (e) => e.service === service && e.source === "admin",
   ).length;
@@ -683,9 +651,6 @@ interface SettingControlProps {
   onSave: (value: string) => void;
 }
 
-// SettingControl picks the widget from the declared value type: booleans get
-// a switch and option lists a select (both save immediately); everything
-// else is a draft input saved explicitly.
 function SettingControl({
   entry,
   draft,
@@ -713,9 +678,6 @@ function SettingControl({
         onValueChange={(value) => onSave(value)}
       >
         <SelectTrigger className="h-8 w-44 text-sm" aria-label={entry.config_key}>
-          {/* A peer row with no override has no stored value — core cannot
-              read the gateway's environment — so name the catalog default
-              rather than showing a bare "Select…" that reads as "unset". */}
           <SelectValue
             placeholder={
               entry.default_value ? `default: ${entry.default_value}` : "Select…"

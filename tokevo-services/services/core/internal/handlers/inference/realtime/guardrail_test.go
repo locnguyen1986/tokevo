@@ -16,8 +16,6 @@ import (
 	"tokevo/core/internal/domain/content/guardrail/guardrailtest"
 )
 
-// A guardrail policy refuses Realtime unless its admin allowed unscreened
-// voice; an organization without a policy is never refused.
 func TestGuardrailRefusal_HonoursAllowUnscreenedVoice(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()

@@ -1,7 +1,5 @@
 import { expect, test } from '@playwright/test';
 
-// An old address must land on its new page before the login gate runs, so a
-// signed-out visitor returns to the new page after signing in.
 for (const [old, target] of [
   ['/usage/cost', '/analytics?scope=org'],
   ['/dashboard/api-keys#create-key', '/account/api-keys'],

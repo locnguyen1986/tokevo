@@ -65,9 +65,6 @@ func TestCompactionIsDetectedAndSegmented(t *testing.T) {
 	require.Equal(t, 1, compactions)
 }
 
-// A client that resends an assistant turn different from what the model
-// produced (thinking dropped, a tool call the model never made) is not a
-// compaction: continuity is judged on the user side.
 func TestEditedAssistantHistoryIsNotACompaction(t *testing.T) {
 	e1 := env(t, DialectAnthropicMessages, `{"system":"s","messages":[{"role":"user","content":"one"}]}`, `{"content":[{"type":"text","text":"a"}]}`)
 	e2 := env(t, DialectAnthropicMessages, `{"system":"s","messages":[{"role":"user","content":"one"},{"role":"assistant","content":[{"type":"text","text":"a (edited)"},{"type":"tool_use","id":"t","name":"x","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":"ok"}]}]}`, `{"content":[{"type":"text","text":"b"}]}`)

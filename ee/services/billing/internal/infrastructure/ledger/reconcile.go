@@ -9,36 +9,10 @@ import (
 	"tokevo/billing/internal/domain/money"
 )
 
-// CheckWalletInvariants re-derives every LG invariant from the underlying rows
-// rather than from the wallet's materialized columns.
-//
-// This is a DIFFERENT check from the one flushWallet runs, and both are needed.
-// The in-transaction assertion catches a wrong delta — it compares the
-// materialized columns against each other. This one catches the bug that
-// assertion structurally cannot see: a set of materialized columns that are
-// self-consistent (so LG-1 holds) but no longer agree with the rows they
-// summarise. That is what a repair script, a manual UPDATE or a bug in one
-// operation's row writes would produce, and it is invisible to a check that only
-// reads the summary.
-//
-// Verified here:
-//
-//	LG-I1   Σ signed ledger_effects = Σ grant_remaining − outstanding_debt
-//	LG-1    the materialized ledger_balance agrees with that sum
-//	LG-2    every lot's additive columns agree with their allocation history,
-//	        for EVERY kind — including the kinds with no allocation rows
-//	LG-I3   reserved ≤ Σ grant_remaining, and BOTH reserved components agree
-//	        with the rows behind them
-//	LG-I7a  the debt account agrees with its own history, PER SOURCE
-//	LG-I12  no deposit that repaid debt has a refund_debit effect
 func (s *Store) CheckWalletInvariants(ctx context.Context, subjectID string) ([]billing.InvariantFailure, error) {
 	if err := billing.ValidateSubjectID(subjectID); err != nil {
 		return nil, err
 	}
-	// One repeatable-read snapshot for every statement below. Under the default
-	// isolation each statement sees a newer database, so a settlement that commits
-	// between two of them would be reported as a divergence no committed state ever
-	// had. Read-only: the check must not be able to repair what it finds.
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return nil, billing.ErrInternal("begin wallet reconciliation", err)
@@ -51,8 +25,6 @@ func (s *Store) CheckWalletInvariants(ctx context.Context, subjectID string) ([]
 	}
 	out := wallet.CheckInvariants()
 
-	// LG-I1: the ledger identity against the EFFECT ROWS, not against the
-	// summary columns.
 	var effectSum, grantSum, holdSum, refundReserveSum, strayHoldSum string
 	var frozenNow bool
 	var freezeHolds int
@@ -173,16 +145,6 @@ SELECT
 	}
 	out = append(out, refundFailures...)
 
-	// B4a: the freeze is DERIVED from the hold set, so the materialized column and
-	// the set must agree. Both come from the single snapshot above.
-	//
-	// Both directions are violations and they fail differently. FROZEN WITH NO
-	// HOLDS is the dangerous one: the next release on that wallet would find an
-	// empty set and thaw it, and nothing would record which hold had been lost —
-	// so the release path refuses to derive a thaw from a release that released
-	// nothing, and this check is what makes the underlying state visible instead
-	// of merely survivable. HOLDS WITH NO FREEZE is the reverse: a wallet that
-	// something is holding and that admission is letting through.
 	switch {
 	case frozenNow && freezeHolds == 0:
 		out = append(out, billing.InvariantFailure{Rule: "B4a-freeze-holds",
@@ -194,9 +156,6 @@ SELECT
 	return out, nil
 }
 
-// checkRefundedAfterDebt is LG-I12. A deposit that repaid debt is permanently
-// ineligible for a refund (LG-23), so a `refund_debit` for one is cash that left
-// for money already used to settle what the customer owed.
 func checkRefundedAfterDebt(ctx context.Context, tx pgx.Tx, walletID string) ([]billing.InvariantFailure, error) {
 	rows, err := tx.Query(ctx, `
 SELECT d.deposit_id::text, e.source_id
@@ -219,8 +178,6 @@ WHERE e.wallet_id = $1 AND e.effect_type = 'refund_debit' AND d.debt_repaid_amou
 	return out, rows.Err()
 }
 
-// ListWalletSubjects pages through every wallet's subject in a stable order,
-// starting after `after` (empty for the first page).
 func (s *Store) ListWalletSubjects(ctx context.Context, after string, limit int) ([]string, error) {
 	rows, err := s.pool.Query(ctx,
 		`SELECT org_public_id FROM wallets WHERE org_public_id > $1 ORDER BY org_public_id LIMIT $2`, after, limit)
@@ -239,18 +196,6 @@ func (s *Store) ListWalletSubjects(ctx context.Context, after string, limit int)
 	return out, rows.Err()
 }
 
-// checkLotColumns verifies that each lot's additive columns equal the sum of its
-// own allocation rows, for EVERY kind. The table CHECK already ties `remaining`
-// to the columns; this ties the COLUMNS to their history, which nothing else
-// does.
-//
-// The cross join against the closed kind list is the point. An INNER JOIN to
-// `grant_allocations` produces no row for a kind with no allocations, so a lot
-// carrying `refunds = 10` with no refund allocation was never compared for the
-// refund kind — and a lot with no allocation rows at all was skipped entirely.
-// If `remaining`, the wallet aggregates and the ledger effect were all moved
-// consistently, both invariant layers passed while the allocation provenance the
-// whole design rests on was simply missing.
 func checkLotColumns(ctx context.Context, tx pgx.Tx, walletID string) ([]billing.InvariantFailure, error) {
 	rows, err := tx.Query(ctx, `
 SELECT g.grant_id, k.kind,
@@ -281,10 +226,6 @@ GROUP BY g.grant_id, k.kind, g.spend_allocations, g.refunds, g.expiries,
 		if err := rows.Scan(&grantID, &kind, &column, &allocated); err != nil {
 			return nil, billing.ErrInternal("scan lot allocation total", err)
 		}
-		// Compared as NUMBERS, not as strings. The column is numeric(24,12) and
-		// renders "0.000000000000" while an empty SUM renders "0", so a textual
-		// comparison called every untouched column a mismatch — which would have
-		// buried the real drift this check exists to find in noise.
 		want, werr := money.Parse(column)
 		got, gerr := money.Parse(allocated)
 		if werr != nil || gerr != nil {
@@ -302,12 +243,6 @@ GROUP BY g.grant_id, k.kind, g.spend_allocations, g.refunds, g.expiries,
 	return out, rows.Err()
 }
 
-// checkDebtHistory is LG-I7a: PER SOURCE, not only in aggregate.
-//
-// The per-kind CASE sums only the five kinds LG-I7 declares. A movement with any
-// other kind would contribute to none of them and could hide inside an otherwise
-// balanced source, so the total row count is compared against the sum of the
-// five: a discrepancy means a movement exists that no direction accounts for.
 func checkDebtHistory(ctx context.Context, tx pgx.Tx, wallet billing.Wallet) ([]billing.InvariantFailure, error) {
 	rows, err := tx.Query(ctx, `
 SELECT d.debt_source_id, d.outstanding::text,

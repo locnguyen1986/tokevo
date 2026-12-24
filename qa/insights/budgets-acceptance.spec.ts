@@ -76,10 +76,6 @@ test('failed organization lookup shows unavailable instead of an endless budget 
   const organizationResponse = page.waitForResponse('**/v1/me/organizations');
   await page.goto('/settings/usage');
   await organizationResponse;
-  // Sign-in verifies the memberships before the app opens. A failed lookup now
-  // stops on the account-setup recovery screen (with a retry) rather than on a
-  // Budgets page that has no organization: either way no skeleton spins and no
-  // budget is requested or shown.
   await expect(page.getByRole('alert')).toContainText('Your organizations could not be verified (503)');
   await expect(page.getByRole('button', { name: 'Retry account setup' })).toBeVisible();
   await expect(page.getByTestId('my-budgets')).toHaveCount(0);

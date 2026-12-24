@@ -9,17 +9,12 @@ import (
 	"tokevo/core/internal/domain/routing/sessionrouting"
 )
 
-// lenientRepo returns EVERY row from ListSelectable, disabled or not, so the
-// tests below prove it is Begin's own Selectable filter, not the repository,
-// that keeps an ineligible credential out of an affinity hit.
 type lenientRepo struct{ *fakeRepo }
 
 func (r lenientRepo) ListSelectable(context.Context, uint, uint) ([]Credential, error) {
 	return append([]Credential(nil), r.rows...), nil
 }
 
-// sharedStore is one AffinityStore two Service instances (two core replicas)
-// share, as they share Redis.
 type sharedStore struct {
 	mu sync.Mutex
 	m  map[string]int64
@@ -58,9 +53,6 @@ func newPoolWith(repo Repository, store AffinityStore) *Service {
 	return s
 }
 
-// THE INVARIANT: an affinity hit only reorders candidates that
-// already passed Selectable. A disabled, invalid, rate-limited or
-// over-ceiling credential named by the affinity is never chosen.
 func TestAffinityNeverAdmitsAnIneligibleCredential(t *testing.T) {
 	now := time.Date(2026, 9, 2, 12, 0, 0, 0, time.UTC)
 	later := now.Add(time.Hour)
@@ -108,7 +100,6 @@ func TestAffinityNeverAdmitsAnIneligibleCredential(t *testing.T) {
 	}
 }
 
-// An affinity hit on an eligible credential moves it to the front.
 func TestAffinityReordersAnEligibleCredential(t *testing.T) {
 	store := &sharedStore{}
 	repo := &fakeRepo{
@@ -123,8 +114,6 @@ func TestAffinityReordersAnEligibleCredential(t *testing.T) {
 	}
 }
 
-// Two sessions of one user no longer compete for one slot, and a second core
-// replica sharing the store keeps each session on its own credential.
 func TestAffinityIsPerSessionAndSharedAcrossReplicas(t *testing.T) {
 	store := &sharedStore{}
 	rows := func() []Credential { return []Credential{active(1, "a"), active(2, "b")} }
@@ -136,14 +125,13 @@ func TestAffinityIsPerSessionAndSharedAcrossReplicas(t *testing.T) {
 
 	one, two := sessionAffinity("session-one"), sessionAffinity("session-two")
 	s1 := beginWith(replicaA, one)
-	s1.Observe(ctx, Observation{Status: 200}) // session one served by a
+	s1.Observe(ctx, Observation{Status: 200})
 	s2 := beginWith(replicaA, two)
 	if _, ok := s2.Next(ctx, Observation{Status: 429, HasRetryAfter: true, RetryAfter: time.Second}); !ok {
 		t.Fatal("no second credential")
 	}
-	s2.Observe(ctx, Observation{Status: 200}) // session two served by b
+	s2.Observe(ctx, Observation{Status: 200})
 
-	// Replica B has never seen either session, and its repository prefers b.
 	repoB.rows = []Credential{active(2, "b"), active(1, "a")}
 	if got := beginWith(replicaB, one).Credential().Secret; got != "a" {
 		t.Fatalf("replica B moved session one off its credential: %q", got)
@@ -156,7 +144,6 @@ func TestAffinityIsPerSessionAndSharedAcrossReplicas(t *testing.T) {
 	}
 }
 
-// A caller with no request session keeps the per-(user, model) key.
 func TestAffinityWithoutASessionKeepsThePerUserKey(t *testing.T) {
 	store := &sharedStore{}
 	repo := &fakeRepo{

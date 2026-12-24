@@ -15,11 +15,6 @@ type CallbackHistory = {
   replaceState: (state: unknown, unused: string, url?: string | null) => void;
 };
 
-/**
- * Capture only the values needed by the callback, then remove query and
- * fragment data before any validation, network work, or UI error rendering.
- * The caller supplies browser objects so this boundary stays easy to test.
- */
 export function snapshotAndCleanOAuthCallback(
   location: CallbackLocation,
   history: CallbackHistory,

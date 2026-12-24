@@ -25,8 +25,7 @@ type Actor struct {
 }
 
 type Target struct {
-	UserEmail string
-	// UserEmailGiven reports that the caller supplied UserEmail, even blank.
+	UserEmail      string
 	UserEmailGiven bool
 	OrganizationID int64
 	Scope          string
@@ -46,8 +45,6 @@ func (r *Resolver) Resolve(ctx context.Context, actor Actor, target Target, cate
 		return tokenusage.AnalyticsScope{}, ErrForbidden
 	}
 	if actor.Grant.Service() {
-		// An agent has no email and no "self": its reads are the
-		// organization or one member, within its token's scopes.
 		if target.UserEmail != "" || target.Scope == "self" {
 			return tokenusage.AnalyticsScope{}, ErrInvalid
 		}
@@ -64,15 +61,9 @@ func (r *Resolver) Resolve(ctx context.Context, actor Actor, target Target, cate
 	} else {
 		email := grantaccess.NormalizeEmail(target.UserEmail)
 		if email == "" && target.UserEmailGiven && !actor.Grant.Delegated() {
-			// A person's OAuth grant: a supplied blank email is an
-			// assertion that names nobody, not an omission.
 			return tokenusage.AnalyticsScope{}, ErrEmail
 		}
 		if email == "" {
-			// A delegated token's caller vouched for the member in the
-			// request header, and a person's OAuth grant names its own
-			// account: the model need not repeat the email. One it does
-			// pass must still be the caller's.
 			email = grantaccess.NormalizeEmail(actor.Email)
 		}
 		parsed, err := mail.ParseAddress(email)

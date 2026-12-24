@@ -101,9 +101,6 @@ func TestParseHashAcceptsOnlyCanonicalPHC(t *testing.T) {
 }
 
 func TestDummyHashIsComputedLazily(t *testing.T) {
-	// Importing the package did not compute it (tests in this package that
-	// ran earlier may have, so only the contract after first use is checked
-	// when it is already set).
 	before := dummyHash
 	BurnTime("anything")
 	if dummyHash == "" {

@@ -12,7 +12,6 @@ import (
 	"tokevo/billing/internal/domain/money"
 )
 
-// fakeFeeSchedules is the credits surface's one-method dependency.
 type fakeFeeSchedules struct {
 	schedule billing.FeeSchedule
 	err      error
@@ -28,8 +27,6 @@ func (f *fakeFeeSchedules) ActiveFeeSchedule(
 	return f.schedule, nil
 }
 
-// openRouterSchedule is the D4 schedule: max(5.5% * C, $0.80) on a $5–$25,000
-// cent-aligned principal.
 func openRouterSchedule() billing.FeeSchedule {
 	return billing.FeeSchedule{
 		ID: "fs_launch_usd", Version: 1, Currency: "USD",
@@ -44,9 +41,6 @@ func openRouterSchedule() billing.FeeSchedule {
 	}
 }
 
-// walletOnlyStore is a billing.Store that can answer a wallet and NOTHING about
-// fee schedules — the shape a deployment gets when the store is a test double or
-// a future implementation that has not grown the method.
 type walletOnlyStore struct {
 	billing.Store
 	wallet billing.Wallet
@@ -56,9 +50,6 @@ func (s *walletOnlyStore) ReadWallet(context.Context, string) (billing.Wallet, e
 	return s.wallet, nil
 }
 
-// feeAwareStore is walletOnlyStore plus the fee-schedule method, which is what
-// the real ledger store is. The router's wiring finds it by interface, so these
-// two types are the exact difference the production type assertion sees.
 type feeAwareStore struct {
 	*walletOnlyStore
 	fees *fakeFeeSchedules
@@ -69,13 +60,6 @@ func (s *feeAwareStore) ActiveFeeSchedule(
 	return s.fees.ActiveFeeSchedule(ctx, currency, at, isPersonal)
 }
 
-// creditsEnv builds the credits surface over a wallet store that either can or
-// cannot answer fee schedules.
-//
-// It goes through newEnv — the same assembly the production path uses, including
-// the interface check that decides whether bounds are published at all. A
-// test-only constructor that set the field directly would prove the DTO works
-// and say nothing about whether anything wires it.
 func creditsEnv(t *testing.T, fees *fakeFeeSchedules, currency string) env {
 	t.Helper()
 	base := &walletOnlyStore{wallet: billing.Wallet{
@@ -90,13 +74,6 @@ func creditsEnv(t *testing.T, fees *fakeFeeSchedules, currency string) env {
 	return newEnv(t, store, func(c *Config) { c.Stripe.Currency = currency })
 }
 
-// TestCreditsPublishesItsCurrency.
-//
-// Stack note 7: every amount on this response is denominated in the deployment's
-// single configured currency IMPLICITLY, so a client had to take the unit from
-// its own build-time configuration. A UI built for USD pointed at a EUR
-// deployment then renders the right digits under the wrong symbol, which is not
-// a rendering bug — it is a false statement about money.
 func TestCreditsPublishesItsCurrency(t *testing.T) {
 	fees := &fakeFeeSchedules{schedule: openRouterSchedule()}
 	e := creditsEnv(t, fees, "USD")
@@ -110,12 +87,6 @@ func TestCreditsPublishesItsCurrency(t *testing.T) {
 	}
 }
 
-// TestCreditsPublishesTheActiveFeeScheduleBounds.
-//
-// The web app duplicated the min and max purchase amounts as build-time
-// constants, so a schedule change was a release rather than a row — and a
-// deployment that forgot the rebuild validated an amount the service would then
-// refuse. These are the bounds the SERVICE will price against.
 func TestCreditsPublishesTheActiveFeeScheduleBounds(t *testing.T) {
 	e := creditsEnv(t, &fakeFeeSchedules{schedule: openRouterSchedule()}, "USD")
 	body := getCredits(t, e)
@@ -144,10 +115,6 @@ func TestCreditsPublishesTheActiveFeeScheduleBounds(t *testing.T) {
 		}
 	}
 
-	// THE RATE IS A RATIONAL AND STAYS ONE. 5.5% is not representable in binary
-	// floating point, so publishing it as a decimal string would have put the
-	// lossiness back in at the last step — the client reconstructs the percentage
-	// from the two integers exactly.
 	num := purchase["fee_rate_numerator"].(float64)
 	den := purchase["fee_rate_denominator"].(float64)
 	if num*100/den != 5.5 {
@@ -155,12 +122,6 @@ func TestCreditsPublishesTheActiveFeeScheduleBounds(t *testing.T) {
 	}
 }
 
-// TestCreditsStillAnswersWithoutAFeeSchedule.
-//
-// A deployment that cannot sell credit right now can still show what a customer
-// holds. Failing the balance read on a purchasing problem would turn it into a
-// billing-page outage — including for the org trying to find out why its
-// requests are being refused.
 func TestCreditsStillAnswersWithoutAFeeSchedule(t *testing.T) {
 	for _, tc := range []struct {
 		name string

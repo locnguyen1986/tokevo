@@ -16,19 +16,6 @@ import (
 	"tokevo/core/internal/infra/database/dbschema"
 )
 
-// These tests run against a REAL Postgres, because the behaviour they cover is
-// the database's, not the repository's: the ON CONFLICT arbiter on
-// UpsertTeamMember and the partial unique index on teams.
-//
-// The in-memory fakeStore the domain tests use is a plain map with no
-// constraint enforcement, so it cannot observe either. This closes that blind spot.
-//
-// Gated on TOKEVO_CORE_TEST_DB_DSN so `go test ./...` needs no infrastructure,
-// mirroring auth's testdb_test.go. Each run gets a throwaway schema with the
-// real migrations applied, dropped on cleanup, so repeats never collide.
-//
-//	TOKEVO_CORE_TEST_DB_DSN=postgres://tokevo:pass@localhost:5432/tokevo_db?sslmode=disable
-
 func openTestRepo(t *testing.T) (*PostgresRepository, *gorm.DB) {
 	t.Helper()
 	dsn := os.Getenv("TOKEVO_CORE_TEST_DB_DSN")
@@ -76,7 +63,6 @@ func containsRune(s string, r rune) bool {
 	return false
 }
 
-// seedOrgAndUser creates the rows teams reference by foreign key.
 func seedOrgAndUser(t *testing.T, db *gorm.DB) (orgID, userID uint) {
 	t.Helper()
 	if err := db.Exec(`INSERT INTO organizations (public_id, name, slug, is_default)
@@ -86,7 +72,6 @@ func seedOrgAndUser(t *testing.T, db *gorm.DB) (orgID, userID uint) {
 	if err := db.Raw(`SELECT id FROM organizations WHERE public_id = 'org_pgtest'`).Scan(&orgID).Error; err != nil {
 		t.Fatalf("read org id: %v", err)
 	}
-	// users is keyed by (issuer, subject) — it has no public_id.
 	if err := db.Exec(`INSERT INTO users (issuer, subject, email, name)
 	                   VALUES ('pgtest', 'pgtest-subject', 'pg-test@example.com', 'PG Test')`).Error; err != nil {
 		t.Fatalf("seed user: %v", err)
@@ -97,10 +82,6 @@ func seedOrgAndUser(t *testing.T, db *gorm.DB) (orgID, userID uint) {
 	return orgID, userID
 }
 
-// A path that was untested: re-roling an existing member
-// carries the row's primary key into an INSERT whose ON CONFLICT arbiter is
-// (team_id, user_id). That is safe because both identify the SAME row — but
-// only a real database can demonstrate it.
 func TestUpsertTeamMemberRerolesInPlaceAgainstPostgres(t *testing.T) {
 	repo, db := openTestRepo(t)
 	ctx := context.Background()
@@ -127,8 +108,6 @@ func TestUpsertTeamMemberRerolesInPlaceAgainstPostgres(t *testing.T) {
 		t.Fatalf("initial insert: %v", err)
 	}
 
-	// Re-role repeatedly, carrying the primary key back in exactly as
-	// team.Service.UpsertMember does.
 	for _, role := range []team.Role{team.RoleMember, team.RoleAdmin, team.RoleMember, team.RoleAdmin} {
 		existing, err := repo.GetTeamMembership(ctx, tm.ID, userID)
 		if err != nil || existing == nil {
@@ -165,8 +144,6 @@ func TestUpsertTeamMemberRerolesInPlaceAgainstPostgres(t *testing.T) {
 	}
 }
 
-// The partial index is what lets CreateTeam archive a half-made team and still
-// let the caller retry with the same name.
 func TestArchivedTeamReleasesItsSlugAgainstPostgres(t *testing.T) {
 	repo, db := openTestRepo(t)
 	kind := systemTeamKind(t, repo)
@@ -178,13 +155,11 @@ func TestArchivedTeamReleasesItsSlugAgainstPostgres(t *testing.T) {
 		t.Fatalf("create first: %v", err)
 	}
 
-	// While it is live, the slug is taken.
 	dupe := &team.Team{PublicID: "team_pg2", OrganizationID: orgID, Name: "Platform", Slug: "platform", KindID: kind}
 	if err := repo.CreateTeam(ctx, dupe); err == nil {
 		t.Fatal("a second LIVE team with the same slug must be rejected")
 	}
 
-	// Archived, it is not.
 	if err := repo.SetTeamArchived(ctx, first.ID, true); err != nil {
 		t.Fatalf("archive: %v", err)
 	}
@@ -194,8 +169,6 @@ func TestArchivedTeamReleasesItsSlugAgainstPostgres(t *testing.T) {
 	}
 }
 
-// CountMembersByTeam replaced an N+1; it must still return one entry per team
-// and omit teams with no members rather than inventing a zero row.
 func TestCountMembersByTeamAgainstPostgres(t *testing.T) {
 	repo, db := openTestRepo(t)
 	kind := systemTeamKind(t, repo)
@@ -228,9 +201,6 @@ func TestCountMembersByTeamAgainstPostgres(t *testing.T) {
 	_ = db
 }
 
-// ListTeamsForUser is a join the fakeStore cannot exercise: it must return
-// only live teams of the given org the user is on, with the role from the
-// roster row, and nothing from other orgs or archived teams.
 func TestListTeamsForUserAgainstPostgres(t *testing.T) {
 	repo, db := openTestRepo(t)
 	ctx := context.Background()
@@ -280,7 +250,6 @@ func TestListTeamsForUserAgainstPostgres(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("expected the two live teams the user is on, got %d: %+v", len(got), got)
 	}
-	// Ordered by name: "Admin Here" then "Mine".
 	if got[0].Name != "Admin Here" || got[0].Role != team.RoleAdmin {
 		t.Fatalf("first team = %s/%s, want Admin Here/admin", got[0].Name, got[0].Role)
 	}
@@ -297,8 +266,6 @@ func TestListTeamsForUserAgainstPostgres(t *testing.T) {
 	}
 }
 
-// systemTeamKind resolves the "team" kind the schema seeds; teams.kind_id is NOT
-// NULL, so every row the tests insert needs one.
 func systemTeamKind(t *testing.T, repo *PostgresRepository) uint {
 	t.Helper()
 	k, err := repo.GetKindByKey(context.Background(), 0, team.KindKeyTeam)

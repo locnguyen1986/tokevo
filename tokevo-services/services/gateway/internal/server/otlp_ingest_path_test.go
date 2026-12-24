@@ -5,11 +5,6 @@ import (
 	"testing"
 )
 
-// TestIsOTLPIngestPath pins the bypass surface: only the task-scoped
-// and user-scoped OTLP exporter endpoints qualify, and only on POST.
-// Everything else (different method, similar-looking paths, partial
-// matches) must still go through the normal identity-resolution path
-// so we don't accidentally widen the unauthenticated surface.
 func TestIsOTLPIngestPath(t *testing.T) {
 	cases := []struct {
 		name   string

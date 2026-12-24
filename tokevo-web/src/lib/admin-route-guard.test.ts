@@ -50,22 +50,16 @@ describe("organization route permissions", () => {
     await expect(visit("/admin/organization/reports")).resolves.toBeUndefined();
   });
   it("leaves guardrails to its in-page gate, like data capture", async () => {
-    // The page fails closed on org.admin of the active organization and the
-    // feature switch; a cold deep link must not be bounced before the
-    // permission store has loaded.
     state.scopedPermissions = {};
     for (const path of ["/admin/organization/guardrails", "/admin/organization/guardrails/grd_1", "/admin/organization/guardrails/new"]) {
       await expect(visit(path)).resolves.toBeUndefined();
     }
   });
   it("leaves paths that are not pages to the router's not-found, for every caller", async () => {
-    // No permissions at all: a page that does not exist must not turn into a
-    // permission notice, and an admin must not see a different answer.
     loadPlatformAccess.mockClear();
     for (const path of ["/admin/platform", "/admin/platform/organizations", "/admin/members", "/admin/models/providers", "/admin/organization/nope"]) {
       await expect(visit(path)).resolves.toBeUndefined();
     }
-    // …and no permission snapshot is even loaded for them.
     expect(loadPlatformAccess).not.toHaveBeenCalled();
   });
   it("sends a signed-out visitor to sign in instead of a permission notice", async () => {
@@ -74,7 +68,6 @@ describe("organization route permissions", () => {
     for (const path of ["/admin/organization/settings", "/admin/organization/limits", "/admin/organization/reports"]) {
       await expect(visit(path)).rejects.toMatchObject({ opts: { href: `/login?redirect=${encodeURIComponent(path)}` } });
     }
-    // The router's href keeps the query, so a deep link survives sign-in whole.
     await expect(requireCustomerRouteBeforeLoad({ location: { pathname: "/admin/organization/limits", href: "/admin/organization/limits?tag=a&x=1" } }))
       .rejects.toMatchObject({ opts: { href: `/login?redirect=${encodeURIComponent("/admin/organization/limits?tag=a&x=1")}` } });
     await expect(requireOrgAdminBeforeLoad({ location: { pathname: "/people/teams/t1/settings", href: "/people/teams/t1/settings" } }))

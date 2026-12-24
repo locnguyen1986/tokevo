@@ -1,6 +1,3 @@
-// Package platformstatus collects the evidence domain/platform/platformstatus
-// evaluates: stored environment reports, live probes of the peer services and
-// the identity provider, and a few catalog counts.
 package platformstatus
 
 import (
@@ -28,8 +25,6 @@ const (
 	collectTimeout = 5 * time.Second
 )
 
-// Collector builds status snapshots and keeps the last one briefly, so the
-// public endpoint cannot turn anonymous traffic into probe traffic.
 type Collector struct {
 	cfg         *config.Config
 	db          *gorm.DB
@@ -43,7 +38,6 @@ type Collector struct {
 	now      func() time.Time
 }
 
-// NewCollector wires the collector to core's existing clients.
 func NewCollector(cfg *config.Config, db *gorm.DB, environment *adminconfig.Service, signIn signinsettings.Client) *Collector {
 	return &Collector{
 		cfg: cfg, db: db, environment: environment, signIn: signIn, now: time.Now,
@@ -54,8 +48,6 @@ func NewCollector(cfg *config.Config, db *gorm.DB, environment *adminconfig.Serv
 	}
 }
 
-// Snapshot returns a snapshot no older than maxAge. Concurrent callers wait
-// for one collection rather than each starting their own.
 func (c *Collector) Snapshot(ctx context.Context, maxAge time.Duration) domain.Snapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -93,7 +85,6 @@ func (c *Collector) inputs(ctx context.Context) domain.Inputs {
 	run(func() {
 		set(domain.ProbeBillingReady, c.get(ctx, joinURL(c.cfg.BillingURL, "/readyz"), "no billing URL configured in core"))
 	})
-	// The variable runtime.Run reads the gateway's keys from.
 	run(func() {
 		set(domain.ProbeGatewayJWKS, c.get(ctx, os.Getenv("TOKEVO_DELEGATION_JWKS_URL"), "no delegation JWKS URL configured in core"))
 	})
@@ -157,7 +148,6 @@ func (c *Collector) pingDatabase(ctx context.Context) domain.Probe {
 	return domain.Probe{OK: true, LatencyMS: time.Since(started).Milliseconds()}
 }
 
-// get probes one URL: any 2xx is healthy. An empty target is a skip.
 func (c *Collector) get(ctx context.Context, target, skipped string) domain.Probe {
 	target = strings.TrimSpace(target)
 	if target == "" || !strings.HasPrefix(target, "http") {
@@ -202,8 +192,6 @@ func (c *Collector) readSignIn(ctx context.Context) (*domain.SignIn, bool) {
 	return &domain.SignIn{Effective: switches(state.Effective), Capable: switches(state.Capable), NotConfigured: state.NotConfigured}, true
 }
 
-// counts reads the routable catalog and the open AZ-29 breakers; either is
-// nil when its read fails.
 func (c *Collector) counts(ctx context.Context) (*domain.CatalogCounts, *int64) {
 	if c.db == nil {
 		return nil, nil

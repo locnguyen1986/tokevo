@@ -6,10 +6,6 @@ import (
 	"tokevo/contract"
 )
 
-// Bring your own key: provider keys are third-party secrets, so every route
-// that touches them needs org.providers.manage AND a management-class
-// credential — an inference API key can never list, test, rotate or delete
-// one. Prices use org.models.manage under the same class gate.
 func TestBYOKPoliciesRequireTheTypedPermissionAndAManagementKey(t *testing.T) {
 	cases := []struct {
 		method, path, permission string
@@ -37,11 +33,9 @@ func TestBYOKPoliciesRequireTheTypedPermissionAndAManagementKey(t *testing.T) {
 			t.Errorf("%s %s must require a management-class credential", tc.method, tc.path)
 		}
 	}
-	// The member read needs no permission — only authentication.
 	if p, ok := matchRoutePolicy("GET", "/v1/me/org-provider-models"); !ok || p.Permission != "" || p.Public {
 		t.Errorf("member read: %+v", p)
 	}
-	// The platform console rides the platform-scoped admin rows.
 	if p, _ := matchRoutePolicy("PUT", "/v1/admin/organizations/7/byok"); p.Permission != "admin.workspace.manage" || p.ScopeKind != contract.ScopePlatform {
 		t.Errorf("platform byok: %+v", p)
 	}

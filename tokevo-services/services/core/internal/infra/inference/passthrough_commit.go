@@ -17,13 +17,8 @@ import (
 	"tokevo/core/internal/config"
 )
 
-// defaultStreamEarlyCommit is used when no configuration snapshot is
-// available (a nil config in tests) or a provider was built without the
-// resolver.
 const defaultStreamEarlyCommit = 30 * time.Second
 
-// runtimeStreamEarlyCommit resolves STREAM_EARLY_COMMIT_AFTER from the live
-// snapshot on every forward, like the other stream settings. Zero is off.
 func runtimeStreamEarlyCommit() time.Duration {
 	if cfg := config.Runtime(); cfg != nil {
 		return config.ClampStreamSetting(cfg.StreamEarlyCommitAfter, config.MinStreamEarlyCommitAfter, config.MaxStreamEarlyCommitAfter)
@@ -38,8 +33,6 @@ func (ip *InferenceProvider) earlyCommitNow() time.Duration {
 	return ip.earlyCommit()
 }
 
-// streamDialect is the API a streaming request arrived on. It decides the
-// shape of the error event an early-committed stream ends with.
 type streamDialect string
 
 const (
@@ -48,8 +41,6 @@ const (
 	dialectResponses streamDialect = "responses"
 )
 
-// streamDialectOf names the dialect a forward path belongs to, or "" for a
-// path early commit does not handle (the raw passthrough route, count_tokens).
 func streamDialectOf(path string) streamDialect {
 	p := strings.TrimRight(path, "/")
 	switch {
@@ -63,11 +54,6 @@ func streamDialectOf(path string) streamDialect {
 	return ""
 }
 
-// CommittedStreamError is a forward that failed after the stream had already
-// been started for the client (see earlyCommit): no upstream status was ever
-// obtained, exactly like any other forward error, but the response is already
-// out — a 200 and an error event in the request's own dialect — so the caller
-// must record the failure and write nothing more.
 type CommittedStreamError struct {
 	Cause error
 }
@@ -78,44 +64,20 @@ func (e *CommittedStreamError) Error() string {
 
 func (e *CommittedStreamError) Unwrap() error { return e.Cause }
 
-// earlyCommit starts a streaming response before the upstream has answered.
-//
-// Some upstreams send no response headers until their first token, and a
-// reasoning model can think for minutes first. Until then core has nothing to
-// write, so the proxies in front of Tokevo see a silent connection and cut it
-// (Cloudflare after 100s): streams whose first byte took longer than 100s were
-// cut, across Anthropic, OpenAI and Google models, and were billed anyway.
-//
-// So for a streaming request on one of the three dialects, core waits `after`
-// for the upstream's headers. An upstream that answers inside it — nearly every
-// one, including every fast 429, 401 and 400 — is relayed exactly as before,
-// real status and headers included. Past it, core commits the stream itself:
-// a 200 `text/event-stream` with Tokevo's own headers, then keep-alive
-// comments while it keeps waiting. When the upstream does answer, a streamed
-// success is relayed as usual; anything else ends the stream with one error
-// event in the dialect's own mid-stream error shape, and the usage row still
-// records the upstream's real status.
 type earlyCommit struct {
 	w        http.ResponseWriter
 	after    time.Duration
 	start    time.Time
 	dialect  streamDialect
 	interval time.Duration
-	// header is Tokevo's own response headers (the ticket's execution id).
-	header http.Header
-	// data is the writer the upstream's bytes go through once relayed; it is
-	// what stamps the first-byte time, which a keep-alive must not.
-	data io.Writer
-	// model is the model the upstream was asked for; a synthesized
-	// response.failed carries it, like a real one.
-	model string
+	header   http.Header
+	data     io.Writer
+	model    string
 
 	done      bool
 	keepAlive *sseKeepAlive
 }
 
-// do sends one attempt. Before the stream is committed it waits at most until
-// `after` has passed since the first dispatch, then commits and keeps waiting.
 func (c *earlyCommit) do(client *http.Client, r *http.Request) (*http.Response, error) {
 	if c == nil || c.done {
 		return client.Do(r)
@@ -143,9 +105,6 @@ func (c *earlyCommit) do(client *http.Client, r *http.Request) (*http.Response, 
 
 func (c *earlyCommit) committed() bool { return c != nil && c.done }
 
-// commit writes the stream's status line and headers and starts the
-// keep-alives. The first comment goes out at once: the headers alone may sit
-// in a proxy's buffer, a body byte does not.
 func (c *earlyCommit) commit() {
 	h := c.w.Header()
 	h.Set("Content-Type", "text/event-stream")
@@ -168,10 +127,6 @@ func (c *earlyCommit) commit() {
 		Msg("[passthrough] upstream slow to answer; stream started early")
 }
 
-// failedResponse is the Response object a synthesized response.failed
-// carries: the fields a real one always has (id, object, created_at, model,
-// status, output), so strict stream decoders read it as a classified failure.
-// No upstream response exists, so the id is Tokevo's own.
 func (c *earlyCommit) failedResponse() map[string]any {
 	var id [12]byte
 	_, _ = rand.Read(id[:])
@@ -185,17 +140,12 @@ func (c *earlyCommit) failedResponse() map[string]any {
 	}
 }
 
-// stop ends the keep-alives; safe to call when nothing was committed.
 func (c *earlyCommit) stop() {
 	if c != nil && c.keepAlive != nil {
 		c.keepAlive.Stop()
 	}
 }
 
-// fail ends a committed stream with an error event. upstreamBody is the
-// provider's own error body when it sent one; message is what the caller sees
-// when that body carries no usable error. Nothing names an internal address:
-// transport errors embed the provider URL, so callers pass a generic message.
 func (c *earlyCommit) fail(status int, upstreamBody []byte, message string) {
 	c.stop()
 	_, _ = c.w.Write(streamErrorEvent(c.dialect, status, upstreamBody, message, c.failedResponse()))
@@ -204,19 +154,6 @@ func (c *earlyCommit) fail(status int, upstreamBody []byte, message string) {
 	}
 }
 
-// streamErrorEvent renders one error in the dialect's own mid-stream error
-// shape — the shape the provider itself would send, which the OpenAI and
-// Anthropic SDKs, Claude Code and Codex already handle:
-//
-//   - Chat Completions: `data: {"error":{...}}` (the OpenAI SDKs raise on it);
-//   - Messages: `event: error` with `{"type":"error","error":{...}}`;
-//   - Responses: `event: response.failed` with `response.error.code`, which
-//     Codex classifies by code (rate_limit_exceeded, unknown_error, ...).
-//
-// A provider error body already in that shape is passed on as it is.
-//
-// response is the Response object a Responses failure is built on (see
-// earlyCommit.failedResponse); nil gives the bare object, status and error.
 func streamErrorEvent(d streamDialect, status int, upstreamBody []byte, message string, response map[string]any) []byte {
 	upstreamMsg, upstreamType, upstreamCode := parseUpstreamError(upstreamBody)
 	if upstreamMsg != "" {
@@ -277,9 +214,6 @@ func writeEvent(b *bytes.Buffer, event string, data []byte) {
 	b.WriteString("\n\n")
 }
 
-// parseUpstreamError reads message, type and code from the error bodies the
-// providers send: OpenAI `{"error":{"message","type","code"}}` and Anthropic
-// `{"type":"error","error":{"type","message"}}`.
 func parseUpstreamError(body []byte) (message, typ, code string) {
 	var v struct {
 		Error json.RawMessage `json:"error"`
@@ -377,12 +311,8 @@ func responsesErrorCode(status int) string {
 	return "unknown_error"
 }
 
-// errEarlyCommitNotStreamed marks an upstream success that was not an event
-// stream, which a committed stream cannot carry.
 var errEarlyCommitNotStreamed = errors.New("the provider answered a started stream with a non-streaming response")
 
-// cappedBuffer keeps the first limit bytes written to it and accepts, but
-// drops, the rest: the metered copy must still drain the whole body.
 type cappedBuffer struct {
 	limit     int
 	buf       bytes.Buffer
@@ -403,34 +333,13 @@ func (c *cappedBuffer) Write(p []byte) (int, error) {
 func (c *cappedBuffer) Bytes() []byte   { return c.buf.Bytes() }
 func (c *cappedBuffer) Truncated() bool { return c.truncated }
 
-// maxSynthesizedBody bounds a non-streaming answer held to be re-sent as a
-// stream. Past it the answer is not held whole, so it is not re-sent (and not
-// charged).
 const maxSynthesizedBody = 32 << 20
 
-// deliver ends a committed stream with events built from a whole answer. They
-// go through the data writer, so the first-byte time is when the answer
-// reached the client.
 func (c *earlyCommit) deliver(events []byte) {
 	c.stop()
 	_, _ = c.data.Write(events)
 }
 
-// synthesizeStream re-renders a complete, non-streaming answer as the stream
-// the dialect would have sent for it, for a provider that ignored
-// `stream: true` on a stream core had already started. It answers false for a
-// body it does not recognise as that dialect's answer.
-//
-//   - Chat Completions: one chat.completion.chunk carrying each choice's whole
-//     message as its delta (tool calls numbered), the usage, then [DONE].
-//   - Messages: message_start, each content block as start / delta / stop
-//     (text_delta, input_json_delta, thinking_delta + signature_delta; other
-//     block types whole in their start), message_delta, message_stop.
-//   - Responses: response.created; each output item added, its content filled
-//     in with the events a live stream carries (content_part.added,
-//     output_text / refusal delta and done, content_part.done for a message;
-//     function_call_arguments delta and done for a function call), and done;
-//     then the terminal event for the response's status.
 func synthesizeStream(d streamDialect, body []byte) ([]byte, bool) {
 	var b bytes.Buffer
 	switch d {
@@ -549,10 +458,6 @@ func synthesizeStream(d streamDialect, body []byte) ([]byte, bool) {
 	return b.Bytes(), true
 }
 
-// writeResponsesItem writes one output item the way a live Responses stream
-// does: added with its content still empty, the content filled in by delta
-// events — which is what SDK stream helpers and UIs render text from — then
-// done with the item whole.
 func writeResponsesItem(b *bytes.Buffer, index int, raw json.RawMessage) {
 	var item map[string]json.RawMessage
 	if json.Unmarshal(raw, &item) != nil {
@@ -593,7 +498,6 @@ func writeResponsesItem(b *bytes.Buffer, index int, raw json.RawMessage) {
 	writeEvent(b, "response.output_item.done", mustJSON(map[string]any{"type": "response.output_item.done", "output_index": index, "item": raw}))
 }
 
-// writeResponsesPart fills in one content part of a message item.
 func writeResponsesPart(b *bytes.Buffer, itemID json.RawMessage, index, contentIndex int, part map[string]json.RawMessage) {
 	at := func(typ string) map[string]any {
 		return map[string]any{"type": typ, "item_id": itemID, "output_index": index, "content_index": contentIndex}
@@ -631,8 +535,6 @@ func writeResponsesPart(b *bytes.Buffer, itemID json.RawMessage, index, contentI
 	writeEvent(b, "response.content_part.done", mustJSON(with(at("response.content_part.done"), "part", part)))
 }
 
-// anthropicBlockEvents splits one content block into the block a
-// content_block_start carries and the deltas that fill it in.
 func anthropicBlockEvents(block map[string]json.RawMessage) (map[string]any, []map[string]any) {
 	switch jsonString(block["type"]) {
 	case "text":

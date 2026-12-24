@@ -2,11 +2,6 @@ import type { User } from "./types";
 
 let refreshPromise: Promise<string> | null = null;
 
-// The auth store cannot be imported statically (it imports this module), so it
-// REGISTERS itself here when it loads, and the lazy import is only a fallback.
-// Resolving it through `import()` on every cold load cost one extra network
-// round trip in front of the first API call: Vite emits that lazy edge as its
-// own tiny chunk, fetched only once a request needed it.
 type UseAuth = typeof import("./auth-store").useAuth;
 let registeredUseAuth: UseAuth | undefined;
 export function registerAuthStore(useAuth: UseAuth): void {
@@ -35,11 +30,6 @@ export class ApiError extends Error {
   }
 }
 
-/**
- * An impersonation session cannot be renewed. When it runs out the store puts
- * the operator back in their own session and throws this, so the request made as
- * the impersonated person fails instead of being repeated as the operator.
- */
 export class ImpersonationEndedError extends ApiError {
   constructor() {
     super(401, "The impersonation session has ended. You are back in your own session.");
@@ -49,7 +39,6 @@ export class ImpersonationEndedError extends ApiError {
 
 const sessionExpired = () => new ApiError(401, "Session expired. Please login again.");
 
-/** A new access token for the person `userId`, or an error when their session is over or cannot be renewed now. */
 async function refreshAccessToken(userId: User["id"] | undefined): Promise<string> {
   const { useAuth } = await authStore();
   try {
@@ -62,7 +51,6 @@ async function refreshAccessToken(userId: User["id"] | undefined): Promise<strin
     throw sessionExpired();
   }
   const { accessToken, user } = useAuth.getState();
-  // Another tab may have signed out, or someone else in: their token must not answer this request.
   if (!accessToken || user?.id !== userId) throw sessionExpired();
   return accessToken;
 }
@@ -102,14 +90,12 @@ export async function fetchWithAuth(
   const { useAuth } = await authStore();
   const { accessToken, user, isImpersonating } = useAuth.getState();
 
-  // Add authorization header
   const headers = {
     "Content-Type": "application/json",
     Authorization: `Bearer ${accessToken}`,
     ...fetchOptions.headers,
   };
 
-  // Make the request
   const response = await fetch(url, {
     ...fetchOptions,
     headers,
@@ -117,10 +103,8 @@ export async function fetchWithAuth(
 
   if (response.status !== 401 || skipAuthRefresh) return response;
 
-  // The answer belongs to an identity this application no longer holds.
   if (isImpersonating && !useAuth.getState().isImpersonating) throw new ImpersonationEndedError();
 
-  // Refresh once for every request that is waiting, then ask again.
   refreshPromise ??= refreshAccessToken(user?.id).finally(() => {
     refreshPromise = null;
   });
@@ -134,14 +118,6 @@ export async function fetchWithAuth(
 
 const inflightGets = new Map<string, Promise<unknown>>();
 
-/**
- * fetchJsonWithAuth for a GET that several components ask for at once (the
- * signed-in profile at boot): concurrent callers for the same URL under the
- * same session share one request. Nothing is kept once it settles, so a later
- * caller always reads fresh, and the key carries the bearer token, so a
- * sign-in, token refresh or impersonation never receives another session's
- * answer.
- */
 export async function fetchJsonWithAuthShared<T>(url: string): Promise<T> {
   const { useAuth } = await authStore();
   const key = `${useAuth.getState().accessToken ?? ""} ${url}`;
@@ -161,7 +137,6 @@ export async function fetchJsonWithAuth<T>(
   const response = await fetchWithAuth(url, options);
 
   if (!response.ok) {
-    // The body is JSON from Tokevo, or plain text or a page from a proxy.
     const text = await response.text().catch(() => "");
     let errorMessage = text.trim();
     let errorCode = "";

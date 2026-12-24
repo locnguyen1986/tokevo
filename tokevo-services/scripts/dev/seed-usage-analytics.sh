@@ -1,21 +1,4 @@
 #!/usr/bin/env bash
-# Seed a local stack with realistic multi-level usage so the Analytics page
-# (tokevo-web /analytics, tokevo-admin /usage) has something to render at
-# every scope: two organizations, teams, members, API keys, ~50k requests over
-# 90 days with models, providers, latency, errors and cache traffic.
-#
-# The org, teams and the preview user's keys are created THROUGH THE API so the
-# RBAC assignments (org owner, team owner) are real. Everything the API cannot
-# mint for a stranger — other members, their keys, the usage rows themselves —
-# is inserted directly; the rollups are then derived the way the schema
-# derives them, under the same `tokevo.usage_rollup_write` declaration the
-# batch writer uses.
-#
-# Refuses to run twice (looks for its own request ids). DEV ONLY: never point
-# this at a shared database.
-#
-#   GATEWAY=http://localhost:28080 DB_CONTAINER=tokevo-an-api-db-1 \
-#     bash tokevo-services/scripts/dev/seed-usage-analytics.sh
 set -euo pipefail
 
 GATEWAY="${GATEWAY:-http://localhost:8080}"
@@ -23,7 +6,6 @@ DB_CONTAINER="${DB_CONTAINER:-tokevo-api-db-1}"
 DB_USER="${DB_USER:-tokevo}"
 DB_NAME="${DB_NAME:-tokevo}"
 DAYS="${DAYS:-90}"
-# Requests per day for the main org (the second org gets a fifth of it).
 DAILY="${DAILY:-520}"
 
 psql() { docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" "$@"; }
@@ -44,7 +26,7 @@ DEV_USER_ID=$(psql -tAc "SELECT id FROM llm_api.users WHERE email = '$(echo "$ME
 [ -n "$DEV_USER_ID" ] || { echo "preview user not found in core users"; exit 1; }
 
 echo "== organizations (through the API, so RBAC is real)"
-ensure_org() { # name -> id (the server suffixes slugs, so match on the name)
+ensure_org() {
   local id
   id=$(psql -tAc "SELECT id FROM llm_api.organizations WHERE name = '$1' AND archived_at IS NULL ORDER BY id LIMIT 1")
   if [ -z "$id" ]; then
@@ -58,12 +40,10 @@ ACME_ID=$(ensure_org "Acme Robotics")
 GLOBEX_ID=$(ensure_org "Globex Labs")
 echo "   Acme=$ACME_ID Globex=$GLOBEX_ID"
 api /v1/me/active-organization -X PUT -d "{\"organization_id\":$ACME_ID}" >/dev/null
-# The delegation JWT carries the active org; mint a fresh session token so the
-# admin routes below act inside Acme.
 JWT=$(curl -sS -f -X POST "$GATEWAY/auth/preview-login" -H 'Content-Type: application/json' | json "['access_token']")
 
 echo "== teams (through the API)"
-ensure_team() { # name slug description -> internal id
+ensure_team() {
   local id
   id=$(psql -tAc "SELECT id FROM llm_api.teams WHERE organization_id = $ACME_ID AND slug = '$2' AND archived_at IS NULL LIMIT 1")
   if [ -z "$id" ]; then
@@ -79,7 +59,7 @@ TEAM_MOBILE=$(ensure_team "Mobile" "mobile" "Assistant features in the mobile ap
 echo "   teams: platform=$TEAM_PLATFORM research=$TEAM_RESEARCH mobile=$TEAM_MOBILE"
 
 echo "== the preview user's API keys (through the API)"
-ensure_key() { # name -> uuid
+ensure_key() {
   local id
   id=$(psql -tAc "SELECT id FROM tokevo_auth.api_keys WHERE user_id = $DEV_USER_ID AND name = '$1' AND revoked_at IS NULL LIMIT 1")
   if [ -z "$id" ]; then

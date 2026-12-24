@@ -19,7 +19,6 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("parse env: %w", err)
 	}
 
-	// Retention is enforced on reads; reject immediate expiry and duration overflow.
 	const maxMediaRetentionDays = int((1<<63 - 1) / (24 * time.Hour))
 	if cfg.MediaRetentionDays <= 0 || cfg.MediaRetentionDays > maxMediaRetentionDays {
 		return nil, fmt.Errorf("MEDIA_RETENTION_DAYS must be between 1 and %d", maxMediaRetentionDays)
@@ -39,8 +38,6 @@ func Load() (*Config, error) {
 		}
 	}
 
-	// The Claude Pool stores third-party secrets; enabling it without a key would
-	// fall back to nothing, so refuse to boot rather than guess.
 	if cfg.ClaudePoolEnabled {
 		if strings.TrimSpace(cfg.ClaudePoolTokenEncryptionKey) == "" {
 			return nil, errors.New("TOKEVO_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY is required when TOKEVO_CLAUDE_POOL_ENABLED=true")
@@ -55,8 +52,6 @@ func Load() (*Config, error) {
 
 	cfg.providerEntry = cfg.remoteProviderEntry()
 
-	// Dormant legacy constructors receive an ephemeral key when impersonation
-	// is disabled. Enabling impersonation requires explicit stable material.
 	if cfg.JWTSigningSecret == "" {
 		if cfg.AdminImpersonationEnabled {
 			return nil, errors.New("TOKEVO_CORE_IMPERSONATION_SIGNING_SECRET is required when ADMIN_IMPERSONATION_ENABLED=true: set it to the JWT_SIGNING_SECRET auth verifies sessions with")
@@ -124,12 +119,6 @@ func Load() (*Config, error) {
 	if cfg.RedisMode == "sentinel" && strings.TrimSpace(cfg.RedisURL) != "" && strings.TrimSpace(cfg.RedisSentinelMasterName) == "" {
 		return nil, errors.New("REDIS_SENTINEL_MASTER_NAME is required when REDIS_MODE=sentinel")
 	}
-	// ── Billing (PR C0) ────────────────────────────────────────────────────
-	//
-	// The default is DISABLED everywhere, and that is the whole safety story of
-	// this PR: with mode DISABLED the admission coordinator writes no attempt
-	// row, contacts no peer, and the request path behaves exactly as it did
-	// before billing existed.
 	cfg.BillingURL = strings.TrimRight(strings.TrimSpace(cfg.BillingURL), "/")
 	cfg.BillingServiceToken = strings.TrimSpace(cfg.BillingServiceToken)
 	cfg.BillingMode = strings.ToUpper(strings.TrimSpace(cfg.BillingMode))
@@ -138,8 +127,6 @@ func Load() (*Config, error) {
 	}
 	switch cfg.BillingMode {
 	case BillingModeDisabled, BillingModeShadow, BillingModeAuthority:
-		// These three are CEILINGS on what billing's per-org answer may mean here,
-		// not assertions about any org's state.
 	case "ENFORCING", "ENFORCED", "PAUSED_CLOSED":
 		return nil, fmt.Errorf(
 			"TOKEVO_BILLING_MODE=%s is a per-organization activation state reached through the "+
@@ -154,29 +141,17 @@ func Load() (*Config, error) {
 	}
 	if cfg.BillingMode != BillingModeDisabled &&
 		(cfg.BillingURL == "" || cfg.BillingServiceToken == "") {
-		// Refused at boot rather than discovered from traffic. SHADOW without a
-		// reachable peer writes attempt rows that nothing will ever settle, and the
-		// operator would find that out from a growing table.
 		return nil, fmt.Errorf(
 			"TOKEVO_BILLING_MODE=%s requires TOKEVO_BILLING_URL and "+
 				"TOKEVO_BILLING_SERVICE_TOKEN", cfg.BillingMode)
 	}
 	if cfg.BillingMode != BillingModeDisabled {
-		// Forced, not merely defaulted. An enabled billing mode with the sweeper
-		// switched off would leave every crashed DISPATCHING attempt holding a
-		// credit authorization that nothing releases — the operator's symptom is
-		// customers who cannot spend credit they have not used.
 		cfg.BillingJobsEnabled = true
 	}
 
 	if cfg.BillingMaxRequestDuration <= 0 {
 		cfg.BillingMaxRequestDuration = time.Hour
 	}
-	// AT-9: stale_after is derived from the enforced maximum request duration
-	// PLUS a clock-skew allowance and MUST NOT be shorter. The evidence window
-	// (AT-34) has to outlast that, or an attempt could pass its single-resolution
-	// deadline before it is even eligible to be swept — and AT-36 would then
-	// release a hold the finalizer never had a chance to resolve.
 	if cfg.BillingEvidenceWindow <= cfg.BillingMaxRequestDuration+cfg.BillingClockSkewAllowance {
 		return nil, fmt.Errorf(
 			"TOKEVO_BILLING_MAX_REQUEST_DURATION (%s) must be shorter than %s; otherwise "+
@@ -192,7 +167,6 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 
-	// ── Billing (PR C1) ────────────────────────────────────────────────────
 	if cfg.BillingMaxInFlightPerSubject < 0 {
 		cfg.BillingMaxInFlightPerSubject = 0
 	}
@@ -212,16 +186,11 @@ func Load() (*Config, error) {
 		}
 	}
 	if cfg.BillingMaxImagesPerRequest <= 0 {
-		// An unbounded image count is an unbounded cost, which AZ-27 refuses rather
-		// than authorizes — so 0 cannot mean "no cap" here the way it does for the
-		// exposure bounds.
 		cfg.BillingMaxImagesPerRequest = 10
 	}
 	if cfg.BillingMaxChoicesPerRequest < 0 {
 		cfg.BillingMaxChoicesPerRequest = 0
 	}
-	// The realtime bounds price every turn's hold, so none of them may be
-	// unbounded: a non-positive value takes the default.
 	if cfg.RealtimeMaxSessionSeconds <= 0 {
 		cfg.RealtimeMaxSessionSeconds = 900
 	}
@@ -231,8 +200,6 @@ func Load() (*Config, error) {
 	if cfg.RealtimeMaxOutputTokens <= 0 {
 		cfg.RealtimeMaxOutputTokens = 4096
 	}
-	// 0 is the deliberate "no cap"; a negative value is a mistake and must
-	// not lift the limit, so it takes the default.
 	if cfg.RealtimeMaxSessionsPerOrg < 0 {
 		cfg.RealtimeMaxSessionsPerOrg = 20
 	}
@@ -240,22 +207,15 @@ func Load() (*Config, error) {
 		cfg.BillingMaxWebSearchesPerRequest = 0
 	}
 
-	// Update global singletons for backwards compatibility
 	globalConfig = cfg
 
 	return cfg, nil
 }
 
-// knownLoginMethods are the identity-provider buttons the clients can draw.
 var knownLoginMethods = map[string]bool{"google": true, "microsoft": true}
 
-// LoginMethodsNone is the explicit "no provider buttons" value.
 const LoginMethodsNone = "none"
 
-// normalizeLoginMethods lower-cases, de-duplicates and checks LOGIN_METHODS,
-// keeping the configured order. An unknown name fails boot: a typo would
-// otherwise silently drop a button from the sign-in page. An empty list means
-// the historical default, Google; "none" (alone) is how to ask for no buttons.
 func normalizeLoginMethods(raw []string) ([]string, error) {
 	out := make([]string, 0, len(raw))
 	seen := make(map[string]bool, len(raw))
@@ -279,8 +239,6 @@ func normalizeLoginMethods(raw []string) ([]string, error) {
 	return out, nil
 }
 
-// ParseLoginMethods validates a comma-separated LOGIN_METHODS value with the
-// same rules boot applies, so the console cannot store what boot would refuse.
 func ParseLoginMethods(value string) ([]string, error) {
 	return normalizeLoginMethods(strings.Split(value, ","))
 }

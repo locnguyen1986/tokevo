@@ -6,15 +6,6 @@ import (
 	"math"
 )
 
-// audioDuration reads the duration, in seconds, that a file's container
-// states, for each container OpenAI's transcription endpoint accepts (wav,
-// flac, mp3/mpeg/mpga, mp4/m4a, ogg, webm). ok is false when the file is
-// none of them or its container cannot be read; the caller then has no bound.
-//
-// No bitrate floor stands in for a duration: a silent stretch under Opus DTX
-// or AAC compresses far below any codec's nominal minimum (an hour of AAC
-// silence is 0.5 kbit/s), so a size-derived bound under-admits exactly the
-// long, quiet recordings a call transcript is made of.
 func audioDuration(b []byte) (float64, bool) {
 	switch {
 	case len(b) >= 12 && string(b[0:4]) == "RIFF" && string(b[8:12]) == "WAVE":
@@ -31,13 +22,6 @@ func audioDuration(b []byte) (float64, bool) {
 	return mp3Duration(b)
 }
 
-// wavDuration is the data's bytes over the byte rate, trusted only for an
-// uncompressed format (PCM, IEEE float, G.711 A-law or µ-law, or an
-// extensible header naming PCM or float) whose fields agree: a block that is
-// the channels times the sample size, and a byte rate that is the sample
-// rate times the block. A compressed or inconsistent header states nothing a
-// decoder is bound by. The data runs to the end of the file whatever its
-// chunk states, since a decoder may play it all.
 func wavDuration(b []byte) (float64, bool) {
 	var byteRate, sampleRate, blockAlign, channels, bits uint64
 	var format uint16
@@ -58,7 +42,7 @@ func wavDuration(b []byte) (float64, bool) {
 			blockAlign = uint64(binary.LittleEndian.Uint16(b[body+12 : body+14]))
 			bits = uint64(binary.LittleEndian.Uint16(b[body+14 : body+16]))
 			if format == 0xFFFE {
-				format = 0 // extensible: the subformat GUID's first two bytes
+				format = 0
 				if size >= 26 && body+26 <= len(b) {
 					format = binary.LittleEndian.Uint16(b[body+24 : body+26])
 				}
@@ -91,13 +75,7 @@ func wavDuration(b []byte) (float64, bool) {
 	return float64(dataBytes) / float64(byteRate), true
 }
 
-// flacDuration is the larger of STREAMINFO's total samples over its rate and
-// the frames actually present, each at its own header's sample rate (which
-// decoders follow): STREAMINFO can state less audio, or a higher rate, than
-// the frames carry, and the provider bills what it decodes.
 func flacDuration(b []byte) (float64, bool) {
-	// The STREAMINFO block is first: 4-byte block header, then sample rate
-	// (20 bits) and total samples (36 bits) at bytes 10..17 of its body.
 	if len(b) < 8+18 || b[4]&0x7F != 0 {
 		return 0, false
 	}
@@ -108,7 +86,6 @@ func flacDuration(b []byte) (float64, bool) {
 	if rate == 0 {
 		return 0, false
 	}
-	// Frames start after the last metadata block.
 	off := 4
 	for off+4 <= len(b) {
 		last := b[off]&0x80 != 0
@@ -121,14 +98,8 @@ func flacDuration(b []byte) (float64, bool) {
 	return seconds, seconds > 0
 }
 
-// flacRates are the sample rates a FLAC frame header's 4-bit code names
-// (RFC 9639 §9.1.2); 0 defers to STREAMINFO, 12–14 are stored in the header.
 var flacRates = [12]float64{0, 88200, 176400, 192000, 8000, 16000, 22050, 24000, 32000, 44100, 48000, 96000}
 
-// flacFrameSeconds sums the durations of the FLAC frames from off — each
-// frame's block size over its own sample rate — found by their sync code and
-// accepted only when their header CRC-8 holds. A false match inside audio
-// data can only add.
 func flacFrameSeconds(b []byte, off int, streamRate uint64) float64 {
 	var total float64
 	for i := off; i+6 <= len(b); i++ {
@@ -140,8 +111,6 @@ func flacFrameSeconds(b []byte, off int, streamRate uint64) float64 {
 			continue
 		}
 		at := i + 4
-		// The UTF-8 coded frame or sample number: one byte, or as many as
-		// its first byte's leading ones (two to seven).
 		ones := 0
 		for c := b[at]; c&0x80 != 0 && ones < 8; c <<= 1 {
 			ones++
@@ -198,7 +167,6 @@ func flacFrameSeconds(b []byte, off int, streamRate uint64) float64 {
 	return total
 }
 
-// crc8 is FLAC's frame-header CRC (polynomial x^8 + x^2 + x + 1).
 func crc8(data []byte) byte {
 	var c byte
 	for _, d := range data {
@@ -214,12 +182,6 @@ func crc8(data []byte) byte {
 	return c
 }
 
-// oggDuration is the larger of the last page's granule position and the
-// duration of the packets actually present, at the stream's rate: Opus
-// packets state their own duration in their TOC byte; a Vorbis packet lasts
-// at most half its long block. A granule can state less audio than the file
-// carries, and the provider bills what it decodes. Ogg FLAC, whose packets
-// core does not read, is not bounded.
 func oggDuration(b []byte) (float64, bool) {
 	if len(b) < 27+1 {
 		return 0, false
@@ -255,9 +217,9 @@ func oggDuration(b []byte) (float64, bool) {
 		}
 	}
 	var samples uint64
-	headers := 2 // Opus: OpusHead, OpusTags
+	headers := 2
 	if !opus {
-		headers = 3 // Vorbis: identification, comment, setup
+		headers = 3
 	}
 	index := 0
 	oggPackets(b, serial, func(head []byte) {
@@ -279,8 +241,6 @@ func oggDuration(b []byte) (float64, bool) {
 	return float64(granule) / float64(rate), true
 }
 
-// oggPackets walks the pages of the logical stream serial in order and calls
-// each with the first bytes (up to two) of every packet that starts there.
 func oggPackets(b []byte, serial uint32, each func(head []byte)) {
 	continuing := false
 	for off := 0; off+27 <= len(b); {
@@ -323,8 +283,6 @@ func oggPackets(b []byte, serial uint32, each func(head []byte)) {
 	}
 }
 
-// opusPacketSamples is an Opus packet's duration at 48 kHz, from its TOC
-// byte (RFC 6716 §3.1).
 func opusPacketSamples(head []byte) uint64 {
 	if len(head) == 0 {
 		return 0
@@ -346,38 +304,28 @@ func opusPacketSamples(head []byte) uint64 {
 		frames = 2
 	case 3:
 		if len(head) < 2 {
-			return frame * 48 // at most 48 frames, 120 ms in all
+			return frame * 48
 		}
 		frames = uint64(head[1] & 0x3F)
 	}
 	return frame * frames
 }
 
-// mp4Track is what mp4Duration gathers about one track.
 type mp4Track struct {
-	scale   uint64  // media timescale (mdhd)
-	audio   bool    // its handler is 'soun' (or it names none)
-	named   bool    // a handler was read
-	frame   float64 // seconds one sample (codec frame) decodes to, at most
-	stts    uint64  // the sample table's total duration, in scale
-	runs    uint64  // the fragments' run durations added up, in scale
-	runEnd  uint64  // the furthest fragment end, in scale
-	samples uint64  // samples in the sample table and every fragment run
-	opus    bool    // the codec is Opus: a sample states its own duration
-	// opusRead counts the samples whose Opus TOC was read; opusSamples is
-	// the 48 kHz samples they decode to.
+	scale       uint64
+	audio       bool
+	named       bool
+	frame       float64
+	stts        uint64
+	runs        uint64
+	runEnd      uint64
+	samples     uint64
+	opus        bool
 	opusRead    uint64
 	opusSamples uint64
-	defaultSize uint64 // the traf's tfhd default sample size
+	defaultSize uint64
 }
 
-// mp4Duration is the longest of the movie header's and each track's media
-// header's duration and, for each audio track, the longest of what its
-// samples add up to: the sample table (stts), the fragment runs (summed, and
-// the furthest run end — a fragmented file is what a browser's MediaRecorder
-// writes, whose headers state almost nothing) and its sample count times the
-// most audio one codec frame decodes to. Timing boxes can state less audio
-// than the samples carry; the decoder plays every sample.
 func mp4Duration(b []byte) (float64, bool) {
 	var best float64
 	tracks := map[uint32]*mp4Track{}
@@ -389,13 +337,10 @@ func mp4Duration(b []byte) (float64, bool) {
 		}
 		return t
 	}
-	defaults := map[uint32]uint64{}  // track id -> trex default sample duration
-	var track uint32                 // the trak or traf being read
-	var fragDefault, fragBase uint64 // the traf's tfhd default and tfdt base
-	var moofStart, dataBase int      // where the moof starts; its runs' data base
-	// The sample bytes the runs may still place in the file. Runs that share
-	// bytes would otherwise make the work the number of runs times the size of
-	// the file; a sample past the budget counts at the longest frame.
+	defaults := map[uint32]uint64{}
+	var track uint32
+	var fragDefault, fragBase uint64
+	var moofStart, dataBase int
 	sampleBytes := uint64(len(b))
 	var walk func(buf []byte, abs, depth int)
 	walk = func(buf []byte, abs, depth int) {
@@ -413,8 +358,6 @@ func mp4Duration(b []byte) (float64, bool) {
 			case 0:
 				size = uint64(len(buf) - off)
 			}
-			// size is untrusted: compare it with what is left, never add it
-			// to an offset (a 64-bit size near 2^64 would wrap).
 			if size < header || size > uint64(len(buf)-off) {
 				return
 			}
@@ -510,9 +453,6 @@ func mp4Duration(b []byte) (float64, bool) {
 					break
 				}
 				t := trackOf(track)
-				// The run's samples count whether or not it states their
-				// durations: they are what bounds a file whose timing boxes
-				// say little.
 				t.samples += uint64(binary.BigEndian.Uint32(body[4:8]))
 				if t.opus {
 					read, decoded := trunOpusSamples(b, body, dataBase, t.defaultSize, &sampleBytes)
@@ -539,21 +479,13 @@ func mp4Duration(b []byte) (float64, bool) {
 		if frame == 0 {
 			frame = maxFrameSeconds
 		}
-		// An Opus sample read decodes to what its TOC states; the rest count
-		// at the codec's longest frame.
 		unread := t.samples - min(t.opusRead, t.samples)
 		best = max(best, float64(t.opusSamples)/48000+float64(unread)*frame)
 	}
 	return best, best > 0
 }
 
-// mp4FrameSeconds is the most audio one sample of an stsd's first audio
-// sample entry decodes to: the codec's frame length over the entry's sample
-// rate (8 kHz, the longest, when the rate cannot be read).
 func mp4FrameSeconds(stsd []byte) float64 {
-	// version/flags, entry count, then the entry: size, format, 6 reserved,
-	// data reference index, version, revision, vendor, channels, sample
-	// size, compression id, packet size, sample rate (16.16).
 	if len(stsd) < 8+36 {
 		return 0
 	}
@@ -561,7 +493,7 @@ func mp4FrameSeconds(stsd []byte) float64 {
 	format := string(entry[4:8])
 	rate := float64(binary.BigEndian.Uint32(entry[32:36]) >> 16)
 	if binary.BigEndian.Uint16(entry[16:18]) == 2 || rate < 8000 {
-		rate = 8000 // a QuickTime v2 entry keeps its rate elsewhere
+		rate = 8000
 	}
 	switch format {
 	case "mp4a":
@@ -580,11 +512,6 @@ func mp4FrameSeconds(stsd []byte) float64 {
 	return maxFrameSeconds
 }
 
-// trunOpusSamples reads the Opus TOC of every sample a track run places in
-// the file — at the run's data offset from base, one after another by their
-// sizes (or defaultSize) — and answers how many it read and the 48 kHz
-// samples they decode to. It takes each sample's size from budget and stops
-// when the budget runs out.
 func trunOpusSamples(b, trun []byte, base int, defaultSize uint64, budget *uint64) (uint64, uint64) {
 	if len(trun) < 8 {
 		return 0, 0
@@ -622,8 +549,6 @@ func trunOpusSamples(b, trun []byte, base int, defaultSize uint64, budget *uint6
 		if flags&0x800 != 0 {
 			at += 4
 		}
-		// pos and size come from the file: check them against what is left
-		// without adding them, which could overflow.
 		if size == 0 || pos < 0 || pos >= len(b) || size > uint64(len(b)-pos) || size > *budget { //nolint:gosec // G115: len is non-negative
 			break
 		}
@@ -637,8 +562,6 @@ func trunOpusSamples(b, trun []byte, base int, defaultSize uint64, budget *uint6
 	return read, decoded
 }
 
-// trunEnd is the decode time just after a track run: base plus each
-// sample's duration (or the fragment's default for each).
 func trunEnd(body []byte, base, def uint64) (uint64, bool) {
 	if len(body) < 8 {
 		return 0, false
@@ -672,7 +595,6 @@ func trunEnd(body []byte, base, def uint64) (uint64, bool) {
 	return end, true
 }
 
-// fullBoxDuration reads timescale and duration from an mvhd or mdhd body.
 func fullBoxDuration(body []byte) (float64, bool) {
 	if len(body) < 4 {
 		return 0, false
@@ -697,13 +619,6 @@ func fullBoxDuration(body []byte) (float64, bool) {
 	return float64(dur) / float64(scale), true
 }
 
-// webmDuration is the largest of Segment/Info/Duration (when the muxer wrote
-// one; a browser MediaRecorder writes none), the end of the audio the blocks
-// carry — each block's time (cluster timecode plus its own offset) plus the
-// duration of every frame laced into it, an Opus frame's from its TOC byte,
-// any other codec's at maxFrameSeconds — and, per track, those frame
-// durations added up. A Duration, or a block's timecode, can state less
-// audio than the blocks carry.
 func webmDuration(b []byte) (float64, bool) {
 	const (
 		idSegment      = 0x18538067
@@ -720,11 +635,11 @@ func webmDuration(b []byte) (float64, bool) {
 		idSimpleBlock  = 0xA3
 		idBlock        = 0xA1
 	)
-	scale := 1_000_000.0 // nanoseconds per tick
+	scale := 1_000_000.0
 	var duration, end float64
-	sums := map[uint64]float64{} // track number -> the audio its blocks carry
+	sums := map[uint64]float64{}
 	var cluster int64
-	opus := map[uint64]bool{} // track number -> its codec is Opus
+	opus := map[uint64]bool{}
 	var entryTrack uint64
 	var entryCodec string
 	for off := 0; off < len(b); {
@@ -743,14 +658,14 @@ func webmDuration(b []byte) (float64, bool) {
 		}
 		switch id {
 		case 0x1A45DFA3:
-			off = stop // the EBML header
+			off = stop
 			continue
 		case idTrackEntry:
 			entryTrack, entryCodec = 0, ""
 			off = body
 			continue
 		case idSegment, idInfo, idTracks, idCluster, idBlockGroup:
-			off = body // descend into the master element
+			off = body
 			continue
 		case idTimecodeScal:
 			if v := ebmlUint(b[body:stop]); v > 0 {
@@ -779,8 +694,6 @@ func webmDuration(b []byte) (float64, bool) {
 		}
 		off = stop
 	}
-	// Blocks can share or overlap timecodes, and the decoder plays them all:
-	// what each track's frames add up to bounds it too.
 	best := max(duration, end)
 	for _, sum := range sums {
 		best = max(best, sum)
@@ -788,14 +701,8 @@ func webmDuration(b []byte) (float64, bool) {
 	return best, best > 0
 }
 
-// maxFrameSeconds bounds a frame of a codec whose frames core does not read:
-// Vorbis's largest block (8192 samples) yields at most 4096 samples, half a
-// second at 8 kHz.
 const maxFrameSeconds = 0.512
 
-// webmBlock reads a SimpleBlock or Block: its track, its timecode relative
-// to the cluster (in ticks) and the seconds of audio its frames carry,
-// through any Xiph, fixed-size or EBML lacing.
 func webmBlock(b []byte, opus map[uint64]bool) (uint64, int64, float64, bool) {
 	track, k := ebmlSizeVint(b)
 	if k == 0 || k+3 > len(b) {
@@ -820,10 +727,10 @@ func webmBlock(b []byte, opus map[uint64]bool) (uint64, int64, float64, bool) {
 		}
 		count := int(data[0]) + 1
 		data = data[1:]
-		var laced [255]int // on the stack: a file can hold millions of blocks
+		var laced [255]int
 		sizes := laced[:0]
 		switch lacing {
-		case 1: // Xiph: each size as a run of 255s plus a final byte
+		case 1:
 			for f := 0; f < count-1; f++ {
 				n := 0
 				for len(data) > 0 {
@@ -836,11 +743,11 @@ func webmBlock(b []byte, opus map[uint64]bool) (uint64, int64, float64, bool) {
 				}
 				sizes = append(sizes, n)
 			}
-		case 2: // fixed-size
+		case 2:
 			for f := 0; f < count-1; f++ {
 				sizes = append(sizes, len(data)/count)
 			}
-		case 3: // EBML: the first size, then signed differences
+		case 3:
 			first, n := ebmlSizeVint(data)
 			if n == 0 {
 				return track, rel, 0, false
@@ -891,8 +798,6 @@ func ebmlID(b []byte) (uint32, int) {
 	return id, n
 }
 
-// ebmlSize reads an element size; unknown is the all-ones "size unknown"
-// that a live muxer writes on Segment and Cluster.
 func ebmlSize(b []byte) (uint64, int, bool) {
 	v, n := ebmlSizeVint(b)
 	if n == 0 {
@@ -943,9 +848,6 @@ func ebmlFloat(b []byte) float64 {
 	return 0
 }
 
-// mp3Duration walks every MPEG audio frame after any ID3v2 tag and sums
-// their samples, so VBR files are exact. It needs a run of consistent frames
-// to accept the file as MPEG audio at all.
 func mp3Duration(b []byte) (float64, bool) {
 	off := 0
 	if len(b) >= 10 && string(b[0:3]) == "ID3" {
@@ -961,11 +863,11 @@ func mp3Duration(b []byte) (float64, bool) {
 		length, samples, rate := mpegFrame(b[off : off+4])
 		if length == 0 {
 			if frames == 0 && off < 64<<10 {
-				off++ // leading junk before the first frame
+				off++
 				continue
 			}
 			if frames > 0 {
-				off++ // resynchronise after a damaged frame
+				off++
 				continue
 			}
 			break
@@ -981,7 +883,7 @@ func mp3Duration(b []byte) (float64, bool) {
 }
 
 var (
-	mpegBitrates = [2][3][16]int{ // [MPEG-1, MPEG-2/2.5][layer I, II, III], kbit/s
+	mpegBitrates = [2][3][16]int{
 		{
 			{0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448, 0},
 			{0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 0},
@@ -996,14 +898,12 @@ var (
 	mpegRates = [4][3]int{{11025, 12000, 8000}, {0, 0, 0}, {22050, 24000, 16000}, {44100, 48000, 32000}}
 )
 
-// mpegFrame decodes one MPEG audio frame header: its length in bytes, its
-// sample count and its sample rate, or zeros when h is not a header.
 func mpegFrame(h []byte) (length, samples, rate int) {
 	if h[0] != 0xFF || h[1]&0xE0 != 0xE0 {
 		return 0, 0, 0
 	}
-	version := int(h[1]>>3) & 3 // 0: 2.5, 2: 2, 3: 1
-	layer := int(h[1]>>1) & 3   // 1: III, 2: II, 3: I
+	version := int(h[1]>>3) & 3
+	layer := int(h[1]>>1) & 3
 	brIndex := int(h[2] >> 4)
 	srIndex := int(h[2]>>2) & 3
 	padding := int(h[2]>>1) & 1
@@ -1014,7 +914,7 @@ func mpegFrame(h []byte) (length, samples, rate int) {
 	if version != 3 {
 		v = 1
 	}
-	l := 3 - layer // 0: I, 1: II, 2: III
+	l := 3 - layer
 	kbps := mpegBitrates[v][l][brIndex]
 	rate = mpegRates[version][srIndex]
 	switch {
@@ -1024,7 +924,7 @@ func mpegFrame(h []byte) (length, samples, rate int) {
 	case l == 1 || v == 0:
 		samples = 1152
 		length = 144*kbps*1000/rate + padding
-	default: // layer III, MPEG-2/2.5
+	default:
 		samples = 576
 		length = 72*kbps*1000/rate + padding
 	}

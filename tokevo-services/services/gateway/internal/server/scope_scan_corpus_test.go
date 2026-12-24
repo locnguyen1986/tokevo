@@ -18,28 +18,6 @@ import (
 	"tokevo/contract"
 )
 
-// The adversarial scope corpus .
-//
-// scopeFromBody used to decode the whole body into map[string]any to read up
-// to eight top-level keys. It now scans the top-level keys in one pass. The
-// scope keys decide the scope claims the gateway authorizes against, so the
-// scan must keep every behaviour of the decode, including the odd ones:
-// invalid JSON anywhere (and any number too large for a float64, anywhere)
-// yields no scope; the last duplicate wins; a zero value falls through to the
-// next spelling; a fractional number does not count but 1e3 and 1.0 do; a
-// negative number passes while a negative string becomes 0; an overflowing
-// digit string saturates. A port that "fixed" any of these would change who
-// is authorized for what.
-//
-// legacyScopeFromBody below is the pre-change implementation, copied
-// verbatim (identifiers renamed only), and every case is run through both.
-// Captured client bodies can be added from outside the repo (they carry
-// client identifiers and are never committed):
-//
-//	TOKEVO_SCOPE_CORPUS_DIR=/path/to/bodies go test -run TestScopeScanCorpus ./internal/server/
-
-// ── the pre-change implementation, verbatim ────────────────────────────────
-
 func legacyScopeFromBody(r *http.Request) (requestScope, bool) {
 	if r.Body == nil || !bodyMayContainJSON(r) {
 		return requestScope{}, false
@@ -116,15 +94,12 @@ func legacyAnyInt64(value any) int64 {
 	return 0
 }
 
-// ── corpus ──────────────────────────────────────────────────────────────
-
 type scopeCase struct {
 	name        string
 	contentType string
 	body        []byte
-	// failAfter, when >= 0, makes the body reader fail after that many bytes.
-	failAfter int
-	peekLimit int64
+	failAfter   int
+	peekLimit   int64
 }
 
 func jsonCase(name, body string) scopeCase {
@@ -235,7 +210,6 @@ func adversarialScopeCorpus() []scopeCase {
 		{name: "json substring", contentType: "application/jsonx", body: []byte(`{"organization_id":7}`), failAfter: -1},
 		{name: "form", contentType: "application/x-www-form-urlencoded", body: []byte(`organization_id=7`), failAfter: -1},
 	}
-	// Every number spelling around the int64 and float64 edges, as org id.
 	for _, n := range []string{"0", "1", "-1", "0.5", "1e0", "1e-0", "10e-1", "1.00000000000000001",
 		"9007199254740992", "9007199254740993.0", "4611686018427387904", "-4611686018427387904e1",
 		"9.223372036854775807e18", "9.223372036854775808e18", "-9.223372036854775808e18", "1e19", "-1e19",
@@ -290,7 +264,7 @@ func runScope(fn func(*http.Request) (requestScope, bool), tc scopeCase) scopeOu
 	if tc.contentType != "" {
 		req.Header.Set("Content-Type", tc.contentType)
 	}
-	req.ContentLength = -7 // a sentinel: only an in-limit read may set it
+	req.ContentLength = -7
 	scope, ok := fn(req)
 	out := scopeOutcome{scope: scope, ok: ok, contentLength: req.ContentLength, hasGetBody: req.GetBody != nil}
 	fwd, err := io.ReadAll(req.Body)
@@ -337,9 +311,6 @@ func TestScopeScanCorpusMatchesTheMapDecode(t *testing.T) {
 	}
 }
 
-// TestScopeScanCorpusCapturedBodies runs real client bodies (Claude Code,
-// omp, Codex captures) through both implementations, each as captured and
-// with scope keys spliced in at the top level and as nested decoys.
 func TestScopeScanCorpusCapturedBodies(t *testing.T) {
 	dir := os.Getenv("TOKEVO_SCOPE_CORPUS_DIR")
 	if dir == "" {
@@ -375,8 +346,6 @@ func TestScopeScanCorpusCapturedBodies(t *testing.T) {
 	t.Logf("compared %d captured bodies (x4 variants)", n)
 }
 
-// FuzzScopeScanMatchesTheMapDecode lets `go test -fuzz` hunt for a body the
-// two implementations disagree on. The seed corpus is the adversarial list.
 func FuzzScopeScanMatchesTheMapDecode(f *testing.F) {
 	for _, tc := range adversarialScopeCorpus() {
 		if tc.failAfter < 0 && tc.contentType == "application/json" && len(tc.body) < 64<<10 {
@@ -395,9 +364,6 @@ func truncateForName(b []byte) string {
 	return string(b)
 }
 
-// syntheticAgentBody is a Claude Code-shaped body of about size bytes: a
-// system prompt, tool definitions and a long message history. It stands in
-// for the 50-118 KB bodies the goal measured, without committing a capture.
 func syntheticAgentBody(size int) []byte {
 	var b strings.Builder
 	b.WriteString(`{"model":"claude-sonnet-4-5","max_tokens":32000,"stream":true,"metadata":{"user_id":"{\"device_id\":\"d\",\"session_id\":\"0b0c7a4e-2c1e-4f6e-9f3d-1a2b3c4d5e6f\"}"},`)

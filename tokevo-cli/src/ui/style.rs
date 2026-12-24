@@ -1,6 +1,3 @@
-// Minimal chalk replacement: ANSI styling gated on stdout being a terminal,
-// NO_COLOR, and FORCE_COLOR — the same signals chalk keys off.
-
 use std::io::IsTerminal;
 use std::sync::OnceLock;
 

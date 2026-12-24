@@ -12,8 +12,6 @@ import (
 	authpostgres "tokevo/auth/internal/repository/postgres"
 )
 
-// A disable refused because it would leave a team without a healthy owner is
-// a 409 with the stable code core relays to the People page — not a 500 the outbox would retry forever.
 func TestMembershipSyncErrorMapsLastTeamOwnerTo409(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	rec := httptest.NewRecorder()

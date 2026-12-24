@@ -7,7 +7,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// Register exposes the swagger assets directory under /v1/swagger.
 func Register(router *gin.Engine) {
 	assetsDir := os.Getenv("SWAGGER_ASSETS_DIR")
 	if assetsDir == "" {

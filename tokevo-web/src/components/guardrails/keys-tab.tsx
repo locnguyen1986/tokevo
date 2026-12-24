@@ -39,9 +39,6 @@ import { useGuardrailBindings, useOrgKeys } from "./guardrail-data";
 import type { OrgKeyOption } from "./guardrail-model";
 import { Callout, Field } from "./guardrail-ui";
 
-// Guardrails → API keys: the keys that carry a policy of their own instead of
-// the organization's default. Setting a key's policy is audit-logged.
-
 export function KeysTab({ orgId, policies }: { orgId: number; policies: GuardrailPolicySummary[] }) {
   const bindings = useGuardrailBindings(orgId);
   const keys = useOrgKeys(orgId);
@@ -177,7 +174,6 @@ function AssignDialog({ orgId, initial, policies, keys, keysLoading, keysError, 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const bound = bindings?.find((b) => b.api_key_id === keyId);
-  // A key bound earlier may since have left the active list; keep it selectable.
   const options: OrgKeyOption[] = bound && !keys.some((k) => k.id === bound.api_key_id) ? [{ id: bound.api_key_id, name: bound.key_name }, ...keys] : keys;
   const selectedPolicy = policies.find((p) => p.id === policyId);
 

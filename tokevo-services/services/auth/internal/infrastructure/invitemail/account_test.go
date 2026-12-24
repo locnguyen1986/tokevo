@@ -10,7 +10,7 @@ func TestAccountMailSendsBothPartsForEveryFlow(t *testing.T) {
 	cases := []struct {
 		name    string
 		send    func(s *Sender) error
-		wantAll []string // substrings that must appear in both parts
+		wantAll []string
 	}{
 		{
 			name: "verification",
@@ -63,9 +63,6 @@ func TestAccountMailSendsBothPartsForEveryFlow(t *testing.T) {
 	}
 }
 
-// TestAccountMailEscapesHostileName is the security regression test: a
-// display name is caller-supplied (whatever a user typed as their own
-// name), and must never be able to inject markup into the HTML part.
 func TestAccountMailEscapesHostileName(t *testing.T) {
 	const hostileName = `<img src=x onerror=alert(1)>`
 	sender, messages := localSMTPSink(t, "http://localhost:33001")

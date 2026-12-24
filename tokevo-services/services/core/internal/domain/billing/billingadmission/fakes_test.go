@@ -18,12 +18,6 @@ import (
 	"tokevo/core/internal/domain/billing/billingattempt"
 )
 
-// eventLog records the ORDER of the things that happened, across every fake.
-//
-// Order is what most of these tests are actually about. "DISPATCHING was
-// committed" and "the provider was called" both happening is not the property
-// AT-7 asks for; the property is that the first happened before the second, and
-// only a shared, ordered log can assert that.
 type eventLog struct {
 	mu     sync.Mutex
 	events []string
@@ -41,7 +35,6 @@ func (l *eventLog) all() []string {
 	return append([]string(nil), l.events...)
 }
 
-// indexOf returns the position of the first event with the given prefix, or -1.
 func (l *eventLog) indexOf(prefix string) int {
 	for i, e := range l.all() {
 		if len(e) >= len(prefix) && e[:len(prefix)] == prefix {
@@ -50,8 +43,6 @@ func (l *eventLog) indexOf(prefix string) int {
 	}
 	return -1
 }
-
-// ── Clock and ids ───────────────────────────────────────────────────────────
 
 type fakeClock struct {
 	mu  sync.Mutex
@@ -74,9 +65,6 @@ func (c *fakeClock) advance(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
-// seqIDs mints deterministic uuids. A crash-matrix test that cannot name the
-// charge_event_id it is compensating cannot assert anything about idempotency,
-// so the ids are predictable by construction.
 type seqIDs struct {
 	mu sync.Mutex
 	n  int
@@ -90,29 +78,19 @@ func (s *seqIDs) NewUUID() uuid.UUID {
 	u[0] = 0x77
 	u[15] = byte(s.n)
 	u[14] = byte(s.n >> 8)
-	// Set the version/variant bits so the value is a well-formed v4-shaped uuid,
-	// which matters because the real column is typed uuid.
 	u[6] = (u[6] & 0x0f) | 0x40
 	u[8] = (u[8] & 0x3f) | 0x80
 	return u
 }
 
-// ── Unit of work ────────────────────────────────────────────────────────────
-
-// txKey marks a context as being inside the fake's transaction, so the fake
-// repository can assert that Insert and Reserve really did run under one.
 type txKey struct{}
 
 type fakeUOW struct {
 	respectCancellation bool
 	log                 *eventLog
-	// failCommit makes the outermost Within return an error after fn succeeded,
-	// modelling crash point K0: the opening transaction never committed.
-	failCommit bool
+	failCommit          bool
 }
 
-// InTransaction mirrors the real adapter: it reports whether the context already
-// carries a transaction, which is what lets the coordinator enforce AT-31.
 func (u *fakeUOW) InTransaction(ctx context.Context) bool {
 	_, in := ctx.Value(txKey{}).(bool)
 	return in
@@ -123,11 +101,8 @@ func (u *fakeUOW) Within(ctx context.Context, fn func(context.Context) error) er
 		return ctx.Err()
 	}
 	if _, nested := ctx.Value(txKey{}).(bool); nested {
-		// Flat reuse, matching transaction.Database.WithinTransaction.
 		return fn(ctx)
 	}
-	// No nesting counter: two concurrent callers each open their own transaction, so
-	// a shared depth field would be a data race that says nothing (nothing read it).
 	u.log.add("tx:begin")
 	err := fn(context.WithValue(ctx, txKey{}, true))
 	if err != nil {
@@ -142,15 +117,6 @@ func (u *fakeUOW) Within(ctx context.Context, fn func(context.Context) error) er
 	return nil
 }
 
-// ── Attempt repository ──────────────────────────────────────────────────────
-
-// fakeRepo is an in-memory attempt store that enforces the SAME rules the
-// database does: born states, the contract's edge set, fence monotonicity,
-// terminal immutability, and the fence predicate on guarded writes.
-//
-// Reimplementing the guards is the point. A permissive fake would let the
-// coordinator make an illegal move and the test would still pass, so the fake is
-// written to fail exactly where the schema's triggers fail.
 type fakeRepo struct {
 	mu       sync.Mutex
 	log      *eventLog
@@ -158,32 +124,14 @@ type fakeRepo struct {
 	children map[uuid.UUID][]billingattempt.ProviderAttempt
 	clock    *fakeClock
 
-	// failInsert models a crash before the opening transaction commits.
-	failInsert bool
-	// failApplyTo makes the transition INTO this state fail, for the
-	// "could not record admission" branches.
+	failInsert  bool
 	failApplyTo billingcontract.AttemptState
-	// failGet makes Get and the single-attempt claim fail, so a test can drive the
-	// "durable state unreadable" branch of the compensation.
-	failGet error
+	failGet     error
 
-	// beforeClaimOne runs before the single-attempt compensation claim, OUTSIDE the
-	// lock, so a test can force the compensator-versus-dispatcher interleaving
-	// rather than hope for it.
 	beforeClaimOne func()
 
-	// claimOneOverride replaces the single-attempt claim's answer.
-	//
-	// It exists to drive the answers only a DISAGREEING repository can give — a
-	// refusal on a row the predicate should have granted, or no row, no claim and no
-	// error at all. Those branches cannot be reached through a correct
-	// implementation, and a compensation that treated either as permission to
-	// proceed would run the irreversible cancels without the claim that makes them
-	// safe, which is the whole defect the claim exists to fix.
 	claimOneOverride func(row *billingattempt.Attempt) (*billingattempt.Attempt, bool, error)
 
-	// beforeClaimProviderCall runs before the provider-call takeover, OUTSIDE the
-	// lock, so a test can stand two retriers at that line together.
 	beforeClaimProviderCall func()
 }
 
@@ -198,8 +146,6 @@ func newRepo(log *eventLog, clock *fakeClock) *fakeRepo {
 
 func (r *fakeRepo) Insert(ctx context.Context, a *billingattempt.Attempt) error {
 	if _, inTx := ctx.Value(txKey{}).(bool); !inTx {
-		// AT-6: the attempt row and the usage-limit reservation are committed by
-		// the SAME transaction. An insert outside one is the bug this catches.
 		return fmt.Errorf("fake: Insert ran outside a transaction, violating AT-6")
 	}
 	if !billingattempt.IsBornState(a.State) {
@@ -244,19 +190,14 @@ func (r *fakeRepo) Apply(_ context.Context, t billingattempt.Transition) (billin
 	if !ok {
 		return "", billingattempt.ErrNotFound
 	}
-	// Fence before state, mirroring the real repository: a fenced-out worker must
-	// abort rather than be told "already done" (AT-24).
 	if t.HeldFenceToken != nil && *t.HeldFenceToken != row.SettlementFenceToken {
 		return "", billingattempt.ErrFenceLost
 	}
-	// A claimed attempt is refused: the compensation owns it and its hold may
-	// already be gone, so a transition leading to a provider call must not win.
 	if t.RequireNoCompensationClaim && row.CompensationClaimedAt != nil {
 		return "", fmt.Errorf("%w: %w: attempt is claimed for compensation",
 			billingattempt.ErrStateConflict, billingattempt.ErrCompensationClaimed)
 	}
 	if row.State == t.To {
-		// Idempotent: a retried step finds the work already done.
 		r.log.add("attempt:already %s", t.To)
 		return billingattempt.OutcomeAlreadyAtTarget, nil
 	}
@@ -312,14 +253,6 @@ func (r *fakeRepo) Apply(_ context.Context, t billingattempt.Transition) (billin
 	return billingattempt.OutcomeApplied, nil
 }
 
-// forceState stages a durable state directly, bypassing the edge set.
-//
-// It is for STAGING a row a test needs to observe from, never for exercising a
-// transition. Several of the states tests need to stage are unreachable from
-// ADMITTED through legal edges (SETTLED, for one), and walking the machine to get
-// there would make the test about the walk rather than about the thing under
-// test — while a test that could not stage them at all would simply not cover
-// them.
 func (r *fakeRepo) forceState(id uuid.UUID, s billingcontract.AttemptState) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -370,15 +303,12 @@ func (r *fakeRepo) ClaimForCompensation(_ context.Context, c billingattempt.Comp
 		if row.State.ProviderContactPossible() || row.State.IsTerminal() {
 			continue
 		}
-		// MinAge: a younger attempt is a LIVE request, not an abandoned one. Without
-		// this the reaper races the handler that is about to dispatch it.
 		if !row.CreatedAt.Before(c.Now.Add(-c.MinAge)) {
 			continue
 		}
 		if row.CompensationNextAt != nil && row.CompensationNextAt.After(c.Now) {
 			continue
 		}
-		// Claim it, exactly as the real UPDATE ... RETURNING does.
 		if row.CompensationClaimedAt == nil {
 			at := c.Now
 			row.CompensationClaimedAt = &at
@@ -397,10 +327,6 @@ func (r *fakeRepo) ClaimForCompensation(_ context.Context, c billingattempt.Comp
 	return out, nil
 }
 
-// ClaimOneForCompensation mirrors the real single-statement claim: the state
-// predicate is the pre-dispatch set, the claim instant and the owner are
-// write-once, and a refusal still returns the row so the caller can decide what
-// the durable state owes.
 func (r *fakeRepo) ClaimOneForCompensation(
 	_ context.Context,
 	id uuid.UUID,
@@ -410,9 +336,6 @@ func (r *fakeRepo) ClaimOneForCompensation(
 		return nil, false, err
 	}
 	if r.beforeClaimOne != nil {
-		// Outside the lock, so a test can force the interleaving that matters: a
-		// dispatcher winning ADMITTED -> DISPATCHING while a compensator is on its
-		// way to the claim.
 		r.beforeClaimOne()
 	}
 	r.mu.Lock()
@@ -484,9 +407,6 @@ func (r *fakeRepo) DischargeStrandObligation(_ context.Context, id uuid.UUID) er
 	return nil
 }
 
-// ListFinalizable is the C2 finalizer's query. These tests exercise ADMISSION, so
-// the fake answers "nothing to finalize" rather than duplicating the state filter
-// the real repository and the finalizer's own tests already cover.
 func (r *fakeRepo) ListFinalizable(context.Context, time.Time, int) ([]billingattempt.Attempt, error) {
 	return nil, nil
 }
@@ -552,17 +472,6 @@ func (r *fakeRepo) RecordCompensationFailure(_ context.Context, id uuid.UUID, re
 	return nil
 }
 
-// AppendProvider mirrors the real repository's two durable guards, because a
-// permissive fake would let the coordinator append a child the database refuses
-// and the test would still pass.
-//
-//   - the LOCKED PARENT STATE is validated (the schema's trigger): a child
-//     records a provider call, and one appended to an UNCERTAIN, SETTLING or
-//     terminal attempt is an interaction the settlement either never accounts for
-//     or has already closed.
-//   - at most ONE unresolved child per attempt (the schema's partial unique index):
-//     two DISPATCHING children are either two simultaneous calls under one
-//     authorization or a retry that minted a second identity for one call.
 func (r *fakeRepo) AppendProvider(ctx context.Context, p *billingattempt.ProviderAttempt) (int, error) {
 	if _, inTx := ctx.Value(txKey{}).(bool); !inTx {
 		return 0, fmt.Errorf("fake: AppendProvider ran outside a transaction; the child and the " +
@@ -600,10 +509,6 @@ func (r *fakeRepo) AppendProvider(ctx context.Context, p *billingattempt.Provide
 	return seq, nil
 }
 
-// ClaimStaleProviderCall mirrors the real conditional update, predicate for
-// predicate. It has to: the whole property under test is that exactly ONE of
-// several retriers past the lease can win, and a fake that granted every claim
-// would let the coordinator issue duplicate provider calls with the test green.
 func (r *fakeRepo) ClaimStaleProviderCall(
 	_ context.Context,
 	c billingattempt.ProviderCallClaim,
@@ -612,8 +517,6 @@ func (r *fakeRepo) ClaimStaleProviderCall(
 		return nil, false, err
 	}
 	if r.beforeClaimProviderCall != nil {
-		// Outside the lock, so a test can stand two retriers at this line together
-		// and make them race the claim itself rather than the read before it.
 		r.beforeClaimProviderCall()
 	}
 	r.mu.Lock()
@@ -628,8 +531,6 @@ func (r *fakeRepo) ClaimStaleProviderCall(
 			continue
 		}
 		if kid.CallLeaseUntil != nil && kid.CallLeaseUntil.After(c.Now) {
-			// Still owned. Includes the lease the WINNER of this race just wrote,
-			// which is what refuses everybody else.
 			return nil, false, nil
 		}
 		until := c.Now.Add(c.Lease)
@@ -643,9 +544,6 @@ func (r *fakeRepo) ClaimStaleProviderCall(
 	return nil, false, nil
 }
 
-// RecordProviderOutcome mirrors the real predicate: only a DISPATCHING child may
-// be resolved, so a retried annotation matches nothing rather than overwriting a
-// resolution.
 func (r *fakeRepo) RecordProviderOutcome(_ context.Context, o billingattempt.ProviderOutcome) error {
 	if err := o.Validate(); err != nil {
 		return err
@@ -678,50 +576,22 @@ func (r *fakeRepo) ListProviders(_ context.Context, id uuid.UUID) ([]billingatte
 	return append([]billingattempt.ProviderAttempt(nil), r.children[id]...), nil
 }
 
-// ── Billing peer ────────────────────────────────────────────────────────────
-
-// fakeBilling is a billing peer implemented ON TOP OF the contract's own
-// authorization transition table.
-//
-// That is deliberate and it is what makes the reordering tests meaningful. If
-// the fake encoded my own idea of what a Cancel-before-Authorize should do, the
-// test would prove the coordinator agrees with me. Driving it through
-// billingcontract.TransitionAuthorization proves the coordinator agrees with
-// ADR-0001 — including the parts I would not have thought to write, such as
-// Authorize over a cancellation tombstone answering 409
-// authorization_cancelled (AZ-8) rather than creating a fresh hold.
 type fakeBilling struct {
 	mu    sync.Mutex
 	log   *eventLog
 	state map[uuid.UUID]billingcontract.AuthorizationState
 
-	// authorizeErr, when set, is returned instead of contacting the fake's state
-	// machine — modelling crash point K2, where the request may or may not have
-	// landed. landsAnyway says whether it landed despite the error.
 	authorizeErr error
 	landsAnyway  bool
 
-	// refuse makes Authorize answer with a refusal rather than a grant.
 	refuse *billingadmission.Refusal
 
-	// cancelErr makes compensation fail, so the test can assert the attempt is
-	// left non-terminal.
 	cancelErr error
 
-	// strandErr makes the Strand call fail, so the test can drive the durable
-	// strand-obligation path.
 	strandErr error
 
-	// currency is what the grant claims to be denominated in. It defaults to the
-	// coordinator's own so the happy path works, and a test overrides it to drive
-	// the mismatch: a ceiling in another currency does not bound the request, and
-	// every later comparison against it would be arithmetic between two units.
 	currency string
 
-	// beforeCancel runs at the instant before the hold is released — after the
-	// compensation claim is committed and before anything irreversible. It is where
-	// a test stands the dispatcher up, because that instant is where the race used
-	// to be lost.
 	beforeCancel func()
 
 	granted decimal.Decimal
@@ -742,7 +612,6 @@ func (b *fakeBilling) stateOf(id uuid.UUID) billingcontract.AuthorizationState {
 	return b.state[id]
 }
 
-// apply drives one operation through the contract's transition table.
 func (b *fakeBilling) apply(id uuid.UUID, op billingcontract.AuthorizationOp) billingcontract.AuthorizationOutcome {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -760,8 +629,6 @@ func (b *fakeBilling) apply(id uuid.UUID, op billingcontract.AuthorizationOp) bi
 func (b *fakeBilling) Authorize(_ context.Context, req billingadmission.AuthorizeRequest) (billingadmission.AuthorizeResult, error) {
 	if b.authorizeErr != nil {
 		if b.landsAnyway {
-			// The hold WAS created; only the response was lost. This is the case a
-			// speculative Cancel has to clean up.
 			b.apply(req.ChargeEventID, billingcontract.OpAuthorize)
 		} else {
 			b.log.add("billing:authorize-error")
@@ -773,8 +640,6 @@ func (b *fakeBilling) Authorize(_ context.Context, req billingadmission.Authoriz
 		return billingadmission.AuthorizeResult{Granted: false, Refusal: b.refuse}, nil
 	}
 	if out.Code == billingcontract.CodeAuthorizationCancelled {
-		// AZ-8 / crash point K13: Authorize over a cancellation tombstone. Core
-		// MUST NOT dispatch, and the client gets 503 — never a fresh hold.
 		return billingadmission.AuthorizeResult{
 			Granted: false,
 			Refusal: &billingadmission.Refusal{
@@ -822,16 +687,10 @@ func (b *fakeBilling) Strand(_ context.Context, req billingadmission.StrandReque
 	return nil
 }
 
-// ── Usage limits ────────────────────────────────────────────────────────────
-
 type fakeLimits struct {
-	log *eventLog
-	// group is the reservation group id handed back. Empty models a route with no
-	// policy in force, which is the CREATED-versus-LIMIT_RESERVED distinction.
-	group string
-	// refuse makes the reservation answer "not allowed" with a typed error.
-	refuse error
-	// cancelErr makes the compensation fail.
+	log       *eventLog
+	group     string
+	refuse    error
 	cancelErr error
 
 	cancelled []string
@@ -864,8 +723,6 @@ func (l *fakeLimits) Cancel(_ context.Context, groupID string) error {
 	return nil
 }
 
-// ── Activation ──────────────────────────────────────────────────────────────
-
 type fakeActivation struct {
 	act billingadmission.Activation
 	err error
@@ -877,8 +734,6 @@ func (a *fakeActivation) Resolve(context.Context, string) (billingadmission.Acti
 	}
 	return a.act, nil
 }
-
-// ── Harness ─────────────────────────────────────────────────────────────────
 
 type harness struct {
 	log        *eventLog
@@ -894,12 +749,9 @@ type harness struct {
 	exposure   *fakeExposure
 	coord      *billingadmission.Coordinator
 
-	// dec is the decision the last admit() produced, so a table-driven test can
-	// build an admitted attempt in one place and reach it from the case body.
 	dec billingadmission.Decision
 }
 
-// admit runs Admit OUTSIDE any transaction and remembers the decision.
 func (h *harness) admit(t *testing.T) billingadmission.Decision {
 	t.Helper()
 	dec, err := h.coord.Admit(context.Background(), h.admitRequest())
@@ -909,7 +761,6 @@ func (h *harness) admit(t *testing.T) billingadmission.Decision {
 	return dec
 }
 
-// decisionFor returns the remembered decision.
 func (h *harness) decisionFor(t *testing.T) billingadmission.Decision {
 	t.Helper()
 	require.NotNil(t, h.dec.Attempt, "the harness has no admitted attempt; call admit() first")
@@ -926,9 +777,6 @@ func newHarness(mode billingattempt.Mode) *harness {
 	})
 }
 
-// newHarnessWithConfig is newHarness with the coordinator's knobs supplied, for
-// the C1 tests that drive the per-subject exposure caps — those are off by
-// default (zero means "no cap"), so a test that wants one has to say so.
 func newHarnessWithConfig(mode billingattempt.Mode, cfg billingadmission.Config) *harness {
 	log := &eventLog{}
 	clock := newClock()
@@ -969,11 +817,6 @@ func newHarnessWithConfig(mode billingattempt.Mode, cfg billingadmission.Config)
 	return h
 }
 
-// ── C1 fakes ────────────────────────────────────────────────────────────────
-
-// fakeStatus is the ADR-0001 §10 status-lease source. The zero value answers
-// ErrNoStatusSource-shaped failure, so a test that does not set a lease sees the
-// fail-closed behaviour AT-5 requires rather than an accidental free admission.
 type fakeStatus struct {
 	lease billingadmission.StatusLease
 	err   error
@@ -991,18 +834,11 @@ func (s *fakeStatus) Status(context.Context, string) (billingadmission.StatusLea
 	return s.lease, nil
 }
 
-// fakeBreaker reports whichever triples a test has tripped.
 type fakeBreaker struct {
-	// mu guards everything below. The breaker port is read from the DISPATCH path,
-	// which the concurrent-retrier tests exercise from several goroutines at once —
-	// so an unsynchronised fake makes `go test -race` unusable for this package and
-	// hides any real race behind its own.
 	mu      sync.Mutex
 	tripped map[billingadmission.BreakerKey]bool
-	// err makes the breaker's state UNKNOWN, which must fail the admission closed
-	// rather than admit — the whole reason Tripped returns an error.
-	err   error
-	calls int
+	err     error
+	calls   int
 }
 
 func (b *fakeBreaker) Tripped(_ context.Context, k billingadmission.BreakerKey) (bool, error) {
@@ -1024,7 +860,6 @@ func (b *fakeBreaker) trip(k billingadmission.BreakerKey) {
 	b.tripped[k] = true
 }
 
-// fakeExposure reports a fixed outstanding exposure.
 type fakeExposure struct {
 	snap billingadmission.Exposure
 	err  error
@@ -1037,14 +872,10 @@ func (e *fakeExposure) Outstanding(context.Context, string) (billingadmission.Ex
 	return e.snap, nil
 }
 
-// testPlan is the provider plan every dispatch test uses.
 func testPlan() billingadmission.ProviderPlan {
 	return billingadmission.ProviderPlan{ProviderKey: "anthropic"}
 }
 
-// newTestReaper builds a reaper whose claim window is wide open, so a test that
-// is not specifically about the minimum-age floor does not have to advance the
-// clock past it. Tests that DO exercise the floor set MinAge explicitly.
 func newTestReaper(h *harness) *billingadmission.Reaper {
 	return billingadmission.NewReaper(h.coord, 10, "test-reaper", time.Minute, time.Nanosecond)
 }

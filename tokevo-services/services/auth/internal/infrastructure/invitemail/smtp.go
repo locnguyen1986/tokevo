@@ -1,8 +1,3 @@
-// Package invitemail delivers this service's email through a configured SMTP
-// server: organization invitations, and the account emails of the
-// email-and-password sign-in (confirmation, password reset). It owns transport
-// and message formatting; invitation and account lifecycle remain in
-// application.
 package invitemail
 
 import (
@@ -104,9 +99,6 @@ func (s *Sender) SendInvitation(ctx context.Context, row invite.Invite) error {
 	return s.sendMultipart(ctx, to, "Join "+name+" on Tokevo", plain, html)
 }
 
-// sendMultipart builds one multipart/alternative message (plain text first,
-// per RFC 2046's least-to-most-preferred ordering, then HTML) and delivers
-// it. Shared by every email this service sends.
 func (s *Sender) sendMultipart(ctx context.Context, to *mail.Address, subject, plainBody, htmlBody string) error {
 	var parts bytes.Buffer
 	mw := multipart.NewWriter(&parts)
@@ -151,8 +143,6 @@ func (s *Sender) sendMultipart(ctx context.Context, to *mail.Address, subject, p
 	return s.deliver(ctx, to.Address, out.Bytes())
 }
 
-// deliver sends one prepared RFC 5322 message to recipient over the configured
-// SMTP server. It is shared by every email this service sends.
 func (s *Sender) deliver(ctx context.Context, recipient string, message []byte) error {
 	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", net.JoinHostPort(s.config.Host, strconv.Itoa(s.config.Port)))
 	if err != nil {
@@ -202,8 +192,6 @@ func (s *Sender) deliver(ctx context.Context, recipient string, message []byte) 
 	if err := writer.Close(); err != nil {
 		return err
 	}
-	// DATA acknowledgement confirms acceptance by the configured mail server;
-	// quitting the connection cannot undo it and must not trigger another send.
 	_ = client.Quit()
 	return nil
 }

@@ -1,22 +1,3 @@
-// Package creditgate_test drives the truth table end to end, through a
-// real gin engine, the real admission coordinator, the real HTTP clients, and a
-// fake billing service that speaks the billing service's own wire shapes.
-//
-// WHAT "END TO END" MEANS HERE, precisely, because the phrase is often used to
-// mean less than it says. Everything C1 owns is REAL in these tests: the gin
-// request pipeline, contract.AuthorizedRequest, the credit gate, the ceiling
-// calculator, the coordinator's saga, the activation cache with its valid_until
-// and epoch rules, the status-lease validation, the authorization HTTP client
-// (over a real net/http round trip to httptest), the writers, and the ADR-0001 §9
-// refusal table. Two things are fakes and are named as such: the attempt
-// repository (in-memory, so a Postgres instance is not required to assert an HTTP
-// status — the repository's own concurrency properties are covered by the
-// DB-backed suite in infra/database/migrationtest) and the upstream model
-// provider, which C1 never reaches on any refusal path.
-//
-// The five producers are driven through their OWN classifications, dialects and
-// unit shapes, so a producer wired with the wrong classification or the wrong
-// dialect default fails here rather than in production.
 package creditgate_test
 
 import (
@@ -55,19 +36,9 @@ const (
 	testOrgID   = int64(42)
 )
 
-// ── The fake billing service ────────────────────────────────────────────────
-//
-// It answers on the BILLING SERVICE's own wire shapes rather than on the shapes
-// ADR-0001's prose implies, because those differ and the difference is what would
-// silently destroy every differentiated refusal: the B2 branch nests code/message
-// under "error" on refusals and reports the granted ceiling as `reserved` rather
-// than `authorized_amount`. Testing against the prose would have passed while
-// production answered 503 to every out-of-credit customer.
-
 type billingPeer struct {
 	mu sync.Mutex
 
-	// activation is what the status endpoint reports.
 	mode        billingattempt.Mode
 	epoch       int64
 	validFor    time.Duration
@@ -77,7 +48,6 @@ type billingPeer struct {
 	omitLease   bool
 	omitValid   bool
 
-	// authorize scripts the Authorize answer.
 	refuseStatus int
 	refuseCode   string
 	omitCurrency bool
@@ -86,9 +56,6 @@ type billingPeer struct {
 	statusFails    bool
 	authorizeFails bool
 
-	// answerAboutSubject makes the status response name a DIFFERENT subject than
-	// the one asked about, modelling a misroute. Core must refuse it rather than
-	// authorize one org's free traffic on another's status.
 	answerAboutSubject string
 
 	authorizes int
@@ -158,8 +125,6 @@ func (p *billingPeer) serve(t testing.TB) *httptest.Server {
 		defer p.mu.Unlock()
 		p.authorizes++
 		if p.authorizeFails {
-			// A transport-shaped failure: the caller cannot tell whether the hold
-			// was created, which is crash point K2.
 			hj, _ := w.(http.Hijacker)
 			if conn, _, err := hj.Hijack(); err == nil {
 				_ = conn.Close()
@@ -177,7 +142,6 @@ func (p *billingPeer) serve(t testing.TB) *httptest.Server {
 			writeNested(w, p.refuseStatus, p.refuseCode, "scripted refusal")
 			return
 		}
-		// The grant, in the billing service's own shape.
 		body := map[string]any{
 			"charge_event_id": "ignored",
 			"state":           "ACTIVE",
@@ -211,8 +175,6 @@ func (p *billingPeer) serve(t testing.TB) *httptest.Server {
 	return srv
 }
 
-// writeNested renders a refusal the way the billing service actually does: the
-// code, message and retry hint under "error", not at the top level.
 func writeNested(w http.ResponseWriter, status int, code, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	if status == http.StatusServiceUnavailable {
@@ -226,23 +188,10 @@ func writeNested(w http.ResponseWriter, status int, code, message string) {
 	_ = json.NewEncoder(w).Encode(body)
 }
 
-// ── The fakes that are genuinely fakes ──────────────────────────────────────
-
-// memAttempts is an in-memory billingattempt.Repository + ProviderRepository +
-// UnitOfWork. It exists so an HTTP-status assertion does not need a Postgres
-// instance; the repository's real concurrency properties (FOR UPDATE, the
-// transition triggers, the fence predicate, the one-in-flight-child index) are
-// covered by the DB-backed suite under infra/database/migrationtest.
 type memAttempts struct {
 	mu   sync.Mutex
 	rows map[uuid.UUID]*billingattempt.Attempt
 
-	// children records the provider children in append order.
-	//
-	// AppendProvider used to discard them and return a constant sequence of 1,
-	// which meant no test could see a second interaction at all — and a fallback IS
-	// a second interaction, with its own request key and its own pricing version.
-	// See fallback_test.go, which asserts on both.
 	children []billingattempt.ProviderAttempt
 }
 
@@ -288,10 +237,6 @@ func (m *memAttempts) Apply(_ context.Context, tr billingattempt.Transition) (bi
 	if !allowed {
 		return "", billingattempt.ErrStateConflict
 	}
-	// THE FENCE PREDICATE, which C2's settlement depends on and C1 never exercised.
-	// AT-19a guards the settle commit on `settlement_fence_token = :held`, and a fake
-	// that ignored it would let a fenced-out handler commit — which is the one failure
-	// the fence exists to make impossible.
 	if tr.HeldFenceToken != nil && row.SettlementFenceToken != *tr.HeldFenceToken {
 		return "", billingattempt.ErrFenceLost
 	}
@@ -343,12 +288,6 @@ func (m *memAttempts) RecordCompensationFailure(_ context.Context, id uuid.UUID,
 	return nil
 }
 
-// ClaimFence is IMPLEMENTED rather than stubbed, because C2's settlement seam
-// depends on it: a fenced-out handler has to be reachable in a test, and a stub
-// that always answered false would make the fence race untestable from here.
-//
-// It reproduces the AT-23 predicate the real repository enforces — a strictly
-// higher token, and no live lease held by somebody else.
 func (m *memAttempts) ClaimFence(_ context.Context, c billingattempt.FenceClaim) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -379,17 +318,10 @@ func (m *memAttempts) ListStale(context.Context, time.Time, int) ([]billingattem
 }
 func (m *memAttempts) CountUncertain(context.Context) (int64, error) { return 0, nil }
 
-// ListFinalizable is the C2 finalizer's query. The gate never calls it — these
-// tests exercise admission — so the fake answers "nothing to finalize" rather
-// than reimplementing the state filter a second time.
 func (m *memAttempts) ListFinalizable(context.Context, time.Time, int) ([]billingattempt.Attempt, error) {
 	return nil, nil
 }
 
-// CountUnfinished counts the rows this fake holds that have not reached a
-// terminal state. It is DERIVED from the rows rather than stubbed to zero: the
-// gate tests assert that a refusal leaves no unfinished attempt behind, and a
-// constant would make that assertion pass without looking.
 func (m *memAttempts) CountUnfinished(context.Context) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -402,8 +334,6 @@ func (m *memAttempts) CountUnfinished(context.Context) (int64, error) {
 	return n, nil
 }
 
-// AppendProvider assigns the child sequence the way the repository does — per
-// attempt, by the repository rather than the caller — and keeps the row.
 func (m *memAttempts) AppendProvider(_ context.Context, p *billingattempt.ProviderAttempt) (int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -431,7 +361,6 @@ func (m *memAttempts) ListProviders(_ context.Context, id uuid.UUID) ([]billinga
 	return out, nil
 }
 
-// providers returns every child appended through this fake, in append order.
 func (m *memAttempts) providers() []billingattempt.ProviderAttempt {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -440,14 +369,6 @@ func (m *memAttempts) providers() []billingattempt.ProviderAttempt {
 	return out
 }
 
-// RecordProviderOutcome annotates the child, which is what makes a child
-// RESOLVED. The no-op it replaces left every child permanently DISPATCHING, so
-// OpenProviderCall's unresolvedChild check saw an interaction still in flight and
-// refused any successor — a fallback could never have been tested at all.
-//
-// It keeps the repository's own precondition: a child is annotated only while it
-// is still DISPATCHING, so a second writer's annotation matches nothing rather
-// than overwriting the first's.
 func (m *memAttempts) RecordProviderOutcome(_ context.Context, o billingattempt.ProviderOutcome) error {
 	if err := o.Validate(); err != nil {
 		return err
@@ -480,14 +401,6 @@ func (m *memAttempts) Within(ctx context.Context, fn func(context.Context) error
 }
 func (m *memAttempts) InTransaction(context.Context) bool { return false }
 
-// Outstanding is the row-derived exposure read, mirroring the Postgres query:
-// CREDIT_AUTHORIZED attempts that are not in either terminal state, summed over
-// authorized_amount.
-//
-// It is expressed as the COMPLEMENT of the terminal states, exactly as the SQL is,
-// so a lifecycle state added later is counted as exposure by default —
-// over-counting (refusing a little traffic) rather than under-counting (admitting
-// past the bound).
 func (m *memAttempts) Outstanding(_ context.Context, subject string) (billingadmission.Exposure, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -520,12 +433,9 @@ func (m *memAttempts) all() []billingattempt.Attempt {
 	return out
 }
 
-// memCatalog is the price catalog, in memory.
 type memCatalog struct {
 	entries map[string]pricing.Catalog
-	// err models a catalog READ FAILURE, which must produce a retryable 503 rather
-	// than the non-retryable 422 an unpriced model gets.
-	err error
+	err     error
 }
 
 func (c memCatalog) LookupCatalog(model string) (pricing.Catalog, bool, error) {
@@ -545,10 +455,7 @@ const (
 	freeModel     = "vendor/free-model"
 	unpricedModel = "vendor/unpriced-model"
 	imageModel    = "vendor/image-model"
-	// cachedModel carries all four token lines, so a settlement that reports the
-	// cache classes has catalog lines to rate them on. paidModel deliberately
-	// does not: its two-line shape is what the ceiling tests were written against.
-	cachedModel = "vendor/cached-model"
+	cachedModel   = "vendor/cached-model"
 )
 
 func testCatalog() memCatalog {
@@ -560,9 +467,6 @@ func testCatalog() memCatalog {
 			},
 			MaxCompletionTokens: 8192, ContextLength: 200000,
 		},
-		// PRICED AT ZERO, which is what makes it a free model rather than an
-		// unpriced one. The distinction is the whole reason the ceiling has three
-		// outcomes rather than two.
 		freeModel: {
 			Lines: []domainmodel.PriceLine{
 				line(domainmodel.Per1KPromptTokens, 0),
@@ -582,13 +486,8 @@ func testCatalog() memCatalog {
 			},
 			MaxCompletionTokens: 8192, ContextLength: 200000,
 		},
-		// unpricedModel is deliberately ABSENT: a lookup miss is what AZ-27
-		// refuses 422, and an entry with no lines would be a different (and
-		// weaker) test.
 	}}
 }
-
-// ── The harness ─────────────────────────────────────────────────────────────
 
 type rig struct {
 	peer        *billingPeer
@@ -600,63 +499,30 @@ type rig struct {
 	coordinator *billingadmission.Coordinator
 	engine      *gin.Engine
 
-	// subjectClaim is the `tokevo.billing.subject_id` the mounted producer stamps
-	// on its principal. Empty is rigOpts.Unbound: an identity with an organization
-	// and no payer claim.
 	subjectClaim string
 }
 
-// rigOpts are the knobs a row test needs. The zero value is the ordinary
-// enforcing deployment.
 type rigOpts struct {
-	// Unbound strips the signed `tokevo.billing.subject_id` claim from the
-	// principal while LEAVING THE NUMERIC ORGANIZATION ID IN PLACE — the
-	// PB-3 unbound-principal row, in the exact shape auth emits it (an empty
-	// subject, never an empty org id, once the active membership is gone).
-	//
-	// It used to make the org-id -> subject RESOLVER report unbound instead. That
-	// could no longer reach the row after C1: the resolver is not on the payer path.
 	Unbound bool
 
-	// WithBreaker installs a REAL billingbreaker.Breaker over an in-memory store,
-	// reached through the real infra adapter, so the trip API, the adapter, the
-	// coordinator's port and the writer are all exercised rather than stubbed.
 	WithBreaker bool
 
-	// WithExposure installs the row-derived exposure reader, and Caps configures
-	// the per-subject bounds. Both off by default: zero means "no cap", and a cap
-	// firing in an unrelated test would make every other assertion depend on it.
 	WithExposure bool
 	Caps         billingadmission.Config
 
-	// Limits counts reservations, for the tests that assert a bypassed request
-	// still takes one.
 	Limits *countingLimits
 
-	// Catalog overrides the price catalog, for the tests that drive an incomplete
-	// one or a read failure.
 	Catalog pricing.CatalogSource
 
-	// MaxChoices sets the per-request `n` cap. Zero (the default) leaves it
-	// disabled, so the tests that assert on a priced multiplicity see the number
-	// they asked for rather than a clamped one.
 	MaxChoices int64
 }
 
-// countingLimits is a usage-limit reserver that records how often it was asked.
-//
-// It exists for one assertion that no other fake can make: that a request the
-// coordinator BYPASSES still reserves. The gate holds the concrete
-// *usagelimits.Service, so a test cannot substitute a port there — but the
-// coordinator's LimitReserver IS a port, and a bypassed request must reach it
-// through the gate's own reservation path rather than the coordinator's.
 type countingLimits struct {
 	mu       sync.Mutex
 	reserves int
 	cancels  int
-	orgKey   []bool  // LimitReserveRequest.OrgKey, per reservation
-	teams    []*uint // LimitReserveRequest.TeamID, per reservation
-	// headroom is returned on every reservation when set.
+	orgKey   []bool
+	teams    []*uint
 	headroom *billingadmission.BudgetHeadroom
 }
 
@@ -682,9 +548,6 @@ func (l *countingLimits) Cancel(context.Context, string) error {
 	return nil
 }
 
-// reserverFor picks the reservation port both the gate and the coordinator use.
-// Sharing one instance is the point: the test then counts reservations wherever
-// they were taken.
 func reserverFor(opts rigOpts) billingadmission.LimitReserver {
 	if opts.Limits != nil {
 		return opts.Limits
@@ -692,8 +555,6 @@ func reserverFor(opts rigOpts) billingadmission.LimitReserver {
 	return allowAllLimits{}
 }
 
-// rebuildGateWithCatalog rebuilds the rig's gate over a different price catalog,
-// keeping everything else identical.
 func rebuildGateWithCatalog(t testing.TB, r *rig, catalog pricing.CatalogSource) *creditgate.Gate {
 	t.Helper()
 	return creditgate.New(creditgate.Deps{
@@ -711,9 +572,6 @@ func rebuildGateWithCatalog(t testing.TB, r *rig, catalog pricing.CatalogSource)
 	}, zerolog.New(io.Discard))
 }
 
-// buildRig wires the REAL components against the fake peer: the real status and
-// authorization HTTP clients, the real activation cache, the real coordinator, the
-// real gate, and (optionally) the real breaker and exposure reader.
 func buildRig(t testing.TB, peer *billingPeer, ceiling billing.ModeCeiling) *rig {
 	return buildRigWith(t, peer, ceiling, rigOpts{})
 }
@@ -760,8 +618,6 @@ func buildRigWith(t testing.TB, peer *billingPeer, ceiling billing.ModeCeiling, 
 	if opts.Catalog != nil {
 		catalog = opts.Catalog
 	}
-	// The gate's reserver is the SAME port the coordinator uses, so a test can
-	// count reservations on either path.
 	var reserver billingadmission.LimitReserver = allowAllLimits{}
 	if opts.Limits != nil {
 		reserver = opts.Limits
@@ -775,8 +631,6 @@ func buildRigWith(t testing.TB, peer *billingPeer, ceiling billing.ModeCeiling, 
 		Reserver:    reserver,
 		Enabled:     cache.DeliveryEnabled,
 		Authority:   func() bool { return cache.Ceiling() == billing.CeilingAuthority },
-		// The bare plan formula, so the ceilings these tests assert on are
-		// hand-checkable. The margin has its own tests in billingceiling.
 		Ceiling:     billingceiling.Config{InputSafetyBasisPoints: billingceiling.NoInputSafetyMargin},
 		MaxImages:   10,
 		WebSearches: 5,
@@ -784,8 +638,6 @@ func buildRigWith(t testing.TB, peer *billingPeer, ceiling billing.ModeCeiling, 
 	}, log)
 
 	gin.SetMode(gin.TestMode)
-	// An UNBOUND rig keeps its organization id and loses its payer claim, which is
-	// the identity auth emits once the active membership is gone.
 	subjectClaim := testSubject
 	if opts.Unbound {
 		subjectClaim = ""
@@ -797,10 +649,6 @@ func buildRigWith(t testing.TB, peer *billingPeer, ceiling billing.ModeCeiling, 
 	}
 }
 
-// memBreakerStore is an in-memory billingbreaker.Repository with the same
-// semantics the Postgres one implements. The Postgres implementation's own
-// constraints and write-once trigger are covered by the DB-backed migration
-// suite.
 type memBreakerStore struct {
 	mu   sync.Mutex
 	rows map[string]billingbreaker.State
@@ -849,9 +697,6 @@ func (s *memBreakerStore) Clear(_ context.Context, k billingbreaker.Key, at time
 	return true, nil
 }
 
-// allowAllLimits reserves nothing and refuses nothing: usage limits are a
-// separate concern with their own tests, and a policy firing here would make
-// every billing assertion depend on it.
 type allowAllLimits struct{}
 
 func (allowAllLimits) Reserve(context.Context, billingadmission.LimitReserveRequest) (billingadmission.LimitReservation, error) {
@@ -867,21 +712,8 @@ type uuidSource struct{}
 
 func (uuidSource) NewUUID() uuid.UUID { return uuid.New() }
 
-// fixedSubject answers the org-id -> subject translation with a DELIBERATELY
-// WRONG subject, and that is the C1 pin applied to this whole suite at once.
-//
-// After C1 the payer is the signed `tokevo.billing.subject_id` claim and this
-// port feeds nothing but the transition warning (gate.go unboundPayer). So every
-// row test below charges the right wallet only if the CLAIM decided: if the
-// translation ever gets back onto the payer path, the fake billing peer is asked
-// about a subject it has never heard of and the suite fails loudly rather than
-// subtly.
-//
-// Before C1 this fake returned testSubject and the resolver decided.
 type fixedSubject struct{}
 
-// resolverSubject is what the translation answers. It is a well-formed BS-2
-// subject that no test's peer knows about.
 const resolverSubject = "org_00000000000000ff"
 
 func (fixedSubject) BillingSubject(_ context.Context, orgID int64) (string, error) {
@@ -892,9 +724,6 @@ func (fixedSubject) BillingSubject(_ context.Context, orgID int64) (string, erro
 	return resolverSubject, nil
 }
 
-// mount registers a minimal producer that does exactly what the five real ones
-// do around the gate: admit, render a refusal through the shared writer, and
-// otherwise "contact the provider" inside Dispatch.
 func (r *rig) mount(path string, build func(*gin.Context) creditgate.Request, contacted *bool) {
 	r.engine.POST(path, func(c *gin.Context) {
 		contract.SetAuthorizedRequest(c, contract.AuthorizedRequest{
@@ -933,7 +762,6 @@ func (r *rig) post(t testing.TB, path string) *httptest.ResponseRecorder {
 	return rec
 }
 
-// envelope is the one shape AZ-30 requires across all four dialects.
 type envelope struct {
 	Error   string `json:"error"`
 	Message string `json:"message"`
@@ -953,13 +781,10 @@ func decode(t testing.TB, rec *httptest.ResponseRecorder) envelope {
 	return env
 }
 
-// chatRequest is the shape the chat producer builds.
 func chatRequest(model string) func(*gin.Context) creditgate.Request {
 	return dialectRequest("POST", "/v1/chat/completions", billingceiling.DialectOpenAIChat, model)
 }
 
-// dialectRequest is the shape a route-mounted producer builds, keyed on its own
-// classification so a producer cannot borrow another's.
 func dialectRequest(method, path string, dialect billingceiling.Dialect, model string) func(*gin.Context) creditgate.Request {
 	return func(*gin.Context) creditgate.Request {
 		return creditgate.Request{
@@ -976,8 +801,6 @@ func dialectRequest(method, path string, dialect billingceiling.Dialect, model s
 	}
 }
 
-// producerRequest is the shape a producer with no route of its own builds —
-// passthrough is the only one, and MustLookupProducer is how it is found.
 func producerRequest(p billingroute.Producer, dialect billingceiling.Dialect, model string) func(*gin.Context) creditgate.Request {
 	return func(*gin.Context) creditgate.Request {
 		return creditgate.Request{
@@ -993,8 +816,6 @@ func producerRequest(p billingroute.Producer, dialect billingceiling.Dialect, mo
 	}
 }
 
-// imageRequest is the shape the image producer builds: an image count rather than
-// an output-token bound.
 func imageRequest(p billingroute.Producer) func(*gin.Context) creditgate.Request {
 	return func(*gin.Context) creditgate.Request {
 		return creditgate.Request{
@@ -1010,17 +831,10 @@ func imageRequest(p billingroute.Producer) func(*gin.Context) creditgate.Request
 	}
 }
 
-// setPrincipal stamps the ordinary BOUND identity: a numeric organization for
-// scope and analytics (PB-8), plus the signed payer claim the gate bills on
-// (BS-3/PB-9). The two are different ids on purpose and neither is derived from
-// the other.
 func setPrincipal(c *gin.Context) {
 	setPrincipalWithSubject(c, testSubject)
 }
 
-// setPrincipalWithSubject is setPrincipal with the payer claim spelled out, so a
-// test can drive the identity auth emits for a caller who is no longer an
-// admissible payer for their active org: an organization id and NO subject.
 func setPrincipalWithSubject(c *gin.Context, subject string) {
 	contract.SetAuthorizedRequest(c, contract.AuthorizedRequest{
 		Principal: contract.Principal{

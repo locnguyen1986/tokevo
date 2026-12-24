@@ -35,14 +35,6 @@ import { blockingNames } from "./archived-teams";
 import { errorText } from "./team-membership";
 import { KindCards, MoveTeamDialog, TeamKindBadge, TeamPath } from "./team-structure";
 
-// Team settings: rename, retype, move, ownership, archive,
-// delete — and the organization's own team kinds, since a kind is a row an
-// administrator can add, not a constant.
-//
-// Every write here needs org.admin (the route guard); the copy says what each
-// action changes so the reader is not left to infer it: renaming changes the
-// path, retyping changes a badge, moving changes what totals a team counts
-// toward, archiving hides, deleting removes roles and refuses attributed keys.
 export function TeamSettingsPage() {
   const userId = useAuth((s) => s.user?.id);
   const orgId = useOrganizationStore((s) => s.activeOrganizationId);
@@ -69,7 +61,6 @@ function ScopedTeamSettings() {
   const children = useMemo(() => (team ? childrenOf(tree, team.internal_id) : []), [tree, team]);
   const backSearch = tidySearch({ ...(search.range ? { range: search.range } : {}), ...(search.start ? { start: search.start } : {}), ...(search.end ? { end: search.end } : {}), ...(search.expanded ? { expanded: search.expanded } : {}) });
 
-  // Structure
   const [moving, setMoving] = useState(false);
   async function makeTopLevel() {
     if (!team || team.parent_id === null) return;
@@ -82,7 +73,6 @@ function ScopedTeamSettings() {
     }
   }
 
-  // Ownership
   const [newOwner, setNewOwner] = useState("");
   const [transferring, setTransferring] = useState(false);
   const owner = roster.data?.find((m) => m.user_id === team?.owner_id);
@@ -103,7 +93,6 @@ function ScopedTeamSettings() {
     }
   }
 
-  // Danger zone
   const impactLoad = useLoaded(() => organizationTeamsService.deleteImpact(teamId), [teamId, team?.children_count, team?.member_count], Boolean(team));
   const impact = impactLoad.data;
   const impactError = impactLoad.error;
@@ -289,11 +278,6 @@ function ScopedTeamSettings() {
   );
 }
 
-/**
- * Name, description and kind. Keyed by the team's current values from the
- * page, so a save that lands re-mounts it with the fresh row instead of an
- * effect copying props into state.
- */
 function GeneralForm({ team, parentName, childCount, kinds, onSaved }: { team: OrgTeam; parentName?: string; childCount: number; kinds: OrgTeamKind[]; onSaved: () => void }) {
   const [name, setName] = useState(team.name);
   const [description, setDescription] = useState(team.description);
@@ -346,7 +330,6 @@ function GeneralForm({ team, parentName, childCount, kinds, onSaved }: { team: O
   );
 }
 
-/** The organization's team kinds: the system three plus its own labels. */
 function TeamKindsSection({ kinds, loading, onChanged }: { kinds: OrgTeamKind[]; loading: boolean; onChanged: () => void }) {
   const [key, setKey] = useState("");
   const [label, setLabel] = useState("");

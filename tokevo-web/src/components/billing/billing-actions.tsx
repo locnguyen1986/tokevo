@@ -21,7 +21,6 @@ function isReturning(orgId: number) {
   }
 }
 
-/** Remounted on account/identity generation changes; provider work stays in the stores. */
 export function BillingActions({
   orgId,
   credits,
@@ -40,7 +39,6 @@ export function BillingActions({
   stale: boolean;
   active: boolean;
   canManage: boolean;
-  /** The deployment has no payment provider, so nothing can be bought. */
   paymentsOff: boolean;
   elements: boolean;
   adapters: PaymentAdapterRegistry;
@@ -60,7 +58,6 @@ export function BillingActions({
       if (location.hash === "#add-credit" && !paymentsOff) setPurchaseOpen(true);
       if (location.hash === "#saved-cards") setCardsOpen(true);
       if (["#add-credit", "#saved-cards"].includes(location.hash)) {
-        // Consume the entry action so switching accounts cannot reopen its form.
         history.replaceState(
           history.state,
           "",
@@ -70,7 +67,6 @@ export function BillingActions({
     }
     openAnchor();
     window.addEventListener("hashchange", openAnchor);
-    // Repeated clicks on the same anchor do not fire hashchange.
     function onAnchor(event: MouseEvent) {
       const target =
         event.target instanceof Element
@@ -93,7 +89,6 @@ export function BillingActions({
     try {
       sessionStorage.setItem(AUTO_RETURN, String(orgId));
     } catch {
-      /* Inline return still works. */
     }
   }
   const purchaseButton = !canManage || paymentsOff ? null : (
@@ -170,7 +165,6 @@ export function BillingActions({
                   try {
                     sessionStorage.removeItem(AUTO_RETURN);
                   } catch {
-                    /* Optional navigation hint. */
                   }
                 }}
               >

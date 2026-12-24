@@ -10,10 +10,6 @@ import (
 	"tokevo/core/internal/domain/limits/usagelimits"
 )
 
-// ExtendWindow raises one open window's USD allowance. It
-// takes the same advisory lock admission takes before it reads a window, so an
-// extension and a concurrent request serialise: the request sees either the
-// old limit or the new one, never a half-applied row.
 func (r *Repository) ExtendWindow(ctx context.Context, id int64, now time.Time, adjustment usagelimits.WindowAdjustment) (*usagelimits.Window, error) {
 	var window usagelimits.Window
 	err := r.conn(ctx).WithContext(ctx).Transaction(func(tx *gorm.DB) error {

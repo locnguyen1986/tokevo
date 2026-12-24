@@ -1,6 +1,3 @@
-// Run folders (meta.json + turn-*.md), run listing, verdict/summary parsing.
-// Port of src/orchestrator/run-file.ts.
-
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -13,9 +10,6 @@ pub const TURN_PROMPT_FILE: &str = "turn-1-user.md";
 pub const TURN_RESPONSE_FILE: &str = "turn-2-assistant.md";
 pub const TURN_STDERR_FILE: &str = "turn-3-assistant.md";
 
-/// Temp-file + rename, so a kill mid-write (the documented second Ctrl-C
-/// included) leaves either the old state or the new — never a truncated file
-/// that a later load would misread.
 pub fn write_atomic(path: &std::path::Path, contents: &str) -> std::io::Result<()> {
     let tmp = path.with_extension("tmp");
     std::fs::write(&tmp, contents)?;
@@ -58,7 +52,6 @@ struct RunFolderMeta {
     sneak_peek: Option<String>,
 }
 
-/// First ~120 chars of the prompt, trimmed to a word boundary.
 fn sneak_peek(prompt: &str) -> String {
     let head: String = prompt.chars().take(120).collect();
     let trimmed = match head.rfind(char::is_whitespace) {
@@ -72,8 +65,6 @@ fn sneak_peek(prompt: &str) -> String {
     }
 }
 
-/// Write a run as a folder: prompt + response (+ stderr) turns and meta.json.
-/// The folder layout is shared with TS-era sessions, so resume reads both.
 pub fn write_run_folder(runs_dir: &Path, result: &RunResult, prompt: &str) -> PathBuf {
     let dir = runs_dir.join(run_dir_name(
         result.run_id,
@@ -144,8 +135,6 @@ pub fn write_run_folder(runs_dir: &Path, result: &RunResult, prompt: &str) -> Pa
     dir
 }
 
-// ── Listing ──────────────────────────────────────────────────────────
-
 #[derive(Debug, Clone)]
 pub struct RunFileInfo {
     pub run_id: u64,
@@ -153,7 +142,6 @@ pub struct RunFileInfo {
     pub file_path: PathBuf,
 }
 
-/// Parse "run-NNN-rest" (folder) / "run-NNN-rest.md/.json" (legacy files).
 fn parse_run_name(name: &str) -> Option<(u64, String)> {
     let rest = name.strip_prefix("run-")?;
     let digits_end = rest.find(|c: char| !c.is_ascii_digit())?;
@@ -173,7 +161,6 @@ fn parse_run_name(name: &str) -> Option<(u64, String)> {
     {
         return None;
     }
-    // Validator runs list under the "validator" template, like the TS.
     let template = if template.starts_with("validator-") || template == "validator" {
         "validator".to_string()
     } else {
@@ -182,8 +169,6 @@ fn parse_run_name(name: &str) -> Option<(u64, String)> {
     Some((run_id, template))
 }
 
-/// All runs in a runs dir, sorted by run id. Folders win over legacy files
-/// with the same id.
 pub fn list_run_files(runs_dir: &Path) -> Vec<RunFileInfo> {
     let Ok(entries) = std::fs::read_dir(runs_dir) else {
         return Vec::new();
@@ -192,7 +177,6 @@ pub fn list_run_files(runs_dir: &Path) -> Vec<RunFileInfo> {
     let mut result: Vec<RunFileInfo> = Vec::new();
 
     let mut all: Vec<_> = entries.flatten().collect();
-    // Directories (run folders) first so they take priority over legacy files.
     all.sort_by_key(|entry| !entry.file_type().map(|t| t.is_dir()).unwrap_or(false));
 
     for entry in all {
@@ -217,7 +201,6 @@ pub fn list_run_files(runs_dir: &Path) -> Vec<RunFileInfo> {
     result
 }
 
-/// The assistant-facing body of a run (folder, JSON, or legacy MD).
 pub fn read_run_body(file_path: &Path) -> String {
     if file_path.is_dir() {
         let Ok(text) = std::fs::read_to_string(file_path.join(RUN_META_FILE)) else {
@@ -251,7 +234,6 @@ pub fn read_run_body(file_path: &Path) -> String {
         }
         return text;
     }
-    // Legacy MD: strip ---\n...\n---\n frontmatter.
     if let Some(rest) = text.strip_prefix("---\n") {
         if let Some(end) = rest.find("---\n") {
             return rest[end + 4..].to_string();
@@ -260,9 +242,6 @@ pub fn read_run_body(file_path: &Path) -> String {
     text
 }
 
-// ── Summary / verdict extraction ─────────────────────────────────────
-
-/// The `## Summary` section, or a 500-char head as fallback.
 pub fn extract_summary(body: &str) -> Option<String> {
     if let Some(at) = body.find("## Summary") {
         let after = &body[at + "## Summary".len()..];
@@ -286,11 +265,6 @@ pub fn extract_summary(body: &str) -> Option<String> {
     Some(stripped.to_string())
 }
 
-/// Find `**MARKER: value**`-style fields case-insensitively — the LAST
-/// occurrence. The validator templates require the verdict to END the
-/// response, and validator context can echo worker output or file contents;
-/// taking the first match would let an embedded fake `**VERDICT: PASS**`
-/// earlier in the body override the validator's real verdict.
 fn find_marker_value<'a>(body: &'a str, marker: &str) -> Option<&'a str> {
     let upper = body.to_ascii_uppercase();
     let needle = format!("**{}:", marker);
@@ -300,7 +274,6 @@ fn find_marker_value<'a>(body: &'a str, marker: &str) -> Option<&'a str> {
     Some(after[..end].trim())
 }
 
-/// Parse the validator verdict block the templates require.
 pub fn extract_verdict(body: &str) -> Option<ValidatorVerdict> {
     if !body.to_ascii_uppercase().contains("VERDICT:") {
         return None;
@@ -313,8 +286,6 @@ pub fn extract_verdict(body: &str) -> Option<ValidatorVerdict> {
         .map(str::to_lowercase)
         .unwrap_or_else(|| "low".to_string());
 
-    // **REASON:** text (to the next ** marker, blank line, or end). Last
-    // occurrence, for the same spoofing reason as find_marker_value.
     let reason = {
         let upper = body.to_ascii_uppercase();
         upper.rfind("**REASON:**").map(|at| {
@@ -329,8 +300,6 @@ pub fn extract_verdict(body: &str) -> Option<ValidatorVerdict> {
     .filter(|r| !r.is_empty())
     .unwrap_or_else(|| "Could not parse verdict from output".to_string());
 
-    // ## Issues Found section: "- " / "* " bullets, "None" means none. Last
-    // occurrence, same reason.
     let mut issues = Vec::new();
     if let Some(at) = body.rfind("## Issues Found") {
         let after = &body[at + "## Issues Found".len()..];
@@ -383,7 +352,6 @@ mod tests {
 
     #[test]
     fn verdicts_are_read_at_the_right_place_after_unicode_text() {
-        // Uppercasing these changes their byte length: "ı" shrinks, "ŉ" grows.
         for noise in ["ıııııııııı", "ŉŉŉŉŉŉŉŉŉŉ"] {
             let body = format!("{noise}\n**VERDICT: PASS**\n**REASON:** très bien\n");
             let verdict = extract_verdict(&body).unwrap();
@@ -392,9 +360,6 @@ mod tests {
         }
     }
 
-    /// Validator context can echo worker output or file contents; a fake
-    /// PASS block planted earlier in the body must not override the
-    /// validator's real verdict, which the templates require to come last.
     #[test]
     fn an_embedded_fake_verdict_cannot_spoof_the_real_one() {
         let body = "The changed file contains:\n\

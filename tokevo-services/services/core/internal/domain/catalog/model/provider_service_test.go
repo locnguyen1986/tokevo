@@ -46,11 +46,6 @@ func TestFilterModelsForSelection(t *testing.T) {
 	})
 }
 
-// TestShouldAutoEnableProviderModel is the regression guard for the auto-enable
-// gate. It was deleted once, while an external LLM proxy owned model resolution
-// and provider_models.Active genuinely could not affect routing. Every inference
-// endpoint resolves through provider_models again, so dropping it now would let
-// a single provider sync silently expose every model an upstream advertises.
 func TestShouldAutoEnableProviderModel(t *testing.T) {
 	const catalogID = "openai/gpt-4o"
 
@@ -76,14 +71,11 @@ func TestShouldAutoEnableProviderModel(t *testing.T) {
 	}
 }
 
-// TestModelsRemovedUpstream covers the other half of the same safety net: a
-// provider_model whose upstream model was renamed or deleted must be deactivated,
-// or it stays Active and keeps being selected for real inference traffic.
 func TestModelsRemovedUpstream(t *testing.T) {
 	active := []*ProviderModel{
 		{ModelPublicID: "openai/gpt-4o"},
 		{ModelPublicID: "openai/gpt-4o-mini"},
-		nil, // defensive: repositories can hand back a nil element
+		nil,
 		{ModelPublicID: "openai/retired-model"},
 	}
 
@@ -104,9 +96,6 @@ func TestModelsRemovedUpstream(t *testing.T) {
 		}
 	})
 
-	// The dangerous case the caller's snapshot ordering protects against: if a
-	// selection-narrowed list were passed instead of the full upstream catalog,
-	// every unselected model would look deleted.
 	t.Run("an empty snapshot marks every active model as removed", func(t *testing.T) {
 		got := modelsRemovedUpstream(active, map[string]bool{}, nil)
 		if len(got) != 3 {
@@ -114,8 +103,6 @@ func TestModelsRemovedUpstream(t *testing.T) {
 		}
 	})
 
-	// An explicit mapping routes under a public id that differs from the
-	// normalized upstream key; its exact upstream id being listed keeps it.
 	t.Run("a listed upstream id keeps an explicitly mapped offering", func(t *testing.T) {
 		mapped := []*ProviderModel{
 			{ModelPublicID: "acme/house-name", ProviderOriginalModelID: "vendor-model-7"},
@@ -128,10 +115,6 @@ func TestModelsRemovedUpstream(t *testing.T) {
 		}
 	})
 
-	// A remapped offering forwards its stored upstream id. Once that id is
-	// gone it is missing, even though another listed entry normalizes to its
-	// model key: the creation loop skips the existing key, so nothing would
-	// ever replace the id requests are forwarded to.
 	t.Run("a missing stored upstream id is removed although its key is listed", func(t *testing.T) {
 		remapped := []*ProviderModel{
 			{ModelPublicID: "gpt-4o", ProviderOriginalModelID: "gpt-4o-2024-05-13"},

@@ -156,7 +156,6 @@ func TestRefreshRotationAtomic(t *testing.T) {
 	}
 }
 
-// With an audience configured, the sessions auth issues must carry it.
 func TestIssuedSessionsCarryTheConfiguredAudience(t *testing.T) {
 	store := openTestStore(t)
 	store.jwtSecret = strings.Repeat("fixture-", 8)

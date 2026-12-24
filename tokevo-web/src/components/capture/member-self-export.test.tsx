@@ -5,9 +5,6 @@ import type { CaptureExport, SelfCaptureSummary } from "@/services/capture-servi
 import { ExportsTable } from "./capture-exports-page";
 import { filterByScope, scopeOf, selfExportBlocker } from "./capture-model";
 
-// Members' own exports: the reasons "Export my data" is unavailable, and the
-// administrator's list telling an organization export from a member's own.
-
 const summary = (over: Partial<SelfCaptureSummary> = {}): SelfCaptureSummary => ({
   enabled: true,
   mode: "full",

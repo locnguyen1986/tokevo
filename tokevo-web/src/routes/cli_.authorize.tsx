@@ -17,7 +17,6 @@ import { apiKeyService } from "@/services/admin-service";
 import { decideTeam, teamDecisionBlocks } from "@/components/profile/team-attribution";
 import { BrandLogo } from "@/components/brand-logo";
 
-// The band binary this deployment's users run (`tokevo-stag` on staging, …).
 const CLI = cliCommandName();
 
 export const Route = createFileRoute("/cli_/authorize")({
@@ -57,7 +56,6 @@ function CliAuthorizePage() {
   const [teams, setTeams] = useState<MyTeam[] | null>(null);
   const [teamsFailed, setTeamsFailed] = useState(false);
   const [teamAttempt, setTeamAttempt] = useState(0);
-  // null until the approver answers; see TeamChoice in team-attribution.ts.
   const [teamChoice, setTeamChoice] = useState<number | null>(null);
 
   const [state, setState] = useState<PageState>(() =>
@@ -68,8 +66,6 @@ function CliAuthorizePage() {
     ? installationKey(keys, state.session.installation_id, organizationId)
     : undefined;
 
-  // The CLI's local wake listener, if one is running. Carries no secrets —
-  // it only tells the CLI "stop waiting, poll now".
   const wakeUrl = (() => {
     const redirect = params.get("redirect");
     const wakeState = params.get("state");
@@ -82,12 +78,6 @@ function CliAuthorizePage() {
     return target.toString();
   })();
 
-  // Not signed in: the root layout's auth guard owns the redirect — /cli*
-  // paths are protected, so it sends the browser to /login?redirect=<this
-  // page with its query string> and brings the user back after Keycloak
-  // (or preview) login. We only render the waiting state here.
-
-  // Signed in with a code: resolve what the user is approving.
   useEffect(() => {
     if (!isAuthenticated || !code) return;
     let cancelled = false;
@@ -125,14 +115,6 @@ function CliAuthorizePage() {
     };
   }, [isAuthenticated, code]);
 
-  // The key is minted after this page is gone and its team can never be
-  // changed afterwards, so the choice has to be made here. Teams belong to the
-  // organization paying for the key — the one chosen above, not the browser's
-  // active organization — so the list reloads whenever that changes.
-  //
-  // A team the CLI pre-declared with `--team` arrives on the session and is
-  // preselected and locked; the server refuses a disagreement rather than
-  // letting this page silently override the command line.
   useEffect(() => {
     let cancelled = false;
     setTeams(null);
@@ -145,9 +127,6 @@ function CliAuthorizePage() {
         setTeams(result);
       })
       .catch(() => {
-        // A key with no team attribution is still a working key, so a failed
-        // team lookup must not block the login it was only decorating — but
-        // the approver is told, and can retry, before minting unattributed.
         if (!cancelled) setTeamsFailed(true);
       });
     return () => {
@@ -155,23 +134,11 @@ function CliAuthorizePage() {
     };
   }, [organizationId, teamAttempt]);
 
-  // One team is not a choice worth asking about; several is — and with several
-  // the approver has to answer (a team, or explicitly none) before the key is
-  // minted, because the answer can never be changed afterwards. A team the CLI
-  // pre-declared is the answer. Teams are only loaded once a payer is chosen.
   const decision = decideTeam(organizationId ? teams : [], teamChoice, teamsFailed);
-  // A team the CLI pre-declared with `--team` is an answer in itself: the
-  // approver cannot change it here, so it must never hold Approve hostage, and
-  // it is sent back verbatim — even when the roster would answer differently —
-  // so the server sees agreement, or refuses the CLI's choice by name, rather
-  // than a silent substitution made here.
   const predeclaredTeam =
     (state.kind === "review" || state.kind === "deciding") && state.session.default_team_id
       ? state.session.default_team_id
       : undefined;
-  // Whether the approver is on the pre-declared team is only known once their
-  // teams have loaded; until then (or after a failed lookup) the page must not
-  // claim they are not a member.
   const predeclaredMembership: "member" | "not-member" | "unknown" =
     predeclaredTeam === undefined || teams === null || teamsFailed
       ? "unknown"
@@ -186,17 +153,10 @@ function CliAuthorizePage() {
       try {
         await decideCliLoginSession(code, approve, organizationId, approve ? existingKey?.id : undefined, approve ? teamId || undefined : undefined);
         if (approve && wakeUrl) {
-          // Best-effort ping so a CLI on this machine completes instantly
-          // instead of on its next poll tick. Never navigate there: the
-          // approval may happen on another device (a phone), where the
-          // CLI's loopback address is dead — the poll covers those.
           fetch(wakeUrl, { mode: "no-cors" }).catch(() => {});
         }
         setState({ kind: approve ? "approved" : "denied" });
       } catch (failure) {
-        // A team the approver does not belong to is refused with its own code.
-        // Reporting that as "the request may have expired" sends the user to
-        // re-run a command that will fail again in exactly the same way.
         const teamRefused =
           failure instanceof ApiError && failure.code === "default_team_unavailable";
         setState({
@@ -300,10 +260,6 @@ function CliAuthorizePage() {
                   {(teams?.length ?? 0) > 1 && !state.session.default_team_id ? <option value="" disabled>Choose a team…</option> : null}
                   <option value={0}>No team attribution</option>
                   {teams?.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
-                  {/* A pre-declared team the approver is NOT on has no entry of
-                      its own, and a select with no matching option renders
-                      blank. Naming it is the point: this is the case the
-                      approval is about to fail on. */}
                   {state.session.default_team_id && predeclaredMembership !== "member"
                     ? <option value={state.session.default_team_id}>Team {state.session.default_team_id}{predeclaredMembership === "not-member" ? " (you are not a member)" : ""}</option>
                     : null}

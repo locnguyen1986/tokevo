@@ -1,8 +1,3 @@
-// Package realtimestore holds the shared state the realtime handlers keep
-// across replicas: single-use ephemeral tokens, the open WebRTC calls and the
-// lease naming which replica settles each call (handlers/inference/realtime). Redis when
-// REDIS_URL is set; a per-process map otherwise, which is correct for one
-// replica only.
 package realtimestore
 
 import (
@@ -19,9 +14,6 @@ import (
 	redisinfra "tokevo/core/internal/infra/redis"
 )
 
-// New builds the store for cfg: Redis when REDIS_URL is set and reachable,
-// the in-process map otherwise (logged, because a multi-replica deployment
-// needs Redis for tokens minted on one replica to open a session on another).
 func New(cfg *config.Config) Store {
 	if cfg != nil && strings.TrimSpace(cfg.RedisURL) != "" {
 		client, err := redisinfra.NewUniversalClient(cfg)
@@ -35,27 +27,15 @@ func New(cfg *config.Config) Store {
 	return NewMemory()
 }
 
-// Store is the small shared state realtime needs across replicas: the
-// single-use ephemeral tokens (client_secrets), the open WebRTC calls and the
-// lease that says which replica settles each call. Redis when REDIS_URL is
-// set; otherwise a per-process map, which is correct for one replica only.
 type Store interface {
-	// SetNX writes value under key only when nothing is there.
 	SetNX(ctx context.Context, key, value string, ttl time.Duration) (bool, error)
 	Set(ctx context.Context, key, value string, ttl time.Duration) error
 	Get(ctx context.Context, key string) (string, bool, error)
-	// GetDel reads and removes in one step, which is what makes a token
-	// single use.
 	GetDel(ctx context.Context, key string) (string, bool, error)
 	Del(ctx context.Context, key string) error
-	// Renew extends key's TTL only while it still holds owner.
 	Renew(ctx context.Context, key, owner string, ttl time.Duration) (bool, error)
-	// Swap sets key to value, with ttl, only while it holds old — in one
-	// step, so two callers swapping the same old value cannot both win.
 	Swap(ctx context.Context, key, old, value string, ttl time.Duration) (bool, error)
-	// Release deletes key only while it still holds owner.
 	Release(ctx context.Context, key, owner string) error
-	// Keys lists the keys under prefix.
 	Keys(ctx context.Context, prefix string) ([]string, error)
 }
 
@@ -133,8 +113,6 @@ func (s *redisStore) Release(ctx context.Context, key, owner string) error {
 	return releaseScript.Run(cctx, s.client, []string{key}, owner).Err()
 }
 
-// Keys scans for prefix. On a cluster, SCAN walks one node only, so every
-// master is scanned: the sweeper must see calls stored on any shard.
 func (s *redisStore) Keys(ctx context.Context, prefix string) ([]string, error) {
 	cctx, cancel := s.ctx(ctx)
 	defer cancel()
@@ -162,7 +140,6 @@ func (s *redisStore) Keys(ctx context.Context, prefix string) ([]string, error) 
 	return out, err
 }
 
-// memoryStore is the single-replica fallback.
 type memoryStore struct {
 	mu    sync.Mutex
 	items map[string]memoryItem
@@ -174,8 +151,6 @@ type memoryItem struct {
 	expires time.Time
 }
 
-// NewMemory is the single-replica store: correct only while one core
-// replica serves realtime.
 func NewMemory() Store {
 	return &memoryStore{items: map[string]memoryItem{}, now: time.Now}
 }

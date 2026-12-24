@@ -58,8 +58,6 @@ func grantRoleTestPermissions(snap *rbac.Snapshot, scope rbac.Scope, role rbac.R
 	}
 }
 
-// runWithSnap mounts mw behind a stage that seeds the request's RBAC
-// snapshot, mirroring what LoadAccessIntoContext does in production.
 func runWithSnap(snap *rbac.Snapshot, h gin.HandlerFunc, mw gin.HandlerFunc) *httptest.ResponseRecorder {
 	r := gin.New()
 	r.GET("/x", func(c *gin.Context) {
@@ -73,10 +71,6 @@ func runWithSnap(snap *rbac.Snapshot, h gin.HandlerFunc, mw gin.HandlerFunc) *ht
 	r.ServeHTTP(rec, req)
 	return rec
 }
-
-// Team scope/permission/role gating tests (RequireTeamRole and friends)
-// were retired with the team tier: the scope hierarchy is now
-// platform -> org -> user.
 
 func TestRequireOrgPermission_SingleOrgFallback(t *testing.T) {
 	mws := NewRBACMiddlewares(nil)
@@ -146,9 +140,6 @@ func TestRequireOrgPermission_NoSnapshotDenies(t *testing.T) {
 	require.Equal(t, 403, rec.Code)
 }
 
-// RequirePermission routes org.* through the org gate and rejects every
-// other prefix outright — the team.* family it used to understand went
-// away with the team tier.
 func TestRequirePermission_OrgPrefixUsesOrgGate(t *testing.T) {
 	mws := NewRBACMiddlewares(nil)
 	snap := newSnap(rbac.Assignment{
@@ -170,17 +161,12 @@ func TestRequirePermission_UnsupportedScopeDenies(t *testing.T) {
 	require.Equal(t, 403, rec.Code)
 }
 
-// The supported scope kinds (platform/org) are covered by the role-specific
-// tests above and the integration suite.
-
 func TestPtrUint_ZeroReturnsNil(t *testing.T) {
 	require.Nil(t, rbac.PtrUint(0))
 	require.NotNil(t, rbac.PtrUint(1))
 	require.Equal(t, uint(1), *rbac.PtrUint(1))
 }
 
-// Sanity-check that test helpers stay aligned with the engine's
-// expectations — the snapshot Resolve we exercise above must agree.
 func TestSnapshotResolveSanity(t *testing.T) {
 	snap := newSnap(rbac.Assignment{
 		ScopeKind: rbac.ScopeOrg, ScopeID: rbac.PtrUint(7), RoleName: rbac.RoleAdmin,

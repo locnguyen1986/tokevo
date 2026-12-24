@@ -40,7 +40,6 @@ CODEX_SCHEMA_AT_TAG = "https://raw.githubusercontent.com/openai/codex/rust-v{ver
 
 
 def reviewed_clients(source: str) -> dict[str, dict[str, str]]:
-    """{CONST_NAME: {label, reviewed, floor}} from the Rust constants."""
     out: dict[str, dict[str, str]] = {}
     pattern = re.compile(
         r"pub const (\w+): ReviewedClient = ReviewedClient \{\s*"
@@ -81,8 +80,6 @@ def latest_codex_app() -> str:
 def latest_claude_desktop() -> str:
     url = "https://claude.ai/api/desktop/win32/x64/msix/latest/redirect"
     opener = urllib.request.build_opener(NoRedirect)
-    # GET without following: the endpoint answers HEAD with 405, and the
-    # redirect target (the MSIX itself) is ~300 MB.
     request = urllib.request.Request(url, method="GET", headers={"User-Agent": USER_AGENT})
     try:
         opener.open(request, timeout=TIMEOUT)

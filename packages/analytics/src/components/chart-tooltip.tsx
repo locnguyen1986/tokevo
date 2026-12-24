@@ -1,9 +1,5 @@
 import type { ReactNode } from "react";
 
-// recharts' own tooltip styling is inline hex; this renders the tooltip on
-// the design system instead. Passed as `content={<ChartTooltipContent … />}`;
-// recharts injects active/payload/label at render time.
-
 export interface TooltipPayloadItem {
   name?: string | number;
   dataKey?: string | number;
@@ -18,14 +14,11 @@ export interface ChartTooltipContentProps {
   active?: boolean;
   payload?: TooltipPayloadItem[];
   label?: string | number;
-  /** Formats one series value; receives the dataKey so a mixed chart can pick a formatter. */
   valueFormatter?: (value: number, dataKey: string, item: TooltipPayloadItem) => string;
   nameFormatter?: (dataKey: string, item: TooltipPayloadItem) => string;
   labelFormatter?: (label: string | number, payload: TooltipPayloadItem[]) => ReactNode;
-  /** Adds a summed "Total" row when several series are shown. */
   showTotal?: boolean;
   totalFormatter?: (total: number) => string;
-  /** Hides zero-valued series rows (grouped stacks get noisy otherwise). */
   hideZero?: boolean;
 }
 
@@ -54,8 +47,6 @@ export function ChartTooltipContent({
       </div>
       <ul className="space-y-1">
         {rows.map((p) => {
-          // Series keys are unique within one chart; recharts hands each
-          // series' dataKey (or name for pies) through the payload.
           const key = String(p.dataKey ?? p.name ?? "");
           const v = typeof p.value === "number" ? p.value : Number(p.value) || 0;
           return (

@@ -12,7 +12,6 @@ import (
 	"tokevo/auth/internal/domain/passwordauth"
 )
 
-// memChallenges mirrors the repository's redeem semantics in memory.
 type memChallenges struct {
 	rows map[string]*emaillogin.Challenge
 }
@@ -239,14 +238,10 @@ func TestEmailCodeFailuresAndGates(t *testing.T) {
 	}
 }
 
-// An attacker registers the owner's address with a password of their own. The
-// owner later signs in by code. The account must not come out verified AND
-// still holding the attacker's password.
 func TestCodeSignInDoesNotVerifyAnAccountHoldingAnAttackersPassword(t *testing.T) {
 	ctx := context.Background()
 	f := newEmailCodeFixture(t, true)
 
-	// The attacker uses the real sign-up path against the victim's address.
 	signer, _ := passwordauth.NewLinkSigner("test-secret")
 	pw := NewPasswordAuthService(f.dir, &fakeMailer{}, signer, PasswordAuthConfig{LoginEnabled: true, SignupEnabled: true})
 	if err := pw.Register(ctx, "victim@example.com", "attacker chosen pw", "Mallory"); err != nil {
@@ -257,7 +252,6 @@ func TestCodeSignInDoesNotVerifyAnAccountHoldingAnAttackersPassword(t *testing.T
 		t.Fatalf("setup: expected an unverified account holding the attacker's password: %+v", account)
 	}
 
-	// The owner, who proves the inbox, signs in by code.
 	res, err := f.svc.Start(ctx, "victim@example.com")
 	if err != nil {
 		t.Fatal(err)
@@ -295,7 +289,6 @@ func TestNothingIsVerifiedWhenThePasswordCannotBeRemoved(t *testing.T) {
 	}
 }
 
-// An already-verified account is not touched: its password is its owner's.
 func TestAVerifiedAccountKeepsItsPassword(t *testing.T) {
 	ctx := context.Background()
 	f := newEmailCodeFixture(t, false)
@@ -309,8 +302,6 @@ func TestAVerifiedAccountKeepsItsPassword(t *testing.T) {
 	}
 }
 
-// An emailed code is one factor: the inbox. An account that asks for more at
-// its own sign-in must not be reachable around that.
 func TestCodeSignInRefusesAccountsThatAskForMoreThanAnInbox(t *testing.T) {
 	ctx := context.Background()
 	cases := map[string]struct {
@@ -339,7 +330,6 @@ func TestCodeSignInRefusesAccountsThatAskForMoreThanAnInbox(t *testing.T) {
 	}
 }
 
-// Confirming the address is the one pending action a proven code satisfies.
 func TestAPendingEmailConfirmationDoesNotBlockCodeSignIn(t *testing.T) {
 	ctx := context.Background()
 	f := newEmailCodeFixture(t, false)

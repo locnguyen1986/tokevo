@@ -1,7 +1,3 @@
-// `tokevo orchestrate` — run the orchestrator; `orchestrate status` — inspect
-// a session. Port of src/commands/orchestrate.ts (the Tokevo-config bridge
-// plus the command surface; the TUI/REPL entry points did not survive).
-
 use std::path::{Path, PathBuf};
 
 use crate::claude::runtime::{
@@ -31,10 +27,6 @@ pub struct OrchestrateOptions {
     pub default_claude: bool,
 }
 
-/// Inject the Tokevo router env (base URL, auth, tuning)
-/// into every orchestrator profile that doesn't carry its own auth — the same
-/// unpinned env plan `tokevo launch claude` builds. Explicit profile model
-/// values override the plan's inherited-environment cleanup in the runner.
 fn bridge_tokevo_config(config: &mut OrchestratorConfig) -> Result<(), String> {
     bridge_tokevo_config_with(
         config,
@@ -72,8 +64,6 @@ fn bridge_tokevo_config_with(
         profile.reset_model_selection = !TOKEVO_CLAUDE_MODEL_ENV_KEYS
             .iter()
             .any(|key| profile.env.contains_key(*key));
-        // The plan turns tool search on for Claude models only; a profile
-        // that pins another model keeps Claude Code's default.
         let pins_other_models = TOKEVO_CLAUDE_MODEL_ENV_KEYS.iter().any(|key| {
             profile
                 .env
@@ -95,8 +85,6 @@ fn bridge_tokevo_config_with(
     Ok(())
 }
 
-/// `--default-claude`: strip only the Tokevo auth vars so the machine's own
-/// Claude auth is used; model env vars in profiles are preserved.
 fn strip_tokevo_claude_env(config: &mut OrchestratorConfig) {
     const AUTH_KEYS: [&str; 3] = [
         "ANTHROPIC_BASE_URL",
@@ -158,8 +146,6 @@ fn select_session_interactively(config: &mut OrchestratorConfig) -> Result<(), S
     Ok(())
 }
 
-/// The paths the person named must exist before a session is created or
-/// resumed, so that a typing error is not taken for a new, empty run.
 fn check_named_paths(session: Option<&str>, plan: Option<&str>) -> Result<(), String> {
     if let Some(session) = session.filter(|path| !Path::new(path).is_dir()) {
         return Err(format!("Session directory not found: {session}"));
@@ -199,8 +185,6 @@ pub fn run_orchestrate(opts: OrchestrateOptions) {
         },
     );
 
-    // Session selection: --session wins; --plan creates a fresh session and
-    // copies the plan in; otherwise a TTY gets the new/resume picker.
     if let Some(session) = &opts.session {
         config.session_dir = Some(session.clone());
     } else if let Some(plan) = &opts.plan {
@@ -239,7 +223,6 @@ pub fn run_orchestrate(opts: OrchestrateOptions) {
                             headers.push('\n');
                         }
                         headers.push_str(&format!("X-Tokevo-Run-Id: {id}"));
-                        // The run's tags ride next to its run id.
                         *headers = crate::launch::telemetry::merge_attribution_lines(headers);
                     }
                 }
@@ -272,8 +255,6 @@ pub fn run_orchestrate(opts: OrchestrateOptions) {
         std::process::exit(1);
     }
 }
-
-// ── orchestrate status ───────────────────────────────────────────────
 
 fn session_runs_dir(session: Option<&str>) -> Option<PathBuf> {
     if let Some(session) = session {
@@ -315,7 +296,6 @@ pub fn run_orchestrate_status(session: Option<&str>) {
         last.template
     );
 
-    // Checklist progress.
     let checklist_path = runs_dir.join(CHECKLIST_FILENAME);
     if let Ok(checklist) = Checklist::from_file(&checklist_path) {
         let progress = checklist.progress();
@@ -341,7 +321,6 @@ pub fn run_orchestrate_status(session: Option<&str>) {
         }
     }
 
-    // Checkpoint: overall state.
     let checkpoint_path = runs_dir.join("checkpoint.json");
     if let Ok(text) = std::fs::read_to_string(&checkpoint_path) {
         if let Ok(cp) = serde_json::from_str::<serde_json::Value>(&text) {
@@ -359,7 +338,6 @@ pub fn run_orchestrate_status(session: Option<&str>) {
         }
     }
 
-    // Legacy metrics.jsonl from TS-era sessions, when present.
     if let Ok(text) = std::fs::read_to_string(runs_dir.join(METRICS_FILENAME)) {
         let metrics: Vec<serde_json::Value> = text
             .lines()

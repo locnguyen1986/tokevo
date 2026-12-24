@@ -1,6 +1,3 @@
-// shared.tsx — the small presentational pieces the directory list and the
-// person page both use, so a status reads identically in a table row and in a
-// page header.
 import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
@@ -53,12 +50,6 @@ export function StatusPill({ person, now }: { person: Person; now?: number }) {
   );
 }
 
-/**
- * The organization cell. "Individual" is rendered as a muted pill rather than
- * a named one, because it is the absence of a company rather than the name of
- * an organization — showing the auto-provisioned personal org's generated
- * name here would read as a tenant that does not exist.
- */
 export function OrgPill({ person }: { person: Person }) {
   const { label, individual } = orgLabel(person);
   const extra = person.org_count > 1 ? `+${person.org_count - 1} more` : "";
@@ -118,13 +109,6 @@ export function Avatar({
   );
 }
 
-/**
- * A seven-day request sparkline.
- *
- * Rendered as fixed-width bars with a floor of one pixel so a day with a
- * handful of requests is visibly different from a day with none — the whole
- * point of the column is spotting the day someone stopped.
- */
 export function Sparkline({
   values,
   height = 18,
@@ -158,7 +142,6 @@ export function Sparkline({
   );
 }
 
-/** A labelled figure for the person page's tile row. */
 export function Tile({
   label,
   value,
@@ -193,13 +176,6 @@ export function Tile({
   );
 }
 
-/**
- * The value a column shows when auth could not be reached.
- *
- * A dash, never a zero: "we could not ask" and "the answer is none" are
- * different facts, and a directory that renders the first as the second is
- * quietly wrong at exactly the moment an operator is investigating.
- */
 export function Unknown() {
   return (
     <span className="text-muted-foreground" title="Not available right now">

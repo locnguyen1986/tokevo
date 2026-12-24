@@ -14,19 +14,6 @@ import (
 	middlewares "tokevo/core/internal/middleware"
 )
 
-// The RBAC admin surface is mounted behind RequirePermission(org.admin), which
-// only proves the caller administers SOME organization. Every write on the
-// surface then names its own target scope (in the body, or in the row it
-// mutates). These tests pin the authority checks that close the gap.
-//
-// Why it mattered: POST /v1/organizations is open to any authenticated user and
-// makes the creator that org's owner (organization.CreateOrganizationForUser),
-// so "org.admin at some org" is self-service. Without a target-scope check, any
-// account could mint an org, clear the route gate with it, and then grant
-// itself platform owner — or org owner inside somebody else's tenant.
-
-// orgAdminAt builds the snapshot of a principal who administers exactly orgID
-// and holds nothing at platform scope.
 func orgAdminAt(orgID uint) *rbac.Snapshot {
 	scope := rbac.Scope{Kind: rbac.ScopeOrg, ID: &orgID}
 	return &rbac.Snapshot{
@@ -80,7 +67,6 @@ func TestAssignRejectsForeignOrgScope(t *testing.T) {
 	store := &captureRBACAdmin{}
 	h := NewHandler(store)
 
-	// Caller administers org 9; the grant targets org 42.
 	c, w := newAuthorityContext(t, http.MethodPost, "/v1/admin/rbac/assignments", `{
 		"principal_kind":"user",
 		"principal_id":501,
@@ -201,8 +187,6 @@ func TestAttachScopeRoleRejectsForeignOrg(t *testing.T) {
 	}
 }
 
-// Detaching requires naming the scope — of everyone, since the port resolves
-// grants by scope rather than by id.
 func TestDetachScopeRoleWithoutScopeIsRefused(t *testing.T) {
 	store := &captureRBACAdmin{}
 	h := NewHandler(store)
@@ -223,7 +207,6 @@ func TestDetachScopeRoleWithoutScopeIsRefused(t *testing.T) {
 func TestDetachScopeRoleRejectsForeignOrgScope(t *testing.T) {
 	store := &captureRBACAdmin{}
 	h := NewHandler(store)
-	// Seed a grant at org 42 so the lookup resolves a real row.
 	orgID := uint(42)
 	store.attachedGrants = append(store.attachedGrants, rbac.ScopeRoleGrant{
 		ID: 5, ScopeKind: rbac.ScopeOrg, ScopeID: &orgID, RoleID: 22,
@@ -257,8 +240,6 @@ func TestDetachScopeRoleAllowsOwnOrgScope(t *testing.T) {
 
 	h.DetachScopeRole(c)
 
-	// c.Status() only records the code on gin's writer until something is
-	// written, so read it there rather than from the recorder.
 	if got := c.Writer.Status(); got != http.StatusNoContent {
 		t.Fatalf("expected 204 detaching a grant in the caller's own org, got %d: %s", got, w.Body.String())
 	}
@@ -289,8 +270,6 @@ func TestRevokeRejectsForeignOrgAssignment(t *testing.T) {
 	store := &captureRBACAdmin{}
 	h := NewHandler(store)
 
-	// The stub always reports an org-42 assignment with id 10 for the
-	// requested principal; the caller only administers org 9.
 	c, w := newAuthorityContext(t, http.MethodDelete,
 		"/v1/admin/rbac/assignments/10?principal_kind=user&principal_id=7", "", orgAdminAt(9))
 	c.Params = gin.Params{{Key: "assignmentId", Value: "10"}}
@@ -383,10 +362,6 @@ func TestCreateRoleRejectsForeignOrgRole(t *testing.T) {
 }
 
 func TestRoleWritesRejectPlatformOwnedRoleForOrgAdmin(t *testing.T) {
-	// The capture store's GetRoleDetail answers not-found, which is exactly
-	// the platform-catalog shape from an org admin's perspective: the write
-	// must never reach the port. (A role the resolver can't place is treated
-	// as platform property.)
 	for name, call := range map[string]func(h *Handler, c *gin.Context){
 		"update": func(h *Handler, c *gin.Context) { h.UpdateRole(c) },
 		"delete": func(h *Handler, c *gin.Context) { h.DeleteRole(c) },
@@ -412,8 +387,6 @@ func TestRoleWritesRejectPlatformOwnedRoleForOrgAdmin(t *testing.T) {
 
 			call(h, c)
 
-			// The capture store 404s the role lookup; either 403 or 404 is a
-			// refusal, and nothing may reach the write methods.
 			if w.Code != http.StatusForbidden && w.Code != http.StatusNotFound {
 				t.Fatalf("expected 403/404, got %d: %s", w.Code, w.Body.String())
 			}
@@ -424,17 +397,6 @@ func TestRoleWritesRejectPlatformOwnedRoleForOrgAdmin(t *testing.T) {
 	}
 }
 
-// ── The wall applies to this surface too ─────────────────────────────
-//
-// /v1/admin/rbac is the one org-scoped prefix auth lets a platform admin
-// reach, so that platform standing can manage PLATFORM roles. Reaching the
-// surface and being allowed to write into an organization are different
-// questions — if platform standing answered both, a platform admin could grant
-// themselves org.admin anywhere and walk straight through the wall, with none
-// of the attribution the impersonate-owner door records.
-
-// platformAdminSnapshot holds admin-tier standing at platform scope and
-// nothing at any org.
 func platformAdminSnapshot() *rbac.Snapshot {
 	return &rbac.Snapshot{
 		UserID: 900,
@@ -486,8 +448,6 @@ func TestAttachScopeRoleRejectsOrgScopeForPlatformAdmin(t *testing.T) {
 	}
 }
 
-// Platform targets remain theirs — the exemption exists precisely so platform
-// role management keeps working.
 func TestAssignAllowsPlatformScopeForPlatformAdminSnapshot(t *testing.T) {
 	store := &captureRBACAdmin{}
 	h := NewHandler(store)
@@ -506,8 +466,6 @@ func TestAssignAllowsPlatformScopeForPlatformAdminSnapshot(t *testing.T) {
 	}
 }
 
-// Detach must name its scope — for everyone. Allowing the scope to be omitted
-// let a platform admin remove an org's attached role by id alone.
 func TestDetachScopeRoleRequiresScopeEvenForPlatformAdmin(t *testing.T) {
 	store := &captureRBACAdmin{}
 	h := NewHandler(store)
@@ -529,8 +487,6 @@ func TestDetachScopeRoleRequiresScopeEvenForPlatformAdmin(t *testing.T) {
 		t.Fatalf("expected no detach to reach the store, got %#v", store.detachedIDs)
 	}
 }
-
-// ── Reads leak as surely as writes ───────────────────────────────────
 
 func TestListRolesRejectsForeignOrgFilter(t *testing.T) {
 	store := &captureRBACAdmin{}
@@ -574,9 +530,6 @@ func TestListScopeRoleGrantsRejectsForeignOrgScope(t *testing.T) {
 	}
 }
 
-// A caller who names no org must not be handed everyone's custom roles — but
-// the shared catalog (system roles, organization_id NULL) has to stay visible
-// or an org admin cannot assign anything.
 func TestListRolesFiltersForeignOrgRolesButKeepsTheSharedCatalog(t *testing.T) {
 	otherOrg := uint(42)
 	ownOrg := uint(9)
@@ -603,10 +556,6 @@ func TestListRolesFiltersForeignOrgRolesButKeepsTheSharedCatalog(t *testing.T) {
 	}
 }
 
-// Reads follow the same rule as writes: platform standing is a pass at
-// PLATFORM scope only. An organization's role assignments name its principals
-// — handing those to any platform admin would reopen for reads the leak the
-// write path refuses, without the attribution impersonate-owner records.
 func TestListAssignmentsRejectsOrgScopeForPlatformAdmin(t *testing.T) {
 	store := &captureRBACAdmin{}
 	h := NewHandler(store)
@@ -635,8 +584,6 @@ func TestListScopeRoleGrantsRejectsOrgScopeForPlatformAdmin(t *testing.T) {
 	}
 }
 
-// Platform-scope reads remain theirs — the exemption exists so platform role
-// management keeps working.
 func TestListAssignmentsAllowsPlatformScopeForPlatformAdmin(t *testing.T) {
 	store := &captureRBACAdmin{}
 	h := NewHandler(store)
@@ -651,8 +598,6 @@ func TestListAssignmentsAllowsPlatformScopeForPlatformAdmin(t *testing.T) {
 	}
 }
 
-// Membership alone is not visibility: reading an org's role assignments takes
-// org.admin there, the same bar the write path applies.
 func TestListAssignmentsRejectsOrgScopeForPlainMember(t *testing.T) {
 	store := &captureRBACAdmin{}
 	h := NewHandler(store)
@@ -674,10 +619,6 @@ func TestListAssignmentsRejectsOrgScopeForPlainMember(t *testing.T) {
 	}
 }
 
-// GetRole is a read of one role by id — the same leak the listings had, one id
-// at a time. Another org's custom role must not be readable; the shared
-// catalog (system roles, no organization_id) must stay readable, or an org
-// admin cannot see the roles they are allowed to assign.
 func TestGetRoleHidesAnotherOrgsRole(t *testing.T) {
 	otherOrg := uint(42)
 	store := &captureRBACAdmin{roleDetail: &rbac.RoleDetail{
@@ -731,8 +672,6 @@ func TestGetRoleAllowsTheCallersOwnOrgRole(t *testing.T) {
 	}
 }
 
-// The audit stream is platform-wide and its rows carry no scope, so an org
-// admin cannot be served their own slice of it — only everyone's.
 func TestListAuditIsPlatformOnly(t *testing.T) {
 	store := &captureRBACAdmin{}
 	h := NewHandler(store)

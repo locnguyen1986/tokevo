@@ -22,10 +22,6 @@ func (s *Service) ListPolicies(ctx context.Context) ([]Policy, error) {
 	return s.repo.ListPolicies(ctx)
 }
 
-// CreatePolicy / UpdatePolicy delegate hierarchy clamping to the repository,
-// which validates the exact snapshot it persists inside one transaction
-// (UpdatePolicy locks the row, so concurrent patches serialize). The service
-// adds the warn-only children check after the write.
 func (s *Service) CreatePolicy(ctx context.Context, policy *Policy) (*PolicyWriteResult, error) {
 	if s == nil || s.repo == nil {
 		return nil, nil
@@ -49,15 +45,8 @@ func (s *Service) UpdatePolicy(ctx context.Context, id int64, patch PolicyPatch)
 	return &PolicyWriteResult{Policy: updated, Warnings: s.childrenWarnings(ctx, *updated)}, nil
 }
 
-// maxChildrenWarnings caps the advisory children_exceeding list in write
-// responses; the descendant scan itself is bounded in the repository.
 const maxChildrenWarnings = 100
 
-// childrenWarnings lists existing descendants the written policy now caps.
-// Warn-only by design: runtime min-wins already enforces the parent, so a
-// descendant that slipped past clamping (created while this ancestor was
-// disabled, or before the ancestor tightened) is never an enforcement hole —
-// it is just dead headroom this warning makes visible.
 func (s *Service) childrenWarnings(ctx context.Context, policy Policy) *WriteWarnings {
 	if !policy.Enabled {
 		return nil
@@ -83,8 +72,6 @@ func (s *Service) EffectiveLimitsForScope(ctx context.Context, kind ScopeKind, s
 	return s.effectiveLimits(ctx, kind, scopeID, 0, organizationID...)
 }
 
-// PreviewEffectiveLimits omits the policy being edited from the read-only
-// explanation. It never changes write-time clamping or request admission.
 func (s *Service) PreviewEffectiveLimits(ctx context.Context, kind ScopeKind, scopeID *uint, organizationID uint, excludePolicyID int64) (*EffectiveLimitsResult, error) {
 	return s.effectiveLimits(ctx, kind, scopeID, excludePolicyID, organizationID)
 }
@@ -251,14 +238,7 @@ func normalizeMatch(match Match) Match {
 	return match
 }
 
-// EstimateJSONStringTokens estimates the tokens of s sent as a JSON string, at
-// four characters per token, rounded up. It counts the characters json.Marshal
-// would produce for s (the quotes, its escapes and its U+FFFD replacements)
-// without building the encoded string. A request body is estimated in one pass
-// with no copy of it.
 func EstimateJSONStringTokens[T string | []byte](s T) int64 {
-	// The encoded form starts and ends with a quote, so it is never empty and
-	// strings.TrimSpace leaves it whole.
 	chars := jsonStringChars(s)
 	tokens := int64(chars / 4)
 	if chars%4 != 0 {
@@ -267,9 +247,6 @@ func EstimateJSONStringTokens[T string | []byte](s T) int64 {
 	return max(tokens, 1)
 }
 
-// jsonEscapedWidth is how many characters json.Marshal (HTML escaping on)
-// writes for each ASCII byte: 1 when copied, 2 for \", \\, \b, \f, \n, \r,
-// \t, and 6 for a \u00XX escape (other control bytes and <, >, &).
 var jsonEscapedWidth = func() (w [utf8.RuneSelf]int8) {
 	for b := range utf8.RuneSelf {
 		switch {
@@ -284,12 +261,8 @@ var jsonEscapedWidth = func() (w [utf8.RuneSelf]int8) {
 	return w
 }()
 
-// jsonStringChars counts the runes of json.Marshal(string(s)). It walks s the
-// way encoding/json's appendString does: an invalid byte becomes the
-// six-character \ufffd, U+2028 and U+2029 become six-character escapes, and
-// every other multi-byte rune is copied, counting once.
 func jsonStringChars[T string | []byte](s T) int {
-	n := 2 // the enclosing quotes
+	n := 2
 	for i := 0; i < len(s); {
 		if b := s[i]; b < utf8.RuneSelf {
 			n += int(jsonEscapedWidth[b])

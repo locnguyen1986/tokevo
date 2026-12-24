@@ -5,14 +5,9 @@ import (
 	"testing"
 )
 
-// A rolling key rotation must never retire healthy rows.
-
-// During a rolling deploy an older pod meets rows the newer pods' rekey job has
-// already rewritten under a key id it does not hold. That is a rotation
-// artefact, not corruption: skip the row for this request, never invalidate it.
 func TestBegin_UnknownKeyIDIsSkippedNotInvalidated(t *testing.T) {
 	rotated := active(1, "new")
-	rotated.KeyID = "v2" // plainCipher only holds v1 and legacy-mps
+	rotated.KeyID = "v2"
 	repo := &fakeRepo{
 		settings: &OrgSettings{OrganizationID: 7, Enabled: true, CredentialOrder: OrderPoolFirst},
 		rows:     []Credential{rotated, active(2, "old")},
@@ -42,10 +37,6 @@ func (r *rowsRekeyRepo) UpdateCiphertext(_ context.Context, previous Credential,
 	return true, nil
 }
 
-// The rekey sweep runs with no request behind it. A decrypt failure there —
-// typically a pod booted with a wrong or stale MODEL_PROVIDER_SECRET — leaves
-// the row exactly as it was for the next sweep; it must never turn every
-// migrated credential invalid in one pass.
 func TestService_RekeyLeavesUndecryptableRowsUntouched(t *testing.T) {
 	legacy := active(1, "bad")
 	legacy.KeyID = LegacyKeyID

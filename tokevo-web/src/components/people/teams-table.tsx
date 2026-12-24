@@ -14,41 +14,19 @@ import { MEMBER_DRAG_TYPE, type TeamMembership, isTeamOwner, readMemberDrag } fr
 import { TeamKindBadge, TeamPath, teamCountsLine } from "./team-structure";
 import type { TeamSort, TeamSortKey } from "./teams-sort";
 
-// The Teams table of People: one row per team, and a keyboard-operable + / −
-// disclosure that opens the team's COMPLETE roster under it using the same
-// columns. Several teams stay open at once; the open set is in the URL, so it
-// survives period changes and detail/back navigation.
-//
-// Two views of the same rows:
-//   Structure — teams nested under their parents with indentation, a kind
-//     badge, and a TOTAL column that folds every descendant's usage into its
-//     ancestors. Opening a node with sub-teams shows the sub-teams first, then
-//     the node's own roster.
-//   Flat list — every team on one level with Type and Path columns; the
-//     previous sortable table.
-//
-// Membership and usage are loaded independently: a member with no requests
-// stays on the roster with a zero, and a caller without usage authority sees
-// the full roster with "Usage restricted". Usage under a team is the usage
-// ATTRIBUTED to that team, not the person's organization-wide total; a
-// total INCLUDING sub-teams is a read-time sum and never moves a row.
-
 export const ROSTER_PAGE = 25;
-// Both the roster donut's height and the width of the box it is measured in.
 const ROSTER_DONUT_SIZE = 160;
 const INDENT = 24;
 
 export type TeamRowAction = "add-child" | "settings" | "move" | "archive" | "delete";
 
 interface TeamsTableProps {
-  /** Structure: the visible rows in reading order. Flat: every team in sort order (depth 0). */
   rows: FlatNode[];
   view: "structure" | "flat";
   tree: TeamTree;
   kinds: OrgTeamKind[];
   canViewUsage: boolean;
   usageByTeam: Map<string, BreakdownRow>;
-  /** Own usage plus every descendant's, per team id (structure view). */
   totals: Map<number, UsageRoll>;
   usageLoading: boolean;
   usageError: boolean;
@@ -57,7 +35,6 @@ interface TeamsTableProps {
   expanded: Set<number>;
   onToggle: (teamId: number) => void;
   rosters: Record<number, Loaded<OrgTeamMember[]>>;
-  /** The analytics source that answers "usage attributed to this team", or null when restricted. */
   rosterSourceFor: (team: OrgTeam) => AnalyticsSource | null;
   query: AnalyticsQuery;
   visible: Record<number, number>;
@@ -66,17 +43,12 @@ interface TeamsTableProps {
   linkSearch: SearchRecord;
   selected?: string;
   onSelect?: (key: string) => void;
-  /** Present only for an organization administrator; absent makes the table read-only. */
   membership?: TeamMembership;
-  /** The order the rows are already in — the table does not sort, it reports. */
   sort: TeamSort;
-  /** Absent leaves the headers inert, which is what a caller without a URL to write wants. */
   onSortChange?: (key: TeamSortKey) => void;
-  /** The ⋯ menu on a team row; present only for an administrator. */
   onAction?: (team: OrgTeam, action: TeamRowAction) => void;
 }
 
-/** Total column figures: the fold for structure, the team's own row for flat. */
 function totalFigures(props: TeamsTableProps, team: OrgTeam, own: UsageFigures | null): UsageFigures | null {
   if (props.view !== "structure") return own;
   const t = props.totals.get(team.internal_id);
@@ -91,14 +63,9 @@ export function TeamsTable(props: TeamsTableProps) {
   const manage = membership?.canManage ? membership : undefined;
   const structure = view === "structure";
   const columns = (structure ? 5 : 6) + (advanced ? 4 : 0) + (onSelect ? 1 : 0) + (manage ? 1 : 0);
-  // A team row accepts a member dropped from another team's roster. Tracked by
-  // id rather than a boolean because dragover fires on the row being entered
-  // while dragleave fires on the one being left, often in that order.
   const [dropTarget, setDropTarget] = useState<number | null>(null);
   const teams = useMemo(() => [...tree.byId.values()], [tree]);
 
-  // Rosters open AFTER a node's visible sub-teams: walk the rows and flush a
-  // node's roster when the next row is no deeper than the node.
   const items = useMemo(() => {
     const out: ({ kind: "team"; node: FlatNode } | { kind: "roster"; node: FlatNode })[] = [];
     const pending: FlatNode[] = [];
@@ -121,8 +88,6 @@ export function TeamsTable(props: TeamsTableProps) {
     <>
       {manage ? (
         <>
-          {/* Drag is a pointer shortcut for what "Move to…" already does, so it
-              is described rather than required. */}
           <p className="text-xs text-muted-foreground">
             Expand a team to add, re-role or remove its members. Drag a member onto any team — a department included — to move them, or use <span className="font-medium">Move to…</span> for the same result without a pointer.
           </p>
@@ -140,9 +105,6 @@ export function TeamsTable(props: TeamsTableProps) {
             </>
           ) : null}
           <th scope="col" className={HEADER_CELL}>Progress · current</th>
-          {/* Usage columns only sort when the caller may see figures; without
-              authority every value is "Restricted" and an order over them would
-              be an order over nothing. */}
           {canViewUsage ? (
             <SortableHeader label={structure ? "Total · incl. sub-teams" : "Usage · selected period"} active={sort.key === "usage"} direction={sort.direction} onSort={() => onSortChange?.("usage")} />
           ) : (
@@ -199,11 +161,7 @@ export function TeamsTable(props: TeamsTableProps) {
                 aria-selected={onSelect ? selected === key : undefined}
                 aria-level={structure ? node.depth + 1 : undefined}
                 onDragOver={manage ? (e) => {
-                  // preventDefault is what marks a row as a valid drop target;
-                  // without it the browser refuses the drop silently.
                   if (!e.dataTransfer.types.includes(MEMBER_DRAG_TYPE)) return;
-                  // Read through the ref: state is not committed yet on the
-                  // first dragover after dragstart.
                   const from = manage.getDragging();
                   if (!from || from.teamId === team.internal_id) return;
                   e.preventDefault();
@@ -211,10 +169,6 @@ export function TeamsTable(props: TeamsTableProps) {
                   setDropTarget(team.internal_id);
                 } : undefined}
                 onDragLeave={manage ? (e) => {
-                  // dragleave bubbles from the row's own cells, so crossing a
-                  // <td> boundary inside the row fires it. Clearing there makes
-                  // the highlight flicker as the pointer moves along the row;
-                  // only a leave that truly exits the row counts.
                   if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
                   setDropTarget((cur) => (cur === team.internal_id ? null : cur));
                 } : undefined}
@@ -232,8 +186,6 @@ export function TeamsTable(props: TeamsTableProps) {
               >
                 <td className="relative p-3" style={structure && node.depth > 0 ? { paddingLeft: 12 + node.depth * INDENT } : undefined}>
                   {structure && node.depth > 0 ? (
-                    // The indent guide: one dashed line per level, so a reader
-                    // can follow a sub-team back to its parent by eye.
                     <span aria-hidden className="pointer-events-none absolute inset-y-0 border-l border-dashed border-border" style={{ left: 12 + (node.depth - 1) * INDENT + 14 }} />
                   ) : null}
                   <div className="flex items-start gap-2">
@@ -348,9 +300,6 @@ function TeamRoster({ team, depth, columns, teams, rosters, rosterSourceFor, que
   const byUser = useMemo(() => indexBreakdown(usage.data), [usage.data]);
   const teamCost = figuresFrom(usageByTeam.get(String(team.internal_id)))?.cost ?? null;
   const members = useMemo(() => [...(roster?.data ?? [])].sort((a, b) => (a.name || a.email || "").localeCompare(b.name || b.email || "")), [roster?.data]);
-  // The breakdown keys members by user id. A key whose owner has left the team
-  // still carries its usage here, so an unknown id gets a placeholder rather
-  // than being hidden.
   const memberLabelFor = useCallback((_dimension: BreakdownDimension, key: string) => {
     const member = members.find((m) => String(m.user_id) === key);
     return member?.name || member?.email || `User ${key}`;
@@ -390,19 +339,8 @@ function TeamRoster({ team, depth, columns, teams, rosters, rosterSourceFor, que
     <>
       <tr className="text-xs text-muted-foreground">
         <td colSpan={columns} className="px-3 pt-3 pb-1" style={{ paddingLeft: indent }}>
-          {/* The donut leads, before the caption: this cell spans every column,
-              and the roster is widest in Advanced mode, so anything pushed to
-              the far end of the row sits outside the horizontal scroll and is
-              never seen. */}
           <div className="flex flex-wrap items-center gap-4">
             {source && !usage.error ? (
-              // The whole breakdown, not just the rows below: a team keeps the
-              // usage of keys whose owners have left, and dropping those slices
-              // would stop the ring adding up to the team's own cost. The
-              // centre is that cost, so each slice reads as the same share the
-              // member's row shows. The fixed width is load-bearing: `size` is
-              // the donut's height only, and the ring measures this box, which
-              // a flex row would otherwise shrink to nothing.
               <div className="shrink-0" style={{ width: ROSTER_DONUT_SIZE }}>
                 <BreakdownDonut
                   page={usage.data}
@@ -426,8 +364,6 @@ function TeamRoster({ team, depth, columns, teams, rosters, rosterSourceFor, que
         const restricted = !source;
         const figures = restricted ? null : figuresFrom(row) ?? (usage.isLoading ? null : { requests: 0, tokens: 0, cost: 0 });
         const share = figures && teamCost !== null ? shareOf(figures.cost, teamCost) : null;
-        // The owner cannot be moved out of their own team — the backend
-        // refuses the removal half — so their row is not a drag source.
         const owner = isTeamOwner(team, member.user_id);
         const draggable = Boolean(manage) && !owner;
         const dragged = manage?.dragging?.teamId === team.internal_id && manage.dragging.userId === member.user_id;

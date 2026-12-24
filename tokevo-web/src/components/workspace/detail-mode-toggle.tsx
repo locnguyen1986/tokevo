@@ -1,12 +1,6 @@
 import { ToggleGroup, ToggleGroupItem } from "@tokevo/ui";
 import { type DetailMode, useUIPreferences } from "@/stores/ui-preferences-store";
 
-// The Simple / Advanced switch sits in the page header of each view that reads
-// it (Analytics, Insights, People, Agents) — not in the shared navbar, where it
-// would show on pages it does nothing for. Settings → Preferences sets it too.
-// It changes information depth only: selection, dates, filters and roster
-// expansion survive a switch because they live in the URL, and it grants
-// nothing — a metric that is unavailable stays unavailable in Advanced.
 export function DetailModeToggle({ className }: { className?: string }) {
   const mode = useUIPreferences((s) => s.detailMode);
   const setMode = useUIPreferences((s) => s.setDetailMode);

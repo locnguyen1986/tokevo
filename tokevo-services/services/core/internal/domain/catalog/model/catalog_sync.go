@@ -19,21 +19,13 @@ import (
 	"tokevo/core/internal/utils/httpclients/chat"
 )
 
-// CatalogSyncMode is what a provider sync writes, set by
-// TOKEVO_CORE_CATALOG_SYNC_MODE and read once at startup.
 type CatalogSyncMode string
 
 const (
-	// CatalogSyncLegacy creates models and offerings from what a provider
-	// lists, as sync always has. It is the default.
 	CatalogSyncLegacy CatalogSyncMode = "legacy"
-	// CatalogSyncInbox only records what a provider lists in the Discovery
-	// inbox; an administrator publishes. See ProviderService.syncToInbox.
-	CatalogSyncInbox CatalogSyncMode = "inbox"
+	CatalogSyncInbox  CatalogSyncMode = "inbox"
 )
 
-// ParseCatalogSyncMode reads the setting trimmed and case-insensitively.
-// Anything but "inbox" is legacy; an unknown value is logged.
 func ParseCatalogSyncMode(value string) CatalogSyncMode {
 	switch v := strings.ToLower(strings.TrimSpace(value)); v {
 	case string(CatalogSyncInbox):
@@ -46,74 +38,34 @@ func ParseCatalogSyncMode(value string) CatalogSyncMode {
 	}
 }
 
-// CatalogTx runs fn in one database transaction. fn must use the context it
-// is given, which carries the transaction. The transaction is READ
-// COMMITTED, which the sync's rereads under a lock rely on (linkExisting);
-// an implementation refuses an inherited transaction at another level with
-// ErrCatalogTxIsolation, and reports a lock or statement that ran out of its
-// time budget as ErrCatalogBusy.
 type CatalogTx interface {
 	Do(ctx context.Context, fn func(ctx context.Context) error) error
 }
 
-// ErrCatalogBusy is wrapped when a catalog sync transaction gave up waiting
-// for a lock or a statement (its lock_timeout or statement_timeout). The
-// transaction was rolled back; the next sync retries.
 var ErrCatalogBusy = errors.New("catalog sync transaction timed out waiting for the database; retry")
 
-// ErrCatalogTxIsolation is wrapped when CatalogTx.Do is asked to join a
-// transaction that is not READ COMMITTED. Nothing was written.
 var ErrCatalogTxIsolation = errors.New("catalog sync needs a READ COMMITTED transaction")
 
-// SyncStamps records when a provider was last synced, so that overlapping
-// syncs (several replicas, a restart, an admin sync next to the cron) count
-// one missed sync per absence, not one per sync.
 type SyncStamps interface {
-	// ClaimMissCount stamps the provider's miss-count claim (and its
-	// last_synced_at) with the database clock only if the previous claim is
-	// unset or at least minGap old, and reports whether it did. Only a sync
-	// that qualifies to count misses calls it, and only one that claims
-	// counts them. The claim is kept apart from last_synced_at, so a sync
-	// that does not qualify never postpones the next count.
 	ClaimMissCount(ctx context.Context, providerID uint, minGap time.Duration) (bool, error)
-	// Stamp sets last_synced_at to the database clock unconditionally; it
-	// leaves the miss-count claim alone.
 	Stamp(ctx context.Context, providerID uint) error
 }
 
-// MissedSyncMinGapFallback is the shortest time between two syncs of one
-// provider that may each count a missed sync when the sync interval is not
-// known. With a known interval the gap is half of it (missedSyncMinGap).
 const MissedSyncMinGapFallback = 5 * time.Minute
 
-// InboxSync holds what inbox-mode sync writes through. With Mode legacy (or
-// the zero value) none of it is used.
 type InboxSync struct {
-	Mode      CatalogSyncMode
-	Discovery DiscoveryRepository
-	Prices    OfferingPriceRepository
-	Offerings ProviderModelRepository
-	Catalogs  ModelCatalogRepository
-	Tx        CatalogTx
-	// Stamps debounces missed-sync counting per provider.
-	Stamps SyncStamps
-	// SyncInterval is the periodic sync interval (MODEL_SYNC_INTERVAL_MINUTES);
-	// zero when unknown.
-	SyncInterval time.Duration
-	// Invalidate clears the pricing caches after each committed model group
-	// that appended a cost, paused or resumed.
-	Invalidate func()
-	// OfferingProblems answers, in the sync's transaction and with one read
-	// of their versions, whether prices come from the offering versions
-	// (PRICE_SOURCE=offerings; offerings false otherwise) and, if so, why
-	// each of rows cannot be priced from its versions, keyed by row id (none:
-	// it can, which is pricesource.Candidate's rule). Under offerings the
-	// resume and pause decisions judge it instead of provider_models.pricing.
-	// Nil: legacy.
+	Mode             CatalogSyncMode
+	Discovery        DiscoveryRepository
+	Prices           OfferingPriceRepository
+	Offerings        ProviderModelRepository
+	Catalogs         ModelCatalogRepository
+	Tx               CatalogTx
+	Stamps           SyncStamps
+	SyncInterval     time.Duration
+	Invalidate       func()
 	OfferingProblems func(ctx context.Context, rows []*ProviderModel) (problems map[uint][]string, offerings bool, err error)
-	// Now and NewPublicID default to time.Now and idgen.
-	Now         func() time.Time
-	NewPublicID func() (string, error)
+	Now              func() time.Time
+	NewPublicID      func() (string, error)
 }
 
 func (in InboxSync) now() time.Time {
@@ -123,8 +75,6 @@ func (in InboxSync) now() time.Time {
 	return time.Now().UTC()
 }
 
-// missedSyncMinGap is half the sync interval, or MissedSyncMinGapFallback
-// when the interval is unknown.
 func (in InboxSync) missedSyncMinGap() time.Duration {
 	if in.SyncInterval > 0 {
 		return in.SyncInterval / 2
@@ -139,7 +89,6 @@ func (in InboxSync) newPublicID() (string, error) {
 	return idgen.GenerateSecureID("pmdl", 16)
 }
 
-// CatalogSyncMode reports the mode this service syncs in.
 func (s *ProviderService) CatalogSyncMode() CatalogSyncMode {
 	if s.inbox.Mode == CatalogSyncInbox {
 		return CatalogSyncInbox
@@ -147,31 +96,22 @@ func (s *ProviderService) CatalogSyncMode() CatalogSyncMode {
 	return CatalogSyncLegacy
 }
 
-// SyncReasonReported is the reason recorded on a cost version sync appends.
 const SyncReasonReported = "reported by provider sync"
 
-// Column limits of provider_discovered_models, in characters (varchar).
 const (
 	maxDiscoveredUpstreamIDLen = 255
 	maxSuggestedModelKeyLen    = 128
 )
 
-// PostgresStorableText reports whether PostgreSQL can store s in a text or
-// varchar column: valid UTF-8 with no NUL byte.
 func PostgresStorableText(s string) bool {
 	return utf8.ValidString(s) && !strings.ContainsRune(s, 0)
 }
 
-// Column limits of provider_models for the free text an exact-match offering
-// copies from a listing entry, in characters (varchar).
 const (
 	maxOfferingDisplayNameLen = 255
 	maxOfferingCategoryLen    = 128
 )
 
-// storableText makes listing text fit a varchar(n) column: invalid UTF-8 and
-// NUL bytes dropped (PostgresStorableText), surrounding space trimmed, then
-// cut to at most n characters on a rune boundary.
 func storableText(s string, n int) string {
 	s = strings.TrimSpace(strings.ReplaceAll(strings.ToValidUTF8(s, ""), "\x00", ""))
 	if utf8.RuneCountInString(s) <= n {
@@ -181,22 +121,11 @@ func storableText(s string, n int) string {
 	return strings.TrimSpace(string(runes[:n]))
 }
 
-// jsonbStorable reports whether PostgreSQL's jsonb can store v: it has no
-// representation for U+0000, which json.Marshal writes as \u0000.
 func jsonbStorable(v any) bool {
 	b, err := json.Marshal(v)
 	return err == nil && !bytes.Contains(b, []byte(`\u0000`))
 }
 
-// boundListingText makes the text an offering built from a discovered row
-// (OfferingFromDiscovered: sync's exact match, an administrator's map)
-// storable, so one long or malformed entry cannot abort the write: the
-// display name and category are cut to their columns
-// (storableText), the display name falling back to the model's, then the
-// upstream id, when nothing is left, and provider flags or a reasoning config holding a NUL are
-// dropped. The upstream id and model key need nothing: sync skips an id
-// PostgreSQL cannot store or longer than its column, and the key is the
-// model's public id.
 func boundListingText(pm *ProviderModel, catalog *ModelCatalog) {
 	pm.ModelDisplayName = storableText(pm.ModelDisplayName, maxOfferingDisplayNameLen)
 	if pm.ModelDisplayName == "" {
@@ -214,7 +143,6 @@ func boundListingText(pm *ProviderModel, catalog *ModelCatalog) {
 	}
 }
 
-// truncateBytes cuts s to at most n bytes, for a log line.
 func truncateBytes(s string, n int) string {
 	if len(s) > n {
 		return s[:n]
@@ -222,10 +150,6 @@ func truncateBytes(s string, n int) string {
 	return s
 }
 
-// discoveredFromListing turns one listing entry into the discovered row sync
-// stores. The raw payload is the upstream's own description, with its id
-// (and display name and canonical slug, when only the parsed entry has them)
-// so OfferingFromDiscovered can rebuild the entry from it.
 func discoveredFromListing(provider *Provider, m chat.Model, now time.Time) DiscoveredModel {
 	id := strings.TrimSpace(m.ID)
 	raw := make(map[string]any, len(m.Raw)+3)
@@ -239,17 +163,10 @@ func discoveredFromListing(provider *Provider, m chat.Model, now time.Time) Disc
 	}
 	payload, err := json.Marshal(raw)
 	if err != nil {
-		// CapDiscoveredRaw stores {} for an empty payload.
 		payload = nil
 	}
 	d := DiscoveredModel{ProviderID: provider.ID, UpstreamModelID: id, Raw: payload, FirstSeenAt: now, LastSeenAt: now}
 	if price := extractPricing(m.Raw["pricing"]); len(price.Lines) > 0 {
-		// The reported price is stored in its own jsonb column, marshalled
-		// apart from the sanitized raw payload, so it is validated on its
-		// own: a line whose unit or currency holds U+0000, which jsonb
-		// cannot store, would fail the provider's whole batch. Such a price
-		// is dropped, never partly kept; the row itself, its id, raw payload
-		// and limits are still recorded.
 		if jsonbStorable(price) {
 			d.ReportedPrice = &price
 		} else {
@@ -259,57 +176,12 @@ func discoveredFromListing(provider *Provider, m chat.Model, now time.Time) Disc
 		}
 	}
 	d.ReportedLimits = extractTokenLimits(m.Raw)
-	// A suggestion too long for its column is omitted, never truncated: a
-	// cut key could name a different model. No offering's key is that long
-	// (provider_models.model_public_id has the same limit), so nothing it
-	// could match is lost.
 	if key := NormalizeModelKey(provider.Kind, id); key != "" && utf8.RuneCountInString(key) <= maxSuggestedModelKeyLen {
 		d.SuggestedModelPublicID = &key
 	}
 	return d
 }
 
-// syncToInbox is a sync of one provider in inbox mode. It:
-//
-//  1. upserts a discovered row for every model listed, setting last_seen_at;
-//  2. links a new, unignored row to the provider's existing offering with
-//     the same upstream id, or, when the provider has no offering of the
-//     row's model key but a model has that public id, creates an inactive,
-//     unpriced, unordered offering for it; a row whose key the provider
-//     already offers under another upstream id waits for an explicit map;
-//  3. appends a synced cost version for a mapped row whose reported price
-//     differs from the offering's newest synced cost;
-//  4. resets a listed offering's missed-sync count to 0 and resumes a
-//     missed-sync pause (never an admin one), on every sync, including a
-//     selection, unless the resume would route its model key to an
-//     unbillable offering where a billable one was selected (then it
-//     alerts instead; see resumeKeepsRoutedBillable), billable meaning at
-//     the price admission charges, the model-wide rate of the key for an
-//     offering with no legacy price (AdmissionBillable, ModelKeyRate);
-//  5. last, and only when countMisses is set (not for native discovery,
-//     whose list is the inventory narrowed by the price feed), the sync is
-//     full (no selection), listed at least one model, and claimed the
-//     provider's miss count (no other such sync of it in the last
-//     missedSyncMinGap; a subset or unqualified sync stamps last_synced_at
-//     only and does not count), counts a missed sync for each mapped offering not
-//     listed, and for each unmapped offering whose upstream id and model key
-//     are both unlisted, pausing it at GoneAfterMissedSyncs only when the
-//     offering routing would then select for its model key exists and is
-//     billable (otherwise it alerts instead; see pauseKeepsRoutedBillable). A
-//     planned miss is dropped when, rechecked under the model's lock, a
-//     discovered row shows a newer sync saw the offering after this sync's
-//     listing time.
-//
-// Misses are counted model by model, each in its own transaction; a sync
-// that fails partway keeps the misses it already committed, and the claim
-// keeps a retry within the gap from counting them again.
-//
-// It never creates a model, an active offering or a sell price, never
-// writes provider_models.pricing or active, and ignores auto-enable. Each
-// model group's writes take the model locks the catalog admin service takes
-// (LockKeyModels: its model and every model serving one of its keys,
-// ascending), so a sync and an admin change to any model sharing a key
-// serialize. It returns the offerings it created.
 func (s *ProviderService) syncToInbox(ctx context.Context, provider *Provider, listedAt time.Time, models []chat.Model, selected *[]string, countMisses bool) ([]*ProviderModel, error) {
 	in := s.inbox
 	if in.Discovery == nil || in.Prices == nil || in.Offerings == nil || in.Catalogs == nil || in.Tx == nil || in.Stamps == nil {
@@ -322,10 +194,6 @@ func (s *ProviderService) syncToInbox(ctx context.Context, provider *Provider, l
 	}
 	full := selected == nil
 	models = filterModelsForSelection(provider.Kind, models, selected)
-	// The listing's time is when its fetch started (ListingStart, read by the
-	// caller before fetching), never when the response arrived: a listing
-	// produced before a newer one but delayed past it keeps its older time,
-	// so the stale-sighting checks under the model lock reject it.
 	now := listedAt.UTC()
 
 	listed := map[string]DiscoveredModel{}
@@ -336,18 +204,12 @@ func (s *ProviderService) syncToInbox(ctx context.Context, provider *Provider, l
 			continue
 		}
 		if !PostgresStorableText(d.UpstreamModelID) {
-			// PostgreSQL text cannot hold a NUL byte or invalid UTF-8, so one
-			// such id would fail the provider's whole batch. No offering can
-			// forward it either: it is left out, the rest are recorded.
 			log.Warn().Uint("provider_id", provider.ID).Str("provider", provider.DisplayName).
 				Str("upstream_model_id_escaped", strconv.QuoteToASCII(truncateBytes(d.UpstreamModelID, maxDiscoveredUpstreamIDLen))).
 				Msg("model discovery: skipped a listed model whose id holds a NUL byte or invalid UTF-8, which PostgreSQL cannot store")
 			continue
 		}
 		if utf8.RuneCountInString(d.UpstreamModelID) > maxDiscoveredUpstreamIDLen {
-			// It cannot be stored, and no offering's upstream id is that long
-			// (provider_original_model_id has the same limit), so it is left
-			// out rather than failing the provider's whole batch.
 			log.Warn().Uint("provider_id", provider.ID).Str("provider", provider.DisplayName).
 				Int("length", utf8.RuneCountInString(d.UpstreamModelID)).
 				Msg("model discovery: skipped a listed model whose id is longer than 255 characters")
@@ -390,18 +252,12 @@ func (s *ProviderService) syncToInbox(ctx context.Context, provider *Provider, l
 		countMisses = claimed
 	}
 	if !countMisses {
-		// The stamp still records the sync; a claimed one was stamped above.
 		if err := in.Stamps.Stamp(ctx, provider.ID); err != nil {
 			return nil, err
 		}
 	}
-	// Only so a caller that returns this provider (registration, the sync
-	// endpoint) shows the sync. It is never persisted from here: the database
-	// stamp above, on the database clock, is authoritative.
 	provider.LastSyncedAt = &now
 
-	// An offering the admin keeps while unlisted (sync_keep_unlisted_pattern)
-	// counts no miss and is never paused for its absence.
 	if keep := keepUnlisted(provider); keep != nil {
 		offerings = withoutKept(offerings, func(pm *ProviderModel) bool {
 			_, isListed := listed[strings.TrimSpace(pm.ProviderOriginalModelID)]
@@ -410,7 +266,6 @@ func (s *ProviderService) syncToInbox(ctx context.Context, provider *Provider, l
 	}
 	work := planOfferingSync(discovered, offerings, listed, countMisses)
 	outcome := inboxOutcome{}
-	// Listed offerings first (costs, resets, resumes), misses last.
 	for _, phase := range []bool{false, true} {
 		for _, group := range work {
 			if err := s.syncModelGroup(ctx, provider.ID, group.only(phase), now, &outcome); err != nil {
@@ -428,27 +283,12 @@ func (s *ProviderService) syncToInbox(ctx context.Context, provider *Provider, l
 	return created, nil
 }
 
-// linkDiscovered maps each listed row that is neither mapped nor ignored to
-// the unmapped offering of the provider whose stored upstream id, trimmed as
-// the presence rule reads it (an exact stored id first), is the row's
-// exactly. An existing offering is a concrete route to its own upstream id,
-// so a row with a different id is never linked to it, even when both
-// normalize to the same model key: linking would leave inference sending the
-// old id while sync credited the new one's sightings and costs to it.
-// Such a row stays in the inbox for an administrator to map. When the
-// provider has no offering of the row's key, the row gets a new inactive
-// offering of the model whose public id is that key, if such a model exists.
-// Aliases are not considered. It updates discovered in place and returns the
-// new offerings.
 func (s *ProviderService) linkDiscovered(ctx context.Context, provider *Provider, discovered []DiscoveredModel, offerings []*ProviderModel, listed map[string]DiscoveredModel) ([]*ProviderModel, error) {
 	in := s.inbox
 	byKey := map[string][]*ProviderModel{}
 	byUpstream := map[string]*ProviderModel{}
 	for _, pm := range offerings {
 		byKey[pm.ModelPublicID] = append(byKey[pm.ModelPublicID], pm)
-		// Indexed by the trimmed stored id, as the presence rule
-		// (offeringListed) reads it; an offering stored exactly as the id
-		// wins over one whose stored value only trims to it.
 		upstream := strings.TrimSpace(pm.ProviderOriginalModelID)
 		if upstream == "" {
 			continue
@@ -479,8 +319,6 @@ func (s *ProviderService) linkDiscovered(ctx context.Context, provider *Provider
 				return nil, err
 			}
 			if !ok {
-				// An admin mapped or ignored the row, or remapped or moved
-				// the offering, since they were read.
 				continue
 			}
 			id := pm.ID
@@ -489,8 +327,6 @@ func (s *ProviderService) linkDiscovered(ctx context.Context, provider *Provider
 			continue
 		}
 		if key == "" || len(byKey[key]) > 0 {
-			// The provider already offers the key under another upstream id:
-			// a replacement waits for an explicit mapping.
 			continue
 		}
 		pending = append(pending, i)
@@ -529,18 +365,6 @@ func (s *ProviderService) linkDiscovered(ctx context.Context, provider *Provider
 	return created, nil
 }
 
-// linkExisting maps the open discovered row d to the existing offering pm,
-// read before any lock, whose upstream id is d's. In one transaction it takes
-// the lock the catalog admin service takes to change pm (the model's row lock,
-// or the model-key lock for an offering with no model), so an admin remap of
-// pm either commits before the link reads pm again or waits for the link to
-// commit. Under the lock it rereads pm and links nothing when pm was deleted
-// or now forwards another upstream id, carries another model key or belongs
-// to another model: the row would name an id pm no longer forwards, and sync
-// would credit its sightings and reported costs to pm. It relies on
-// READ COMMITTED, the database default: the reread is a new statement, so it
-// sees what a remap committed while the link waited for the lock. It reports
-// whether it linked the row.
 func (s *ProviderService) linkExisting(ctx context.Context, pm *ProviderModel, d DiscoveredModel) (bool, error) {
 	in := s.inbox
 	linked := false
@@ -562,8 +386,6 @@ func (s *ProviderService) linkExisting(ctx context.Context, pm *ProviderModel, d
 			return nil
 		}
 		current := rows[0]
-		// The raw stored id must be the one read before the lock (no remap
-		// meanwhile) and, trimmed as the presence rule reads it, the row's.
 		if current.ProviderOriginalModelID != pm.ProviderOriginalModelID || strings.TrimSpace(current.ProviderOriginalModelID) != d.UpstreamModelID ||
 			current.ModelPublicID != pm.ModelPublicID || !sameModel(current.ModelCatalogID, pm.ModelCatalogID) {
 			return nil
@@ -577,18 +399,10 @@ func (s *ProviderService) linkExisting(ctx context.Context, pm *ProviderModel, d
 	return linked, nil
 }
 
-// sameModel reports whether two offering model ids name the same model, or
-// both none.
 func sameModel(a, b *uint) bool {
 	return (a == nil) == (b == nil) && (a == nil || *a == *b)
 }
 
-// createExactMatch creates the inactive offering of catalog for a
-// discovered row, under the model's lock, and maps the row to it. It
-// returns nil, without error, when the model, reread under the lock, no
-// longer has the public id sync matched (renamed meanwhile), when the
-// provider already offers the model (a concurrent sync or admin got there
-// first) or when a deleted offering still holds the (provider, key) slot.
 func (s *ProviderService) createExactMatch(ctx context.Context, provider *Provider, catalog *ModelCatalog, d DiscoveredModel) (*ProviderModel, error) {
 	in := s.inbox
 	publicID, err := in.newPublicID()
@@ -600,9 +414,6 @@ func (s *ProviderService) createExactMatch(ctx context.Context, provider *Provid
 		if err := in.Catalogs.LockForUpdate(ctx, catalog.ID); err != nil {
 			return err
 		}
-		// The catalog was read before the lock. A draft renamed since has
-		// moved to another public id, so this row no longer matches it
-		// exactly; the mapping is left to an administrator.
 		current, err := in.Catalogs.FindByID(ctx, catalog.ID)
 		if err != nil {
 			if platformerrors.IsErrorType(err, platformerrors.ErrorTypeNotFound) {
@@ -639,7 +450,6 @@ func (s *ProviderService) createExactMatch(ctx context.Context, provider *Provid
 			return err
 		}
 		if !ok {
-			// An admin mapped or ignored the row meanwhile: undo the offering.
 			return errDiscoveredTaken
 		}
 		pm = next
@@ -658,37 +468,22 @@ func (s *ProviderService) createExactMatch(ctx context.Context, provider *Provid
 	return pm, nil
 }
 
-// errDiscoveredTaken rolls back an exact-match offering whose discovered row
-// an admin mapped or ignored while sync was creating it.
 var errDiscoveredTaken = errors.New("discovered row mapped or ignored meanwhile")
 
-// offeringSync is what one sync does to one mapped offering.
 type offeringSync struct {
-	offeringID uint
-	// upstream and modelKey are the offering's provider_original_model_id
-	// and model key the plan was made from; upstream is also the id of the
-	// discovered row whose listing the plan used, which planOfferingSync
-	// requires to be the same. Applied under the model lock only while the
-	// offering still carries both: an admin remap meanwhile makes the
-	// listing evidence another upstream id's.
+	offeringID         uint
 	upstream, modelKey string
 	listed             bool
-	// reported is the price the listed row reported; nil when none.
-	reported *Pricing
-	// miss counts a missed sync (a full sync did not list the offering).
-	miss bool
+	reported           *Pricing
+	miss               bool
 }
 
-// modelGroup is the offerings of one model a sync touches. The model is
-// ModelCatalogID, or, for an offering with no model row, the model key.
 type modelGroup struct {
 	modelID  *uint
 	modelKey string
 	items    []offeringSync
 }
 
-// only returns the group with only its missed (misses true) or only its
-// listed offerings.
 func (g modelGroup) only(misses bool) modelGroup {
 	out := modelGroup{modelID: g.modelID, modelKey: g.modelKey}
 	for _, it := range g.items {
@@ -699,12 +494,6 @@ func (g modelGroup) only(misses bool) modelGroup {
 	return out
 }
 
-// planOfferingSync decides, per mapped offering of the provider, whether it
-// was listed (and at what price) or missed, grouped by model in a stable
-// order. countMisses is true only for a full sync that listed at least one
-// model; only then is an offering no row maps to touched, and only to count
-// a miss when the listing does not name it (offeringListed): its stored
-// upstream id exactly, or its model key only for a row with no stored id.
 func planOfferingSync(discovered []DiscoveredModel, offerings []*ProviderModel, listed map[string]DiscoveredModel, countMisses bool) []modelGroup {
 	byID := map[uint]*ProviderModel{}
 	for _, pm := range offerings {
@@ -717,14 +506,6 @@ func planOfferingSync(discovered []DiscoveredModel, offerings []*ProviderModel, 
 			continue
 		}
 		id := *d.ProviderModelID
-		// The discovered rows and the offerings are two reads. A row is the
-		// offering's listing evidence only while both name one upstream id:
-		// an admin remap committed between the reads leaves the older read
-		// mapping the old id's row to an offering the newer read shows
-		// forwarding another id, and that row's price, sighting or absence
-		// is not the offering's. The offering then falls to the miss rule
-		// below, on its own upstream id and key. The stored id is
-		// compared trimmed, as the presence rule (offeringListed) reads it.
 		if d.UpstreamModelID != strings.TrimSpace(byID[id].ProviderOriginalModelID) {
 			continue
 		}
@@ -742,12 +523,6 @@ func planOfferingSync(discovered []DiscoveredModel, offerings []*ProviderModel, 
 		}
 	}
 	if countMisses {
-		// An offering no discovered row maps to (one the provider stopped
-		// listing before inbox sync first ran, so it never got a row) still
-		// misses when the listing does not name it (offeringListed): its
-		// stored upstream id exactly, or, for a row with none, its model key.
-		// Another entry normalizing to a remapped offering's key does not
-		// keep it, as in legacy sync.
 		listedKeys := map[string]bool{}
 		for id, row := range listed {
 			listedKeys[id] = true
@@ -796,15 +571,10 @@ func planOfferingSync(discovered []DiscoveredModel, offerings []*ProviderModel, 
 	return groups
 }
 
-// inboxOutcome counts what a sync changed, for the log line and metrics.
 type inboxOutcome struct {
 	costs, paused, resumed int
-	// alerts are offerings sync left as they were because pausing or
-	// resuming them would have left their model key routed to a missing or
-	// unbillable offering (lastOfferingAlert.resume tells which).
-	alerts []lastOfferingAlert
-	// pausedIDs and resumedIDs are logged once the transaction commits.
-	pausedIDs, resumedIDs []uint
+	alerts                 []lastOfferingAlert
+	pausedIDs, resumedIDs  []uint
 }
 
 type lastOfferingAlert struct {
@@ -812,15 +582,9 @@ type lastOfferingAlert struct {
 	modelKey   string
 	offeringID uint
 	missed     int
-	// resume reports a listed offering left paused; otherwise a missed one
-	// left running.
-	resume bool
+	resume     bool
 }
 
-// report records the metrics and log lines of committed changes.
-// When the sync counted misses, it also sets the provider's at-risk gauge to
-// the number of offerings it left running or paused because the change would
-// have left their model key routed to a missing or unbillable offering.
 func (o *inboxOutcome) report(provider *Provider, countedMisses bool) {
 	if countedMisses {
 		catalogLastOfferingAtRisk.WithLabelValues(provider.PublicID).Set(float64(len(o.alerts)))
@@ -850,10 +614,6 @@ func (o *inboxOutcome) report(provider *Provider, countedMisses bool) {
 	}
 }
 
-// syncModelGroup applies one model's share of a sync in one transaction,
-// under the model's lock, reading the offerings again inside it so the
-// last-offering check sees what an admin may just have changed. now is this
-// sync's listing time.
 func (s *ProviderService) syncModelGroup(ctx context.Context, providerID uint, g modelGroup, now time.Time, outcome *inboxOutcome) error {
 	in := s.inbox
 	if len(g.items) == 0 {
@@ -872,16 +632,6 @@ func (s *ProviderService) syncModelGroup(ctx context.Context, providerID uint, g
 	local := inboxOutcome{}
 	group := func(ctx context.Context) error {
 		local = inboxOutcome{}
-		// Lock order, the catalog admin's (LockKeyModels): the row of the
-		// group's model and of every other model with a row serving one of
-		// the group's keys, FOR UPDATE in ascending id, before any other
-		// lock; then, for a group with no model, the model key's offering
-		// rows (LockByModelKey); then the providers of every row serving the
-		// keys FOR SHARE (ReadKeyRouting). Inference resolves a key across
-		// every listed model serving it, so the pause and resume decisions
-		// read that whole candidate set, and an admin write to any of those
-		// models (which takes the same locks) cannot change it until this
-		// transaction ends.
 		if err := LockKeyModels(ctx, in.Catalogs, self, func(ctx context.Context) ([]uint, error) {
 			return ModelsServingKeys(ctx, in.Offerings, keys)
 		}); err != nil {
@@ -901,14 +651,6 @@ func (s *ProviderService) syncModelGroup(ctx context.Context, providerID uint, g
 		for _, pm := range siblings {
 			byID[pm.ID] = pm
 		}
-		// The routing of the group's keys, the one candidate set definition
-		// the admin guard uses: every row serving each key whatever its
-		// model, the listing of their models, and their providers' state
-		// locked FOR SHARE in provider-id order, so a provider disable
-		// committed before this read is seen and one after it waits for this
-		// transaction (a provider update takes no model lock, so the two
-		// cannot deadlock). The group's own rows stand for theirs (Adopt),
-		// so a pause or resume below is seen by the next decision.
 		rt, err := ReadKeyRouting(ctx, in.Offerings, in.Catalogs, s.providerRepo, keys)
 		if err != nil {
 			return err
@@ -926,18 +668,6 @@ func (s *ProviderService) syncModelGroup(ctx context.Context, providerID uint, g
 				return err
 			}
 		}
-		// A sync that started later and listed an offering may have reset
-		// its count after this sync planned a miss for it, or appended the
-		// price it reported, a newer one than this sync's. Its upsert stamped
-		// the discovered rows with its later listing time (an upsert never
-		// moves that time backwards), so a row seen after now voids the
-		// planned miss and this sync's reported price, read here under the
-		// model's lock.
-		// The same rule guards a reset and a resume: a listing older than the
-		// offering's latest sighting, or than the miss that paused it, must
-		// not undo what the newer sync decided.
-		// Only the rows naming this group's offerings are read
-		// (sightingQuery), never every row of the provider.
 		var seen []DiscoveredModel
 		if len(priced) > 0 || slices.ContainsFunc(g.items, func(it offeringSync) bool {
 			pm := byID[it.offeringID]
@@ -954,10 +684,6 @@ func (s *ProviderService) syncModelGroup(ctx context.Context, providerID uint, g
 		for _, it := range g.items {
 			pm := byID[it.offeringID]
 			if pm == nil || pm.ProviderOriginalModelID != it.upstream || pm.ModelPublicID != it.modelKey {
-				// Deleted, moved to another model, or remapped to another
-				// upstream id or key since the plan was made: its sighting,
-				// reported cost and miss were of what it no longer
-				// forwards.
 				continue
 			}
 			if it.miss && sightedAfter(seen, pm, now) {
@@ -1024,14 +750,8 @@ func (s *ProviderService) syncModelGroup(ctx context.Context, providerID uint, g
 				return err
 			}
 		}
-		// Each applied miss records its listing time, so an older listing
-		// that names the offering and finishes later does not reset it
-		// (staleSighting).
 		return in.Offerings.SetMissListedAt(ctx, missed, now)
 	}
-	// A model that started serving one of the keys between the read that
-	// chose the locks and the reread under them was not locked; the group is
-	// rolled back and run again, which locks it in order.
 	var err error
 	for attempt := 1; ; attempt++ {
 		err = in.Tx.Do(ctx, group)
@@ -1043,17 +763,9 @@ func (s *ProviderService) syncModelGroup(ctx context.Context, providerID uint, g
 		return err
 	}
 	if local.paused > 0 || local.resumed > 0 {
-		// The repository bumped the catalog version inside the transaction,
-		// before commit, so a resolution read in between can have cached the
-		// old state under the new version. Bump again now that the pause or
-		// resume is visible, and clear the pricing caches, as the catalog
-		// admin service does after its commits.
 		NoteCatalogWrite()
 	}
 	if (local.costs > 0 || local.paused > 0 || local.resumed > 0) && in.Invalidate != nil {
-		// Cleared after each committed group that wrote, not once at the
-		// end of the sync: a later group's error then cannot leave a
-		// committed cost (or pause, or resume) behind stale caches.
 		in.Invalidate()
 	}
 	outcome.costs += local.costs
@@ -1065,16 +777,8 @@ func (s *ProviderService) syncModelGroup(ctx context.Context, providerID uint, g
 	return nil
 }
 
-// keyModelsAttempts bounds how often a sync group is run again after a model
-// started serving one of its keys while it took its locks
-// (ErrKeyModelsChanged).
 const keyModelsAttempts = 3
 
-// resumeKeepsPriced is the resume decision: the legacy rule
-// (resumeKeepsRoutedBillable) until PRICE_SOURCE=offerings; then a resume
-// that makes pm routable needs pm priced from its own versions
-// (OfferingProblems, the boot preflight's rule), and provider_models.pricing
-// is not read.
 func (in InboxSync) resumeKeepsPriced(ctx context.Context, rt *KeyRouting, pm *ProviderModel) (bool, error) {
 	if in.OfferingProblems != nil {
 		problems, offerings, err := in.OfferingProblems(ctx, []*ProviderModel{pm})
@@ -1089,13 +793,6 @@ func (in InboxSync) resumeKeepsPriced(ctx context.Context, rt *KeyRouting, pm *P
 	return resumeKeepsRoutedBillable(rt, pm), nil
 }
 
-// pauseKeepsPriced is the pause decision: the legacy rule
-// (pauseKeepsRoutedBillable) until PRICE_SOURCE=offerings; then a pause
-// must leave the key another offering to route to and, when the key had an
-// offering priced from its versions, another priced one: inference routes
-// only to those (pricesource.Candidate, D-6a1), so an unpriced sibling is
-// no replacement. The key's candidates'
-// versions are read in one statement in the sync's transaction.
 func (in InboxSync) pauseKeepsPriced(ctx context.Context, rt *KeyRouting, pm *ProviderModel) (bool, error) {
 	if in.OfferingProblems != nil {
 		key := pm.ModelPublicID
@@ -1125,23 +822,6 @@ func (in InboxSync) pauseKeepsPriced(ctx context.Context, rt *KeyRouting, pm *Pr
 	return pauseKeepsRoutedBillable(rt, pm), nil
 }
 
-// pauseKeepsRoutedBillable reports whether sync may pause pm for missed
-// syncs: pm serves nothing (not eligible: inactive, paused or on an inactive
-// provider; or not a routing candidate, its model being a draft or retired),
-// or the offering legacy routing would select for its model key without it
-// exists and is billable. Routing selects among the key's whole inference
-// candidate set (KeyRouting.Routed): the eligible rows of every listed model
-// serving the key and of none, not only pm's model's, since legacy sync can
-// attach one key to several models. Inference resolves a request by model
-// key and admission refuses a request on the selected offering when its
-// price misses a unit the request needs, without trying a sibling, so a
-// billable sibling that routing does not select is no replacement.
-//
-// Billable is judged at the price admission charges (AdmissionBillable): the
-// offering's own legacy price, else the model-wide rate of its key over
-// every active row serving the key, whatever its provider's state, its
-// paused state or its model (KeyRouting.RateRows). Pausing or resuming changes
-// no row's active flag, so the rate is the same before and after.
 func pauseKeepsRoutedBillable(rt *KeyRouting, pm *ProviderModel) bool {
 	if !pm.Eligible() || !rt.Active[pm.ProviderID] || !rt.Candidate(pm) {
 		return true
@@ -1149,12 +829,6 @@ func pauseKeepsRoutedBillable(rt *KeyRouting, pm *ProviderModel) bool {
 	return AdmissionBillable(rt.Routed(pm.ModelPublicID, pm.ID), rt.RateRows(pm.ModelPublicID, 0))
 }
 
-// resumeKeepsRoutedBillable reports whether sync may resume pm, paused for
-// missed syncs and listed again: the offering routing selects for its model
-// key among the key's whole candidate set once pm serves again is billable,
-// or the key had no billable selected offering before, so the resume breaks
-// nothing that worked. Both are judged at the price admission charges, as
-// for pauseKeepsRoutedBillable.
 func resumeKeepsRoutedBillable(rt *KeyRouting, pm *ProviderModel) bool {
 	key := pm.ModelPublicID
 	rows := rt.RateRows(key, 0)
@@ -1174,13 +848,6 @@ func resumeKeepsRoutedBillable(rt *KeyRouting, pm *ProviderModel) bool {
 	return AdmissionBillable(RoutedOffering(after, rt.Active, key, 0), rows)
 }
 
-// sightingQuery names the offerings of items, as read under the lock (byID),
-// for ListSightings, with exactly the inputs sightedAfter's presence rule
-// (offeringListed) compares: an offering's trimmed stored upstream id as an
-// upstream id; for one with no stored id, its model key both as an upstream
-// id and as a suggested key. Rows mapped to its id are read too, though only
-// that evidence counts. An item whose offering is gone is left out; the loop
-// skips it too.
 func sightingQuery(items []offeringSync, byID map[uint]*ProviderModel) SightingQuery {
 	q := SightingQuery{}
 	add := func(list *[]string, v string) {
@@ -1204,12 +871,6 @@ func sightingQuery(items []offeringSync, byID map[uint]*ProviderModel) SightingQ
 	return q
 }
 
-// sightedAfter reports whether a discovered row seen after since shows the
-// offering listed, by the one presence rule (offeringListed): its stored
-// upstream id exactly, whatever offering the row is mapped to, or, for an
-// offering with no stored upstream id, its model key (the row's upstream id
-// or suggested key). A newer same-key row of another upstream id, or a row
-// still mapped to it under an old upstream id, is not a sighting.
 func sightedAfter(rows []DiscoveredModel, pm *ProviderModel, since time.Time) bool {
 	for _, d := range rows {
 		if !d.LastSeenAt.After(since) {
@@ -1226,12 +887,6 @@ func sightedAfter(rows []DiscoveredModel, pm *ProviderModel, since time.Time) bo
 	return false
 }
 
-// staleSighting reports whether this sync's listing of pm, at now, is older
-// than what a newer sync already applied: a sighting after now, a missed
-// sync whose listing started after now (LastMissListedAt, stamped when the
-// miss was applied, the first one included), or a pause for missed syncs
-// stamped after now. Such a listing must neither reset the miss count nor
-// resume the offering.
 func staleSighting(rows []DiscoveredModel, pm *ProviderModel, now time.Time) bool {
 	if pm.LastMissListedAt != nil && pm.LastMissListedAt.After(now) {
 		return true
@@ -1242,8 +897,6 @@ func staleSighting(rows []DiscoveredModel, pm *ProviderModel, now time.Time) boo
 	return sightedAfter(rows, pm, now)
 }
 
-// syncedCostDiffers reports whether reported differs, by the canonical
-// price hash, from the offering's open synced cost (or there is none).
 func syncedCostDiffers(open []CostVersion, reported Pricing) bool {
 	for _, v := range open {
 		if v.Source == CostSourceSynced {

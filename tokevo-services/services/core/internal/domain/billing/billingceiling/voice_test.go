@@ -10,9 +10,6 @@ import (
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
-// realtimeLines is gpt-realtime-2.1 at LiteLLM's list rates, in micro-USD per
-// 1K tokens: text $4 / $0.40 cached / $24 out, audio $32 / $0.40 / $64,
-// image $5 / $0.50.
 func realtimeLines() []domainmodel.PriceLine {
 	return []domainmodel.PriceLine{
 		line(domainmodel.Per1KPromptTokens, 4000),
@@ -26,10 +23,6 @@ func realtimeLines() []domainmodel.PriceLine {
 	}
 }
 
-// A realtime turn's split between text, audio and image is unknown before it
-// runs, so the ceiling prices the input bound at the dearest input rate
-// (audio, $32/M) and the output bound at the dearest output rate (audio,
-// $64/M): 32000 tokens x $32/M + 4096 x $64/M = $1.024 + $0.262144.
 func TestCeiling_RealtimePricesEachSideAtItsDearestRate(t *testing.T) {
 	q := billingceiling.Compute(billingceiling.Input{
 		Dialect: billingceiling.DialectRealtime,
@@ -56,8 +49,6 @@ func TestCeiling_RealtimeRequiresBothModalitiesOnBothSides(t *testing.T) {
 	require.Contains(t, q.Problem, string(domainmodel.Per1KAudioOutputTokens))
 }
 
-// gpt-transcribe: $0.000075/s is 75000 micro-USD per 1K seconds, so a
-// 3-second bound holds $0.000225.
 func TestCeiling_TranscriptionPricesTheDurationBound(t *testing.T) {
 	q := billingceiling.Compute(billingceiling.Input{
 		Dialect: billingceiling.DialectTranscription,
@@ -87,8 +78,6 @@ func TestCeiling_TranscriptionNeedsABoundAndASecondsLine(t *testing.T) {
 	require.Contains(t, q.Problem, string(domainmodel.Per1KAudioInputSeconds))
 }
 
-// The turn verified live on 2026-11-02 (gpt-realtime-2.1, turn 1): 21 text
-// and 23 audio input tokens, 46 text and 103 audio output tokens.
 func TestRate_RealtimeTurnRatesEachClassAtItsOwnRate(t *testing.T) {
 	q := billingceiling.Compute(billingceiling.Input{
 		Dialect: billingceiling.DialectRealtime,
@@ -100,13 +89,10 @@ func TestRate_RealtimeTurnRatesEachClassAtItsOwnRate(t *testing.T) {
 		PromptTokens: 21, CompletionTokens: 46, AudioInputTokens: 23, AudioOutputTokens: 103, Requests: 1,
 	})
 	require.NoError(t, err)
-	// 21x4000 + 46x24000 + 23x32000 + 103x64000 = 8 516 000 micro-USD per 1K -> $0.008516.
 	require.True(t, rated.Equal(decimal.RequireFromString("0.008516")), rated.String())
 	require.True(t, rated.LessThan(q.Amount))
 }
 
-// A catalog without the cached-audio or image lines rates those tokens at the
-// matching uncached input rate, never at zero.
 func TestRate_AbsentVoiceCacheAndImageLinesFallBackToTheInputRate(t *testing.T) {
 	lines := []domainmodel.PriceLine{
 		line(domainmodel.Per1KPromptTokens, 4000),
@@ -124,8 +110,6 @@ func TestRate_AbsentVoiceCacheAndImageLinesFallBackToTheInputRate(t *testing.T) 
 		AudioCacheReadTokens: 1000, ImageInputTokens: 1000, ImageCacheReadTokens: 1000, Requests: 1,
 	})
 	require.NoError(t, err)
-	// 1000 cached audio at the audio rate ($0.032), 1000 image and 1000 cached
-	// image at the text prompt rate ($0.004 each).
 	require.True(t, rated.Equal(decimal.RequireFromString("0.04")), rated.String())
 }
 

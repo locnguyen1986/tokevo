@@ -1,11 +1,3 @@
-// Package teams serves the Organization > Teams surface
-// (/v1/admin/active-org/teams/...).
-//
-// Every route is scoped to the caller's ACTIVE organization, read from the
-// authorized request (R11 forbids reading raw headers). The org is never taken
-// from the body or the path: the gateway authorized the caller against their
-// active org, so acting on any other one would use a decision that was never
-// made.
 package teams
 
 import (
@@ -21,9 +13,6 @@ import (
 	"tokevo/core/internal/responses"
 )
 
-// activeOrgID reads the caller's active organization from the authorized
-// request. Zero means "no org context", which every handler treats as a 400
-// rather than falling back to a default org.
 func activeOrgID(c *gin.Context) uint {
 	if ar, ok := contract.AuthorizedRequestFromContext(c); ok && ar.Principal.OrgID > 0 {
 		return uint(ar.Principal.OrgID)
@@ -31,7 +20,6 @@ func activeOrgID(c *gin.Context) uint {
 	return 0
 }
 
-// callerUserID reads the acting user. Used as the owner of a team they create.
 func callerUserID(c *gin.Context) uint {
 	if ar, ok := contract.AuthorizedRequestFromContext(c); ok && ar.Principal.ID > 0 {
 		return uint(ar.Principal.ID)
@@ -39,13 +27,6 @@ func callerUserID(c *gin.Context) uint {
 	return 0
 }
 
-// Handler serves the Teams surface.
-//
-// It holds organization.Service as well as team.Service because team
-// membership is a SUBSET of org membership: adding someone to a team who is
-// not in the organization would grant team-scope standing to an outsider, and
-// under the Platform -> Organization wall the org roster is the only list an
-// org admin can see anyway.
 type Handler struct {
 	teams *team.Service
 	orgs  *organization.Service
@@ -99,9 +80,6 @@ func toKindDTO(k team.Kind) kindDTO {
 		SortOrder: k.SortOrder, System: k.OrganizationID == nil, Archived: k.ArchivedAt != nil}
 }
 
-// structureContext is everything a teamDTO needs beyond the row: the
-// organization's tree, its kinds, and the two member counts. Built once per
-// request from three queries however many teams are rendered.
 type structureContext struct {
 	tree        *team.Tree
 	kinds       map[uint]team.Kind
@@ -117,9 +95,6 @@ func (h *Handler) loadStructure(c *gin.Context, orgID uint, teams []team.Team) *
 			sc.kinds[k.ID] = k
 		}
 	}
-	// One roster read answers both member columns (direct and across the
-	// subtree). A failure here costs those columns, not the page — the list
-	// itself is the navigation and must still render.
 	if direct, descendants, err := h.teams.MemberCountsForTree(ctx, orgID, sc.tree); err == nil {
 		sc.direct, sc.descendants = direct, descendants
 	}
@@ -140,7 +115,6 @@ func (sc *structureContext) dto(t team.Team) teamDTO {
 		d.ChildrenCount = len(sc.tree.Children(t.ID))
 		d.DescendantMemberCount = sc.descendants[t.ID]
 	} else {
-		// Archived teams are not in the live tree: path is the team alone.
 		d.PathIDs = []uint{t.ID}
 		d.PathNames = []string{t.Name}
 		d.PathSlug = t.Slug
@@ -149,7 +123,6 @@ func (sc *structureContext) dto(t team.Team) teamDTO {
 	return d
 }
 
-// nested renders a node and its children recursively (view=tree).
 func (sc *structureContext) nested(n *team.Node) teamDTO {
 	d := sc.dto(n.Team)
 	d.Children = make([]teamDTO, 0, len(n.Children))
@@ -201,7 +174,6 @@ func toTeamMemberDTO(m team.MemberView) teamMemberDTO {
 	}
 }
 
-// requireOrg resolves the active org or writes a 400 and returns false.
 func requireOrg(c *gin.Context, uuid string) (uint, bool) {
 	orgID := activeOrgID(c)
 	if orgID == 0 {
@@ -212,7 +184,6 @@ func requireOrg(c *gin.Context, uuid string) (uint, bool) {
 	return orgID, true
 }
 
-// teamIDParam parses :teamId.
 func teamIDParam(c *gin.Context, uuid string) (uint, bool) {
 	id, err := strconv.ParseUint(c.Param("teamId"), 10, 64)
 	if err != nil || id == 0 {
@@ -240,8 +211,6 @@ func (h *Handler) ListTeams(c *gin.Context) {
 		responses.HandleError(c, err, "failed to list teams")
 		return
 	}
-	// The tree is built from LIVE teams only, whatever the archived flag: an
-	// archived team renders with itself as its whole path.
 	live := list
 	if includeArchived {
 		live = make([]team.Team, 0, len(list))
@@ -284,18 +253,14 @@ func (h *Handler) CreateTeam(c *gin.Context) {
 		Name        string `json:"name" binding:"required"`
 		Description string `json:"description"`
 		OwnerUserID uint   `json:"owner_user_id"`
-		// Structure: optional parent and kind. Absent parent is a
-		// root; absent kind is the default for that position.
-		ParentID *uint `json:"parent_id"`
-		KindID   uint  `json:"kind_id"`
+		ParentID    *uint  `json:"parent_id"`
+		KindID      uint   `json:"kind_id"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		responses.HandleNewError(c, platformerrors.ErrorTypeValidation, err.Error(),
 			"f48f2ee3-c4f6-4527-9602-9e4c05d0c211")
 		return
 	}
-	// The creator owns the team unless they nominate someone else, who must
-	// already be in the organization.
 	owner := req.OwnerUserID
 	if owner == 0 {
 		owner = callerUserID(c)
@@ -319,8 +284,6 @@ func (h *Handler) CreateTeam(c *gin.Context) {
 	c.JSON(http.StatusCreated, h.singleDTO(c, orgID, *created))
 }
 
-// singleDTO renders one team with its structure fields. The extra list read
-// is what gives a single-team response its path; it is one indexed query.
 func (h *Handler) singleDTO(c *gin.Context, orgID uint, t team.Team) teamDTO {
 	list, err := h.teams.ListTeams(c.Request.Context(), orgID, false)
 	if err != nil {
@@ -348,9 +311,7 @@ func (h *Handler) UpdateTeam(c *gin.Context) {
 	var req struct {
 		Name        *string `json:"name"`
 		Description *string `json:"description"`
-		// KindID relabels the team. Parent is NOT accepted here;
-		// moving is its own route with its own checks.
-		KindID *uint `json:"kind_id"`
+		KindID      *uint   `json:"kind_id"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		responses.HandleNewError(c, platformerrors.ErrorTypeValidation, err.Error(),
@@ -405,9 +366,6 @@ func (h *Handler) ListTeamMembers(c *gin.Context) {
 		members []team.MemberView
 		err     error
 	)
-	// include_descendants=true lists the rosters of the team AND every team
-	// beneath it; each row's team_id says which team the person came through,
-	// so the UI can tell a direct member from a transitive one.
 	if c.Query("include_descendants") == "true" {
 		members, err = h.teams.ListMembersIncludingDescendants(c.Request.Context(), orgID, teamID)
 	} else {
@@ -454,7 +412,6 @@ func (h *Handler) UpsertTeamMember(c *gin.Context) {
 			"b2e1d8c3-0a45-4f69-9d72-4e8b3cf16a20")
 		return
 	}
-	// Team membership is a subset of org membership — see Handler.
 	if ok := h.requireOrgMember(c, orgID, uint(userID64), "c3f2e9d4-1b56-4a70-8e83-5f9c4da27b31"); !ok {
 		return
 	}
@@ -522,12 +479,6 @@ func (h *Handler) TransferTeamOwnership(c *gin.Context) {
 			"29f8e53a-71bc-4ad6-e449-bf52a308d197")
 		return
 	}
-	// The service confirms the new owner is on the TEAM; this confirms they
-	// are still in the ORGANIZATION. Both are needed, and the team roster
-	// alone is not enough: a stale team_members row — from data written
-	// before the org-removal cascade existed, or from a race between a
-	// concurrent removal and this transfer — would otherwise let ownership
-	// land on somebody who has left the organization.
 	if ok := h.requireOrgMember(c, orgID, req.UserID, "8ffbe69e-a0bd-45bd-9dd0-33326b769018"); !ok {
 		return
 	}
@@ -539,12 +490,6 @@ func (h *Handler) TransferTeamOwnership(c *gin.Context) {
 	c.JSON(http.StatusOK, h.singleDTO(c, orgID, *updated))
 }
 
-// memberCount resolves one team's roster size for a single-team response.
-//
-// These responses used to hardcode 0, which reported every team as empty
-// regardless of its real roster — harmless while no caller read the field, and
-// a trap for the first one that did. Failing to count degrades to 0 rather
-// than failing the write that already succeeded.
 func (h *Handler) memberCount(c *gin.Context, orgID uint, t team.Team) int {
 	counts, err := h.teams.MemberCounts(c.Request.Context(), orgID, []team.Team{t})
 	if err != nil {
@@ -553,8 +498,6 @@ func (h *Handler) memberCount(c *gin.Context, orgID uint, t team.Team) int {
 	return counts[t.ID]
 }
 
-// requireOrgMember writes a 400 and returns false when userID is not in the
-// organization.
 func (h *Handler) requireOrgMember(c *gin.Context, orgID, userID uint, uuid string) bool {
 	member, err := h.orgs.GetMembership(c.Request.Context(), orgID, userID)
 	if err != nil {

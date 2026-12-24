@@ -16,7 +16,6 @@ func TestResponsesUsageJSONAndStreamParity(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			scanner := newUsageScanner(tc.contentType)
-			// Exercise arbitrary transport chunk boundaries.
 			for _, b := range []byte(tc.body) {
 				_, err := scanner.Write([]byte{b})
 				require.NoError(t, err)

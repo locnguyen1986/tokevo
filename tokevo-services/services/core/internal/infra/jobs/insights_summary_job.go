@@ -15,12 +15,6 @@ type insightsSummaryWorker interface {
 	SweepCaptures(context.Context, time.Duration) (int64, error)
 }
 
-// InsightsSummaryJob turns captured prompts into session summaries on a short
-// cadence and sweeps captures that outlived their retention. Which model a
-// session is summarised with is the organization's choice (its internal model
-// in the platform console) or the deployment default; sessions of
-// organizations with neither are left out of the sweep and their captures
-// expire unsummarised.
 type InsightsSummaryJob struct {
 	service   insightsSummaryWorker
 	interval  time.Duration
@@ -78,8 +72,6 @@ func (j *InsightsSummaryJob) run(ctx context.Context) {
 }
 
 func (j *InsightsSummaryJob) sweep(ctx context.Context) {
-	// Freshness (jobmetrics): one run is the generation pass and the capture
-	// sweep together; it succeeded when neither failed.
 	start := time.Now()
 	var runErr error
 	defer func() { jobmetrics.ObserveRun(jobmetrics.InsightsSummary, start, runErr) }()
@@ -90,8 +82,6 @@ func (j *InsightsSummaryJob) sweep(ctx context.Context) {
 	if err != nil && ctx.Err() == nil {
 		j.log.Warn().Err(err).Msg("insights summary sweep failed")
 	}
-	// Retention has a separate budget: a slow/outage generation pass must not
-	// keep raw prompts past their retention just because its budget ran out.
 	cleanupCtx, cancelCleanup := context.WithTimeout(ctx, 15*time.Second)
 	defer cancelCleanup()
 	dropped, err := j.service.SweepCaptures(cleanupCtx, j.retention)

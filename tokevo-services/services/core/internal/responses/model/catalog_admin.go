@@ -8,10 +8,6 @@ import (
 	"tokevo/core/internal/domain/catalog/offeringprice"
 )
 
-// The responses of the catalog admin area, /v1/admin/models/manage.
-// Ids are numeric. Money in a preview is a decimal string in USD; prices are
-// the Pricing shape, in micro-USD.
-
 // CatalogModelResponse is a model.
 type CatalogModelResponse struct {
 	ID                  uint    `json:"id"`
@@ -35,7 +31,6 @@ type CatalogModelResponse struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// BuildCatalogModelResponse converts a model.
 func BuildCatalogModelResponse(m *domainmodel.ModelCatalog) CatalogModelResponse {
 	r := CatalogModelResponse{
 		ID: m.ID, PublicID: m.PublicID, DisplayName: m.ModelDisplayName, Family: m.Family,
@@ -84,7 +79,6 @@ type CatalogModelListResponse struct {
 	Total int                           `json:"total"`
 }
 
-// BuildCatalogModelList converts the model list.
 func BuildCatalogModelList(rows []catalogadmin.ModelSummary) CatalogModelListResponse {
 	out := CatalogModelListResponse{Data: make([]CatalogModelSummaryResponse, 0, len(rows)), Total: len(rows)}
 	for _, s := range rows {
@@ -134,7 +128,6 @@ type CatalogOfferingResponse struct {
 	Cost          PriceInEffect            `json:"cost"`
 }
 
-// BuildCatalogOfferingResponse converts an offering view.
 func BuildCatalogOfferingResponse(v catalogadmin.OfferingView) CatalogOfferingResponse {
 	pm := v.Offering
 	r := CatalogOfferingResponse{
@@ -166,7 +159,6 @@ func BuildCatalogOfferingResponse(v catalogadmin.OfferingView) CatalogOfferingRe
 	return r
 }
 
-// BuildCatalogOfferingResponses converts offering views in order.
 func BuildCatalogOfferingResponses(views []catalogadmin.OfferingView) []CatalogOfferingResponse {
 	out := make([]CatalogOfferingResponse, 0, len(views))
 	for _, v := range views {
@@ -226,7 +218,6 @@ type ReorderResponse struct {
 	After     *FirstOfferingResponse    `json:"after"`
 }
 
-// BuildReorderResponse converts a reorder.
 func BuildReorderResponse(views []catalogadmin.OfferingView, res *catalogadmin.ReorderResult) ReorderResponse {
 	return ReorderResponse{Offerings: BuildCatalogOfferingResponses(views), Before: buildFirst(res.Before), After: buildFirst(res.After)}
 }
@@ -246,7 +237,6 @@ type SellPriceVersionResponse struct {
 	Reason    string `json:"reason"`
 }
 
-// BuildSellPriceVersionResponse converts a sell-price version.
 func BuildSellPriceVersionResponse(v domainmodel.SellPriceVersion) SellPriceVersionResponse {
 	return SellPriceVersionResponse{ID: v.ID, ModelID: v.ModelCatalogID, OfferingID: v.ProviderModelID, Price: v.Price,
 		EffectiveFrom: v.EffectiveFrom, SupersededAt: v.SupersededAt, Open: v.SupersededAt == nil, CreatedBy: v.CreatedBy, Reason: v.Reason}
@@ -273,8 +263,6 @@ type SellPriceHistoryResponse struct {
 	Overrides []OverrideHistoryResponse  `json:"overrides"`
 }
 
-// BuildSellPriceHistoryResponse converts a sell-price history; overrides are
-// ordered by offering id.
 func BuildSellPriceHistoryResponse(h *catalogadmin.SellHistory) SellPriceHistoryResponse {
 	out := SellPriceHistoryResponse{Default: buildSellVersions(h.Default), Overrides: []OverrideHistoryResponse{}}
 	ids := make([]uint, 0, len(h.Overrides))
@@ -309,7 +297,6 @@ type CostVersionResponse struct {
 	Reason        string              `json:"reason"`
 }
 
-// BuildCostVersionResponse converts a cost version.
 func BuildCostVersionResponse(v domainmodel.CostVersion) CostVersionResponse {
 	return CostVersionResponse{ID: v.ID, OfferingID: v.ProviderModelID, Price: v.Price, Source: string(v.Source),
 		EffectiveFrom: v.EffectiveFrom, SupersededAt: v.SupersededAt, Open: v.SupersededAt == nil, CreatedBy: v.CreatedBy, Reason: v.Reason}
@@ -329,7 +316,6 @@ type CostHistoryResponse struct {
 	Data []CostVersionResponse `json:"data"`
 }
 
-// BuildCostHistoryResponse converts a cost history.
 func BuildCostHistoryResponse(vs []domainmodel.CostVersion) CostHistoryResponse {
 	out := CostHistoryResponse{Data: make([]CostVersionResponse, 0, len(vs))}
 	for _, v := range vs {
@@ -388,7 +374,6 @@ type PricePreviewResponse struct {
 	UnratedUnits []domainmodel.PriceUnit `json:"unrated_units"`
 }
 
-// BuildPricePreviewResponse converts a preview.
 func BuildPricePreviewResponse(res *offeringprice.PreviewResult, offeringIDs []uint) PricePreviewResponse {
 	if offeringIDs == nil {
 		offeringIDs = []uint{}
@@ -424,7 +409,6 @@ type DiscoveredModelResponse struct {
 	NewestSyncedCost          *CostVersionResponse     `json:"newest_synced_cost"`
 }
 
-// BuildDiscoveredModelResponse converts a discovered row.
 func BuildDiscoveredModelResponse(d domainmodel.DiscoveredModel) DiscoveredModelResponse {
 	return DiscoveredModelResponse{
 		ID: d.ID, ProviderID: d.ProviderID, UpstreamModelID: d.UpstreamModelID, ReportedPrice: d.ReportedPrice,
@@ -439,7 +423,6 @@ type DiscoveryListResponse struct {
 	Data []DiscoveredModelResponse `json:"data"`
 }
 
-// BuildDiscoveryListResponse converts an inbox view.
 func BuildDiscoveryListResponse(rows []domainmodel.InboxRow) DiscoveryListResponse {
 	out := DiscoveryListResponse{Data: make([]DiscoveredModelResponse, 0, len(rows))}
 	for _, row := range rows {

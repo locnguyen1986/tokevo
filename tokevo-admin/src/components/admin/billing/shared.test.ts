@@ -28,17 +28,12 @@ describe("billing formatters", () => {
   });
 
   it("anchors a reconcile on the recorded object, session first", () => {
-    // A Stripe checkout deposit records both ids and stays session-anchored.
     expect(reconcileCandidateFor({ deposit_kind: "checkout", checkout_session_id: "cs_1", payment_intent_id: "pi_1" }))
       .toEqual({ kind: "session", id: "cs_1" });
-    // An Airwallex checkout deposit has no session: the intent is the anchor.
     expect(reconcileCandidateFor({ deposit_kind: "checkout", payment_intent_id: "int_1" }))
       .toEqual({ kind: "intent", id: "int_1" });
-    // A saved-card charge is intent-anchored.
     expect(reconcileCandidateFor({ deposit_kind: "saved_card", payment_intent_id: "pi_2" }))
       .toEqual({ kind: "intent", id: "pi_2" });
-    // Nothing recorded yet: the kind AND the provider choose the field the
-    // operator fills in — a parked Airwallex checkout has no session to name.
     expect(reconcileCandidateFor({ deposit_kind: "checkout" })).toEqual({ kind: "session", id: "" });
     expect(reconcileCandidateFor({ deposit_kind: "checkout", provider: "stripe" })).toEqual({ kind: "session", id: "" });
     expect(reconcileCandidateFor({ deposit_kind: "checkout", provider: "airwallex" })).toEqual({ kind: "intent", id: "" });

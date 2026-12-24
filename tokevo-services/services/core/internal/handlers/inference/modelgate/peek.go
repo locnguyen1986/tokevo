@@ -4,30 +4,6 @@ import "bytes"
 
 var modelKey = []byte("model")
 
-// peekModel reads the top-level `model` string of a JSON object body without
-// validating or decoding the rest of it.
-//
-// It exists for the replay path only: a request whose organization was just
-// answered 404 for a model is looked up by the model it names, and json.Valid
-// plus the shape parse were most of core's cost of answering such a request
-// again (about 80% of a 50 KiB body's handling in BenchmarkUnknownModelFlood).
-//
-// It agrees with passthrough.ModelOfRequest wherever it answers, and refuses (ok
-// false) wherever the two could disagree, so the caller falls back to the
-// full path:
-//
-//   - the last top-level member whose key is exactly "model" wins, as with the
-//     decoder walk;
-//   - any key or model value containing an escape is refused (an escaped key
-//     might spell "model"; an escaped value would need decoding);
-//   - a `model` that is not a string (null, a number, an object) is refused;
-//   - a body that is not one object, or has trailing bytes, is refused.
-//
-// What it does NOT do is validate the values it skips: a body that is
-// malformed somewhere inside another member still yields its model. The
-// replay therefore answers such a body with the recorded 404 where the full
-// path would have answered 400. Both are refusals and neither forwards
-// anything; the difference is documented on the gate.
 func peekModel(raw []byte) (string, bool) {
 	i := skipSpace(raw, 0)
 	if i >= len(raw) || raw[i] != '{' {
@@ -40,7 +16,6 @@ func peekModel(raw []byte) (string, bool) {
 	for i++; ; {
 		i = skipSpace(raw, i)
 		if i >= len(raw) || raw[i] != '"' {
-			// Also an empty object or a trailing comma: no model to read.
 			return "", false
 		}
 		end, escaped := stringEnd(raw, i)
@@ -67,7 +42,7 @@ func peekModel(raw []byte) (string, bool) {
 			model, found = raw[i+1:vend-1], true
 			for _, b := range model {
 				if b < 0x20 {
-					return "", false // not a valid JSON string
+					return "", false
 				}
 			}
 			i = vend
@@ -109,9 +84,6 @@ func skipSpace(raw []byte, i int) int {
 	return i
 }
 
-// stringEnd returns the index just past the closing quote of the string that
-// opens at raw[i], and whether it contains a backslash escape; -1 when the
-// string is unterminated.
 func stringEnd(raw []byte, i int) (int, bool) {
 	escaped := false
 	j := i + 1
@@ -121,8 +93,6 @@ func stringEnd(raw []byte, i int) (int, bool) {
 			return -1, escaped
 		}
 		q := j + k
-		// Count the backslashes immediately before the quote: an odd run
-		// escapes it.
 		n := 0
 		for p := q - 1; p > i && raw[p] == '\\'; p-- {
 			n++
@@ -137,9 +107,6 @@ func stringEnd(raw []byte, i int) (int, bool) {
 	}
 }
 
-// skipValue returns the index just past the value that starts at raw[i], or
-// -1. Containers are skipped by bracket depth with strings stepped over whole;
-// scalars run to the next delimiter. Nothing is validated.
 func skipValue(raw []byte, i int) int {
 	switch raw[i] {
 	case '"':

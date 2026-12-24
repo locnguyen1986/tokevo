@@ -9,10 +9,6 @@ interface BillingBannerProps {
   children?: React.ReactNode;
 }
 
-// One banner, three tones. The tone is DECIDED BY THE PRESENTER and passed in,
-// so the component cannot form its own opinion about how alarming a wallet
-// state is — which is how a "no credit" warning and a "frozen" block end up
-// looking the same.
 const toneStyles: Record<
   WalletTone,
   { wrapper: string; iconTone: string; icon: React.ComponentType<{ className?: string }> }

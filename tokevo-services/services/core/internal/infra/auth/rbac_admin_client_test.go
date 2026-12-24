@@ -16,7 +16,6 @@ import (
 	"tokevo/core/internal/domain/people/rbac"
 )
 
-// recordedRequest captures one request the fake auth server saw.
 type recordedRequest struct {
 	Method string
 	Path   string
@@ -24,8 +23,6 @@ type recordedRequest struct {
 	Body   map[string]any
 }
 
-// fakeRBACAuth is a minimal stand-in for auth's internal RBAC API. Routes
-// are keyed "<METHOD> <PATH>"; unmatched requests 404 with an empty body.
 type fakeRBACAuth struct {
 	mu       sync.Mutex
 	requests []recordedRequest
@@ -89,10 +86,6 @@ func newTestRBACAdminClient(serverURL string) *RBACAdminClient {
 	return NewRBACAdminClient(&config.Config{AuthServiceURL: serverURL, AuthServiceToken: "svc-token"})
 }
 
-// TestRBACAdminClient_ListRoles_NilOrgFilterAndPermissionIDs pins two
-// legacy-parity behaviors: a nil organizationID returns only global rows
-// (auth's unfiltered list spans every org), and each row carries its
-// direct permission ids like the engine's SQL join used to.
 func TestRBACAdminClient_ListRoles_NilOrgFilterAndPermissionIDs(t *testing.T) {
 	fake := newFakeRBACAuth()
 	orgID := int64(9)
@@ -128,7 +121,6 @@ func TestRBACAdminClient_ListRoles_NilOrgFilterAndPermissionIDs(t *testing.T) {
 		t.Fatalf("expected direct permission ids on the list row, got %#v", roles[0].PermissionIDs)
 	}
 
-	// An explicit org id forwards the filter and keeps the org's rows.
 	orgFilter := uint(9)
 	roles, err = client.ListRoles(context.Background(), rbac.ScopeOrg, &orgFilter)
 	if err != nil {
@@ -143,9 +135,6 @@ func TestRBACAdminClient_ListRoles_NilOrgFilterAndPermissionIDs(t *testing.T) {
 	}
 }
 
-// TestRBACAdminClient_Assign_ConvertsPrincipalToString verifies the uint →
-// string principal conversion at the wire boundary plus role-name
-// enrichment of the created assignment.
 func TestRBACAdminClient_Assign_ConvertsPrincipalToString(t *testing.T) {
 	fake := newFakeRBACAuth()
 	scopeID := int64(42)
@@ -190,9 +179,6 @@ func TestRBACAdminClient_Assign_ConvertsPrincipalToString(t *testing.T) {
 	}
 }
 
-// TestRBACAdminClient_Revoke_ResolvesNumericIDToPublicID pins the numeric →
-// public_id resolution: core's REST surface keys deletes on the numeric id
-// the listings expose, auth deletes by public_id.
 func TestRBACAdminClient_Revoke_ResolvesNumericIDToPublicID(t *testing.T) {
 	fake := newFakeRBACAuth()
 	fake.handle(http.MethodGet, "/api/auth/internal/rbac/assignments", http.StatusOK, map[string]any{
@@ -213,15 +199,12 @@ func TestRBACAdminClient_Revoke_ResolvesNumericIDToPublicID(t *testing.T) {
 		t.Fatalf("expected DELETE by public_id")
 	}
 
-	// Unknown numeric id → NotFound without issuing any DELETE.
 	err := client.Revoke(context.Background(), 999, rbac.PrincipalUser, 7)
 	if !errors.Is(err, rbac.ErrNotFound) {
 		t.Fatalf("expected rbac.ErrNotFound for unknown assignment id, got %v", err)
 	}
 }
 
-// TestRBACAdminClient_DetachScopeRole_ResolvesNumericIDToPublicID mirrors
-// the Revoke contract for scope role grants.
 func TestRBACAdminClient_DetachScopeRole_ResolvesNumericIDToPublicID(t *testing.T) {
 	fake := newFakeRBACAuth()
 	fake.handle(http.MethodGet, "/api/auth/internal/rbac/scope-role-grants", http.StatusOK, map[string]any{
@@ -247,8 +230,6 @@ func TestRBACAdminClient_DetachScopeRole_ResolvesNumericIDToPublicID(t *testing.
 	}
 }
 
-// TestRBACAdminClient_ErrorMapping pins the auth-status → platformerror
-// translation the handlers rely on to keep their HTTP statuses.
 func TestRBACAdminClient_ErrorMapping(t *testing.T) {
 	cases := []struct {
 		name        string
@@ -331,11 +312,6 @@ func TestRBACAdminClient_ErrorMapping(t *testing.T) {
 	}
 }
 
-// TestRBACAdminClient_CreateRole_ForwardsGrants pins the grant write-path:
-// permission ids supplied on create are forwarded to auth's replace-grants
-// endpoint after the role insert (replace-all), and the created role echoes
-// the authoritative grant set from the re-fetched detail so the handler's
-// 201 envelope keeps the legacy shape.
 func TestRBACAdminClient_CreateRole_ForwardsGrants(t *testing.T) {
 	fake := newFakeRBACAuth()
 	fake.handle(http.MethodPost, "/api/auth/internal/rbac/roles", http.StatusCreated, map[string]any{
@@ -374,8 +350,6 @@ func TestRBACAdminClient_CreateRole_ForwardsGrants(t *testing.T) {
 	}
 }
 
-// TestRBACAdminClient_CreateRole_NoGrantCallWithoutPermissionIDs verifies a
-// grantless create skips the replace-grants round-trip entirely.
 func TestRBACAdminClient_CreateRole_NoGrantCallWithoutPermissionIDs(t *testing.T) {
 	fake := newFakeRBACAuth()
 	fake.handle(http.MethodPost, "/api/auth/internal/rbac/roles", http.StatusCreated, map[string]any{
@@ -397,9 +371,6 @@ func TestRBACAdminClient_CreateRole_NoGrantCallWithoutPermissionIDs(t *testing.T
 	}
 }
 
-// TestRBACAdminClient_CreateRole_GrantFailureSurfaces pins the unknown
-// permission-id path: auth's 400 on the grants PUT surfaces as a validation
-// error (the role itself was already created in auth).
 func TestRBACAdminClient_CreateRole_GrantFailureSurfaces(t *testing.T) {
 	fake := newFakeRBACAuth()
 	fake.handle(http.MethodPost, "/api/auth/internal/rbac/roles", http.StatusCreated, map[string]any{
@@ -421,10 +392,6 @@ func TestRBACAdminClient_CreateRole_GrantFailureSurfaces(t *testing.T) {
 	}
 }
 
-// TestRBACAdminClient_UpdateRole_GrantForwarding pins the replace-all
-// contract on update: a supplied list (including the explicit empty list
-// that clears every grant) is forwarded via PUT grants after the PATCH; a
-// nil slice (field omitted from the payload) leaves grants untouched.
 func TestRBACAdminClient_UpdateRole_GrantForwarding(t *testing.T) {
 	newServer := func(t *testing.T) (*fakeRBACAuth, *RBACAdminClient, func()) {
 		t.Helper()
@@ -481,9 +448,6 @@ func TestRBACAdminClient_UpdateRole_GrantForwarding(t *testing.T) {
 	})
 }
 
-// TestRBACAdminClient_EffectivePermissions_PassesPrincipalKind verifies the
-// principal kind rides as ?principal_kind= so api_key principals resolve
-// through auth instead of short-circuiting to an empty set.
 func TestRBACAdminClient_EffectivePermissions_PassesPrincipalKind(t *testing.T) {
 	fake := newFakeRBACAuth()
 	fake.handle(http.MethodGet, "/api/auth/internal/principals/9/effective-permissions", http.StatusOK, map[string]any{
@@ -518,8 +482,6 @@ func TestRBACAdminClient_EffectivePermissions_PassesPrincipalKind(t *testing.T) 
 	}
 }
 
-// TestRBACAdminClient_AuditLogQuerySerialization verifies the filter →
-// query-param mapping and the page envelope round-trip.
 func TestRBACAdminClient_AuditLogQuerySerialization(t *testing.T) {
 	fake := newFakeRBACAuth()
 	fake.handle(http.MethodGet, "/api/auth/internal/rbac/audit-log", http.StatusOK, map[string]any{
@@ -567,8 +529,6 @@ func TestRBACAdminClient_AuditLogQuerySerialization(t *testing.T) {
 	}
 }
 
-// A team ownership transfer names the team's
-// organization, so auth can lock both memberships there.
 func TestTeamOwnershipTransferrerSendsTheTeamsOrganization(t *testing.T) {
 	fake := newFakeRBACAuth()
 	fake.handle(http.MethodPost, "/api/auth/internal/rbac/transfer-ownership", http.StatusNoContent, nil)

@@ -6,11 +6,6 @@ import (
 	stripe "github.com/stripe/stripe-go/v84"
 )
 
-// TestUnexpandedChargeStubKeepsTheCredentialBand pins the expansion rule: an
-// ID-only `*stripe.Charge` — what the SDK materializes for an UNEXPANDED
-// `"charge": "ch_..."` — must never override the credential-derived band with
-// its zero-value Livemode. On live credentials that zero value read a live
-// refund as test mode: a false cross-band refusal that strands a bound refund.
 func TestUnexpandedChargeStubKeepsTheCredentialBand(t *testing.T) {
 	g, err := New(Config{SecretKey: "sk_live_expansiontest", Band: BandLive})
 	if err != nil {
@@ -22,7 +17,7 @@ func TestUnexpandedChargeStubKeepsTheCredentialBand(t *testing.T) {
 
 	stub := &stripe.Refund{
 		ID:     "re_stub",
-		Charge: &stripe.Charge{ID: "ch_only_an_id"}, // Created == 0: unexpanded
+		Charge: &stripe.Charge{ID: "ch_only_an_id"},
 	}
 	out := g.refundResultOf(stub)
 	if out.ChargeID != "ch_only_an_id" {

@@ -12,15 +12,6 @@ import {
   type CaptureSettingsPatch,
 } from "@/services/capture-admin-service";
 
-// Data capture, per organization, in the org side sheet. A platform admin
-// switches the `data_capture` feature (same switch as the Features tab) and can
-// set the mode and retention; the organization's own admins choose the rest —
-// destination bucket, images, opt-out, default tags — in the customer app.
-// The console shows counts only: record bodies are the organization's.
-//
-// Mirrors GET /v1/admin/organizations/:id/capture
-// (tokevo-services/docs/reference/data-capture.md § Controls).
-
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
@@ -44,7 +35,6 @@ export function CapturePanel({
   onToggleEnabled,
 }: {
   org: PlatformOrganization;
-  /** The resolved `data_capture` feature flag, as the Features tab reads it. */
   enabled: boolean;
   busy: boolean;
   onToggleEnabled: (enabled: boolean) => void;

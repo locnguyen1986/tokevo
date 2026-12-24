@@ -15,14 +15,6 @@ import (
 	"tokevo/core/internal/responses"
 )
 
-// lifecycleCtx tags the request context with the acting principal so the
-// organization service can attribute the A0 BS-16 lifecycle facts it emits.
-//
-// It is a helper rather than four inline calls so a new lifecycle endpoint gets
-// attribution by copying one line, and so "which principal" is answered in one
-// place. An unattributable caller leaves the context untagged and the event
-// records organization.ActorUnknown — visible in billing's audit trail rather
-// than silently blank.
 func lifecycleCtx(c *gin.Context) context.Context {
 	ctx := c.Request.Context()
 	user, ok := contract.AppUserFromContext(c)
@@ -32,7 +24,6 @@ func lifecycleCtx(c *gin.Context) context.Context {
 	return organization.WithActor(ctx, strconv.FormatUint(uint64(user.ID), 10))
 }
 
-// organizationDTO is the platform-admin view of an organization.
 type organizationDTO struct {
 	ID              uint            `json:"id"`
 	PublicID        string          `json:"public_id"`
@@ -43,12 +34,9 @@ type organizationDTO struct {
 	ArchivedAt      *string         `json:"archived_at,omitempty"`
 	EnabledFeatures map[string]bool `json:"enabled_features"`
 	InternalModel   string          `json:"internal_model"`
-	// OwnerID is the org's owner. Absent means the org is orphaned — the
-	// platform can reassign one with POST /v1/admin/organizations/:id/owner,
-	// and impersonate-owner has no target until it does.
-	OwnerID   *uint  `json:"owner_id,omitempty"`
-	CreatedAt string `json:"created_at"`
-	UpdatedAt string `json:"updated_at"`
+	OwnerID         *uint           `json:"owner_id,omitempty"`
+	CreatedAt       string          `json:"created_at"`
+	UpdatedAt       string          `json:"updated_at"`
 }
 
 func toOrganizationDTO(o organization.Organization) organizationDTO {
@@ -72,10 +60,6 @@ func toOrganizationDTO(o organization.Organization) organizationDTO {
 	return dto
 }
 
-// ListOrganizations returns all organizations (archived included unless
-// ?include_archived=false). Platform-admin only (gated at the gateway).
-// Optional ?search= narrows by name, slug or public id (case-insensitive) and
-// ?limit= caps the answer.
 func (h *AdminOrganizationHandler) ListOrganizations(c *gin.Context) {
 	includeArchived := c.DefaultQuery("include_archived", "true") != "false"
 	orgs, err := h.organizationService.ListOrganizations(c.Request.Context(), includeArchived)
@@ -83,8 +67,6 @@ func (h *AdminOrganizationHandler) ListOrganizations(c *gin.Context) {
 		responses.HandleError(c, err, "failed to list organizations")
 		return
 	}
-	// ?search= / ?limit= serve the People directory's Organization picker;
-	// without them the full list is returned exactly as before.
 	limit, _ := strconv.Atoi(c.Query("limit"))
 	orgs = filterOrganizations(orgs, c.Query("search"), limit)
 	data := make([]organizationDTO, len(orgs))
@@ -95,15 +77,8 @@ func (h *AdminOrganizationHandler) ListOrganizations(c *gin.Context) {
 }
 
 type createOrganizationRequest struct {
-	Name string `json:"name"`
-	// Template selects the built-in feature preset: "full_workspace"
-	// (default) or "api_only".
-	Template string `json:"template"`
-	// OwnerEmail names the user who will own the new org. REQUIRED: under the
-	// wall an organization with no owner is one nobody can administer and that
-	// impersonate-owner cannot enter, so creating one without an owner creates
-	// a dead organization. (Self-serve POST /v1/organizations needs no such
-	// field — the creator becomes the owner.)
+	Name       string `json:"name"`
+	Template   string `json:"template"`
 	OwnerEmail string `json:"owner_email"`
 }
 
@@ -121,15 +96,6 @@ func (h *AdminOrganizationHandler) CreateOrganization(c *gin.Context) {
 			nil, "428ad9f2-7bf0-488c-9bef-6644e5679dee"), "owner_email is required")
 		return
 	}
-	// lifecycleCtx, not the bare request context (billing Q5): it carries the
-	// ACTING PRINCIPAL, which the lifecycle fact records as the actor.
-	//
-	// It does NOT detach from cancellation, and an earlier comment here claimed it
-	// did. `lifecycleCtx` layers `context.WithValue` on the same request context,
-	// so a client hanging up mid-create still cancels the provisioning call. Making
-	// that claim true would need `context.WithoutCancel`, which is a separate
-	// decision — a create that outlives its caller has to answer what happens to a
-	// half-provisioned subject nobody is waiting on.
 	org, err := h.organizationService.CreateOrganization(lifecycleCtx(c), req.Name, req.Template, req.OwnerEmail)
 	if err != nil {
 		responses.HandleError(c, err, "failed to create organization")
@@ -138,8 +104,6 @@ func (h *AdminOrganizationHandler) CreateOrganization(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"data": toOrganizationDTO(*org)})
 }
 
-// organizationMembershipDTO is the self-serve view of an organization: the
-// org itself plus the caller's role in it.
 type organizationMembershipDTO struct {
 	organizationDTO
 	Role string `json:"role"`
@@ -152,10 +116,6 @@ func toOrganizationMembershipDTO(m organization.OrganizationMembershipView) orga
 	}
 }
 
-// ListOrganizationsSelfServe returns the non-archived organizations the
-// caller is a member of, along with their role in each, mounted at GET
-// /v1/organizations (no RequireAdmin — distinct from the platform-admin
-// ListOrganizations above, which lists every org on the platform).
 func (h *AdminOrganizationHandler) ListOrganizationsSelfServe(c *gin.Context) {
 	user, ok := contract.AppUserFromContext(c)
 	if !ok || user == nil {
@@ -179,17 +139,10 @@ func (h *AdminOrganizationHandler) ListOrganizationsSelfServe(c *gin.Context) {
 }
 
 type createOrganizationSelfServeRequest struct {
-	Name string `json:"name"`
-	// Template selects the built-in feature preset: "full_workspace"
-	// (default) or "api_only".
+	Name     string `json:"name"`
 	Template string `json:"template"`
 }
 
-// CreateOrganizationSelfServe lets any authenticated user create a brand-new
-// organization, mounted at POST /v1/organizations (no RequireAdmin — distinct
-// from the platform-admin CreateOrganization above). The caller is granted
-// the new org's owner role as part of creation so they land inside the org
-// they just made instead of being locked out of it.
 func (h *AdminOrganizationHandler) CreateOrganizationSelfServe(c *gin.Context) {
 	user, ok := contract.AppUserFromContext(c)
 	if !ok || user == nil {
@@ -216,8 +169,6 @@ func (h *AdminOrganizationHandler) CreateOrganizationSelfServe(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"data": toOrganizationDTO(*org)})
 }
 
-// GetOrganizationFeatures returns the resolved per-org feature map.
-// Platform-admin only (gated at the group level).
 func (h *AdminOrganizationHandler) GetOrganizationFeatures(c *gin.Context) {
 	id, ok := parseOrgID(c)
 	if !ok {
@@ -235,8 +186,6 @@ type updateOrganizationFeaturesRequest struct {
 	Features map[string]bool `json:"features"`
 }
 
-// UpdateOrganizationFeatures partially merges the request map into the org's
-// feature map and returns the resolved result. Platform-admin only.
 func (h *AdminOrganizationHandler) UpdateOrganizationFeatures(c *gin.Context) {
 	id, ok := parseOrgID(c)
 	if !ok {
@@ -260,8 +209,6 @@ func (h *AdminOrganizationHandler) UpdateOrganizationFeatures(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": gin.H{"features": features}})
 }
 
-// GetOrganizationInternalModel returns the org's chosen internal/housekeeping
-// model id (a ModelCatalog PublicID; empty = platform env default).
 func (h *AdminOrganizationHandler) GetOrganizationInternalModel(c *gin.Context) {
 	id, ok := parseOrgID(c)
 	if !ok {
@@ -272,12 +219,9 @@ func (h *AdminOrganizationHandler) GetOrganizationInternalModel(c *gin.Context) 
 }
 
 type updateOrganizationInternalModelRequest struct {
-	// InternalModel is a ModelCatalog PublicID; empty clears the override.
 	InternalModel string `json:"internal_model"`
 }
 
-// UpdateOrganizationInternalModel sets the org's internal/housekeeping model.
-// Platform-admin only (gated at the group level).
 func (h *AdminOrganizationHandler) UpdateOrganizationInternalModel(c *gin.Context) {
 	id, ok := parseOrgID(c)
 	if !ok {
@@ -377,12 +321,6 @@ type setOrganizationOwnerRequest struct {
 	Email string `json:"email"`
 }
 
-// SetOrganizationOwner assigns or transfers ownership of an org to the user
-// with the given email. Platform-scoped (gated at the gateway): this is the
-// recovery path for an org whose owner is gone, and the hand-over path when an
-// org changes hands. The previous owner keeps their membership as an admin.
-//
-// POST /v1/admin/organizations/:id/owner
 func (h *AdminOrganizationHandler) SetOrganizationOwner(c *gin.Context) {
 	id, ok := parseOrgID(c)
 	if !ok {
@@ -394,8 +332,6 @@ func (h *AdminOrganizationHandler) SetOrganizationOwner(c *gin.Context) {
 			platformerrors.ErrorTypeValidation, "invalid request body", err, "38b3f084-c52e-4d68-aa04-a31ce8cfc474"), "invalid request body")
 		return
 	}
-	// Attribute the grant to the operator performing it, not to the incoming
-	// owner — otherwise the RBAC audit trail reads as a self-promotion.
 	var actingUserID uint
 	if u, ok := contract.AppUserFromContext(c); ok && u != nil {
 		actingUserID = u.ID
@@ -408,10 +344,6 @@ func (h *AdminOrganizationHandler) SetOrganizationOwner(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": h.memberDTOWithOwnership(c.Request.Context(), id, *member)})
 }
 
-// memberDTOWithOwnership renders a member and marks whether they are the org's
-// owner. The roster row itself carries role "admin" for an owner, so a
-// mutation response that omitted this would report is_owner=false for the very
-// member the call just made the owner.
 func (h *AdminOrganizationHandler) memberDTOWithOwnership(ctx context.Context, orgID uint, member organization.Member) organizationMemberDTO {
 	dto := toOrganizationMemberDTO(member)
 	if org, err := h.organizationService.GetOrganizationByID(ctx, orgID); err == nil && org != nil {
@@ -420,7 +352,6 @@ func (h *AdminOrganizationHandler) memberDTOWithOwnership(ctx context.Context, o
 	return dto
 }
 
-// parseOrgID extracts the :id path param, writing a 400 on failure.
 func parseOrgID(c *gin.Context) (uint, bool) {
 	id64, err := strconv.ParseUint(c.Param("id"), 10, 64)
 	if err != nil || id64 == 0 {
@@ -431,8 +362,6 @@ func parseOrgID(c *gin.Context) (uint, bool) {
 	return uint(id64), true
 }
 
-// auditFeatureToggle records a platform feature change: who, which org, the
-// requested keys and their values before. Toggles used to leave no record.
 func (h *AdminOrganizationHandler) auditFeatureToggle(c *gin.Context, orgID uint, requested map[string]bool, before map[string]bool, err error) {
 	if h.audit == nil {
 		return

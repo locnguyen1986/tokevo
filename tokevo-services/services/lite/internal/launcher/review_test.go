@@ -24,15 +24,11 @@ import (
 	"time"
 )
 
-// TestMain doubles as a fake auth local-user (when the test binary is copied
-// as auth) and as a child that writes one oversized log line.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == "local-user" {
 		os.Args = append(os.Args[:1], os.Args[2:]...)
 		dir := filepath.Dir(os.Args[0])
 		if _, err := os.Stat(filepath.Join(dir, "record")); err == nil {
-			// Record the invocation and succeed, mimicking bootstrap-admin:
-			// with no password it succeeds only once bootstrap is complete.
 			pw := "password=unset"
 			if os.Getenv("TOKEVO_LOCAL_USER_PASSWORD") != "" {
 				pw = "password=set"
@@ -48,7 +44,6 @@ func TestMain(m *testing.M) {
 			_, _ = f.WriteString(strings.Join(os.Args[1:], " ") + " " + pw + " " + enc + "\n")
 			_ = f.Close()
 			if len(os.Args) > 3 && os.Args[1] == "check-keyring" && os.Args[2] == "--fingerprint" {
-				// Read-only: never writes the "keyring" file.
 				if _, err := os.Stat(filepath.Join(dir, "check-keyring-absent")); err == nil {
 					_, _ = os.Stdout.Write([]byte("absent" + string(rune(10))))
 					os.Exit(0)
@@ -65,8 +60,6 @@ func TestMain(m *testing.M) {
 				os.Exit(0)
 			}
 			if len(os.Args) > 3 && os.Args[1] == "migrate-and-claim" && os.Args[2] == "--fingerprint" {
-				// Fails (database not up, connection lost) for the first N
-				// runs, N being the content of "migrate-and-claim-transient".
 				if n, err := os.ReadFile(filepath.Join(dir, "migrate-and-claim-transient")); err == nil {
 					calls, _ := os.ReadFile(filepath.Join(dir, "calls.log"))
 					limit, _ := strconv.Atoi(strings.TrimSpace(string(n)))
@@ -75,9 +68,6 @@ func TestMain(m *testing.M) {
 						os.Exit(1)
 					}
 				}
-				// The "database" is the bin directory: its "keyring" file holds
-				// the claimed fingerprint, or the answer to force. Migration is
-				// recorded in "migrated" only when the answer is claimed.
 				claimed, err := os.ReadFile(filepath.Join(dir, "keyring"))
 				answer := "claimed"
 				switch {
@@ -95,9 +85,6 @@ func TestMain(m *testing.M) {
 				os.Exit(0)
 			}
 			if len(os.Args) > 1 && os.Args[1] == "install-status" {
-				// Fail (database unreachable) for the first N calls, where N
-				// is the content of "install-fails"; then answer with the
-				// content of "install" (default fresh).
 				if n, err := os.ReadFile(filepath.Join(dir, "install-fails")); err == nil {
 					calls, _ := os.ReadFile(filepath.Join(dir, "calls.log"))
 					limit, _ := strconv.Atoi(strings.TrimSpace(string(n)))
@@ -114,7 +101,6 @@ func TestMain(m *testing.M) {
 				os.Exit(0)
 			}
 			if len(os.Args) > 1 && os.Args[1] == "bootstrap-status" {
-				// The answer is the content of the "status" file (default none).
 				status, err := os.ReadFile(filepath.Join(dir, "status"))
 				if err != nil {
 					status = []byte("none")
@@ -130,7 +116,7 @@ func TestMain(m *testing.M) {
 			}
 			os.Exit(0)
 		}
-		time.Sleep(time.Hour) // a migration stuck on a lock
+		time.Sleep(time.Hour)
 		os.Exit(0)
 	}
 	if os.Getenv("LITE_TEST_LONG_LINE") == "1" {
@@ -160,7 +146,6 @@ func TestDatabaseComponentsAreEscaped(t *testing.T) {
 	if u.Host != "lite-db:5432" || u.Path != "/tokevo" || u.User.Username() != "tokevo" || pw != " p/a@s:s?#% " || u.Query().Get("sslmode") != "disable" {
 		t.Fatalf("dsn %q parsed as host %q path %q password %q", cfg.AuthDatabaseURL, u.Host, u.Path, pw)
 	}
-	// A full URL wins over components.
 	cfg, err = LoadConfig(env(map[string]string{"TOKEVO_LITE_DATABASE_URL": "postgres://a:b@x/y", "TOKEVO_LITE_DB_HOST": "lite-db"}))
 	if err != nil || cfg.AuthDatabaseURL != "postgres://a:b@x:5432/y" || cfg.CoreDatabaseURL != "postgres://a:b@x:5432/y" {
 		t.Fatalf("url: %v %q", err, cfg.AuthDatabaseURL)
@@ -274,7 +259,6 @@ func TestCoupledSettingsAreLauncherOwned(t *testing.T) {
 			authEnv = got
 		}
 	}
-	// Bootstrap and the user command see exactly what the auth service sees.
 	local := asMap(LocalUserEnviron(cfg, sec, parent, nil))
 	for _, k := range localUserKeys {
 		if local[k] == "" || local[k] != authEnv[k] {
@@ -316,7 +300,6 @@ func TestProxyReplacesUntrustedForwardingHeaders(t *testing.T) {
 		"X-Forwarded-For": {"1.2.3.4"}, "Forwarded": {"for=1.2.3.4;proto=https"},
 		"X-Forwarded-Port": {"443"}, "X-Forwarded-Prefix": {"/admin"}, "X-Real-Ip": {"1.2.3.4"},
 	}
-	// No trusted proxies (the default), and a peer outside the list.
 	for _, trusted := range []string{"", "10.0.0.0/8"} {
 		got := proxyHeaders(t, trusted, "203.0.113.7:5555", spoofed)
 		if got.Get("X-Forwarded-Proto") != "http" || got.Get("X-Forwarded-Host") != "tokevo.example.com" ||
@@ -338,7 +321,6 @@ func TestProxyKeepsTheChainOfATrustedProxy(t *testing.T) {
 		got.Get("X-Forwarded-Port") != "" || got.Get("X-Forwarded-Prefix") != "" || got.Get("X-Real-Ip") != "" {
 		t.Fatalf("trusted proxy headers: %v", got)
 	}
-	// A trusted peer that sends nothing gets the connection's own values.
 	got = proxyHeaders(t, "10.0.0.0/8", "10.1.2.3:5555", nil)
 	if got.Get("X-Forwarded-Proto") != "http" || got.Get("X-Forwarded-For") != "10.1.2.3" {
 		t.Fatalf("trusted peer without headers: %v", got)
@@ -398,7 +380,6 @@ func TestSecretsLockIsHeldByTheKernelAndNeverDeleted(t *testing.T) {
 	if _, err := os.Stat(path + ".lock"); err != nil {
 		t.Fatal("the lock file is stable: releasing closes the descriptor, never deletes the file")
 	}
-	// A lock file left by a crashed process holds no lock.
 	if _, err := loadSecretsFresh(path, env(nil)); err != nil {
 		t.Fatalf("an unheld lock file must not block: %v", err)
 	}
@@ -453,7 +434,6 @@ func TestInterleavedChildrenKeepWholeRecords(t *testing.T) {
 	auth := NewLineWriter("auth", &out, &mu)
 	big := `{"msg":"` + strings.Repeat("x", maxLine) + `"}`
 	small := func(i int) []byte { return []byte(`{"msg":"auth ` + strconv.Itoa(i) + `"}` + "\n") }
-	// Core's oversized record arrives in pieces while auth logs between them.
 	_, _ = core.Write([]byte(`{"msg":"core before"}` + "\n" + big[:1000]))
 	_, _ = auth.Write(small(1))
 	_, _ = core.Write([]byte(big[1000 : maxLine/2]))
@@ -461,7 +441,6 @@ func TestInterleavedChildrenKeepWholeRecords(t *testing.T) {
 	_, _ = core.Write([]byte(big[maxLine/2:]))
 	_, _ = auth.Write(small(2)[5:])
 	_, _ = core.Write([]byte("\n" + `{"msg":"core after"}` + "\n"))
-	// And concurrently, in small chunks, as exec's copy goroutines would.
 	var wg sync.WaitGroup
 	for _, w := range []*LineWriter{core, auth} {
 		wg.Add(1)
@@ -494,8 +473,6 @@ func TestInterleavedChildrenKeepWholeRecords(t *testing.T) {
 			notices++
 		}
 	}
-	// 5 sequential lines (core before, auth 1, the notice, auth 2, core
-	// after) + 100 concurrent records, 10 of them replaced by notices.
 	if notices != 1+2*5 || len(lines) != 5+2*50 {
 		t.Fatalf("%d lines, %d notices", len(lines), notices)
 	}
@@ -526,8 +503,6 @@ func TestBootstrapHonorsTheStartTimeout(t *testing.T) {
 	}
 }
 
-// fakeAuthLocalUser copies the test binary into a bin directory as an
-// auth local-user that records its arguments and succeeds.
 func fakeAuthLocalUser(t *testing.T) string {
 	t.Helper()
 	bin := t.TempDir()
@@ -559,14 +534,11 @@ func TestFirstOwnerWithOnlyTheEmail(t *testing.T) {
 		return string(calls), err
 	}
 
-	// Initialized database: bootstrap-admin, asked without a password,
-	// finds its completion record and succeeds, so the restart works.
 	calls, err := boot(cfg)
 	if err != nil || !strings.Contains(calls, "bootstrap-admin --email owner@example.com --name Administrator password=unset") {
 		t.Fatalf("restart with only the email: %v, calls %q", err, calls)
 	}
 
-	// Fresh database: the same partial pair is refused, not started without an owner.
 	if err := os.WriteFile(filepath.Join(bin, "bootstrap-incomplete"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -574,20 +546,16 @@ func TestFirstOwnerWithOnlyTheEmail(t *testing.T) {
 		t.Fatalf("fresh install with only the email: %v", err)
 	}
 
-	// With the password, the fresh install bootstraps.
 	cfg.AdminPassword = "a long password"
 	if calls, err := boot(cfg); err != nil || !strings.Contains(calls, "bootstrap-admin --email owner@example.com --name Administrator password=set") {
 		t.Fatalf("fresh install with both: %v, calls %q", err, calls)
 	}
 
-	// No email: no bootstrap at all.
 	cfg.AdminEmail, cfg.AdminPassword = "", ""
 	if calls, err := boot(cfg); err != nil || strings.Contains(calls, "bootstrap-admin") {
 		t.Fatalf("no email: %v, calls %q", err, calls)
 	}
 
-	// A password without an email is not a configuration error (it must not
-	// block a restart or the user command); Bootstrap judges it.
 	if _, err := LoadConfig(env(map[string]string{"TOKEVO_LITE_DATABASE_URL": "postgres://u:p@db/x", "TOKEVO_LITE_ADMIN_PASSWORD": "x"})); err != nil {
 		t.Fatal(err)
 	}
@@ -607,8 +575,6 @@ func TestPasswordWithoutEmail(t *testing.T) {
 		calls, _ := os.ReadFile(filepath.Join(bin, "calls.log"))
 		return string(calls), logs.String(), err
 	}
-	// Not bootstrapped: refused on the first start and on every automatic
-	// retry (the secrets file published by the first attempt changes nothing).
 	for attempt := 1; attempt <= 2; attempt++ {
 		for _, status := range []string{"none", "pending owner@example.com"} {
 			calls, _, err := boot(status)
@@ -617,16 +583,13 @@ func TestPasswordWithoutEmail(t *testing.T) {
 			}
 		}
 	}
-	// Bootstrapped earlier: the leftover password is ignored with a warning.
 	calls, logs, err := boot("complete")
 	if err != nil || strings.Contains(calls, "bootstrap-admin") || !strings.Contains(logs, "ignoring TOKEVO_LITE_ADMIN_PASSWORD") {
 		t.Fatalf("complete: %v, calls %q, logs %q", err, calls, logs)
 	}
-	// An answer outside the contract is an error, not a guess.
 	if _, _, err := boot("maybe"); err == nil || !strings.Contains(err.Error(), "unexpected answer") {
 		t.Fatalf("unexpected status: %v", err)
 	}
-	// With an email, bootstrap-status is not consulted.
 	cfg.AdminEmail = "owner@example.com"
 	if calls, _, err := boot("none"); err != nil || strings.Contains(calls, "bootstrap-status") || !strings.Contains(calls, "bootstrap-admin") {
 		t.Fatalf("with an email: %v, calls %q", err, calls)
@@ -653,8 +616,6 @@ func TestExistingSecretsAreMadeDurableBeforeUse(t *testing.T) {
 		return nil
 	}
 	defer func() { syncDirFn = old }()
-	// A restart against an existing (possibly not yet durable) file syncs
-	// the secrets directory, the data directory and the data directory's parent.
 	if _, err := loadSecretsFresh(path, env(nil)); err != nil {
 		t.Fatal(err)
 	}
@@ -662,7 +623,6 @@ func TestExistingSecretsAreMadeDurableBeforeUse(t *testing.T) {
 	if strings.Join(synced, "|") != strings.Join(want, "|") {
 		t.Fatalf("synced %v, want %v", synced, want)
 	}
-	// A failed sync stops startup before the keys are used.
 	fail = true
 	if _, err := loadSecretsFresh(path, env(nil)); err == nil || !strings.Contains(err.Error(), "injected sync failure") {
 		t.Fatalf("sync failure: %v", err)
@@ -672,7 +632,7 @@ func TestExistingSecretsAreMadeDurableBeforeUse(t *testing.T) {
 func TestInconsistentDelegationKeyIsRefused(t *testing.T) {
 	ext := externalSecrets(t)
 	raw, _ := base64.StdEncoding.DecodeString(ext["TOKEVO_LITE_DELEGATION_PRIVATE_KEY"])
-	raw[ed25519.SeedSize] ^= 0xff // corrupt the public half
+	raw[ed25519.SeedSize] ^= 0xff
 	ext["TOKEVO_LITE_DELEGATION_PRIVATE_KEY"] = base64.StdEncoding.EncodeToString(raw)
 	if _, err := loadSecretsFresh(filepath.Join(t.TempDir(), "lite.env"), env(ext)); err == nil {
 		t.Fatal("a public half that does not match the seed was accepted")
@@ -711,8 +671,6 @@ func TestExistingSecretsAreNeverRegenerated(t *testing.T) {
 	if after, _ := os.ReadFile(path); !bytes.Equal(after, partial) {
 		t.Fatal("a failed load must not modify the secrets file")
 	}
-	// Supplying the missing keys from the environment is enough, and still
-	// leaves the file alone.
 	s, err := loadSecretsFresh(path, env(map[string]string{
 		"TOKEVO_LITE_MODEL_PROVIDER_SECRET": first.ModelProviderSecret,
 		"TOKEVO_LITE_POOL_ENCRYPTION_KEY":   first.PoolEncryptionKey,
@@ -738,7 +696,6 @@ func TestAdminEmailIsNotAnAuthAllowlist(t *testing.T) {
 	}
 }
 
-// externalSecrets supplies every secret through its TOKEVO_LITE_* name.
 func externalSecrets(t *testing.T) map[string]string {
 	t.Helper()
 	m := map[string]string{}
@@ -766,11 +723,9 @@ func TestAllExternalSecretsStillMarkTheInstallInitialized(t *testing.T) {
 	if strings.Contains(string(raw), "TOKEVO_LITE_") {
 		t.Fatalf("external secrets must not be copied into the file: %q", raw)
 	}
-	// The user command works against the initialized install.
 	if s, err := ReadSecrets(path, env(ext)); err != nil || s != first {
 		t.Fatalf("ReadSecrets after an all-external first boot: %v", err)
 	}
-	// A restart that loses one external key fails instead of generating one.
 	delete(ext, "TOKEVO_LITE_MODEL_PROVIDER_SECRET")
 	if _, err := loadSecretsFresh(path, env(ext)); err == nil || !strings.Contains(err.Error(), "TOKEVO_LITE_MODEL_PROVIDER_SECRET") {
 		t.Fatalf("a missing external key must fail: %v", err)
@@ -793,8 +748,6 @@ func TestTheDataDirectoryMustAlreadyExist(t *testing.T) {
 	if err := os.MkdirAll(data, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// Only the secrets directory below it is created, and the syncs cover
-	// it, the data directory and the data directory's parent.
 	var synced []string
 	old := syncDirFn
 	syncDirFn = func(dir string) error { synced = append(synced, dir); return nil }
@@ -843,8 +796,6 @@ func TestConfiguredPathsAreAbsolute(t *testing.T) {
 			t.Errorf("%q is not absolute under the working directory", p)
 		}
 	}
-	// Core runs with BinDir as its working directory, so what it is handed
-	// must not depend on that.
 	for k, v := range Defaults(Core, cfg, Secrets{}) {
 		if strings.HasSuffix(k, "_PATH") || strings.HasSuffix(k, "_DIR") {
 			if !filepath.IsAbs(v) || !strings.HasPrefix(v, cfg.DataDir) {
@@ -859,7 +810,7 @@ func TestListenersShutDownTogether(t *testing.T) {
 	started := make(chan struct{})
 	customer := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		close(started)
-		<-release // a long inference stream
+		<-release
 	})}
 	admin := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})}
 	listen := func(srv *http.Server) string {
@@ -883,8 +834,6 @@ func TestListenersShutDownTogether(t *testing.T) {
 	defer cancel()
 	done := make(chan struct{})
 	go func() {
-		// The customer server comes first, as in main: with sequential
-		// shutdowns the admin listener would keep accepting until it drained.
 		ShutdownServers(ctx, []*http.Server{customer, admin})
 		close(done)
 	}()
@@ -892,7 +841,7 @@ func TestListenersShutDownTogether(t *testing.T) {
 	for {
 		conn, err := net.DialTimeout("tcp", adminAddr, 200*time.Millisecond)
 		if err != nil {
-			break // the admin listener is closed while the stream still drains
+			break
 		}
 		_ = conn.Close()
 		if time.Now().After(deadline) {
@@ -934,17 +883,13 @@ func TestMissingSecretsAreGeneratedOnlyForANewDatabase(t *testing.T) {
 		return string(calls), err
 	}
 
-	// A database that already belongs to an install: refused, with recovery steps.
 	if _, err := check("initialized", ""); err == nil || !strings.Contains(err.Error(), "Restore lite.env") {
 		t.Fatalf("initialized database: %v", err)
 	}
-	// A new database, reached after the database comes up: allowed. The
-	// probe gets the database settings only, not the encryption secret.
 	calls, err := check("fresh", "2")
 	if err != nil || strings.Count(calls, "install-status") != 3 || strings.Contains(calls, "enc=set") {
 		t.Fatalf("fresh database after retries: %v, calls %q", err, calls)
 	}
-	// A database that never answers: bounded by the start timeout.
 	start := time.Now()
 	if _, err := check("fresh", "1000000"); err == nil || !strings.Contains(err.Error(), "TOKEVO_LITE_START_TIMEOUT") {
 		t.Fatalf("unreachable database: %v", err)
@@ -958,7 +903,6 @@ func TestMissingSecretsAreGeneratedOnlyForANewDatabase(t *testing.T) {
 
 }
 
-// loadSecretsFresh is LoadSecrets against a database confirmed new.
 func loadSecretsFresh(path string, getenv func(string) string) (Secrets, error) {
 	return LoadSecrets(path, getenv, func() error { return nil })
 }
@@ -971,7 +915,6 @@ func TestTheDatabaseCheckRunsUnderTheLockOnlyBeforeGenerating(t *testing.T) {
 	checker := func(err error) func() error {
 		return func() error {
 			calls++
-			// The lock is held while the check runs.
 			if release, lerr := lockFile(path + ".lock"); lerr == nil {
 				release()
 				t.Error("the database check ran without the secrets lock")
@@ -983,42 +926,33 @@ func TestTheDatabaseCheckRunsUnderTheLockOnlyBeforeGenerating(t *testing.T) {
 	lockWait = 100 * time.Millisecond
 	defer func() { lockWait = oldWait }()
 
-	// No lite.env: an initialized database is refused and nothing is written.
 	if _, err := LoadSecrets(path, env(nil), checker(initialized)); !errors.Is(err, initialized) {
 		t.Fatalf("initialized database: %v", err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("no keys may be written for an initialized database")
 	}
-	// No check given: generation is refused.
 	if _, err := LoadSecrets(path, env(nil), nil); err == nil {
 		t.Fatal("generation without a database check was allowed")
 	}
-	// A fresh database: generated.
 	first, err := LoadSecrets(path, env(nil), checker(nil))
 	if err != nil || calls != 2 {
 		t.Fatalf("fresh database: %v (checks %d)", err, calls)
 	}
-	// lite.env exists: no check, no generation.
 	if s, err := LoadSecrets(path, env(nil), checker(initialized)); err != nil || s != first || calls != 2 {
 		t.Fatalf("existing lite.env: %v (checks %d)", err, calls)
 	}
-	// lite.env removed after an earlier start (or between a preliminary look
-	// and this load): the decision is made here, under the lock, and refused.
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := LoadSecrets(path, env(nil), checker(initialized)); !errors.Is(err, initialized) || calls != 3 {
 		t.Fatalf("removed lite.env: %v (checks %d)", err, calls)
 	}
-	// Every secret external: nothing to generate, so no check.
 	if _, err := LoadSecrets(filepath.Join(t.TempDir(), "lite.env"), env(externalSecrets(t)), checker(initialized)); err != nil || calls != 3 {
 		t.Fatalf("all-external secrets: %v (checks %d)", err, calls)
 	}
 }
 
-// A new install begins on versioned prices and stays there. One whose lite.env
-// predates them keeps the legacy source, unless its operator sets both.
 func TestOnlyANewInstallBeginsOnVersionedPrices(t *testing.T) {
 	cfg := testConfig(t, nil)
 	core := func(sec Secrets, parent ...string) [2]string {
@@ -1078,8 +1012,8 @@ func TestStaticFilesCannotEscapeThroughSymlinks(t *testing.T) {
 		filepath.Join(root, "leak.txt"):      filepath.Join(outside, "secret.txt"),
 		filepath.Join(root, "leakdir"):       outside,
 		filepath.Join(docs, "leak.html"):     filepath.Join(outside, "secret.txt"),
-		filepath.Join(root, "alias.txt"):     "inside.txt",                      // relative, stays inside
-		filepath.Join(root, "abs-alias.txt"): filepath.Join(root, "inside.txt"), // absolute: os.Root refuses it
+		filepath.Join(root, "alias.txt"):     "inside.txt",
+		filepath.Join(root, "abs-alias.txt"): filepath.Join(root, "inside.txt"),
 		filepath.Join(root, "relative.txt"):  filepath.Join("..", filepath.Base(outside), "secret.txt"),
 		filepath.Join(root, "devnull-alias"): os.DevNull,
 	}
@@ -1097,7 +1031,7 @@ func TestStaticFilesCannotEscapeThroughSymlinks(t *testing.T) {
 		"/inside.txt":         "INSIDE",
 		"/alias.txt":          "INSIDE",
 		"/abs-alias.txt":      "APP",
-		"/leak.txt":           "APP", // refused: falls back to the app
+		"/leak.txt":           "APP",
 		"/leakdir/secret.txt": "APP",
 		"/relative.txt":       "APP",
 		"/devnull-alias":      "APP",
@@ -1134,9 +1068,9 @@ func TestKeyringFingerprint(t *testing.T) {
 }
 
 func TestTwoKeyringsCannotShareOneDatabase(t *testing.T) {
-	bin := fakeAuthLocalUser(t) // one "database" for both launchers
+	bin := fakeAuthLocalUser(t)
 	first := testConfig(t, map[string]string{"TOKEVO_LITE_BIN_DIR": bin})
-	second := testConfig(t, map[string]string{"TOKEVO_LITE_BIN_DIR": bin}) // its own data dir
+	second := testConfig(t, map[string]string{"TOKEVO_LITE_BIN_DIR": bin})
 	firstSec, secondSec := testSecrets(t, first), testSecrets(t, second)
 	boot := func(cfg Config, sec Secrets) error {
 		return NewSupervisor(cfg, sec, log.New(io.Discard, "", 0), io.Discard).Bootstrap(context.Background())
@@ -1209,7 +1143,6 @@ func TestSecretsMustSuitTheirConsumers(t *testing.T) {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Errorf("%s: lite.env was published before validation", name)
 		}
-		// The corrected retry succeeds.
 		ext["TOKEVO_LITE_SERVICE_TOKEN"] = valid
 		if _, err := loadSecretsFresh(path, env(ext)); err != nil {
 			t.Errorf("%s: corrected retry: %v", name, err)
@@ -1227,7 +1160,6 @@ func TestAnInvalidFirstBootSecretNeverClaimsTheDatabase(t *testing.T) {
 	cfg := testConfig(t, map[string]string{"TOKEVO_LITE_BIN_DIR": bin})
 	ext := externalSecrets(t)
 	ext["TOKEVO_LITE_SERVICE_TOKEN"] = "svc lite token with spaces in it, quite long"
-	// main stops when LoadSecrets fails, before Bootstrap could claim.
 	if _, err := loadSecretsFresh(cfg.SecretsPath(), env(ext)); err == nil {
 		t.Fatal("invalid token accepted")
 	}
@@ -1257,7 +1189,6 @@ func TestUserCommandRequiresTheMatchingKeyring(t *testing.T) {
 		calls, _ := os.ReadFile(filepath.Join(bin, "calls.log"))
 		return string(calls), err
 	}
-	// No claim yet: refused, and nothing is claimed.
 	calls, err := run()
 	if err == nil || !strings.Contains(err.Error(), "not been claimed") || strings.Contains(calls, "set-password") || strings.Contains(calls, "claim-keyring") {
 		t.Fatalf("unclaimed: %v, calls %q", err, calls)
@@ -1265,13 +1196,11 @@ func TestUserCommandRequiresTheMatchingKeyring(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(bin, "keyring")); !os.IsNotExist(err) {
 		t.Fatal("the user command must never claim the database")
 	}
-	// Another install's keyring: refused.
 	_ = os.WriteFile(filepath.Join(bin, "keyring"), []byte("someone-else"), 0o600)
 	calls, err = run()
 	if err == nil || !strings.Contains(err.Error(), "different set of secrets") || strings.Contains(calls, "set-password") {
 		t.Fatalf("mismatch: %v, calls %q", err, calls)
 	}
-	// This install's keyring: forwarded.
 	_ = os.WriteFile(filepath.Join(bin, "keyring"), []byte(sec.Fingerprint()), 0o600)
 	calls, err = run()
 	if err != nil || !strings.Contains(calls, "set-password --email a@example.com password=set") {
@@ -1322,8 +1251,6 @@ func TestMigrateAndClaimIsOneStep(t *testing.T) {
 	old := dbRetryInterval
 	dbRetryInterval = 50 * time.Millisecond
 	defer func() { dbRetryInterval = old }()
-	// Only the persistent-failure case needs the short budget; the others
-	// run several fake-binary steps, which the race detector slows down.
 	short, generous := cfg, cfg
 	generous.StartTimeout = 20 * time.Second
 	run := generous
@@ -1347,25 +1274,20 @@ func TestMigrateAndClaimIsOneStep(t *testing.T) {
 	}
 	order := func(steps []string) string { return strings.Join(steps, ",") }
 
-	// Claimed by another keyring: refused, never migrated, nothing after it.
 	steps, migrated, err := boot(map[string]string{"keyring": "someone-else"})
 	if err == nil || !strings.Contains(err.Error(), "Nothing was migrated") || migrated || order(steps) != "migrate-and-claim" {
 		t.Fatalf("mismatch: %v, migrated %v, steps %v", err, migrated, steps)
 	}
-	// A mismatch behind transient failures: retried, then refused, never migrated.
 	steps, migrated, err = boot(map[string]string{"keyring": "someone-else", "migrate-and-claim-transient": "2"})
 	if err == nil || !strings.Contains(err.Error(), "Nothing was migrated") || migrated || order(steps) != "migrate-and-claim,migrate-and-claim,migrate-and-claim" {
 		t.Fatalf("transient then mismatch: %v, migrated %v, steps %v", err, migrated, steps)
 	}
-	// Failing every time: stops at the start timeout.
 	run = short
 	_, migrated, err = boot(map[string]string{"migrate-and-claim-transient": "1000000"})
 	run = generous
 	if err == nil || !strings.Contains(err.Error(), "TOKEVO_LITE_START_TIMEOUT") || migrated {
 		t.Fatalf("persistent failure: %v, migrated %v", err, migrated)
 	}
-	// Unclaimed (after a transient failure), and claimed by this keyring:
-	// claimed, then bootstrap carries on.
 	for name, files := range map[string]map[string]string{
 		"unclaimed": {"migrate-and-claim-transient": "1"},
 		"ours":      {"keyring": sec.Fingerprint()},
@@ -1381,7 +1303,6 @@ func TestMigrateAndClaimIsOneStep(t *testing.T) {
 	if claimed, _ := os.ReadFile(filepath.Join(bin, "keyring")); string(claimed) != sec.Fingerprint() {
 		t.Fatal("the database must be claimed for this keyring")
 	}
-	// An answer outside the contract is an error.
 	_, _, err = boot(map[string]string{"keyring": "force-answer-maybe"})
 	if err == nil || !strings.Contains(err.Error(), "unexpected answer") {
 		t.Fatalf("unexpected answer: %v", err)
@@ -1404,7 +1325,6 @@ func TestStaticBranchesAcceptOnlyReads(t *testing.T) {
 			t.Errorf("HEAD %s refused", path)
 		}
 	}
-	// API paths keep every method.
 	before := len(*proxied)
 	for _, path := range []string{"/v1/chat/completions", "/auth/password/login", "/api/auth/me"} {
 		rec := httptest.NewRecorder()
@@ -1436,7 +1356,7 @@ func TestAnAppWithoutIndexIsRefused(t *testing.T) {
 	if _, err := AdminSite(root).Handler(http.NotFoundHandler()); err == nil || !strings.Contains(err.Error(), "no index.html") {
 		t.Fatalf("missing index: %v", err)
 	}
-	_ = os.Mkdir(filepath.Join(root, "index.html"), 0o755) // a directory is not an entry point
+	_ = os.Mkdir(filepath.Join(root, "index.html"), 0o755)
 	if _, err := AdminSite(root).Handler(http.NotFoundHandler()); err == nil {
 		t.Fatal("index.html as a directory was accepted")
 	}
@@ -1472,7 +1392,6 @@ func TestStaticRootsMustNotOverlapTheDataDirectory(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	// A symlink alias of the data directory.
 	alias := filepath.Join(base, "alias")
 	if err := os.Symlink(data, alias); err != nil {
 		t.Logf("symlinks unavailable, alias case skipped: %v", err)
@@ -1529,7 +1448,6 @@ func TestAuthAndCoreGetTheirOwnDatabaseLogins(t *testing.T) {
 			t.Fatal("auth local-user must use auth's login")
 		}
 	}
-	// Per-service URLs override; a service with no login is refused.
 	cfg, err = LoadConfig(env(map[string]string{"TOKEVO_LITE_DATABASE_URL": "postgres://s:s@x/y", "TOKEVO_LITE_CORE_DATABASE_URL": "postgres://c:c@x/y"}))
 	if err != nil || cfg.AuthDatabaseURL != "postgres://s:s@x:5432/y" || cfg.CoreDatabaseURL != "postgres://c:c@x:5432/y" {
 		t.Fatalf("per-service URL: %v %+v", err, cfg)
@@ -1572,7 +1490,6 @@ func TestStaticRootsMustNotOverlapEffectiveCoreStorage(t *testing.T) {
 	if err := CheckStaticRoots(cfg, []string{"TOKEVO_CORE_CAPTURE_LOCAL_STORAGE_PATH=" + filepath.Join(base, "elsewhere")}); err != nil {
 		t.Errorf("an override outside every root is fine: %v", err)
 	}
-	// A symlink in the override that leads into a served root.
 	link := filepath.Join(base, "link-to-web")
 	if err := os.Symlink(filepath.Join(app, "web"), link); err != nil {
 		t.Logf("symlinks unavailable, alias case skipped: %v", err)
@@ -1620,7 +1537,6 @@ func TestEachDatabaseURLMustNameItsDatabase(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	// A dbname option names it too.
 	if _, err := LoadConfig(env(map[string]string{"TOKEVO_LITE_AUTH_DATABASE_URL": "postgres://a:pa@db/?dbname=tokevo", "TOKEVO_LITE_CORE_DATABASE_URL": "postgres://c:pc@db/tokevo"})); err != nil {
 		t.Fatalf("dbname option: %v", err)
 	}
@@ -1664,7 +1580,6 @@ func TestDatabaseURLsCannotRedirectTheirTarget(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	// What the children receive is rebuilt from the validated target.
 	cfg, err := LoadConfig(env(map[string]string{
 		"TOKEVO_LITE_AUTH_DATABASE_URL": "postgresql://a:pa@DB/?dbname=tokevo&sslmode=require",
 		"TOKEVO_LITE_CORE_DATABASE_URL": "postgres://c:pc@db:5432/tokevo?sslmode=require",
@@ -1675,7 +1590,6 @@ func TestDatabaseURLsCannotRedirectTheirTarget(t *testing.T) {
 	if cfg.AuthDatabaseURL != "postgres://a:pa@db:5432/tokevo?sslmode=require" || cfg.CoreDatabaseURL != "postgres://c:pc@db:5432/tokevo?sslmode=require" {
 		t.Fatalf("normalized: %q %q", cfg.AuthDatabaseURL, cfg.CoreDatabaseURL)
 	}
-	// A login given only as options is kept.
 	cfg, err = LoadConfig(env(map[string]string{"TOKEVO_LITE_DATABASE_URL": "postgres://db/tokevo?user=u&password=p%2Fw"}))
 	if err != nil || cfg.AuthDatabaseURL != "postgres://u:p%2Fw@db:5432/tokevo" {
 		t.Fatalf("option login: %v %q", err, cfg.AuthDatabaseURL)

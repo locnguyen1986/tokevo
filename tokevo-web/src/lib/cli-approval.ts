@@ -1,4 +1,3 @@
-/** A browser's active organization is deliberately not an approval input. */
 export function approvalOrganization(
   organizations: readonly { id: number }[],
   requested?: number,

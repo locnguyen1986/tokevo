@@ -17,16 +17,6 @@ func coreAuthorizationRequest(r *http.Request, scope requestScope) (contract.Aut
 	return gatewayAuthorizationRequest(contract.ServiceCore, r.Method, path, scope)
 }
 
-// gatewayAuthorizationRequest builds the AuthorizationCheckRequest the
-// gateway sends to Auth for a given service + method + path + resolved
-// scope. The route policy table is consulted in order of specificity;
-// when no entry matches, the gateway emits an authenticated-only request
-// (the service handler is expected to apply its own checks).
-//
-// A scope the caller named survives only on a route that declares a
-// permission, where Auth decides about exactly that scope. Everywhere else
-// nobody verifies it, so the request keeps just the scope kind the policy
-// declares. The path, query and body still reach the service unchanged.
 func gatewayAuthorizationRequest(defaultService contract.Service, method, path string, scope requestScope) (contract.AuthorizationCheckRequest, error) {
 	policy, _ := matchRoutePolicy(method, path)
 	service := policy.Service
@@ -55,19 +45,6 @@ func gatewayAuthorizationRequest(defaultService contract.Service, method, path s
 	}
 	if policy.ScopeKind != "" {
 		base.Scope.Kind = policy.ScopeKind
-		// ScopeStatic policies carry NO per-request scope: the target is
-		// implicit (the platform, or the caller's active org). Strip every
-		// request-derived scope attribution, not just Scope.ID.
-		//
-		// OrganizationID in particular must not survive: Auth's org-admin
-		// gate binds to req.OrganizationID when it is non-zero and only
-		// falls back to the caller's ACTIVE org when it is zero
-		// (authorize.go). Since resolveRequestScope reads organization_id
-		// from the query string and body, leaving it populated let a caller
-		// nominate the org the permission is checked against while Core
-		// still acted on their active org (contract.Principal.OrgID via
-		// orgscope) — a cross-org privilege escalation on every
-		// /v1/admin/active-org/* and /v1/admin/rbac route.
 		if policy.ScopeSource == contract.ScopeStatic {
 			base.Scope.ID = 0
 			base.OrganizationID = 0
@@ -102,12 +79,6 @@ func isReadMethod(method string) bool {
 	}
 }
 
-// signedScope returns the scope a delegation token may carry for this
-// decision. A service treats every organization in the token as authenticated,
-// so nothing the caller merely named may pass: ids are kept only when Auth was
-// asked about the request, and an organization only when it is the one Auth
-// evaluated the permission at — the scope id of an org-scoped check, or the
-// caller's own organization, which Auth reports back.
 func signedScope(authzReq contract.AuthorizationCheckRequest, authzResp contract.AuthorizationCheckResponse) requestScope {
 	scope := requestScope{Kind: authzReq.Scope.Kind}
 	if scope.Kind == contract.ScopePlatform || strings.TrimSpace(authzReq.Permission) == "" || !authzResp.Allowed {

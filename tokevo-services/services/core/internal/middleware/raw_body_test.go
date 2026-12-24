@@ -20,9 +20,6 @@ func newPostContext(body string) (*gin.Context, *httptest.ResponseRecorder) {
 	return c, rec
 }
 
-// TestCaptureRawBody_LeavesBindingWorking is the critical property: capturing
-// must not consume the body. If it did, every endpoint would start failing to
-// parse its own request.
 func TestCaptureRawBody_LeavesBindingWorking(t *testing.T) {
 	const body = `{"model":"tokevo-1-preview","unknown_field":{"a":1}}`
 	c, _ := newPostContext(body)
@@ -46,9 +43,6 @@ func TestCaptureRawBody_LeavesBindingWorking(t *testing.T) {
 	}
 }
 
-// TestCaptureRawBody_PreservesFieldsBindingWouldDrop shows why byte capture is
-// required at all: re-marshalling a struct that does not declare a field loses
-// it, while the captured bytes keep it.
 func TestCaptureRawBody_PreservesFieldsBindingWouldDrop(t *testing.T) {
 	const body = `{"model":"m","some_future_field":{"nested":[1,2,3]}}`
 	c, _ := newPostContext(body)
@@ -72,9 +66,6 @@ func TestCaptureRawBody_PreservesFieldsBindingWouldDrop(t *testing.T) {
 	}
 }
 
-// TestRawBody_NotCapturedWithoutMiddleware keeps the contract explicit: a route
-// that forgets CaptureRawBody must report false, not an empty body that would
-// be forwarded as a zero-length request.
 func TestRawBody_NotCapturedWithoutMiddleware(t *testing.T) {
 	c, _ := newPostContext(`{"model":"m"}`)
 	if _, ok := RawBody(c); ok {
@@ -82,8 +73,6 @@ func TestRawBody_NotCapturedWithoutMiddleware(t *testing.T) {
 	}
 }
 
-// TestCaptureRawBody_OversizeBodyIsNotCaptured proves the cap fails closed:
-// too large means "no passthrough", never a truncated forward.
 func TestCaptureRawBody_OversizeBodyIsNotCaptured(t *testing.T) {
 	c, _ := newPostContext("")
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages",
@@ -96,7 +85,6 @@ func TestCaptureRawBody_OversizeBodyIsNotCaptured(t *testing.T) {
 	}
 }
 
-// TestCaptureRawBody_EmptyBody covers GET-shaped calls.
 func TestCaptureRawBody_EmptyBody(t *testing.T) {
 	c, _ := newPostContext("")
 	CaptureRawBody(c)

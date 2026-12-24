@@ -14,10 +14,6 @@ import (
 	"tokevo/core/internal/domain/routing/credentialsource"
 )
 
-// TestForwardPassthrough_RotatesCredentialOnRejection is the Claude Pool's
-// promise inside a byte-for-byte forward: a pooled token the upstream rejects
-// before producing anything is swapped for the next credential, the SAME bytes
-// are re-sent, and the client only ever sees the answer that succeeded.
 func TestForwardPassthrough_RotatesCredentialOnRejection(t *testing.T) {
 	var calls int32
 	var auths []string
@@ -81,9 +77,6 @@ func TestForwardPassthrough_RotatesCredentialOnRejection(t *testing.T) {
 	}
 }
 
-// TestForwardPassthrough_RelaysTheRejectionWhenNothingIsLeft pins the other
-// half: when the hook declines, the rejected answer — status, headers and the
-// body head that was read to decide — reaches the client intact.
 func TestForwardPassthrough_RelaysTheRejectionWhenNothingIsLeft(t *testing.T) {
 	const rejection = `{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}`
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -119,8 +112,6 @@ func TestForwardPassthrough_RelaysTheRejectionWhenNothingIsLeft(t *testing.T) {
 	}
 }
 
-// TestForwardPassthrough_NoHookMeansNoRotation: without a hook a 429 is simply
-// the provider's answer, as for any other status.
 func TestForwardPassthrough_NoHookMeansNoRotation(t *testing.T) {
 	var calls int32
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -139,9 +130,6 @@ func TestForwardPassthrough_NoHookMeansNoRotation(t *testing.T) {
 	}
 }
 
-// TestForwardPassthrough_RotatesToTheProviderKey: a hook may hand back nil,
-// meaning "the provider's own key"; the forwarder must resolve it and switch
-// the auth scheme, and the usage must then report no pooled credential.
 func TestForwardPassthrough_RotatesToTheProviderKey(t *testing.T) {
 	var auths, apiKeys []string
 	var calls int32
@@ -175,7 +163,7 @@ func TestForwardPassthrough_RotatesToTheProviderKey(t *testing.T) {
 		Method:     http.MethodPost,
 		Credential: &credentialsource.Credential{Secret: "pooled", Scheme: credentialsource.SchemeBearer, Source: credentialsource.SourcePool},
 		RetryCredential: func(int, http.Header, string) (*credentialsource.Credential, bool) {
-			return nil, true // fall back to the provider's own key
+			return nil, true
 		},
 	})
 	if err != nil {
@@ -192,8 +180,6 @@ func TestForwardPassthrough_RotatesToTheProviderKey(t *testing.T) {
 	}
 }
 
-// TestForwardPassthrough_RotationIsBounded: a hook that never declines cannot
-// spin the forwarder forever.
 func TestForwardPassthrough_RotationIsBounded(t *testing.T) {
 	var calls int32
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -7,7 +7,6 @@ import (
 	"time"
 )
 
-// recordedFact is one lifecycle emission.
 type recordedFact struct {
 	Kind     string
 	PublicID string
@@ -17,7 +16,6 @@ type recordedFact struct {
 	Personal bool
 }
 
-// factEmitter records what the service emitted, and can fail on demand.
 type factEmitter struct {
 	facts []recordedFact
 	err   error
@@ -59,13 +57,6 @@ func (e *factEmitter) OrgUnarchived(_ context.Context, publicID, actor string) e
 	return nil
 }
 
-// txUnitOfWork models the real transaction boundary: it runs fn and, when fn
-// returns an error, invokes the registered rollback so the test can assert that
-// the store write did NOT survive.
-//
-// Modelling the rollback rather than just propagating the error is the point.
-// "Emission failed and the call returned an error" is not the property that
-// matters; "emission failed and the org change did not happen" is.
 type txUnitOfWork struct {
 	rollback func()
 	entered  int
@@ -82,8 +73,6 @@ func (u *txUnitOfWork) Within(ctx context.Context, fn func(context.Context) erro
 	return nil
 }
 
-// TestLifecycleEmission_AccompaniesEveryOrgWrite covers the four facts core can
-// currently produce, and the actor attribution on each.
 func TestLifecycleEmission_AccompaniesEveryOrgWrite(t *testing.T) {
 	store := newFakeStore()
 	svc := NewService(store)
@@ -121,8 +110,6 @@ func TestLifecycleEmission_AccompaniesEveryOrgWrite(t *testing.T) {
 		}
 	}
 
-	// A0 BS-16 lists actor / created_by as minimum payload fields, so an
-	// unattributed lifecycle change is one billing cannot audit.
 	if emitter.facts[0].Actor != "user_42" {
 		t.Errorf("org.created actor = %q, want user_42", emitter.facts[0].Actor)
 	}
@@ -144,10 +131,6 @@ func TestLifecycleEmission_AccompaniesEveryOrgWrite(t *testing.T) {
 	}
 }
 
-// TestLifecycleEmission_UnattributedIsVisibleNotBlank. An untagged context is a
-// real state — a migration, a background repair, a system bootstrap — and
-// recording it as "" would make it indistinguishable from a field nobody
-// populated.
 func TestLifecycleEmission_UnattributedIsVisibleNotBlank(t *testing.T) {
 	store := newFakeStore()
 	svc := NewService(store)
@@ -163,17 +146,10 @@ func TestLifecycleEmission_UnattributedIsVisibleNotBlank(t *testing.T) {
 	}
 }
 
-// TestLifecycleEmission_FailureRollsBackTheOrgWrite is the reason the emission
-// is inside the transaction at all.
-//
-// Best-effort emission would leave core holding an org state billing will never
-// learn, with no journal to recover it from — a permanent, silent divergence. A
-// failed rename is visible, retryable, and costs one error message.
 func TestLifecycleEmission_FailureRollsBackTheOrgWrite(t *testing.T) {
 	store := newFakeStore()
 	svc := NewService(store)
 
-	// A first org, created while emission works, so there is something to rename.
 	working := &factEmitter{}
 	svc.SetBillingLifecycle(working, &txUnitOfWork{})
 	org, err := svc.CreateOrganization(context.Background(), "Acme", "", "")
@@ -181,8 +157,6 @@ func TestLifecycleEmission_FailureRollsBackTheOrgWrite(t *testing.T) {
 		t.Fatalf("CreateOrganization: %v", err)
 	}
 
-	// Now emission fails. The unit of work restores the pre-call name, modelling
-	// the rollback a real transaction performs.
 	before := store.orgs[org.ID].Name
 	failing := &factEmitter{err: errors.New("outbox insert failed")}
 	uow := &txUnitOfWork{rollback: func() { store.orgs[org.ID].Name = before }}
@@ -196,10 +170,6 @@ func TestLifecycleEmission_FailureRollsBackTheOrgWrite(t *testing.T) {
 	}
 }
 
-// TestSetBillingLifecycle_RefusesAnEmitterWithoutATransaction. An emitter with no
-// transaction boundary would append lifecycle facts that can commit
-// independently of their cause — the exact failure the outbox pattern exists to
-// prevent — so installing half the pair installs neither.
 func TestSetBillingLifecycle_RefusesAnEmitterWithoutATransaction(t *testing.T) {
 	store := newFakeStore()
 	svc := NewService(store)
@@ -220,8 +190,6 @@ func TestSetBillingLifecycle_RefusesAnEmitterWithoutATransaction(t *testing.T) {
 	}
 }
 
-// TestLifecycleEmission_IsOptional keeps every environment that has not
-// installed the billing outbox working unchanged.
 func TestLifecycleEmission_IsOptional(t *testing.T) {
 	store := newFakeStore()
 	svc := NewService(store)

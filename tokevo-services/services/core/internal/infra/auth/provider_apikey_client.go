@@ -1,4 +1,3 @@
-// Package auth provides infrastructure-level authentication clients.
 package auth
 
 import (
@@ -20,19 +19,13 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// AuthServiceKeyMarker and SystemOrgID are re-exported from domain/catalog/model, their
-// canonical owner, so the client and the domain share one source of truth without
-// the domain having to import this infra package.
 const (
 	AuthServiceKeyMarker = domainmodel.AuthServiceKeyMarker
 	SystemOrgID          = domainmodel.SystemOrgID
 )
 
-// reasonAuthServiceNotConfigured is the platform error code returned when the auth
-// service URL/token are missing for a provider API key operation.
 const reasonAuthServiceNotConfigured = "provider-apikey-auth-service-not-configured"
 
-// ProviderAPIKeyClient is a client for managing provider API keys in the auth service.
 type ProviderAPIKeyClient struct {
 	authServiceURL              string
 	authServiceToken            string
@@ -42,7 +35,6 @@ type ProviderAPIKeyClient struct {
 	cache                       *apiKeyCache
 }
 
-// NewProviderAPIKeyClient creates a new ProviderAPIKeyClient.
 func NewProviderAPIKeyClient(cfg *config.Config) *ProviderAPIKeyClient {
 	authURL := ""
 	authToken := ""
@@ -65,33 +57,20 @@ func NewProviderAPIKeyClient(cfg *config.Config) *ProviderAPIKeyClient {
 	}
 }
 
-// apiKeyEndpoint builds the auth-service URL for a provider's API key. The provider
-// ID is URL-encoded so path-special characters cannot alter routing.
 func (c *ProviderAPIKeyClient) apiKeyEndpoint(providerID string, orgID uint) string {
 	return fmt.Sprintf("%s/api/auth/internal/providers/%s/api-key?org_id=%d",
 		c.authServiceURL, url.PathEscape(providerID), orgID)
 }
 
-// cacheKey scopes a cache entry by org and provider so it matches the keys used by
-// StoreProviderAPIKey / DeleteProviderAPIKey for invalidation.
 func cacheKey(orgID uint, providerID string) string {
 	return fmt.Sprintf("%d:%s", orgID, providerID)
 }
 
-// ResolveAPIKey returns the plaintext provider API key given the value stored in
-// core's EncryptedAPIKey column. It centralizes the read path shared by every
-// inference/OCR/image client:
-//   - AuthServiceKeyMarker      → fetch the key from the auth service
-//   - any other non-empty value → legacy local ciphertext, decrypt with the model-provider secret
-//   - empty                     → no key configured, returns ("", nil)
 func (c *ProviderAPIKeyClient) ResolveAPIKey(ctx context.Context, storedKey, providerID string) (string, error) {
 	switch {
 	case strings.TrimSpace(storedKey) == "":
 		return "", nil
 	case storedKey == AuthServiceKeyMarker:
-		// Serve auth-service-backed keys from a short-lived cache so we don't make a
-		// blocking HTTP round-trip on every inference/OCR/image call. The cache is
-		// invalidated on store/delete so rotations take effect immediately.
 		key := cacheKey(SystemOrgID, providerID)
 		if cached, ok := c.cache.get(key); ok {
 			return cached, nil
@@ -115,13 +94,10 @@ func (c *ProviderAPIKeyClient) ResolveAPIKey(ctx context.Context, storedKey, pro
 	}
 }
 
-// ProviderAPIKeyResponse is the response from auth service GET API key endpoint.
 type ProviderAPIKeyResponse struct {
 	APIKey string `json:"api_key"`
 }
 
-// StoreProviderAPIKey stores (PUT) the provider API key in the auth service.
-// orgID is the organization ID - auth service uses this to scope the key.
 func (c *ProviderAPIKeyClient) StoreProviderAPIKey(ctx context.Context, orgID uint, providerID, apiKey string) error {
 	if c.authServiceURL == "" || c.authServiceToken == "" {
 		return platformerrors.NewError(ctx, platformerrors.LayerInfrastructure, platformerrors.ErrorTypeInternal,
@@ -160,14 +136,10 @@ func (c *ProviderAPIKeyClient) StoreProviderAPIKey(ctx context.Context, orgID ui
 			fmt.Sprintf("auth service returned status %d when storing provider API key: %s", resp.StatusCode, string(respBody)), nil, "provider-apikey-store-error")
 	}
 
-	// The stored key changed; drop any cached copy so the next read sees the update.
 	c.cache.delete(cacheKey(orgID, providerID))
 	return nil
 }
 
-// GetProviderAPIKey retrieves the provider API key from the auth service.
-// orgID is the organization ID - auth service uses this to scope the key.
-// Returns (apiKey, found, error). found=false means key not in auth service (not an error).
 func (c *ProviderAPIKeyClient) GetProviderAPIKey(ctx context.Context, orgID uint, providerID string) (string, bool, error) {
 	if c.authServiceURL == "" || c.authServiceToken == "" {
 		return "", false, platformerrors.NewError(ctx, platformerrors.LayerInfrastructure, platformerrors.ErrorTypeInternal,
@@ -194,7 +166,7 @@ func (c *ProviderAPIKeyClient) GetProviderAPIKey(ctx context.Context, orgID uint
 	defer resp.Body.Close()
 
 	if resp.StatusCode == http.StatusNotFound {
-		return "", false, nil // Key not found is not an error
+		return "", false, nil
 	}
 
 	if resp.StatusCode >= 400 {
@@ -211,8 +183,6 @@ func (c *ProviderAPIKeyClient) GetProviderAPIKey(ctx context.Context, orgID uint
 	return result.APIKey, true, nil
 }
 
-// DeleteProviderAPIKey deletes the provider API key from the auth service.
-// orgID is the organization ID - auth service uses this to scope the key.
 func (c *ProviderAPIKeyClient) DeleteProviderAPIKey(ctx context.Context, orgID uint, providerID string) error {
 	if c.authServiceURL == "" || c.authServiceToken == "" {
 		return platformerrors.NewError(ctx, platformerrors.LayerInfrastructure, platformerrors.ErrorTypeInternal,
@@ -244,7 +214,6 @@ func (c *ProviderAPIKeyClient) DeleteProviderAPIKey(ctx context.Context, orgID u
 			fmt.Sprintf("auth service returned status %d when deleting provider API key: %s", resp.StatusCode, string(respBody)), nil, "provider-apikey-delete-error")
 	}
 
-	// The key is gone; drop any cached copy so the next read does not serve it.
 	c.cache.delete(cacheKey(orgID, providerID))
 	return nil
 }

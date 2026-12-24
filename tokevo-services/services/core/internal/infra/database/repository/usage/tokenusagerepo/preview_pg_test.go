@@ -15,9 +15,6 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// The preview reader attributes rows through the routing decision first and
-// falls back to model and provider name for rows without one; it leaves out
-// old rows, other offerings and bring-your-own-key rows.
 func TestOfferingUsageReaderPostgres(test *testing.T) {
 	db := analyticsTestDB(test)
 	ctx := context.Background()
@@ -38,16 +35,12 @@ func TestOfferingUsageReaderPostgres(test *testing.T) {
 	}
 	rows := []*tokenusage.TokenUsage{
 		{RequestID: ptrString("decided"), RoutingDecision: decision(5), Model: "acme/m", Provider: "Beta", PromptTokens: 10, CacheCreation1hTokens: 1, CacheCreationTokens: 2},
-		// A Realtime turn: the row carries its source to the preview.
-		// It reported no usage: the row carries usage_reported = false.
 		{RequestID: ptrString("fallback"), Model: "acme/m", Provider: "Alpha", PromptTokens: 20, Source: "realtime", UsageReported: &notReported},
 		{RequestID: ptrString("other-offering"), RoutingDecision: decision(6), Model: "acme/m", Provider: "Alpha"},
 		{RequestID: ptrString("decision-without-choice"), RoutingDecision: ptrString(`{"reason":"none"}`), Model: "acme/m", Provider: "Alpha", PromptTokens: 30},
 		{RequestID: ptrString("other-model"), Model: "acme/other", Provider: "Alpha"},
 		{RequestID: ptrString("other-provider"), Model: "acme/m", Provider: "Beta"},
-		// Recorded under the offering's own routing key, not the model's id.
 		{RequestID: ptrString("secondary-key"), Model: "acme/m-legacy", Provider: "Alpha", PromptTokens: 40, UsageReported: &reported},
-		// The secondary key on a provider that does not serve it.
 		{RequestID: ptrString("secondary-key-other-provider"), Model: "acme/m-legacy", Provider: "Beta", PromptTokens: 50},
 		{RequestID: ptrString("too-old"), RoutingDecision: decision(5), Model: "acme/m", Provider: "Alpha", CreatedAt: now.Add(-40 * 24 * time.Hour)},
 		{RequestID: ptrString("byok"), RoutingDecision: decision(5), Model: "acme/m", Provider: "Alpha", OrgCredentialID: &credential},
@@ -62,11 +55,6 @@ func TestOfferingUsageReaderPostgres(test *testing.T) {
 		}
 	}
 	require.NoError(test, db.Create(&rows).Error)
-	// "decided" carries a settled charge. A real seal needs a settlement
-	// resolution, which migrationtest covers; in this throwaway schema the
-	// seal triggers are disabled so the row can be marked settled directly.
-	// Every other row stays unsettled: its estimated_cost_usd is an estimate,
-	// not a charge.
 	require.NoError(test, db.Exec(`ALTER TABLE token_usage DISABLE TRIGGER USER`).Error)
 	require.NoError(test, db.Exec(`UPDATE token_usage SET settled_at = now() WHERE request_id = 'decided'`).Error)
 
@@ -93,7 +81,6 @@ func TestOfferingUsageReaderPostgres(test *testing.T) {
 	require.Equal(test, &org, got[0].OrganizationID)
 	require.Equal(test, "proxy", got[0].Source)
 	require.Equal(test, "realtime", got[1].Source, "a Realtime row reads as one")
-	// usage_reported reaches the preview from both branches, NULL as nil.
 	require.Nil(test, got[0].UsageReported, "a row without the flag reads as nil")
 	require.Equal(test, &notReported, got[1].UsageReported, "a row without reported usage reads as one")
 	require.Equal(test, &reported, got[3].UsageReported)
@@ -103,7 +90,6 @@ func TestOfferingUsageReaderPostgres(test *testing.T) {
 		require.NotNil(test, fallback.ProviderID)
 		require.Equal(test, alpha, *fallback.ProviderID)
 	}
-	// Each fallback row carries the key of the pair it matched.
 	require.Equal(test, "acme/m", got[1].ModelKey)
 	require.Equal(test, "acme/m", got[2].ModelKey)
 	require.Equal(test, "acme/m-legacy", got[3].ModelKey)
@@ -115,10 +101,6 @@ func TestOfferingUsageReaderPostgres(test *testing.T) {
 
 func ptrString(s string) *string { return &s }
 
-// Fallback rows are matched by provider display name. When two live
-// providers with that name both offer the key, affected or not, the reader
-// marks the key's fallback rows ambiguous; a same-named provider without an
-// offering under the key does not.
 func TestOfferingUsageReaderMarksSharedProviderNamesPostgres(test *testing.T) {
 	db := analyticsTestDB(test)
 	ctx := context.Background()
@@ -135,8 +117,8 @@ func TestOfferingUsageReaderMarksSharedProviderNamesPostgres(test *testing.T) {
 		return id
 	}
 	affected := offer("pmdl_shared_1", first, "acme/shared")
-	offer("pmdl_shared_2", second, "acme/shared") // unaffected, same name and key
-	offer("pmdl_shared_3", third, "acme/only")    // same name, another key
+	offer("pmdl_shared_2", second, "acme/shared")
+	offer("pmdl_shared_3", third, "acme/only")
 
 	org := int64(910002)
 	now := time.Now().UTC()
@@ -149,15 +131,12 @@ func TestOfferingUsageReaderMarksSharedProviderNamesPostgres(test *testing.T) {
 	}
 	require.NoError(test, db.Create(&rows).Error)
 
-	// Previewing the first provider's offering: its key is served by two
-	// providers named Shared, so its fallback row is ambiguous.
 	got, err := NewOfferingUsageReader(db).UsageForOfferings(ctx, []uint{affected},
 		[]offeringprice.FallbackKey{{ProviderID: first, ModelKey: "acme/shared"}}, now.Add(-time.Hour))
 	require.NoError(test, err)
 	require.Len(test, got, 1)
 	require.True(test, got[0].AmbiguousProvider)
 
-	// The third provider alone offers acme/only, so its row is not.
 	got, err = NewOfferingUsageReader(db).UsageForOfferings(ctx, []uint{affected},
 		[]offeringprice.FallbackKey{{ProviderID: third, ModelKey: "acme/only"}}, now.Add(-time.Hour))
 	require.NoError(test, err)
@@ -165,7 +144,6 @@ func TestOfferingUsageReaderMarksSharedProviderNamesPostgres(test *testing.T) {
 	require.False(test, got[0].AmbiguousProvider)
 	require.Equal(test, int64(20), got[0].PromptTokens)
 
-	// Through the previewer, the ambiguous row is counted and left out.
 	res, err := offeringprice.NewPreviewer(NewOfferingUsageReader(db)).Preview(ctx, []offeringprice.PreviewOffering{
 		{OfferingID: affected, ProviderID: first, ModelKey: "acme/shared",
 			Old: domainmodel.Pricing{Lines: []domainmodel.PriceLine{{Unit: domainmodel.Per1KPromptTokens, Amount: 1000, Currency: "USD"}}},

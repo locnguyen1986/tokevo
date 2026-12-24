@@ -49,8 +49,6 @@ func (v1Route *V1Route) StartMCPActivityCleanup(ctx context.Context) {
 	}
 }
 
-// StartRealtime runs the realtime call sweeper until ctx ends, then drains
-// this replica's realtime sessions (handlers/inference/realtime).
 func (v1Route *V1Route) StartRealtime(ctx context.Context) {
 	if v1Route.realtime != nil {
 		go v1Route.realtime.Handler().Sweep(ctx)
@@ -112,8 +110,6 @@ func NewV1Route(
 	guardrailService *guardrail.Service,
 	requestPromptService *requestprompt.Service,
 ) *V1Route {
-	// The unknown-model replay's lifetime (config.UnknownModelRejectTTL; 0 is
-	// off). Without a configuration the gate keeps its default.
 	if cfg != nil {
 		modelGate = modelGate.WithRejectTTL(cfg.UnknownModelRejectTTL)
 	}
@@ -146,8 +142,6 @@ func NewV1Route(
 	}
 }
 
-// refusalRoutes is which frozen routes answer admission refusals in their own
-// error dialect (TOKEVO_CORE_INFERENCE_DIALECT_REFUSALS).
 func (v1Route *V1Route) refusalRoutes() refusaldialect.Routes {
 	if v1Route.cfg == nil {
 		return refusaldialect.Routes{}
@@ -157,35 +151,16 @@ func (v1Route *V1Route) refusalRoutes() refusaldialect.Routes {
 
 func (v1Route *V1Route) RegisterRouter(router gin.IRouter) {
 	v1Router := router.Group("/v1")
-	// The identity stage of the admission clock ends here: everything before
-	// this group is the inbound JWT and auth chain.
 	v1Router.Use(middlewares.AdmissionIdentityMark())
-	// The refusal dialect first: traffic-guard, the credit gate and the
-	// usage-limit writer all read it (B3; off unless configured per route).
 	v1Router.Use(refusaldialect.Middleware(v1Route.refusalRoutes()))
-	// Model first, then capacity: a request for a model nothing can serve is
-	// marked by the gate and answered 404 by its handler without a
-	// traffic-guard transaction (handlers/inference/modelgate).
 	v1Router.Use(generationGuards(v1Route.modelGate, v1Route.capacity)...)
-	// Data capture rides the context so every inference path (passthrough
-	// forwards and the image routes) finds it; per-request decisions happen
-	// in capturehook.Begin and cost nothing for organizations with it off.
 	v1Router.Use(capturehook.Middleware(v1Route.capture))
-	// Guardrails ride the context the same way (domain/content/guardrail): the input
-	// stage runs inside passthrough.Forward, once per request, and costs one
-	// cached lookup for organizations with the feature off or no policy.
 	v1Router.Use(guardrailhook.Middleware(v1Route.guardrail))
-	// Request prompts ride the context the same way (domain/insights/requestprompt):
-	// staged inside passthrough.Forward for organizations with prompt
-	// summaries on, one cached switch lookup for the rest.
 	v1Router.Use(requestprompthook.Middleware(v1Route.prompts))
 	if v1Route.outcomes != nil {
 		v1Router.Use(v1Route.outcomes.ValidateRun())
 	}
 
-	// Metadata + probes registered through contract.Registrar so the
-	// route manifest captures them. Plan §4.2 lists these as core-owned;
-	// they currently sit under the auth-protected group, so AuthzAuthOnly.
 	v1Reg := contract.NewRegistrar(v1Router, nil, contract.ServiceCore, nil)
 	metadataPolicy := contract.RoutePolicy{
 		AuthzKind:       contract.AuthzAuthOnly,
@@ -197,64 +172,46 @@ func (v1Route *V1Route) RegisterRouter(router gin.IRouter) {
 	v1Reg.Register(http.MethodGet, "/healthz", metadataPolicy, GetHealthz)
 	v1Reg.Register(http.MethodGet, "/readyz", metadataPolicy, GetReadyz)
 
-	// Compatibility stub for older CLI releases which still ask for a raw
-	// pooled token here. Always 404 with an upgrade hint, never a token; the old
-	// CLI then offers the router path. Remove once older CLIs have upgraded.
 	v1Reg.Register(http.MethodGet, "/agent-pool/launch-auth", metadataPolicy, claudepooladmin.LegacyLaunchAuthStub)
 
 	v1Route.adminRoute.RegisterRouter(v1Router)
 	v1Route.model.RegisterRouter(v1Router)
 	v1Route.chat.RegisterRouter(v1Router)
 	v1Route.image.RegisterRouter(v1Router)
-	// The OpenAI voice surfaces: transcription over HTTP, and the Realtime
-	// API over WebSocket and WebRTC.
 	if v1Route.audio != nil {
 		v1Route.audio.RegisterRouter(v1Router)
 	}
 	if v1Route.realtime != nil {
 		v1Route.realtime.RegisterRouter(v1Router)
 	}
-	// POST /v1/web_search and /v1/web_fetch: one call to a web search
-	// provider configured in the console (handlers/inference/websearch).
 	if v1Route.webSearch != nil {
 		v1Route.webSearch.RegisterRouter(v1Router)
 	}
 	v1Route.messages.RegisterRouter(v1Router)
-	// TypeSafe Jev System One: POST /v1/systemone, forwarded like the dialects
-	// above but not frozen.
 	v1Route.systemOne.RegisterRouter(v1Router)
 	v1Route.usage.RegisterRouter(v1Router)
 	if v1Route.insightsMCP != nil {
 		v1Route.insightsMCP.RegisterRouter(v1Router)
 	}
-	// Plan §4.6 parity: GET /v1/generation and GET /v1/generations.
 	v1Route.generation.RegisterRouter(v1Router)
-	// Outcome reporting: POST/GET /v1/outcomes (Tokenomics value link).
 	v1Route.outcomes.RegisterRouter(v1Router)
 	v1Route.response.RegisterRouter(v1Router)
 	v1Route.media.RegisterRouter(v1Router)
 	v1Route.meBootstrap.RegisterRouter(v1Router)
 
-	// /v1/internal/* gateway → core surface. Plan §4.5: cluster-private,
-	// reachable only via gateway-minted JWT (purpose=core-access).
 	if v1Route.internalAPI != nil {
 		v1Route.internalAPI.RegisterRouter(v1Router)
 	}
-	// Centralized RBAC admin endpoints + caller-self introspection.
 	if v1Route.rbacAdmin != nil {
 		v1Route.rbacAdmin.RegisterAdminRouter(v1Router)
 	}
 
 }
 
-// generationGuards is the /v1 group's admission chain, in order: the model
-// gate, the repeat-prompt counter (which only observes), then traffic-guard.
-// The golden 404 test mounts exactly this chain.
 func generationGuards(gate *modelgate.Gate, capacity *trafficlimit.Service) []gin.HandlerFunc {
 	return []gin.HandlerFunc{gate.Middleware(), sessionroute.RepeatMiddleware(), trafficguard.Middleware(capacity)}
 }
 
-// RegisterPublicRouter registers endpoints that do not require authentication
 func (v1Route *V1Route) RegisterPublicRouter(router gin.IRouter) {
 	v1Router := router.Group("/v1")
 	if v1Route.outcomes != nil {
@@ -268,39 +225,14 @@ func (v1Route *V1Route) RegisterPublicRouter(router gin.IRouter) {
 		ScopeSource:     contract.ScopeNotApplicable,
 	}
 
-	// /v1/auth-config exposes Keycloak/OAuth config to the frontend so a
-	// single FE build can run across environments. Plan §4.1 marks it
-	// gateway-owned because it is part of the auth/identity surface.
 	gwPublic := contract.NewRegistrar(v1Router, nil, contract.ServiceGateway, nil)
 	gwPublic.Register(http.MethodGet, "/auth-config", publicPolicy, v1Route.GetAuthConfig)
 
-	// /v1/auth/oidc/token proxies the browser's PKCE token exchange to
-	// Keycloak server-side. Public by necessity — the caller is mid-login and
-	// holds no credential yet, exactly like Keycloak's own token endpoint.
-	// See oidc_token.go for why the browser must not call Keycloak directly.
-	//
-	// Rate-limited because it is unauthenticated AND each call costs an
-	// outbound request to the identity provider, so it would otherwise let
-	// anonymous traffic drive unbounded load against Keycloak. Keyed on client
-	// IP (the caller has no principal yet) at the same 100/min the other core
-	// groups use; a real login needs a couple of calls, and periodic token
-	// refresh rides the same endpoint, so the ceiling has to clear a NATed
-	// office rather than a single user.
-	//
-	// Best-effort, not a hard control: the key derives from ClientIP(), which
-	// honours a caller-supplied X-Forwarded-For while TrustedProxies is left at
-	// its 0.0.0.0/0 default. See the X-Forwarded-For note in oidc_token.go.
 	gwPublic.Register(http.MethodPost, "/auth/oidc/token", publicPolicy, v1Route.PostOIDCToken,
 		middlewares.RateLimitMiddleware(100))
 
-	// Public connector routes (OAuth callbacks)
-
-	// Internal API key routes (Keycloak auth, handled in handler)
-
-	// The anonymous status summary.
 	v1Route.adminRoute.RegisterPublicRouter(v1Router)
 
-	// OTLP telemetry ingestion (API key auth handled in handler)
 	v1Route.otlpIngest.RegisterPublicRouter(v1Router)
 }
 
@@ -352,8 +284,6 @@ func (v1Route *V1Route) GetAuthConfig(c *gin.Context) {
 	if v1Route.cfg != nil && v1Route.cfg.PreviewAuthMode == "local" {
 		authMode = "preview_local"
 	}
-	// The provider buttons are hot: a platform admin changes them from the
-	// console, so read the runtime snapshot rather than the boot copy.
 	methods := v1Route.cfg.LoginMethods
 	if rt := config.Runtime(); rt != nil {
 		methods = rt.LoginMethods
@@ -377,15 +307,7 @@ func (v1Route *V1Route) GetAuthConfig(c *gin.Context) {
 		"auth_realm":         v1Route.cfg.KeycloakRealm,
 		"auth_client_id":     v1Route.cfg.KeycloakClientID,
 		"oauth_redirect_uri": v1Route.cfg.OAuthRedirectURI,
-		// The identity-provider buttons to draw, in order. The Tokevo-served
-		// methods and self sign-up come from the auth service
-		// (GET /auth/signin-methods); the clients merge the two. Clients that
-		// predate this field keep showing Google only.
-		"login_methods": buttons,
-		// False on a deployment without a billing service (Tokevo Lite):
-		// the apps hide wallets, deposits and credit messaging. Usage costs
-		// are still metered and shown. Clients that predate this field treat
-		// a missing value as true.
-		"billing_enabled": !v1Route.cfg.BillingUIDisabled,
+		"login_methods":      buttons,
+		"billing_enabled":    !v1Route.cfg.BillingUIDisabled,
 	})
 }

@@ -11,49 +11,6 @@ import (
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
-// The unknown-model replay.
-//
-// The gate already spares an unknown model the traffic-guard transaction, but
-// a client looping on one still paid, per request, the core user load, the
-// body read, json.Valid, the shape parse and the dialect handler: in production one
-// such client could be nearly all inference requests and json.Valid alone a
-// noticeable share of core CPU.
-//
-// So when the gate proves a request unservable and its handler answers 404,
-// the gate records that answer (status, Content-Type and body; nothing else)
-// under (route, organization, model). A later request from the same
-// organization naming the same model on the same route is answered from the
-// record, in the gate, without validating or parsing its body and before the
-// route's user load:
-//
-//   - Only after authentication: the gate runs behind the gateway's identity
-//     check and core's delegation chain, and replays only for a request that
-//     carries an authorized principal with an organization. An anonymous
-//     caller can never reach it, so it reveals nothing about the catalog.
-//   - Per organization: bring-your-own-key makes availability org-specific,
-//     so one organization's record never answers another's request.
-//   - Never stale: every replay re-runs the gate's own decision first, the
-//     catalog resolution (the process-wide resolution cache, a map read) and
-//     the organization's key check, and drops the record when either now says
-//     the model might be served. A record is also dropped when the catalog
-//     version moves (any provider, model, alias or catalog write in this
-//     process) and when its TTL (30 s)
-//     ends. A model becomes servable on the replay path exactly when it does
-//     on the full path.
-//   - Byte-identical: the replayed status, Content-Type and body are the
-//     handler's own, captured from its response. A handler response that set
-//     any other header is not recorded at all.
-//   - Bounded: at most rejectMaxEntries records of at most rejectMaxBodyBytes
-//     each, for models of at most rejectMaxModelBytes.
-//
-// Deliberate differences from the full path, for the PR and the runbook: a
-// replayed request skips the user load, so a principal whose core user row is
-// missing or disabled but whom the gateway still authenticated gets the 404
-// instead of the route's 401; and a body that is malformed somewhere other
-// than its top-level structure and `model` gets the 404 instead of a 400 (see
-// peekModel). Both are refusals; neither forwards anything.
-
-// DefaultRejectTTL is the replay's default record lifetime.
 const DefaultRejectTTL = domainmodel.ResolutionCacheTTL
 
 const (
@@ -94,8 +51,6 @@ func newRejectCache(ttl time.Duration, now func() time.Time) *rejectCache {
 	return &rejectCache{ttl: ttl, now: now, scopes: map[rejectScope]map[string]*rejectEntry{}}
 }
 
-// hasScope is the cheap pre-check every gated request pays: one read-locked
-// map lookup. Only a scope with a record goes on to read the body.
 func (rc *rejectCache) hasScope(path string, org uint) bool {
 	if rc == nil {
 		return false
@@ -105,7 +60,6 @@ func (rc *rejectCache) hasScope(path string, org uint) bool {
 	return len(rc.scopes[rejectScope{path, org}]) > 0
 }
 
-// get returns a live record for model in scope.
 func (rc *rejectCache) get(path string, org uint, model string) (*rejectEntry, bool) {
 	rc.mu.RLock()
 	e, ok := rc.scopes[rejectScope{path, org}][model]
@@ -161,9 +115,6 @@ func (rc *rejectCache) drop(path string, org uint, model string) {
 	}
 }
 
-// evictLocked drops stale and expired records, and everything when none is.
-// Losing a record only sends that organization's next repeat down the full
-// path, which records it again.
 func (rc *rejectCache) evictLocked() {
 	now, version := rc.now(), domainmodel.CatalogVersion()
 	for scope, models := range rc.scopes {
@@ -192,15 +143,12 @@ func (rc *rejectCache) len() int {
 	return rc.size
 }
 
-// recordingWriter tees what the handler writes, up to rejectMaxBodyBytes, so
-// the gate can record an unknown-model 404 exactly as it was sent.
 type recordingWriter struct {
 	gin.ResponseWriter
 	body     bytes.Buffer
 	overflow bool
 }
 
-// keep reports whether n more bytes still fit the record.
 func (w *recordingWriter) keep(n int) bool {
 	if w.overflow {
 		return false
@@ -227,10 +175,6 @@ func (w *recordingWriter) WriteString(s string) (int, error) {
 	return w.ResponseWriter.WriteString(s)
 }
 
-// recordableContentType reports the Content-Type the handler set, and false
-// when it set (or changed) any other header: such a response is not replayed,
-// because a header the handler derived from the request could not be
-// reproduced byte for byte.
 func recordableContentType(before, after http.Header) (string, bool) {
 	for k, v := range after {
 		if k == "Content-Type" {

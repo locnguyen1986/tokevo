@@ -15,9 +15,6 @@ import (
 	"tokevo/core/internal/infra/inference"
 )
 
-// A stored response stays with the organization that created it: the same
-// person acting for another organization gets the answer for an unknown id, and
-// neither the platform's nor the organization's key is used.
 func TestIDRoutes_AnotherOrganizationOfTheSamePersonIs404(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	cred, created, current := int64(5), uint(41), uint(42)
@@ -43,7 +40,6 @@ func TestIDRoutes_AnotherOrganizationOfTheSamePersonIs404(t *testing.T) {
 	}
 }
 
-// Nor does it steer where a new request goes.
 func TestCreateResponse_AnotherOrganizationsResponseIsNoContinuation(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	created := uint(41)
@@ -63,7 +59,6 @@ func TestCreateResponse_AnotherOrganizationsResponseIsNoContinuation(t *testing.
 	require.Nil(t, got.Continuation)
 }
 
-// disconnectingForwarder is a client that goes away while the provider answers.
 type disconnectingForwarder struct {
 	answeringForwarder
 	disconnect context.CancelFunc
@@ -74,7 +69,6 @@ func (d *disconnectingForwarder) ForwardPassthrough(ctx context.Context, w http.
 	return d.answeringForwarder.ForwardPassthrough(ctx, w, req)
 }
 
-// The provider keeps the response after a disconnect, so its route is kept too.
 func TestCreateResponse_ADisconnectKeepsTheRoute(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	c, _ := newCtx(http.MethodPost, "/v1/responses", `{"model":"openai/gpt","input":"hi","store":true}`)

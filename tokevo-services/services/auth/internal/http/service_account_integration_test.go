@@ -18,9 +18,6 @@ import (
 	authdatabase "tokevo/auth/internal/infrastructure/database"
 )
 
-// TestAgentsOverHTTP walks the whole agent lifecycle through the
-// real router and store: who may create, what an agent key may reach, and
-// that the agent survives its creator leaving.
 func TestAgentsOverHTTP(t *testing.T) {
 	dsn := os.Getenv("TOKEVO_AUTH_TEST_DB_DSN")
 	if dsn == "" {
@@ -75,14 +72,10 @@ SELECT 'rba_'||replace(gen_random_uuid()::text,'-',''),'user',$1::text,r.id,'tea
 FROM rbac_role_definitions r WHERE r.name=$4 AND r.scope_kind='team' AND r.organization_id IS NULL`, fmt.Sprint(user), team, org, role)
 	}
 	owner := person("owner", "owner", orgID)
-	// lead is an org MEMBER who is an admin of team 77, and also of team 99,
-	// which belongs to the other organization. otherLead admins team 88.
 	lead := person("lead", "member", orgID)
 	otherLead := person("other-lead", "member", orgID)
 	person("member", "member", orgID)
 	outsider := person("outsider", "admin", otherOrgID)
-	// A team exists in an org when it has a team-scope assignment there: that
-	// is how auth knows a team (core owns the team itself).
 	teamRole(owner, "owner", teamID, orgID)
 	teamRole(lead, "admin", teamID, orgID)
 	teamRole(otherLead, "owner", 88, orgID)
@@ -125,7 +118,6 @@ FROM rbac_role_definitions r WHERE r.name=$4 AND r.scope_kind='team' AND r.organ
 	asMember, asOutsider := cred{bearer: session("member")}, cred{bearer: session("outsider")}
 	ids := func(v any) string { return fmt.Sprint(v) }
 
-	// A member sees the list but cannot create, not even in a team.
 	if code, body := call(asMember, http.MethodGet, "/auth/service-accounts", ""); code != 200 || body["can_manage"] != false || body["can_manage_org_agents"] != false {
 		t.Fatalf("member list = %d %v", code, body)
 	}
@@ -135,8 +127,6 @@ FROM rbac_role_definitions r WHERE r.name=$4 AND r.scope_kind='team' AND r.organ
 		}
 	}
 
-	// Authority follows the owner. The org owner reaches the organization and
-	// every team; the lead of team 77 reaches team 77 only.
 	if code, body := call(asOwner, http.MethodGet, "/auth/service-accounts", ""); code != 200 || body["can_manage_org_agents"] != true || ids(body["manageable_team_ids"]) != "[]" {
 		t.Fatalf("owner list = %d %v", code, body)
 	}
@@ -144,15 +134,12 @@ FROM rbac_role_definitions r WHERE r.name=$4 AND r.scope_kind='team' AND r.organ
 		body["can_manage_org_agents"] != false || ids(body["manageable_team_ids"]) != "[77]" {
 		t.Fatalf("team lead list = %d %v", code, body)
 	}
-	// The lead is refused an organization agent, another team of the org, and
-	// a team they lead in a DIFFERENT organization (team ids are global).
 	for _, req := range []string{`{"name":"lead-org-bot"}`, `{"name":"lead-other-team","team_id":88}`, `{"name":"lead-foreign-team","team_id":99}`} {
 		if code, body := call(asLead, http.MethodPost, "/auth/service-accounts", req); code != 403 || body["code"] != "permission_denied" {
 			t.Fatalf("team lead create %s = %d %v", req, code, body)
 		}
 	}
 
-	// The team lead creates an agent in their own team, with its first key.
 	create := `{"name":"Release-Bot","description":"Cuts release notes.","team_id":77,"first_key":{"name":"ci","expires_in_days":30}}`
 	code, created := call(asLead, http.MethodPost, "/auth/service-accounts", create)
 	if code != 201 || created["agent"].(map[string]any)["can_manage"] != true {
@@ -174,14 +161,12 @@ FROM rbac_role_definitions r WHERE r.name=$4 AND r.scope_kind='team' AND r.organ
 		t.Fatalf("duplicate name = %d %v", code, body)
 	}
 
-	// Only org owners and admins create organization agents.
 	code, orgBot := call(asOwner, http.MethodPost, "/auth/service-accounts", `{"name":"org-bot","first_key":{"name":"ci","expires_in_days":30}}`)
 	if code != 201 {
 		t.Fatalf("owner org agent create = %d %v", code, orgBot)
 	}
 	orgBotID := orgBot["agent"].(map[string]any)["id"].(string)
 
-	// Each agent tells the caller whether they may manage it.
 	_, leadList := call(asLead, http.MethodGet, "/auth/service-accounts", "")
 	for _, a := range leadList["agents"].([]any) {
 		row := a.(map[string]any)
@@ -190,7 +175,6 @@ FROM rbac_role_definitions r WHERE r.name=$4 AND r.scope_kind='team' AND r.organ
 		}
 	}
 
-	// The lead manages their team's agent...
 	if code, _ := call(asLead, http.MethodGet, "/auth/service-accounts/"+agentID+"/keys", ""); code != 200 {
 		t.Fatalf("team lead keys = %d", code)
 	}
@@ -211,8 +195,6 @@ FROM rbac_role_definitions r WHERE r.name=$4 AND r.scope_kind='team' AND r.organ
 		}
 	}
 
-	// ...but nothing on the organization agent, and another team's lead
-	// nothing on team 77's agent. Reading one agent stays open to members.
 	_, orgGot := call(asLead, http.MethodGet, "/auth/service-accounts/"+orgBotID, "")
 	if orgGot["can_manage"] != false {
 		t.Fatalf("team lead get org agent = %v", orgGot)
@@ -249,8 +231,6 @@ FROM rbac_role_definitions r WHERE r.name=$4 AND r.scope_kind='team' AND r.organ
 		t.Fatalf("short name = %d %v", code, body)
 	}
 
-	// The agent key authenticates as the agent, in its team, with no
-	// personal-key classification: the client is observed per request.
 	asAgent := cred{apiKey: secret}
 	code, ident := call(asAgent, http.MethodGet, "/api/auth/identity", "")
 	if code != 200 || ident["service_account_id"] != agentID || ident["team_id"].(float64) != teamID || ident["agent_id"] != nil || ident["agent_type"] != nil {
@@ -259,7 +239,6 @@ FROM rbac_role_definitions r WHERE r.name=$4 AND r.scope_kind='team' AND r.organ
 	if code, body := call(asAgent, http.MethodPost, "/api/auth/authorize", `{}`); code != 200 || body["allowed"] != true {
 		t.Fatalf("agent authorize = %d %v", code, body)
 	}
-	// ...and reaches nothing else in auth.
 	for _, probe := range [][2]string{
 		{http.MethodPost, "/auth/api-keys"},
 		{http.MethodGet, "/auth/api-keys"},
@@ -275,12 +254,10 @@ FROM rbac_role_definitions r WHERE r.name=$4 AND r.scope_kind='team' AND r.organ
 		t.Fatalf("agent key as bearer on /auth/api-keys = %d %v", code, body)
 	}
 
-	// Another organization's admin cannot see it.
 	if code, _ := call(asOutsider, http.MethodGet, "/auth/service-accounts/"+agentID, ""); code != 404 {
 		t.Fatalf("outsider get = %d", code)
 	}
 
-	// The creator leaves the organization: the agent keeps working.
 	mustExec(`DELETE FROM rbac_assignments WHERE principal_id=$1`, fmt.Sprint(lead))
 	mustExec(`UPDATE memberships SET status='removed', deleted_at=now() WHERE user_id=$1`, lead)
 	if code, _ := call(asAgent, http.MethodGet, "/api/auth/identity", ""); code != 200 {
@@ -294,7 +271,6 @@ FROM rbac_role_definitions r WHERE r.name=$4 AND r.scope_kind='team' AND r.organ
 		t.Fatalf("former team lead list = %d, want 403", code)
 	}
 
-	// Disable refuses the key at once; enable restores it.
 	if code, body := call(asOwner, http.MethodPost, "/auth/service-accounts/"+agentID+"/disable", ""); code != 200 || body["agent"].(map[string]any)["status"] != "disabled" {
 		t.Fatalf("disable = %d %v", code, body)
 	}
@@ -311,7 +287,6 @@ FROM rbac_role_definitions r WHERE r.name=$4 AND r.scope_kind='team' AND r.organ
 		t.Fatalf("re-enabled agent identity = %d", code)
 	}
 
-	// Edit under the revision CAS.
 	_, got := call(asOwner, http.MethodGet, "/auth/service-accounts/"+agentID, "")
 	rev := got["agent"].(map[string]any)["revision"].(float64)
 	if code, body := call(asOwner, http.MethodPatch, "/auth/service-accounts/"+agentID, fmt.Sprintf(`{"expected_revision":%d,"description":"Drafts release notes."}`, int(rev)-1)); code != 409 || body["code"] != "revision_stale" {
@@ -321,7 +296,6 @@ FROM rbac_role_definitions r WHERE r.name=$4 AND r.scope_kind='team' AND r.organ
 		t.Fatalf("patch = %d %v", code, body)
 	}
 
-	// Keys: mint, list, revoke; members cannot list them.
 	code, minted := call(asOwner, http.MethodPost, "/auth/service-accounts/"+agentID+"/keys", `{"name":"rotation","expires_in_days":90}`)
 	if code != 201 || minted["secret"] == "" {
 		t.Fatalf("mint = %d %v", code, minted)
@@ -344,7 +318,6 @@ FROM rbac_role_definitions r WHERE r.name=$4 AND r.scope_kind='team' AND r.organ
 		t.Fatalf("activity = %d %v", code, ev)
 	}
 
-	// Delete revokes everything and frees the name.
 	rotation := cred{apiKey: minted["secret"].(string)}
 	if code, _ := call(asOwner, http.MethodDelete, "/auth/service-accounts/"+agentID, ""); code != 204 {
 		t.Fatalf("delete = %d", code)
@@ -359,7 +332,6 @@ FROM rbac_role_definitions r WHERE r.name=$4 AND r.scope_kind='team' AND r.organ
 		t.Fatalf("recreate after delete = %d", code)
 	}
 
-	// The backing principal is never a person: no membership, no role.
 	var memberships, assignments int
 	_ = db.QueryRow(`SELECT count(*) FROM memberships m JOIN users u ON u.id=m.user_id WHERE u.principal_kind='service'`).Scan(&memberships)
 	_ = db.QueryRow(`SELECT count(*) FROM rbac_assignments a JOIN users u ON a.principal_id=u.id::text WHERE u.principal_kind='service'`).Scan(&assignments)

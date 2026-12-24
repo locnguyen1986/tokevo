@@ -8,13 +8,6 @@ import (
 	"tokevo/core/internal/domain/billing/billingroute"
 )
 
-// TestPolicyV1MatchesTheADRTable walks the closed outcome set and asserts each
-// cell, so the matrix cannot drift from ADR-0002 §9 without this test failing.
-//
-// It is table-driven over AllOutcomes() rather than over a list written here on
-// purpose: a new outcome added to the enum but not to the policy shows up as a
-// missing row rather than as an outcome nobody noticed, and AT-39's default rule
-// makes an unclassified outcome unmetered spend.
 func TestPolicyV1MatchesTheADRTable(t *testing.T) {
 	want := map[Outcome]struct {
 		resolution billingcontract.SettlementResolution
@@ -63,11 +56,6 @@ func TestPolicyV1MatchesTheADRTable(t *testing.T) {
 	}
 }
 
-// TestAnUnknownOutcomeIsRefusedRatherThanDefaulted.
-//
-// Both plausible defaults cost money in opposite directions: RELEASE gives away
-// every outcome a future version adds, CAPTURE charges for one. So the matrix has
-// no default at all.
 func TestAnUnknownOutcomeIsRefusedRatherThanDefaulted(t *testing.T) {
 	policy, err := PolicyFor(V1)
 	if err != nil {
@@ -82,13 +70,6 @@ func TestAnUnknownOutcomeIsRefusedRatherThanDefaulted(t *testing.T) {
 	}
 }
 
-// TestAnUnknownPolicyVersionIsRefused is AT-40's whole point.
-//
-// An attempt keeps the version it was admitted under forever. A build that no
-// longer carries that version cannot settle it correctly, and settling it under
-// today's rules would silently re-rate money against a matrix that never applied
-// to it — so refusing, and leaving the attempt visible and unsettled, is the
-// honest answer.
 func TestAnUnknownPolicyVersionIsRefused(t *testing.T) {
 	if _, err := PolicyFor(PolicyVersion("bm-v99")); err == nil {
 		t.Fatal("a settlement policy this build does not carry must be refused (AT-40)")
@@ -100,12 +81,6 @@ func TestAnUnknownPolicyVersionIsRefused(t *testing.T) {
 	}
 }
 
-// TestThePerProducerLayerExistsAndIsEmptyInV1.
-//
-// The plan calls the matrix "versioned per route/provider". v1 shares one row set
-// across producers, and the override mechanism is present rather than absent
-// because a mechanism added later would be added at the same time as the first
-// rule that uses it, which is when it gets the least scrutiny.
 func TestThePerProducerLayerExistsAndIsEmptyInV1(t *testing.T) {
 	policy, err := PolicyFor(V1)
 	if err != nil {

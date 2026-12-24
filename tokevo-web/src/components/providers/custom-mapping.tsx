@@ -5,11 +5,6 @@ import { Button, Input, Label } from "@tokevo/ui";
 import type { ProviderKind } from "@/services/byok-service";
 import { customMappingError, type CustomMappingRow } from "./byok-model";
 
-// A custom mapping sends a Tokevo model to an upstream id the template does
-// not use, e.g. a pinned snapshot. The Tokevo id must exist in the catalog and
-// belong to the key's provider; the server checks both, and these rules catch
-// what can be caught before a request.
-
 function MappingInputs({ kind, row, onChange, idPrefix }: { kind: ProviderKind; row: CustomMappingRow; onChange: (row: CustomMappingRow) => void; idPrefix: string }) {
   return (
     <>
@@ -37,7 +32,6 @@ function MappingInputs({ kind, row, onChange, idPrefix }: { kind: ProviderKind; 
   );
 }
 
-/** The add-key wizard's custom rows. */
 export function CustomMappingEditor({ kind, rows, onChange }: { kind: ProviderKind; rows: CustomMappingRow[]; onChange: (rows: CustomMappingRow[]) => void }) {
   return (
     <div className="space-y-3 rounded-xl border border-dashed border-border p-3" data-testid="byok-custom-mapping">
@@ -68,7 +62,6 @@ export function CustomMappingEditor({ kind, rows, onChange }: { kind: ProviderKi
   );
 }
 
-/** One custom row added to an existing key (key detail). */
 export function AddMappingForm({ kind, busy, onAdd }: { kind: ProviderKind; busy: boolean; onAdd: (row: CustomMappingRow) => Promise<boolean> }) {
   const [open, setOpen] = useState(false);
   const [row, setRow] = useState<CustomMappingRow>({ model_public_id: "", upstream_model_id: "" });

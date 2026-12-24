@@ -15,56 +15,21 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// fakeAPIKeyRepo is the package's single in-memory APIKeyRepository. It
-// mirrors the SQL semantics the Postgres store implements: CreateAPIKey
-// defaults a blank class to inference (the column DEFAULT), disabling is
-// idempotent so the original instant survives, and neither disable direction
-// touches a revoked key.
-// It also implements OrgBindingRepository and the provisioning-intent port,
-// because A2b makes the org binding part of every mint: a repository that
-// cannot answer org questions makes Create refuse outright (see
-// ErrOrgBindingUnsupported), so there is no useful key-only fake any more.
 type fakeAPIKeyRepo struct {
-	keys map[string]apikey.Key
-	// teams holds the (user, org, team) triples this store accepts as a key's
-	// default team attribution.
-	teams map[[3]int64]bool
-	// created records mints in order, for tests that assert on what was
-	// persisted rather than on the returned key.
+	keys    map[string]apikey.Key
+	teams   map[[3]int64]bool
 	created []apikey.Key
 	nextID  int
 
-	// orgs maps user id -> the orgs they are an active member of, in the
-	// order ListUserOrganizations would return them.
-	orgs map[int64][]identity.OrganizationMembership
-	// subjects maps org id -> mirrored public_id. An org absent from here
-	// resolves to ErrOrgSubjectUnresolved, which is how the "core has not
-	// mirrored the org yet" case is exercised.
-	subjects map[int64]string
-	// intents is the provisioning-intent store, keyed by id.
-	intents      map[string]orgprovisioning.Intent
-	nextIntentID int
-	// ownerViews maps org id -> the user the PP-3 read-back would find as its
-	// active owner (membership + org/owner grant).
-	//
-	// Deliberately SEPARATE from `orgs`, which is the membership list
-	// resolveBinding walks. Production reads these facts with different queries
-	// against different tables, and keeping them apart here is what lets a test
-	// reach the ACTIVE-intent shortcut at all: that path is only reachable while
-	// the membership is invisible to sole-org resolution, and it must still be
-	// able to prove the owner view.
-	ownerViews map[int64]int64
-	// ownerViewBroken forces the read-back to fail whatever is registered,
-	// standing in for an org archived or an owner grant revoked after
-	// activation.
+	orgs            map[int64][]identity.OrganizationMembership
+	subjects        map[int64]string
+	intents         map[string]orgprovisioning.Intent
+	nextIntentID    int
+	ownerViews      map[int64]int64
 	ownerViewBroken error
-	// ownerViewChecks records every owner-view revalidation, so a test can
-	// prove the mint went through it rather than inferring it from the outcome.
 	ownerViewChecks []ownerViewCheck
 }
 
-// ownerViewCheck is one recorded revalidation: the triple the store would have
-// re-proved under lock before inserting the row.
 type ownerViewCheck struct {
 	OrgID   int64
 	UserID  int64
@@ -81,13 +46,6 @@ func newFakeAPIKeyRepo() *fakeAPIKeyRepo {
 	}
 }
 
-// seedLegacyKey fabricates a PRE-MIGRATION unbound key, bypassing CreateAPIKey
-// on purpose.
-//
-// It has to bypass it: the fake now mirrors the database's PB-4 guard, which
-// refuses to create an unbound key through any normal path. That is the same
-// friction insertUnboundAPIKey imposes on the DB-backed suite, and for the same
-// reason — anything wanting such a row is explicitly simulating history.
 func (f *fakeAPIKeyRepo) seedLegacyKey(userID int64, name string) apikey.Key {
 	f.nextID++
 	key := apikey.Key{
@@ -101,17 +59,12 @@ func (f *fakeAPIKeyRepo) seedLegacyKey(userID int64, name string) apikey.Key {
 	return key
 }
 
-// withOrg registers an org the user is a member of, together with its
-// mirrored public_id (the billing subject).
 func (f *fakeAPIKeyRepo) withOrg(userID, orgID int64, publicID string) *fakeAPIKeyRepo {
 	f.orgs[userID] = append(f.orgs[userID], identity.OrganizationMembership{ID: orgID, PublicID: publicID})
 	f.subjects[orgID] = publicID
 	return f
 }
 
-// withTeam registers a team attribution the user is eligible for. The real
-// store answers this with a live same-org membership carrying team.view; the
-// fake records the triple the service asks about.
 func (f *fakeAPIKeyRepo) withTeam(userID, orgID, teamID int64) *fakeAPIKeyRepo {
 	if f.teams == nil {
 		f.teams = map[[3]int64]bool{}
@@ -151,17 +104,11 @@ func (f *fakeAPIKeyRepo) PreserveOnboardingActiveOrganization(context.Context, i
 }
 
 func (f *fakeAPIKeyRepo) EnsureLiveProvisioningIntent(_ context.Context, userID int64, deadline time.Time) (orgprovisioning.Intent, error) {
-	// Mirrors the partial unique index: at most one LIVE intent per user, and
-	// a second concurrent request converges on it (PP-4).
 	for _, intent := range f.intents {
 		if intent.OwnerUserID == userID && intent.Live() {
 			return intent, nil
 		}
 	}
-	// Mirrors the store: an existing ORG-BEARING intent is reused rather than
-	// rivalled. A revivable one comes back REQUESTED with a fresh deadline; an
-	// ACTIVE one is returned as-is so the caller binds to its org instead of
-	// parking a key behind a finished intent.
 	for id, intent := range f.intents {
 		if intent.OwnerUserID != userID || intent.OrganizationID == 0 {
 			continue
@@ -190,23 +137,12 @@ func (f *fakeAPIKeyRepo) EnsureLiveProvisioningIntent(_ context.Context, userID 
 	return intent, nil
 }
 
-// withOwnerView registers the PP-3 facts the read-back proves — the mirrored
-// public_id, and the org's active owner — WITHOUT adding the org to the user's
-// membership list.
-//
-// That asymmetry is the point: it reproduces the only window in which the
-// ACTIVE-intent shortcut is reachable in production (the membership row not yet
-// visible to sole-org resolution, while the read-back can still see the four
-// facts).
 func (f *fakeAPIKeyRepo) withOwnerView(userID, orgID int64, publicID string) *fakeAPIKeyRepo {
 	f.subjects[orgID] = publicID
 	f.ownerViews[orgID] = userID
 	return f
 }
 
-// CreateAPIKeyVerifyingOwnerView mirrors the store: the owner-view read-back and
-// the INSERT are ONE step, so no test can pass against a fake that verifies and
-// then writes as two — which is the very window this method exists to close.
 func (f *fakeAPIKeyRepo) CreateAPIKeyVerifyingOwnerView(ctx context.Context, key apikey.Key) (apikey.Key, error) {
 	f.ownerViewChecks = append(f.ownerViewChecks, ownerViewCheck{
 		OrgID: key.OrganizationID, UserID: key.UserID, Subject: key.BillingSubjectID,
@@ -227,7 +163,6 @@ func (f *fakeAPIKeyRepo) CreateAPIKeyVerifyingOwnerView(ctx context.Context, key
 
 func (f *fakeAPIKeyRepo) BindAPIKey(_ context.Context, keyID string, orgID int64, subjectID string) (apikey.Key, bool, error) {
 	k, ok := f.keys[keyID]
-	// Mirrors the conditional UPDATE: only an unbound live key matches.
 	if !ok || k.RevokedAt != nil || k.OrganizationID != 0 || k.BillingSubjectID != "" {
 		return apikey.Key{}, false, nil
 	}
@@ -259,9 +194,6 @@ func (f *fakeAPIKeyRepo) TransitionProvisioningIntent(_ context.Context, id stri
 		return orgprovisioning.Intent{}, false, nil
 	}
 	f.intents[id] = next
-	// The store performs the key-side effect inside the same transaction, so
-	// the fake performs it here too — otherwise a test could pass against a
-	// fake that activated an intent while leaving its keys pending.
 	for keyID, key := range f.keys {
 		if key.ProvisioningIntentID != id {
 			continue
@@ -309,18 +241,12 @@ func (f *fakeAPIKeyRepo) ExpireProvisioningIntents(ctx context.Context, now time
 		if err != nil || !ok {
 			continue
 		}
-		// No separate revoke here: FAILED(timeout) revokes inside the
-		// transition, exactly as the store does. The fake mirrors that so a
-		// test cannot pass against a fake whose atomicity differs from
-		// production's.
 		closed = append(closed, updated)
 	}
 	return closed, nil
 }
 
 func (f *fakeAPIKeyRepo) CreateAPIKey(_ context.Context, key apikey.Key) (apikey.Key, error) {
-	// Mirror the database guards, so a test cannot pass against a fake that is
-	// laxer than production. The shape rules are the whole point of PB-4.
 	switch {
 	case key.ProvisioningIntentID == "" && key.BillingSubjectID == "":
 		return apikey.Key{}, errors.New("fake: refusing to create an unbound key (PB-4)")
@@ -405,10 +331,6 @@ func (f *fakeAPIKeyRepo) HardDeleteAPIKey(_ context.Context, id string) error {
 	return nil
 }
 
-// newTestAPIKeyService gives testUser exactly one org, so the pre-A2b tests
-// (class defaults, reversible disable, system keys) exercise the ordinary
-// bound path. The zero-org, multi-org and unresolved-subject cases each build
-// their own repo.
 func newTestAPIKeyService() (*APIKeyService, *fakeAPIKeyRepo) {
 	repo := newFakeAPIKeyRepo().withOrg(testUser.ID, testOrgID, testOrgSubject)
 	return NewAPIKeyService(repo, APIKeyConfig{DefaultTTL: time.Hour, MaxTTL: time.Hour, KeyPrefix: "sk_test"}), repo
@@ -469,8 +391,6 @@ func TestSetDisabledIsIdempotentAndReversible(t *testing.T) {
 	}
 	first := *disabled.DisabledAt
 
-	// Idempotent: a second disable succeeds and keeps the original instant,
-	// so a double-click cannot rewrite the audit trail.
 	again, err := svc.SetDisabled(ctx, testUser, id, true)
 	if err != nil {
 		t.Fatalf("re-disable: %v", err)
@@ -494,9 +414,6 @@ func TestSetDisabledIsIdempotentAndReversible(t *testing.T) {
 	}
 }
 
-// TestRevokedKeyCannotBeReEnabled is the core lifecycle invariant:
-// revocation is terminal, so the reversible-disable machinery must never
-// resurrect a revoked credential.
 func TestRevokedKeyCannotBeReEnabled(t *testing.T) {
 	svc, _ := newTestAPIKeyService()
 	ctx := context.Background()
@@ -519,9 +436,6 @@ func TestRevokedKeyCannotBeReEnabled(t *testing.T) {
 	}
 }
 
-// TestSetDisabledRejectsNonOwner: ownership is enforced with the same shape
-// Revoke/Delete use — "not yours" is indistinguishable from "not found", so
-// the endpoint cannot be used to probe other principals' key ids.
 func TestSetDisabledRejectsNonOwnerAndMissing(t *testing.T) {
 	svc, _ := newTestAPIKeyService()
 	ctx := context.Background()
@@ -544,9 +458,6 @@ func TestSetDisabledRejectsNonOwnerAndMissing(t *testing.T) {
 	}
 }
 
-// lostRowRepo makes the conditional disable-write miss, simulating the row
-// changing between findOwnedKey's read and the UPDATE. `vanish` decides
-// whether the row is also gone by the time the service re-reads it.
 type lostRowRepo struct {
 	*fakeAPIKeyRepo
 	vanish bool
@@ -559,17 +470,9 @@ func (r *lostRowRepo) SetAPIKeyDisabled(context.Context, string, bool) (apikey.K
 	return apikey.Key{}, false, nil
 }
 
-// TestSetDisabledClassifiesLostRow: a conditional write that matches nothing
-// must not be reported as "revoked" on faith. The store's WHERE covers both
-// "revoked" and "no such row", and the row really can vanish (a concurrent
-// permanent delete, or the owner being deleted and the FK cascading), so the
-// service re-reads to find out which happened.
 func TestSetDisabledClassifiesLostRow(t *testing.T) {
 	ctx := context.Background()
 
-	// Case 1: the row is GONE on re-read -> not found, never "revoked".
-	// The org matters: an unbound key is refused by the mutation guard before
-	// SetDisabled ever reaches the conditional write this test is about.
 	base := newFakeAPIKeyRepo().withOrg(testUser.ID, testOrgID, testOrgSubject)
 	svc := NewAPIKeyService(&lostRowRepo{fakeAPIKeyRepo: base, vanish: true}, APIKeyConfig{DefaultTTL: time.Hour})
 	created, err := svc.Create(ctx, CreateAPIKeyInput{User: testUser, Name: "ci"})
@@ -580,8 +483,6 @@ func TestSetDisabledClassifiesLostRow(t *testing.T) {
 		t.Fatalf("deleted-row disable err = %v, want ErrNotFound", err)
 	}
 
-	// Case 2: the row is still live and NOT revoked on re-read -> a retryable
-	// conflict, not a fabricated terminal state.
 	base2 := newFakeAPIKeyRepo().withOrg(testUser.ID, testOrgID, testOrgSubject)
 	svc2 := NewAPIKeyService(&lostRowRepo{fakeAPIKeyRepo: base2}, APIKeyConfig{DefaultTTL: time.Hour})
 	created2, err := svc2.Create(ctx, CreateAPIKeyInput{User: testUser, Name: "ci"})
@@ -592,7 +493,6 @@ func TestSetDisabledClassifiesLostRow(t *testing.T) {
 		t.Fatalf("live-row lost-write err = %v, want ErrConflict", err)
 	}
 
-	// Case 3: the row IS revoked on re-read -> ErrRevoked, the terminal state.
 	base3 := newFakeAPIKeyRepo().withOrg(testUser.ID, testOrgID, testOrgSubject)
 	svc3 := NewAPIKeyService(&lostRowRepo{fakeAPIKeyRepo: base3}, APIKeyConfig{DefaultTTL: time.Hour})
 	created3, err := svc3.Create(ctx, CreateAPIKeyInput{User: testUser, Name: "ci"})
@@ -608,8 +508,6 @@ func TestSetDisabledClassifiesLostRow(t *testing.T) {
 	}
 }
 
-// TestGetOrCreateSystemSkipsDisabledKey: "get or create an ACTIVE system
-// key" must not hand back a credential every validation path refuses.
 func TestGetOrCreateSystemSkipsDisabledKey(t *testing.T) {
 	svc, _ := newTestAPIKeyService()
 	ctx := context.Background()
@@ -654,9 +552,6 @@ func (f *fakeAPIKeyRepo) ListAPIKeysByIDs(_ context.Context, userID int64, ids [
 	return out, nil
 }
 
-// TestOwnerCannotReEnableAKeyAnOrganizationDisabled: a key disabled
-// with its owner's membership (disable or removal) is the organization's to
-// turn back on, never the owner's.
 func TestOwnerCannotReEnableAKeyAnOrganizationDisabled(t *testing.T) {
 	for _, reason := range []string{apikey.DisabledReasonOrgMembershipDisabled, apikey.DisabledReasonOrgMembershipRemoved} {
 		svc, repo := newTestAPIKeyService()

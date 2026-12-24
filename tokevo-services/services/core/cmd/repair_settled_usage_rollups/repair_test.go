@@ -38,17 +38,10 @@ func TestOptionsValidateRefusesWhatTheVerbsWouldMisread(t *testing.T) {
 	require.Error(t, bad.Validate(), "an empty window is a typo, not a request")
 }
 
-// TestRepairToolListsThenRepairsThenFindsNothing drives the tool against a
-// database whose settlement never reached the rollups — the damage this tool exists for — through
-// the migration harness. Dry run names the two short buckets and writes nothing;
-// apply repairs both and the re-read finds nothing; a second apply is a no-op.
 func TestRepairToolListsThenRepairsThenFindsNothing(t *testing.T) {
 	h := migrationtest.New(t)
 	h.MigrateTo(t, 1)
 
-	// A sealed settlement row. The settlement fold normally writes both buckets
-	// itself, so the historical damage (a settlement whose charge never reached
-	// the aggregates) is recreated by switching that one trigger off for the insert.
 	h.Exec(t, `ALTER TABLE token_usage DISABLE TRIGGER trg_token_usage_settled_rollup_fold`)
 	const (
 		exec   = "cccccccc-7777-4000-8000-000000000001"
@@ -61,9 +54,6 @@ func TestRepairToolListsThenRepairsThenFindsNothing(t *testing.T) {
 	     route_producer, pricing_version, settlement_policy_version, state)
 	  VALUES ($1, $2, 'org_0123456789abcdef', 'key_1', 'CREDIT_AUTHORIZED', 'ENFORCED', 1,
 	          2.000000000000, 'chat.completions', 'pv1', 'spv1', 'CREATED')`, exec, charge)
-	// The resolution and the sealed row go in ONE transaction, the way C2 commits
-	// them: the seal is refused without a resolution, and the resolution is refused
-	// without exactly one sealed row (AT-17, AT-30).
 	h.ExecTx(t,
 		migrationtest.S(`INSERT INTO billing_settlement_resolutions
 		    (execution_id, charge_event_id, resolution, rated_actual_known, evidence_kind,

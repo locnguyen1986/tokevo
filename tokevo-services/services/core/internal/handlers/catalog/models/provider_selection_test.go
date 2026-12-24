@@ -38,8 +38,6 @@ func TestSyncProviderModelsRedirectDoesNotTouchCatalog(t *testing.T) {
 			model := &domainmodel.ProviderModel{ID: 1, ProviderID: 1, ModelPublicID: "fixture-model", Active: true}
 			models := &countingModels{modelsByKey: modelsByKey{rows: []*domainmodel.ProviderModel{model}}}
 			pmService := domainmodel.NewProviderModelService(models, nil)
-			// The nil catalog service and embedded repository writes panic if sync
-			// proceeds. A redirect must fail before any catalog read or mutation.
 			providerService := domainmodel.NewProviderService(&redirectSyncProviderRepo{provider: provider}, pmService, nil, nil)
 			handler := NewProviderHandler(providerService, pmService, nil, inference.NewInferenceProvider(nil))
 			result, err := handler.SyncProviderModels(t.Context(), provider.PublicID, requestmodels.SyncProviderModelsRequest{})
@@ -53,17 +51,6 @@ func TestSyncProviderModelsRedirectDoesNotTouchCatalog(t *testing.T) {
 	}
 }
 
-// TestFilterServableProviderModels_DropsInactiveProvider is the regression guard
-// for the routing bug the schema exposed.
-//
-// That migration seeds a deliberately INACTIVE "Tokevo (in-house)" provider
-// with an ACTIVE provider_models row for tokevo-1-preview, purely so the cost
-// calculator has an admin-editable pricing source. It has no base_url and no
-// endpoints. FindActiveByModelKey filters on provider_models.active only, and
-// routingcost.Select prefers the lowest known price — so the pricing stub (the
-// only candidate carrying a price) won every selection for that model and
-// inference failed with "provider has no endpoints configured", while
-// /v1/models still advertised the live provider.
 func TestFilterServableProviderModels_DropsInactiveProvider(t *testing.T) {
 	const (
 		stubProviderID = uint(1)
@@ -88,9 +75,6 @@ func TestFilterServableProviderModels_DropsInactiveProvider(t *testing.T) {
 	}
 }
 
-// TestFilterServableProviderModels_DropsUnresolvedAndNil covers the defensive
-// paths: a provider id with no row (soft-deleted, so GetByIDs omits it), an
-// explicit nil provider, and a nil candidate.
 func TestFilterServableProviderModels_DropsUnresolvedAndNil(t *testing.T) {
 	providers := map[uint]*domainmodel.Provider{
 		2: {ID: 2, Active: true},
@@ -114,8 +98,6 @@ func TestFilterServableProviderModels_DropsUnresolvedAndNil(t *testing.T) {
 	}
 }
 
-// TestFilterServableProviderModels_AllActiveKeepsOrder proves the filter is not
-// reordering candidates — routingcost.Select owns ranking, this only removes.
 func TestFilterServableProviderModels_AllActiveKeepsOrder(t *testing.T) {
 	providers := map[uint]*domainmodel.Provider{
 		1: {ID: 1, Active: true},
@@ -133,7 +115,6 @@ func TestFilterServableProviderModels_AllActiveKeepsOrder(t *testing.T) {
 	}
 }
 
-// TestFilterServableProviderModels_Empty keeps the empty-input contract.
 func TestFilterServableProviderModels_Empty(t *testing.T) {
 	if got := filterServableProviderModels(nil, nil); len(got) != 0 {
 		t.Fatalf("expected empty result for nil input, got %+v", got)

@@ -106,8 +106,6 @@ func (f *fakeKeycloak) ImportProviderDocument(_ context.Context, providerID stri
 	return map[string]string{"authorizationUrl": base + "/auth", "tokenUrl": base + "/token"}, nil
 }
 
-// fakeFetcher returns the URL as the document, and refuses any URL on a
-// blocked host.
 type fakeFetcher struct{ blocked string }
 
 func (f fakeFetcher) Fetch(ctx context.Context, raw string) ([]byte, error) {
@@ -168,7 +166,6 @@ func (f *fakeKeycloak) UserProfileAttribute(context.Context, string) (*keycloakd
 	return f.profile, nil
 }
 
-// declaredProvenance is the user-profile declaration Save requires.
 func declaredProvenance() *keycloakdir.UserProfileAttribute {
 	a := &keycloakdir.UserProfileAttribute{Name: sso.ProvenanceAttribute}
 	a.Permissions.View = []string{"admin"}
@@ -200,7 +197,6 @@ func TestSSOServiceSaveOIDCThenSAML(t *testing.T) {
 		t.Fatalf("keycloak idp = %+v claim=%d", idp, kc.claim)
 	}
 
-	// Editing without re-entering the secret keeps Keycloak's stored one.
 	in.ClientSecret, in.Enforced = "", true
 	if _, err := svc.Save(ctx, 7, in); err != nil {
 		t.Fatalf("edit without secret: %v", err)
@@ -209,11 +205,9 @@ func TestSSOServiceSaveOIDCThenSAML(t *testing.T) {
 		t.Fatalf("secret not preserved: %+v", kc.idps["tokevo-org-7"].Config)
 	}
 
-	// Another org cannot take the domain.
 	if _, err := svc.Save(ctx, 8, SSOInput{Protocol: "saml", MetadataURL: "https://idp.other.test/md", Domains: []string{"acme.test"}, Enabled: true}); !errors.Is(err, sso.ErrDomainTaken) {
 		t.Fatalf("taken domain: %v", err)
 	}
-	// SAML gets attribute mappers, and every provider the provenance stamp.
 	kc.mappers = nil
 	if _, err := svc.Save(ctx, 8, SSOInput{Protocol: "saml", MetadataURL: "https://idp.other.test/md", Domains: []string{"other.test"}, Enabled: true}); err != nil {
 		t.Fatal(err)
@@ -222,7 +216,6 @@ func TestSSOServiceSaveOIDCThenSAML(t *testing.T) {
 		t.Fatalf("saml mappers = %+v", kc.mappers)
 	}
 
-	// Switching protocol replaces the Keycloak provider (its type cannot change).
 	if _, err := svc.Save(ctx, 8, SSOInput{Protocol: "oidc", MetadataURL: "https://idp.other.test/oidc", ClientID: "c", ClientSecret: "s", Domains: []string{"other.test"}, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +231,6 @@ func TestSSOServiceSaveOIDCThenSAML(t *testing.T) {
 		t.Fatalf("service provider = %+v", sp)
 	}
 
-	// Discovery and policy.
 	if c, _ := svc.Discover(ctx, "bob@ACME.test"); c == nil || c.Alias != "tokevo-org-7" {
 		t.Fatalf("discover = %+v", c)
 	}
@@ -246,7 +238,6 @@ func TestSSOServiceSaveOIDCThenSAML(t *testing.T) {
 		t.Fatalf("enforced google login: %v", err)
 	}
 
-	// Losing the last domain disables the connection in Keycloak as well.
 	if err := svc.RemoveDomain(ctx, 8, "other.test"); err != nil {
 		t.Fatal(err)
 	}
@@ -276,11 +267,9 @@ func TestSSOServiceRefusesInternalDestinations(t *testing.T) {
 	store := &ssoMemStore{byOrg: map[int64]*sso.Connection{}}
 	kc := &fakeKeycloak{profile: declaredProvenance(), idps: map[string]keycloakdir.IdentityProvider{}}
 	svc := NewSSOService(store, kc, fakeFetcher{blocked: "169.254.169.254"}, "http://kc.test/realms/tokevo")
-	// The metadata URL itself.
 	if _, err := svc.Save(ctx, 7, SSOInput{Protocol: "saml", MetadataURL: "https://169.254.169.254/latest", Domains: []string{"acme.test"}, Enabled: true}); !errors.Is(err, sso.ErrProvider) {
 		t.Fatalf("internal metadata URL: %v", err)
 	}
-	// A public document whose token endpoint points inside.
 	svc = NewSSOService(store, kc, fakeFetcher{blocked: "/token"}, "http://kc.test/realms/tokevo")
 	if _, err := svc.Save(ctx, 7, SSOInput{Protocol: "oidc", MetadataURL: "https://idp.acme.test/x", ClientID: "c", ClientSecret: "s", Domains: []string{"acme.test"}, Enabled: true}); !errors.Is(err, sso.ErrInvalid) {
 		t.Fatalf("internal token endpoint: %v", err)
@@ -288,7 +277,6 @@ func TestSSOServiceRefusesInternalDestinations(t *testing.T) {
 	if len(kc.idps) != 0 || len(store.byOrg) != 0 {
 		t.Fatalf("refused saves wrote state: idps=%d rows=%d", len(kc.idps), len(store.byOrg))
 	}
-	// SAML: Keycloak is told never to re-fetch metadata on its own.
 	svc = NewSSOService(store, kc, fakeFetcher{}, "http://kc.test/realms/tokevo")
 	if _, err := svc.Save(ctx, 8, SSOInput{Protocol: "saml", MetadataURL: "https://idp.other.test/md", Domains: []string{"other.test"}, Enabled: true}); err != nil {
 		t.Fatal(err)
@@ -306,7 +294,6 @@ func TestSSOServiceCheckAccountProvenance(t *testing.T) {
 	kc := &fakeKeycloak{profile: declaredProvenance(), idps: map[string]keycloakdir.IdentityProvider{},
 		links: map[string][]string{"kc-mallory": {"tokevo-org-7"}}, origin: map[string]string{"kc-mallory": "tokevo-org-7"}}
 	svc := NewSSOService(store, kc, fakeFetcher{}, "http://kc.test/realms/tokevo")
-	// No connection has ever existed: no Keycloak call, nothing refused.
 	kc.linkErr = errors.New("must not be called")
 	if err := svc.CheckAccountProvenance(ctx, "kc-mallory", "mallory@victim.test"); err != nil {
 		t.Fatalf("without connections: %v", err)
@@ -325,12 +312,9 @@ func TestSSOServiceCheckAccountProvenance(t *testing.T) {
 	if !stamped {
 		t.Fatalf("no provenance mapper: %+v", kc.mappers)
 	}
-	// An account the org provider created for a foreign address, now signing
-	// in with a password (no identity_provider claim): refused.
 	if err := svc.CheckAccountProvenance(ctx, "kc-mallory", "mallory@victim.test"); !errors.Is(err, sso.ErrDomainMismatch) {
 		t.Fatalf("foreign address on an org-linked account: %v", err)
 	}
-	// Unlinked, and the connection deleted: the account's origin still holds.
 	delete(kc.links, "kc-mallory")
 	if err := svc.Delete(ctx, 7); err != nil {
 		t.Fatal(err)
@@ -341,7 +325,6 @@ func TestSSOServiceCheckAccountProvenance(t *testing.T) {
 	if err := svc.CheckAccountProvenance(ctx, "kc-alice", "alice@acme.test"); err != nil {
 		t.Fatalf("unlinked account: %v", err)
 	}
-	// Keycloak unavailable: refuse rather than trust.
 	kc.linkErr = errors.New("keycloak down")
 	if err := svc.CheckAccountProvenance(ctx, "kc-new", "new@acme.test"); !errors.Is(err, sso.ErrProvider) {
 		t.Fatalf("keycloak outage: %v", err)
@@ -366,9 +349,6 @@ func TestSSOServiceSaveNeedsProvenanceAttribute(t *testing.T) {
 	}
 }
 
-// A first save that dies after Keycloak has the provider but before the policy
-// is written must still leave history behind, or the orphan provider's
-// accounts would skip the provenance check entirely.
 func TestSSOServiceCanceledFirstSaveKeepsProvenance(t *testing.T) {
 	ctx := context.Background()
 	store := &ssoMemStore{byOrg: map[int64]*sso.Connection{}, saveErr: context.Canceled}

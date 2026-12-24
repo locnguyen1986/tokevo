@@ -21,9 +21,6 @@ var (
 	_ capture.MemberChecker    = (*Repository)(nil)
 )
 
-// rowSelect is the browse projection: the index row, the person and the
-// metered cost joined from token_usage by execution id (never stored on the
-// capture row: capture is not billing evidence).
 const rowSelect = `
 SELECT cr.execution_id, cr.created_at, COALESCE(cr.user_id, '') AS user_id, COALESCE(u.email, '') AS user_email,
        COALESCE(u.name, '') AS user_name, cr.team_id, COALESCE(cr.model_requested, '') AS model_requested,
@@ -99,7 +96,6 @@ func (r dbRow) domain() capture.Row {
 		Bucket: r.Bucket, ObjectKey: r.ObjectKey, Redactions: r.Redactions, Dialect: r.Dialect}
 }
 
-// where builds the shared filter clause for records.
 func where(orgID uint, f capture.Filter) (string, []any) {
 	parts := []string{"cr.organization_id = ?", "cr.created_at >= ?", "cr.created_at < ?"}
 	args := []any{orgID, f.From, f.To}
@@ -136,13 +132,8 @@ func where(orgID uint, f capture.Filter) (string, []any) {
 	return strings.Join(parts, " AND "), args
 }
 
-// failedPredicate is what "failed" means everywhere: the status=error filter,
-// its complement status=ok, and the summary's failed tile. A record with an
-// error_class is failed even when its status is 2xx (a stream that broke
-// after the headers went out).
 const failedPredicate = "(cr.status NOT BETWEEN 200 AND 299 OR cr.partial OR cr.error_class IS NOT NULL)"
 
-// tsQuery turns free text into a prefix-matching AND query (simple config).
 const tsQuery = `to_tsquery('simple', (SELECT string_agg(quote_literal(w) || ':*', ' & ')
     FROM regexp_split_to_table(lower(regexp_replace(?, '[^[:alnum:][:space:]]+', ' ', 'g')), '\s+') AS w WHERE w <> ''))`
 
@@ -224,8 +215,6 @@ func (r *Repository) Record(ctx context.Context, orgID uint, executionID string)
 	return rows[0].domain(), nil
 }
 
-// UserSessionRecords is SessionRecords limited to one user's records: a
-// member's own export reads only these, even from a shared session.
 func (r *Repository) UserSessionRecords(ctx context.Context, orgID uint, key, userID string, limit int) ([]capture.Row, error) {
 	var rows []dbRow
 	if err := r.db.WithContext(ctx).Raw(rowSelect+" WHERE cr.organization_id = ? AND cr.session_key = ? AND cr.user_id = ? ORDER BY cr.created_at ASC, cr.execution_id LIMIT ?",
@@ -251,8 +240,6 @@ func (r *Repository) SessionRecords(ctx context.Context, orgID uint, key string,
 	}
 	return out, nil
 }
-
-// ── sessions ────────────────────────────────────────────────────────────────
 
 const sessionSelect = `
 SELECT s.organization_id, s.session_key, COALESCE(s.user_id, '') AS user_id, COALESCE(u.email, '') AS user_email,
@@ -410,15 +397,11 @@ func (r *Repository) SetLabels(ctx context.Context, orgID uint, key string, l ca
 		pq.StringArray(l.Labels), l.Resolved, l.Reward, l.LabelSource, l.Note, by, orgID, key).Error
 }
 
-// FoldSessions upserts every session touched by records uploaded since the
-// watermark from the full set of its records (idempotent).
 func (r *Repository) FoldSessions(ctx context.Context, since time.Time) (int64, error) {
 	res := r.db.WithContext(ctx).Exec(foldSessionsSQL(`SELECT DISTINCT organization_id, session_key FROM capture_records WHERE uploaded_at >= ?`), since)
 	return res.RowsAffected, res.Error
 }
 
-// foldSessionsSQL upserts the sessions the touched query names. One with no
-// record left is not written.
 func foldSessionsSQL(touched string) string {
 	return "WITH touched AS (" + touched + `
 ), agg AS (
@@ -469,8 +452,6 @@ func (r *Repository) MarkManifest(ctx context.Context, orgID uint, key, manifest
 	return res.Error
 }
 
-// ── exports ─────────────────────────────────────────────────────────────────
-
 type exportDB struct {
 	ID              string
 	OrganizationID  uint
@@ -511,23 +492,14 @@ func (e exportDB) domain() capture.Export {
 	}
 	if e.SubjectUserID != nil {
 		out.SubjectUserID = *e.SubjectUserID
-		// The subject lives in its own column, never in the request JSON a
-		// caller could have shaped: the exporter reads it from here.
 		out.Request.SubjectUserID = *e.SubjectUserID
 		out.Request.UserIDs = []string{}
 	}
 	return out
 }
 
-// selfExportGuardUserID is stored as the only user_ids entry of a self
-// export's request JSON. It matches no user, so a worker from before that schema change
-// (which ignores scope and subject_user_id) that claims the row during a
-// rolling deploy or rollback selects no session and writes an empty
-// dataset, instead of running it as an organization-wide export. Current
-// code reads the subject column and drops this value (exportDB.domain).
 const selfExportGuardUserID = "member-self-export"
 
-// exportSelect is the export projection with the requester's address.
 const exportSelect = `SELECT e.*, COALESCE(u.email, '') AS created_by_email
   FROM capture_exports e LEFT JOIN users u ON u.id = e.created_by`
 
@@ -539,16 +511,10 @@ func (r *Repository) CreateExport(ctx context.Context, e capture.Export) error {
 	if e.SubjectUserID != "" {
 		return errors.New("capture: a self export must be queued by CreateSelfExport")
 	}
-	// scope and subject_user_id keep their defaults ('org', NULL).
 	return r.db.WithContext(ctx).Exec(`INSERT INTO capture_exports (id, organization_id, format, request, storage_provider, created_by)
 VALUES (?, ?, ?, ?::jsonb, ?, ?)`, e.ID, e.OrganizationID, e.Format, string(req), e.StorageProvider, e.CreatedBy).Error
 }
 
-// CreateSelfExport queues a member's own export unless they already hold
-// MaxActiveSelfExports queued or running. Two requests at once are
-// serialized on a transaction-scoped advisory lock per (organization,
-// member), and the count is read by a statement that starts after the lock
-// is held, so it sees any export a previous holder committed.
 func (r *Repository) CreateSelfExport(ctx context.Context, e capture.Export) (bool, error) {
 	if e.SubjectUserID == "" {
 		return false, errors.New("capture: a self export needs a subject")
@@ -598,8 +564,6 @@ func (r *Repository) SelfExports(ctx context.Context, orgID uint, userID string,
 	return out, nil
 }
 
-// SelfCounts counts one member's own records in [from, to) and their active
-// exports (capture_records_org_user_time serves the record count).
 func (r *Repository) SelfCounts(ctx context.Context, orgID uint, userID string, from, to time.Time) (capture.SelfCounts, error) {
 	var c capture.SelfCounts
 	if err := r.db.WithContext(ctx).Raw(`SELECT count(*) AS records, count(*) FILTER (WHERE NOT content_omitted) AS content_records,
@@ -615,8 +579,6 @@ func (r *Repository) SelfCounts(ctx context.Context, orgID uint, userID string, 
 	return c, nil
 }
 
-// ForeignSessionKeys returns the keys among keys in which userID wrote no
-// record in orgID.
 func (r *Repository) ForeignSessionKeys(ctx context.Context, orgID uint, userID string, keys []string) ([]string, error) {
 	out := []string{}
 	if len(keys) == 0 {
@@ -630,8 +592,6 @@ func (r *Repository) ForeignSessionKeys(ctx context.Context, orgID uint, userID 
 	return out, nil
 }
 
-// SharedSessionKeys returns the keys among keys in which anyone but userID
-// wrote a record in orgID; the same live test the self preview applies.
 func (r *Repository) SharedSessionKeys(ctx context.Context, orgID uint, userID string, keys []string) ([]string, error) {
 	out := []string{}
 	if len(keys) == 0 {
@@ -669,36 +629,16 @@ func (r *Repository) Export(ctx context.Context, orgID uint, id string) (capture
 	return rows[0].domain(), nil
 }
 
-// claimableExport is a queued export, or a running one whose lease ran out.
 const claimableExport = `(e.state = 'queued' OR (e.state = 'running' AND e.lease_until < now()))`
 
-// liveOrgExport is a running export of e's organization, other than e, whose
-// lease still holds.
 const liveOrgExport = `EXISTS (SELECT 1 FROM capture_exports o WHERE o.organization_id = e.organization_id
                   AND o.state = 'running' AND o.lease_until >= now() AND o.id <> e.id)`
 
-// exportClaimCandidates bounds how many organizations one claim attempt tries.
 const exportClaimCandidates = 16
 
-// ClaimExport leases the oldest claimable export, never two of one
-// organization at once.
-//
-// The one-running-per-organization rule cannot be a NOT EXISTS alone: under
-// READ COMMITTED two workers' statements can each take their snapshot before
-// the other's claim commits, both see no running export, and both claim one
-// (SKIP LOCKED only keeps them off the SAME row). So the claim for an
-// organization runs under a transaction-scoped advisory lock keyed on it, and
-// the NOT EXISTS is evaluated by a statement that starts AFTER the lock is
-// held — a fresh snapshot, which sees any claim a previous holder committed
-// (the lock is released only after its commit is visible). The lock is TRIED,
-// never waited on: an organization another worker is claiming for right now
-// is skipped, and the next candidate organization tried instead.
 func (r *Repository) ClaimExport(ctx context.Context, lease time.Duration) (*capture.Export, error) {
 	var claimed *capture.Export
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// A hint, not the rule: organizations with claimable work and no live
-		// export in this snapshot, oldest waiting first. Everything is
-		// re-checked under the lock.
 		var orgs []uint
 		if err := tx.Raw(`SELECT e.organization_id FROM capture_exports e
  WHERE `+claimableExport+` AND NOT `+liveOrgExport+`
@@ -740,8 +680,6 @@ RETURNING x.*`, org, int(lease.Seconds())).Scan(&rows).Error; err != nil {
 	return claimed, nil
 }
 
-// RenewExport extends a running export's lease, fenced on the exact lease the
-// caller holds.
 func (r *Repository) RenewExport(ctx context.Context, id string, held time.Time, lease time.Duration) (*time.Time, error) {
 	var next []struct{ LeaseUntil time.Time }
 	if err := r.db.WithContext(ctx).Raw(`UPDATE capture_exports SET lease_until = now() + (? * interval '1 second')
@@ -755,8 +693,6 @@ func (r *Repository) RenewExport(ctx context.Context, id string, held time.Time,
 	return &next[0].LeaseUntil, nil
 }
 
-// FinishExport records an export's outcome, fenced on the lease the finisher
-// holds: a worker whose lease was reclaimed writes nothing.
 func (r *Repository) FinishExport(ctx context.Context, e capture.Export) (bool, error) {
 	if e.LeaseUntil == nil {
 		return false, nil
@@ -768,13 +704,7 @@ func (r *Repository) FinishExport(ctx context.Context, e capture.Export) (bool, 
 	return res.RowsAffected > 0, res.Error
 }
 
-// exportSessionsWhere is the session selection an export request makes; the
-// export itself and its preview share it.
 func exportSessionsWhere(orgID uint, req capture.ExportRequest) (string, []any) {
-	// The folded session's window bounds every export, a member's too: a
-	// member's record in [from, to) implies the session overlaps it, so the
-	// bounds change no result and let capture_sessions_org_last prune the
-	// scan before the per-record checks below.
 	parts := []string{"s.organization_id = ?", "s.last_at >= ?", "s.first_at < ?"}
 	args := []any{orgID, req.From, req.To}
 	if len(req.Tags) > 0 && req.SubjectUserID == "" {
@@ -782,22 +712,11 @@ func exportSessionsWhere(orgID uint, req capture.ExportRequest) (string, []any) 
 		args = append(args, pq.StringArray(req.Tags))
 	}
 	if req.SubjectUserID != "" && len(req.Tags) > 0 {
-		// A member's own export judges tags on the member's own records: a
-		// folded session's tags mix every writer's, which would select a
-		// shared session on someone else's tag (and let the preview reveal
-		// it). As for an organization export, the selected session is then
-		// written whole, here meaning all of the member's records in it.
 		parts = append(parts, `ARRAY(SELECT DISTINCT t FROM capture_records ct, unnest(ct.tags) AS t
    WHERE ct.organization_id = s.organization_id AND ct.session_key = s.session_key AND ct.user_id = ?) @> ?::text[]`)
 		args = append(args, req.SubjectUserID, pq.StringArray(req.Tags))
 	}
 	if req.SubjectUserID != "" {
-		// A member's own export: every session they wrote at least one
-		// record to inside the window, including one another person started
-		// (whose folded user_id is that first writer, not them). The window
-		// is judged on the member's records, not the folded session's, so
-		// someone else continuing a session neither selects it nor shows in
-		// the member's preview.
 		parts = append(parts, `EXISTS (SELECT 1 FROM capture_records cr WHERE cr.organization_id = s.organization_id
    AND cr.session_key = s.session_key AND cr.user_id = ? AND cr.created_at >= ? AND cr.created_at < ?)`)
 		args = append(args, req.SubjectUserID, req.From, req.To)
@@ -812,9 +731,6 @@ func exportSessionsWhere(orgID uint, req capture.ExportRequest) (string, []any) 
 	if req.Filters.ResolvedOnly {
 		parts = append(parts, "s.resolved IS TRUE")
 		if req.SubjectUserID != "" {
-			// A member's export drops a shared session's labels (they judge
-			// other people's steps too), so only a session wholly theirs can
-			// count as resolved.
 			parts = append(parts, "NOT EXISTS ("+othersRecords+")")
 			args = append(args, req.SubjectUserID)
 		}
@@ -837,9 +753,6 @@ func (r *Repository) ExportSessions(ctx context.Context, orgID uint, req capture
 	return out, nil
 }
 
-// PreviewExport counts what ExportSessions would select in one aggregate,
-// applying max_turns on the folded record count (the one per-trajectory
-// filter the index can answer).
 func (r *Repository) PreviewExport(ctx context.Context, orgID uint, req capture.ExportRequest) (capture.ExportPreview, error) {
 	if req.SubjectUserID != "" {
 		return r.previewSelfExport(ctx, orgID, req)
@@ -898,17 +811,9 @@ func (r *Repository) Facets(ctx context.Context, orgID uint, from, to time.Time)
 	return f, col("unnest(tags)", &f.Tags)
 }
 
-// othersRecords finds a record in session s written by anyone but the
-// subject (the one placeholder).
 const othersRecords = `SELECT 1 FROM capture_records co WHERE co.organization_id = s.organization_id
    AND co.session_key = s.session_key AND co.user_id IS DISTINCT FROM ?`
 
-// previewSelfExport counts a member's own export: the sessions they wrote to
-// and, per session, only their own records with content (a step count over
-// the folded session would include other people's; metadata-only records
-// are counted apart, as the export leaves them out), with max_turns on that
-// count. A
-// shared session counts as unlabelled, as the export writes it.
 func (r *Repository) previewSelfExport(ctx context.Context, orgID uint, req capture.ExportRequest) (capture.ExportPreview, error) {
 	clause, args := exportSessionsWhere(orgID, req)
 	own := `FROM capture_records cr WHERE cr.organization_id = s.organization_id AND cr.session_key = s.session_key AND cr.user_id = ?`
@@ -936,8 +841,6 @@ func (r *Repository) previewSelfExport(ctx context.Context, orgID uint, req capt
 	return capture.ExportPreview{Sessions: p.Sessions, Steps: p.Steps, Labelled: p.Labelled, MetadataOnly: p.MetadataOnly}, nil
 }
 
-// IsMember reports whether userID holds a seat in orgID as a live user (a
-// soft-deleted account keeps none).
 func (r *Repository) IsMember(ctx context.Context, orgID, userID uint) (bool, error) {
 	var n int64
 	if err := r.db.WithContext(ctx).Raw(`SELECT count(*) FROM organization_members m JOIN users u ON u.id = m.user_id

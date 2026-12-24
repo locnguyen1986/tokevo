@@ -17,14 +17,6 @@ import (
 	"tokevo/core/internal/infra/billing"
 )
 
-// ── Shadow's hold is the prospective route's ────────────
-//
-// Under PRICE_SOURCE=shadow the hold is compared at what offerings would
-// admit: the offering offerings would serve (its own sell price and
-// limits), raised to the dearest prospective candidate. The settlement is
-// compared at the offering legacy actually served, at its own sell
-// version: never at a replacement's.
-
 var routeLimits = &domainmodel.TokenLimits{MaxCompletionTokens: 8192, ContextLength: 200000}
 
 func sellPricing(prompt, completion int64) domainmodel.Pricing {
@@ -32,8 +24,6 @@ func sellPricing(prompt, completion int64) domainmodel.Pricing {
 		line(domainmodel.Per1KPromptTokens, prompt), line(domainmodel.Per1KCompletionTokens, completion)}}
 }
 
-// shadowAdmit admits one shadowed chat request at prices with billing off,
-// so the ticket is bypassed and its settlement compared, never charged.
 func shadowAdmit(t *testing.T, gate *creditgate.Gate, prices *creditgate.OfferingPrices) creditgate.Ticket {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -45,11 +35,6 @@ func shadowAdmit(t *testing.T, gate *creditgate.Gate, prices *creditgate.Offerin
 	return ticket
 }
 
-// TestShadowHoldsAtTheProspectiveRoute: legacy serves offering 1, which
-// offerings would not route to (no cost version: its own sell side is
-// unpriced); offerings would serve offering 2. The hold is compared at
-// offering 2's sell price, exactly as a request admitted at offering 2
-// is, never counted offering_unpriced because the legacy row is.
 func TestShadowHoldsAtTheProspectiveRoute(t *testing.T) {
 	r := buildRig(t, newPeer(), billing.CeilingDisabled)
 	gate := settlingGate(t, r, newSettleStubs())
@@ -69,17 +54,11 @@ func TestShadowHoldsAtTheProspectiveRoute(t *testing.T) {
 	require.Equal(t, differs+1, inferencemetrics.PriceShadowCount(stage, inferencemetrics.PriceResultDiffers))
 	got := inferencemetrics.PriceShadowDiffUSD(stage) - diff
 
-	// The same request admitted at offering 2 itself.
 	diff = inferencemetrics.PriceShadowDiffUSD(stage)
 	shadowAdmit(t, gate, &creditgate.OfferingPrices{Catalog: sellCatalog(12000, 60000), Holds: []pricing.Catalog{sellCatalog(12000, 60000)}})
 	require.InDelta(t, inferencemetrics.PriceShadowDiffUSD(stage)-diff, got, 1e-12, "the hold of the route offerings would serve")
 }
 
-// TestShadowSettlesAtTheProducersOwnVersions: legacy serves offering 1
-// (sold at 6000/30000); offerings would serve offering 2 (12000/60000).
-// The observed usage is compared at offering 1's sell price: legacy
-// 100*3000/1e9 + 50*15000/1e9 = 0.00105 against 0.0021, a 0.00105 delta,
-// never offering 2's 0.0042.
 func TestShadowSettlesAtTheProducersOwnVersions(t *testing.T) {
 	r := buildRig(t, newPeer(), billing.CeilingDisabled)
 	gate := settlingGate(t, r, newSettleStubs())
@@ -101,11 +80,6 @@ func TestShadowSettlesAtTheProducersOwnVersions(t *testing.T) {
 	require.InDelta(t, diff+0.00105, inferencemetrics.PriceShadowDiffUSD(stage), 1e-12, "rated at the producer's own sell version")
 }
 
-// TestShadowRemappedProducerSettlesUnavailable: the
-// served offering was remapped and repriced after this replica cached it
-// (ProducerChanged): the hold is still compared at the prospective route,
-// while the settlement is unavailable, never rated at the replacement
-// upstream's sell version.
 func TestShadowRemappedProducerSettlesUnavailable(t *testing.T) {
 	r := buildRig(t, newPeer(), billing.CeilingDisabled)
 	gate := settlingGate(t, r, newSettleStubs())

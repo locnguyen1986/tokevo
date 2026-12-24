@@ -164,7 +164,6 @@ export function KeysTab({ data, loading, onAdd, onOpen, onRotate, onChanged, onP
                     )}
                   </Cell>
                   <Cell right>
-                    {/* Row actions must not also open the detail sheet. */}
                     <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
                       {c.status === "invalid" ? (
                         <Button size="sm" onClick={() => onRotate(c.id)} data-testid="byok-rotate"><RotateCw aria-hidden /> Rotate key</Button>

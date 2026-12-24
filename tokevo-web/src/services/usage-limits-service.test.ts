@@ -97,9 +97,6 @@ it("preserves exact amounts and advanced filters across standard review", () => 
   expect(
     policyFormSchema.safeParse({ ...form, limit_usd: "0.0000001" }).success,
   ).toBe(false);
-  // Only a fixed duration uses window_seconds and shows its input, so only
-  // then is an out-of-range value refused; on a calendar kind a leftover value
-  // is replaced by the default rather than sent.
   expect(
     policyFormSchema.safeParse({ ...form, window_kind: "fixed", window_seconds: "31622401" }).success,
   ).toBe(false);

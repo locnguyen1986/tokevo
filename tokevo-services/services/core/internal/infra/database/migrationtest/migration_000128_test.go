@@ -21,12 +21,9 @@ import (
 	"tokevo/core/internal/infra/database/repository/content/capturerepo"
 )
 
-// anthropicTurn builds one request of a growing Claude-style conversation and
-// its streamed-then-folded response.
 func anthropicTurn(id, session string, at time.Time, history []string, reply, toolID string) capture.Event {
 	settings := capture.DefaultSettings(9)
 	settings.Mode = capture.ModeFull
-	// history entries are raw JSON messages or plain user text.
 	var msgs []string
 	for _, h := range history {
 		if strings.HasPrefix(h, "{") {
@@ -58,11 +55,9 @@ func gunzipAll(t *testing.T, b []byte) []byte {
 	return out
 }
 
-// the schema: sessions fold from records, browse/search pages, labels land on the
-// session, and every export format writes its parts, card and manifest last.
 func Test000128_CaptureSessionsBrowseAndExport(t *testing.T) {
 	h := New(t)
-	h.MigrateTo(t, baselineVersion) // the repository writes the member self-export and capture columns; 128's shapes are asserted below
+	h.MigrateTo(t, baselineVersion)
 	require.True(t, h.HasTable(t, "capture_sessions"))
 	require.True(t, h.HasTable(t, "capture_exports"))
 	require.True(t, h.HasColumn(t, "capture_records", "session_key"))
@@ -94,7 +89,6 @@ func Test000128_CaptureSessionsBrowseAndExport(t *testing.T) {
 	}
 	require.EqualValues(t, 3, h.QueryInt(t, `SELECT count(*) FROM capture_records`))
 
-	// Sessions fold, and the manifest job writes one manifest per session.
 	man := capture.NewManifester(svc, time.Hour, zerolog.Nop())
 	folded, written := man.Pass(ctx)
 	require.EqualValues(t, 2, folded)
@@ -103,7 +97,6 @@ func Test000128_CaptureSessionsBrowseAndExport(t *testing.T) {
 	_, written = man.Pass(ctx)
 	require.Equal(t, 0, written, "an unchanged session is not rewritten")
 
-	// Browse: filters, search, paging.
 	rows, next, sum, err := svc.List(ctx, 9, capture.Filter{Limit: 2})
 	require.NoError(t, err)
 	require.Len(t, rows, 2)
@@ -128,7 +121,6 @@ func Test000128_CaptureSessionsBrowseAndExport(t *testing.T) {
 	require.Equal(t, []string{"task:pick-and-place"}, facets.Tags)
 	require.Equal(t, "james@acme.test", facets.Users[0].Email)
 
-	// Detail rehydrates the request from its blocks.
 	d, err := svc.Record(ctx, 9, turns[1].ExecutionID, time.Minute)
 	require.NoError(t, err)
 	body := d.Envelope["request"].(map[string]any)["body"].(map[string]any)
@@ -136,7 +128,6 @@ func Test000128_CaptureSessionsBrowseAndExport(t *testing.T) {
 	require.Equal(t, "You control a robot arm.", body["system"].([]any)[0].(map[string]any)["text"])
 	require.NotEmpty(t, d.RawURL)
 
-	// Sessions and labels.
 	sessions, _, err := svc.Sessions(ctx, 9, capture.Filter{})
 	require.NoError(t, err)
 	require.Len(t, sessions, 2)
@@ -155,7 +146,6 @@ func Test000128_CaptureSessionsBrowseAndExport(t *testing.T) {
 	_, written = man.Pass(ctx)
 	require.Equal(t, 1, written, "a labelled session's manifest is rewritten")
 
-	// Exports: every format, resolved_only keeps sess-A only.
 	x := capture.NewExporter(svc, time.Hour, zerolog.Nop())
 	for _, format := range []string{capture.FormatATIF, capture.FormatTRL, capture.FormatShareGPT, capture.FormatNative, capture.FormatLeRobot} {
 		e, err := svc.CreateExport(ctx, 9, capture.ExportRequest{Format: format, Filters: capture.ExportFilters{ResolvedOnly: true}, Annotations: true}, nil)

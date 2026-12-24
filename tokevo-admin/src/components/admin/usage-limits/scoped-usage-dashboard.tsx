@@ -24,10 +24,6 @@ import {
   type DateRangePreset,
 } from "@/lib/usage-utils";
 
-// Org usage dashboard: spend + token trends, per-model breakdown and
-// per-member breakdown for one scope, powered by the delegated analytics
-// endpoints. Chart rendering reuses the platform-admin UsageCharts.
-
 const PRESETS: DateRangePreset[] = ["7d", "14d", "30d", "90d"];
 
 type ScopedUsageDashboardProps = {

@@ -24,15 +24,13 @@ func admissionEngine(handler gin.HandlerFunc) *gin.Engine {
 	return r
 }
 
-// Only generation requests carry the clock; the stage helpers record nothing
-// for any other route, and identity and total are observed once per request.
 func TestAdmissionClockScopesAndOnce(t *testing.T) {
 	var timed bool
 	r := admissionEngine(func(c *gin.Context) {
 		timed = AdmissionTimed(c)
 		ObserveAdmissionStage(c, inferencemetrics.AdmissionUsageLimitReserve, inferencemetrics.OutcomeOK, time.Now())
 		ObserveAdmissionDispatch(c)
-		ObserveAdmissionDispatch(c) // a fallback's second dispatch does not count
+		ObserveAdmissionDispatch(c)
 		c.Status(http.StatusNoContent)
 	})
 	cases := []struct {
@@ -66,14 +64,10 @@ func TestAdmissionClockScopesAndOnce(t *testing.T) {
 			}
 		}
 	}
-	// Nil-safe for handler unit tests that build no gin context.
 	ObserveAdmissionStage(nil, inferencemetrics.AdmissionUserLoad, inferencemetrics.OutcomeOK, time.Now())
 	ObserveAdmissionDispatch(nil)
 }
 
-// A request handed to the tokevo/auto router records its model_resolution and
-// total under route_kind=auto; a direct request under direct; stages that do
-// not split by route are unaffected by the mark.
 func TestAdmissionRouteKindLabelsResolutionAndTotal(t *testing.T) {
 	for _, auto := range []bool{true, false} {
 		kind, other := inferencemetrics.RouteDirect, inferencemetrics.RouteAuto
@@ -107,7 +101,7 @@ func TestAdmissionRouteKindLabelsResolutionAndTotal(t *testing.T) {
 			t.Fatalf("auto=%v: traffic_acquire not recorded once", auto)
 		}
 	}
-	MarkAdmissionAutoRoute(nil) // nil-safe
+	MarkAdmissionAutoRoute(nil)
 }
 
 func benchContext(path string) *gin.Context {
@@ -120,8 +114,6 @@ func benchContext(path string) *gin.Context {
 	return c
 }
 
-// One stage observation as the handlers make it: time.Now at the seam plus the
-// helper, on an inference request and on a request without the clock.
 func BenchmarkObserveAdmissionStage(b *testing.B) {
 	for _, tc := range []struct{ name, path string }{{"inference", "/v1/chat/completions"}, {"other_route", "/v1/models"}} {
 		c := benchContext(tc.path)
@@ -135,7 +127,6 @@ func BenchmarkObserveAdmissionStage(b *testing.B) {
 	}
 }
 
-// The clock middleware itself, on a generation route and on any other.
 func BenchmarkInferenceAdmissionClock(b *testing.B) {
 	gin.SetMode(gin.TestMode)
 	for _, tc := range []struct{ name, path string }{{"inference", "/v1/chat/completions"}, {"other_route", "/v1/models"}} {
@@ -153,8 +144,6 @@ func BenchmarkInferenceAdmissionClock(b *testing.B) {
 	}
 }
 
-// Baseline for BenchmarkInferenceAdmissionClock: the same engine without the
-// two admission middlewares.
 func BenchmarkInferenceAdmissionClockBaseline(b *testing.B) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()

@@ -1,10 +1,3 @@
-// Setup project: decide how this deployment is signed in to, sign each role in
-// once, and save the sessions the flows reuse.
-//
-// This is also where the suite refuses to run blind. A deployment the suite
-// cannot authenticate to fails HERE, naming the credential to provision,
-// instead of failing every flow with a login timeout that reads like the
-// product being down.
 import { rmSync, writeFileSync } from 'node:fs';
 import { test as setup, expect } from '@playwright/test';
 import { effectiveOrganizationID } from './identity';
@@ -57,7 +50,6 @@ async function getJson<T>(url: string, headers: Record<string, string> = {}): Pr
   return { status: r.status, body, text };
 }
 
-/** Who a bearer is, as the gateway sees it. */
 async function whoami(bearer: string): Promise<Identity> {
   const me = await getJson<Identity>(`${API_URL}/v1/me/identity`, { Authorization: `Bearer ${bearer}` });
   expect(me.status, `GET /v1/me/identity with the provided credential: ${me.text.slice(0, 200)}`).toBe(200);
@@ -75,7 +67,6 @@ function sessionFromTokens(tokens: TokenResponse, identity: Identity): SpaSessio
   try {
     claims = decodeJwt(tokens.access_token);
   } catch {
-    // An API key is not a JWT; the identity endpoint says who it is instead.
   }
   return {
     user: {
@@ -94,18 +85,13 @@ setup('the deployment answers and a sign-in method exists', async ({ page, brows
   for (const role of ROLES) rmSync(authFile(role), { force: true });
   rmSync(stateFile(), { force: true });
 
-  // The web app serves its shell.
   const shell = await page.goto('/login');
   expect(shell?.status() ?? 0, `web app at ${BASE_URL}`).toBeLessThan(500);
 
-  // The gateway says how this deployment authenticates.
   const cfg = await getJson<AuthConfig>(`${API_URL}/v1/auth-config`);
   expect(cfg.status, `GET ${API_URL}/v1/auth-config: ${cfg.text.slice(0, 200)}`).toBe(200);
   const auth = cfg.body as AuthConfig;
 
-  // Pick the mode. Preview needs nothing. Otherwise a password login is
-  // preferred where the identity provider is reachable from here, and an API
-  // key is the fallback — the only option from a sandbox against dev.
   let mode: AuthMode;
   let idp = false;
   const forced = forcedAuthMode();
@@ -145,7 +131,6 @@ setup('the deployment answers and a sign-in method exists', async ({ page, brows
   const identities: Partial<Record<Role, Identity>> = {};
 
   for (const role of ROLES) {
-    // Init scripts and local storage belong to one persona only.
     const context = await browser.newContext();
     const page = await context.newPage();
     try {
@@ -174,12 +159,10 @@ setup('the deployment answers and a sign-in method exists', async ({ page, brows
         const key = apiKeyCredential(role);
         if (key) tokens = { access_token: key };
       }
-      if (!tokens?.access_token) continue; // reported as skipped by the flows that need the role
+      if (!tokens?.access_token) continue;
 
       const identity = await whoami(tokens.access_token);
       if (mode !== 'password' || !passwordCredentials(role)) {
-        // Seed the store and load the app once so the saved storage state is
-        // exactly what a signed-in browser holds.
         await seedSpaSession(page, sessionFromTokens(tokens, identity));
         await page.goto('/account');
         await waitForSpaToken(page);
@@ -197,8 +180,6 @@ setup('the deployment answers and a sign-in method exists', async ({ page, brows
   }
   expect(roles, 'at least the owner role must be signed in').toContain('owner');
 
-  // Use the credential's effective organization. An API key stays bound to
-  // its organization even when its owner's browser selects another one.
   const owned = await memberships(bearers.owner as string);
   const ownerOrg = effectiveOrganizationID(identities.owner);
   const active = owned.find((o) => o.id === ownerOrg);
@@ -216,8 +197,6 @@ setup('the deployment answers and a sign-in method exists', async ({ page, brows
   }
   personas.owner!.orgRole = active.role;
 
-  // Every other role must act in the same organization, or cross-tenant
-  // answers would read as denials.
   for (const role of roles) {
     if (role === 'owner') continue;
     const mine = await memberships(bearers[role] as string);

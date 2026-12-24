@@ -1,18 +1,9 @@
-// Probe suite for the palette guard's line semantics (checkLine). Pins the
-// documented catch/allow contract so regex edits regress loudly in CI —
-// design-guard.yml runs `node --test tools/design-system/` (dependency-free,
-// node:test only, matching the guard script itself).
-//
-// Every probe wraps the class in a realistic JSX attribute, since the regex
-// boundary classes key off the surrounding quote/space characters.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { checkLine } from './check-palette-classes.mjs';
 
 const attr = (cls) => `        <div className="${cls}">`;
 
-// Forbidden: palette-scale classes (incl. side borders, variants, alpha,
-// leading/trailing important, v4.1+ color utilities) + solid white/black roles.
 const CATCH = [
   'bg-red-500',
   'text-amber-600',
@@ -34,8 +25,6 @@ const CATCH = [
   'bg-black',
 ];
 
-// Allowed: semantic tokens, alpha white/black materials, non-color utilities
-// that share a prefix with a color utility.
 const ALLOW = [
   'text-warning',
   'bg-success',

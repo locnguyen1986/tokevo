@@ -1,7 +1,3 @@
-// Flow: Edge security headers and CORS (qa/flows/11-edge-security.md)
-//
-// What a browser is told about the web app and the gateway before any page
-// logic runs. Reads only: a handful of GETs and OPTIONS preflights.
 import { test, expect } from '@playwright/test';
 import { API_URL, BASE_URL, anonymousApi } from './fixtures';
 
@@ -62,9 +58,6 @@ test.describe('Edge security', () => {
       const foreign = await preflight(path, FOREIGN_ORIGIN);
       const allowOrigin = foreign.headers['access-control-allow-origin'];
       const credentials = foreign.headers['access-control-allow-credentials'];
-      // A bearer API may answer `*` (the browser then sends no cookies); what
-      // must never happen is echoing a foreign origin with credentials, which
-      // lets any site read responses made with the visitor's cookies.
       expect(allowOrigin, `${path}: a foreign origin is not echoed back`).not.toBe(FOREIGN_ORIGIN);
       expect(
         credentials === 'true' && allowOrigin !== undefined && allowOrigin !== '*',

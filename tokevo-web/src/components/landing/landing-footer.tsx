@@ -5,7 +5,6 @@ const SOCIALS = [
 export function LandingFooter() {
   return (
     <footer className="relative w-full bg-[#030302] overflow-hidden rounded-[24px] shrink-0">
-      {/* Paper texture overlay */}
       <div
         className="absolute inset-0 mix-blend-screen opacity-40 pointer-events-none"
         style={{ backgroundImage: "url(/images/paper-texture.png)", backgroundSize: "1192px 843px", backgroundRepeat: "repeat" }}

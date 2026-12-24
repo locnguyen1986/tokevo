@@ -12,16 +12,11 @@ import (
 	pkgdelegation "tokevo/contract/authz/delegation"
 )
 
-// JWKS publishes the public keys downstream verifiers consume to
-// validate delegated tokens, served at /.well-known/tokevo-authz-jwks.json.
-// Two kids are active while a rotation overlaps.
 type JWKS struct {
 	mu   sync.RWMutex
 	keys map[string]ed25519.PublicKey
 }
 
-// NewJWKS constructs a JWKS with the given starter keys. Pass at least
-// one entry so verifiers have something to resolve.
 func NewJWKS(starter map[string]ed25519.PublicKey) *JWKS {
 	out := &JWKS{keys: map[string]ed25519.PublicKey{}}
 	for k, v := range starter {
@@ -30,17 +25,12 @@ func NewJWKS(starter map[string]ed25519.PublicKey) *JWKS {
 	return out
 }
 
-// Add registers an additional key. A rotation uses it to publish the next
-// kid alongside the current one.
 func (j *JWKS) Add(kid string, key ed25519.PublicKey) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	j.keys[kid] = key
 }
 
-// PublicKey resolves a kid to its public key. Implements
-// pkgdelegation.KeyResolver so the verifier can plug straight in for
-// in-process flows (gateway minting + verifying for unit tests).
 func (j *JWKS) PublicKey(kid string) (ed25519.PublicKey, error) {
 	j.mu.RLock()
 	defer j.mu.RUnlock()
@@ -50,10 +40,8 @@ func (j *JWKS) PublicKey(kid string) (ed25519.PublicKey, error) {
 	return nil, errors.New("delegation.JWKS: unknown kid")
 }
 
-// Compile-time assertion that JWKS satisfies the verifier resolver.
 var _ pkgdelegation.KeyResolver = (*JWKS)(nil)
 
-// jwksDocument is the on-the-wire JWKS shape. RFC 7517 §5.
 type jwksDocument struct {
 	Keys []jwksKey `json:"keys"`
 }
@@ -67,8 +55,6 @@ type jwksKey struct {
 	Alg string `json:"alg"`
 }
 
-// Snapshot returns the JWKS document as it would be served over HTTP.
-// Useful for tests; the HTTP handler wraps it with caching headers.
 func (j *JWKS) Snapshot() jwksDocument {
 	j.mu.RLock()
 	defer j.mu.RUnlock()
@@ -87,9 +73,6 @@ func (j *JWKS) Snapshot() jwksDocument {
 	return doc
 }
 
-// Handler serves the JWKS document at /.well-known/tokevo-authz-jwks.json.
-// Cache-Control: 5 minutes; verifiers typically cache longer based on
-// the kid lookup, but the public-facing endpoint stays cool.
 func (j *JWKS) Handler() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Header("Cache-Control", "public, max-age=300")

@@ -36,7 +36,6 @@ func TestDiscoveryUpsertKeepsAdminStatePostgres(t *testing.T) {
 	require.Equal(t, &price, byID["a"].ReportedPrice)
 	require.Nil(t, byID["big"].ReportedPrice)
 
-	// Map and ignore, then sync again: the admin's state stays.
 	mapped, err := repo.SetMapped(ctx, byID["a"].ID, f.pm1.ID)
 	require.NoError(t, err)
 	require.True(t, mapped)
@@ -63,9 +62,6 @@ func TestDiscoveryUpsertKeepsAdminStatePostgres(t *testing.T) {
 	require.Error(t, err)
 }
 
-// TestDiscoveryUpsertIsMonotonicPostgres: a sync that listed earlier but
-// writes later never moves last_seen_at backwards or replaces the newer
-// sighting's payload and price.
 func TestDiscoveryUpsertIsMonotonicPostgres(t *testing.T) {
 	f := newOfferingFixture(t)
 	repo := NewDiscoveryRepository(f.tx)
@@ -88,7 +84,6 @@ func TestDiscoveryUpsertIsMonotonicPostgres(t *testing.T) {
 	require.JSONEq(t, `{"v":"new"}`, string(listed[0].Raw))
 	require.Equal(t, &newPrice, listed[0].ReportedPrice)
 
-	// An equal or later sighting still updates the row.
 	later := newer.Add(time.Minute)
 	latest := priceOf(3)
 	require.NoError(t, repo.Upsert(ctx, []domainmodel.DiscoveredModel{
@@ -136,17 +131,14 @@ func TestDiscoveryInboxViewsPostgres(t *testing.T) {
 	require.Empty(t, view(domainmodel.InboxViewPriceChanged))
 	require.Empty(t, view(domainmodel.InboxViewGone))
 
-	// A synced cost alone is the cost in effect: nothing to decide.
 	_, err = prices.AppendCost(ctx, domainmodel.CostVersion{ProviderModelID: f.pm1.ID, Price: priceOf(10), Source: domainmodel.CostSourceSynced})
 	require.NoError(t, err)
 	require.Empty(t, view(domainmodel.InboxViewPriceChanged))
 
-	// A manual cost at the same price: still nothing.
 	_, err = prices.AppendCost(ctx, domainmodel.CostVersion{ProviderModelID: f.pm1.ID, Price: priceOf(10), Source: domainmodel.CostSourceManual})
 	require.NoError(t, err)
 	require.Empty(t, view(domainmodel.InboxViewPriceChanged))
 
-	// Upstream moves while the manual cost holds: price changed.
 	synced, err := prices.AppendCost(ctx, domainmodel.CostVersion{ProviderModelID: f.pm1.ID, Price: priceOf(12), Source: domainmodel.CostSourceSynced})
 	require.NoError(t, err)
 	rows, err := repo.ListView(ctx, domainmodel.InboxViewPriceChanged, nil)
@@ -157,7 +149,6 @@ func TestDiscoveryInboxViewsPostgres(t *testing.T) {
 	require.Equal(t, synced.ID, rows[0].NewestSyncedCost.ID)
 	require.Equal(t, priceOf(12), rows[0].NewestSyncedCost.Price)
 
-	// Acknowledged: gone from the view until the next synced version.
 	require.NoError(t, repo.SetAcknowledgedCost(ctx, ids["mapped"], synced.ID))
 	require.Empty(t, view(domainmodel.InboxViewPriceChanged))
 
@@ -178,11 +169,6 @@ func TestDiscoveryInboxViewsPostgres(t *testing.T) {
 	require.Error(t, err)
 }
 
-// An offering with only a legacy cost (a backfilled one) shows each new
-// synced cost against the legacy cost, which the row reports as the cost in
-// force, until it is acknowledged; a newer synced cost brings it back. An
-// offering with only synced costs compares against the acknowledged, else
-// the previous, synced version.
 func TestDiscoveryPriceChangedOverALegacyCostPostgres(t *testing.T) {
 	f := newOfferingFixture(t)
 	repo := NewDiscoveryRepository(f.tx)
@@ -234,9 +220,6 @@ func TestDiscoveryPriceChangedOverALegacyCostPostgres(t *testing.T) {
 	require.Contains(t, rows, "legacy", "a newer synced cost reappears")
 	require.Equal(t, newer.ID, rows["legacy"].NewestSyncedCost.ID)
 
-	// Synced-only: the first version has no baseline; the next one differs
-	// from it; acknowledged, it leaves; a third differing from the
-	// acknowledged one is back.
 	first := appendCost(f.pm2.ID, domainmodel.CostSourceSynced, 20)
 	require.NotContains(t, changed(), "synced-only")
 	second := appendCost(f.pm2.ID, domainmodel.CostSourceSynced, 22)
@@ -251,9 +234,6 @@ func TestDiscoveryPriceChangedOverALegacyCostPostgres(t *testing.T) {
 	require.Contains(t, changed(), "synced-only")
 }
 
-// A JSON-escaped NUL is valid JSON that jsonb cannot store. It is replaced
-// before the batch is measured and written, so the rest of the batch
-// persists with it; an escaped backslash before u0000 is plain text and kept.
 func TestDiscoveryUpsertStoresAPayloadWithANULEscapePostgres(t *testing.T) {
 	f := newOfferingFixture(t)
 	repo := NewDiscoveryRepository(f.tx)

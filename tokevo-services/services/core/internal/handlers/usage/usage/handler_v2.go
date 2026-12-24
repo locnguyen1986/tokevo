@@ -17,17 +17,10 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// Usage API v2 (analytics A6): caller-facing generation detail, filtered
-// activity, per-key aggregates, and the recent-generations listing. Every
-// endpoint is scoped to the authenticated caller; org- and platform-scoped
-// analytics stay on their separately gated surfaces.
-
 const (
 	maxListLimit     = 1000
 	defaultListLimit = 50
-	// maxRangeDays bounds every v2 date range so a single request cannot
-	// demand an unbounded scan (R3: validate before the service call).
-	maxRangeDays = 366
+	maxRangeDays     = 366
 )
 
 // GetMyActivityV2 godoc
@@ -247,10 +240,6 @@ func (h *UsageHandler) GetMyKeyDetail(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": detail})
 }
 
-// parseCallerWindow reads the caller routes' window, defaulting to the last
-// defaultDays. A date that does not parse, a reversed window and one longer than
-// maxRangeDays are 400s: answering for another period would report it as the one
-// asked for. Writes the 400 itself.
 func parseCallerWindow(c *gin.Context, defaultDays int) (time.Time, time.Time, bool) {
 	start, end, ok := parseWindow(c, defaultDays)
 	if !ok || !validateRange(c, start, end) {
@@ -259,10 +248,6 @@ func parseCallerWindow(c *gin.Context, defaultDays int) (time.Time, time.Time, b
 	return start, end, true
 }
 
-// parseKeyFilter reads the optional api_key_id query filter. Empty means
-// "all"; otherwise the value must be a UUID or the literal "none"
-// (unattributed traffic). Writes the 400 itself and reports whether to
-// continue.
 func parseKeyFilter(c *gin.Context) (string, bool) {
 	raw := strings.TrimSpace(c.Query("api_key_id"))
 	if raw == "" {
@@ -271,7 +256,6 @@ func parseKeyFilter(c *gin.Context) (string, bool) {
 	return validKeyFilterValue(c, raw)
 }
 
-// validKeyFilterValue validates a non-empty key filter or path value.
 func validKeyFilterValue(c *gin.Context, raw string) (string, bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == tokenusage.KeyFilterUnattributed {
@@ -284,8 +268,6 @@ func validKeyFilterValue(c *gin.Context, raw string) (string, bool) {
 	return raw, true
 }
 
-// validateRange enforces the sanity every v2 range query shares (R3).
-// Writes the error response itself and reports whether to continue.
 func validateRange(c *gin.Context, start, end time.Time) bool {
 	if end.Before(start) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "end_date must not precede start_date"})
@@ -298,9 +280,6 @@ func validateRange(c *gin.Context, start, end time.Time) bool {
 	return true
 }
 
-// encodeCursor/decodeCursor wrap the keyset position in an opaque token:
-// base64("<RFC3339Nano>|<id>"). Opaque so callers cannot construct offsets,
-// stable because (created_at, id) is the listing's sort key.
 func encodeCursor(createdAt time.Time, id int64) string {
 	return base64.RawURLEncoding.EncodeToString(
 		[]byte(createdAt.UTC().Format(time.RFC3339Nano) + "|" + strconv.FormatInt(id, 10)))

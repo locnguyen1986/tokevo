@@ -17,9 +17,6 @@ func lines(pairs ...any) domainmodel.Pricing {
 	return p
 }
 
-// readyInput is a draft model that passes every check, under legacy
-// admission: one active offering on an active provider with a legacy price,
-// a default sell price, and a cost the sell prices.
 func readyInput() GoLiveInput {
 	modelID := uint(10)
 	return GoLiveInput{
@@ -54,8 +51,6 @@ func TestGoLiveBlockingRules(t *testing.T) {
 		"alias taken":     {func(in *GoLiveInput) { in.AliasTaken = true }, "alias"},
 		"route taken":     {func(in *GoLiveInput) { in.RouteTaken = true }, "routes to an offering of another model"},
 		"no legacy price": {func(in *GoLiveInput) { in.Offerings[0].Pricing = domainmodel.Pricing{} }, "has no billing price (provider_models.pricing)"},
-		// Text admission refuses a catalog with no completion-token rate,
-		// so a per_request or prompt-only legacy price is no billing price.
 		"per_request legacy price only": {func(in *GoLiveInput) {
 			in.Offerings[0].Pricing = lines(domainmodel.PerRequest, 1000)
 		}, "has no billing price (provider_models.pricing)"},
@@ -103,7 +98,6 @@ func TestGoLiveSellBelowCostOnlyWarns(t *testing.T) {
 	}
 }
 
-// An ineligible offering's cost is not checked: it serves nothing.
 func TestGoLiveIgnoresIneligibleOfferingCosts(t *testing.T) {
 	in := readyInput()
 	modelID := uint(10)
@@ -114,10 +108,6 @@ func TestGoLiveIgnoresIneligibleOfferingCosts(t *testing.T) {
 	}
 }
 
-// Under legacy admission one billable eligible offering is enough; another
-// eligible one with no legacy price only warns, since its requests go
-// unbilled. After cutover admission reads the versioned price, so neither
-// applies.
 func TestGoLiveLegacyBillingPrice(t *testing.T) {
 	in := readyInput()
 	modelID := uint(10)
@@ -138,8 +128,6 @@ func TestGoLiveLegacyBillingPrice(t *testing.T) {
 	}
 }
 
-// A billability refusal names the units the offering's own dialect needs,
-// not the text units.
 func TestGoLiveBillabilityMessageNamesTheDialectUnits(t *testing.T) {
 	for name, tc := range map[string]struct {
 		id, want string
@@ -162,13 +150,6 @@ func TestGoLiveBillabilityMessageNamesTheDialectUnits(t *testing.T) {
 	}
 }
 
-// Under legacy admission go-live is decided by the offering routing selects
-// for each model key (domainmodel.RoutedOffering), not by whether some
-// eligible offering is billable: a cheaper prompt-only sibling is selected
-// (lowest legacy line) and admission refuses its text requests without
-// trying the complete offering, so it blocks, naming that offering, its key
-// and its dialect's units. Priced above the complete one it is not selected
-// and only warns.
 func TestGoLiveBlocksWhenRoutingSelectsAnUnbillableOffering(t *testing.T) {
 	in := readyInput()
 	modelID := uint(10)
@@ -196,10 +177,6 @@ func TestGoLiveBlocksWhenRoutingSelectsAnUnbillableOffering(t *testing.T) {
 	}
 }
 
-// Go-live checks every model key the eligible offerings serve, not only the
-// first: with acme/m routed to a complete offering and acme/m-mini routed to
-// a prompt-only one, it blocks naming acme/m-mini, its routed offering and
-// the units it lacks, and nothing about acme/m.
 func TestGoLiveBlocksTheUnbillableKeyAmongSeveral(t *testing.T) {
 	in := readyInput()
 	modelID := uint(10)
@@ -216,11 +193,6 @@ func TestGoLiveBlocksTheUnbillableKeyAmongSeveral(t *testing.T) {
 	}
 }
 
-// Under legacy admission an eligible offering with no legacy price is
-// admitted at the model-wide rate of its key (domainmodel.ModelKeyRate),
-// read over every active row serving the key, here one on a disabled
-// provider of another model. Complete, that rate bills the routed unpriced
-// offering: no block and no warning. Prompt-only, it blocks and warns.
 func TestGoLiveJudgesTheRoutedOfferingAtTheModelKeyRate(t *testing.T) {
 	in := readyInput()
 	in.Offerings[0].Pricing = domainmodel.Pricing{}
@@ -243,7 +215,6 @@ func TestGoLiveJudgesTheRoutedOfferingAtTheModelKeyRate(t *testing.T) {
 		t.Fatalf("prompt-only model-wide rate: warnings %v; want one about offering 1", warnings)
 	}
 
-	// An inactive row prices nothing for admission.
 	disabled.Pricing = lines(domainmodel.Per1KPromptTokens, 300, domainmodel.Per1KCompletionTokens, 500)
 	disabled.Active = false
 	if blocks, _ := CheckGoLive(in); len(blocks) != 1 {
@@ -251,12 +222,6 @@ func TestGoLiveJudgesTheRoutedOfferingAtTheModelKeyRate(t *testing.T) {
 	}
 }
 
-// Going live judges the offering inference would select among every row
-// serving each key the model publishes, not only the model's own: here the
-// model's billable 9-rate offering competes with another listed catalog's
-// prompt-only 5-rate offering of the same key, which routing selects and
-// admission refuses for text, so the go-live is blocked. A draft catalog's
-// offering is no candidate.
 func TestGoLiveChecksEveryCatalogServingTheKey(t *testing.T) {
 	in := readyInput()
 	in.Offerings[0].Pricing = lines(domainmodel.Per1KPromptTokens, 9, domainmodel.Per1KCompletionTokens, 9)
@@ -277,13 +242,11 @@ func TestGoLiveChecksEveryCatalogServingTheKey(t *testing.T) {
 		t.Fatalf("blocks %v; want the competing catalog's offering 2 named", blocks)
 	}
 
-	// An unlinked row is routed too.
 	competitor.ModelCatalogID = nil
 	if blocks, _ := CheckGoLive(in); len(blocks) == 0 {
 		t.Fatal("an unlinked prompt-only offering of the key did not block")
 	}
 
-	// A draft catalog's offering is hidden from inference: no block.
 	competitor.ModelCatalogID = &other
 	in.Listed = map[uint]bool{}
 	if blocks, warnings := CheckGoLive(in); len(blocks) != 0 {
@@ -291,8 +254,6 @@ func TestGoLiveChecksEveryCatalogServingTheKey(t *testing.T) {
 	}
 }
 
-// A second key the model's offerings carry is checked against its own
-// candidate set too.
 func TestGoLiveChecksAnAlternateKeyAgainstOtherCatalogs(t *testing.T) {
 	in := readyInput()
 	modelID := in.Model.ID

@@ -3,9 +3,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { AgentCaptureChoices, AgentCapturePill } from "./agent-capture";
 
-// The agent's data-capture controls, rendered to static markup (the web app's
-// Vitest runs in node, no DOM).
-
 describe("AgentCapturePill", () => {
   it("names a lowered agent and hides inherit where asked", () => {
     expect(renderToStaticMarkup(<AgentCapturePill agent={{ capture_mode: "off" }} />)).toContain("Capture off");

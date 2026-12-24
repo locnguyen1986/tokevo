@@ -13,45 +13,17 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// API is the HTTP adapter over billing.Store. Per AGENTS.md R1 it converts
-// DTOs, validates input (R3) and calls the domain — it holds no business logic
-// of its own.
 type API struct {
-	Store billing.Store
-	// Now is injected so the replay-horizon and epoch guards are testable
-	// without sleeping.
-	Now func() time.Time
-	// SubjectResolver maps an inbound gateway identity onto a billing subject.
+	Store           billing.Store
+	Now             func() time.Time
 	SubjectResolver *SubjectResolver
-	// StatusPolicy carries the two authority-issued bounds the status route
-	// publishes. It is validated at boot, so a handler never has to decide what
-	// to do with an unusable one.
-	StatusPolicy billing.StatusPolicy
-	// Lifecycle consumes the org-lifecycle facts core POSTs (BS-16). Nil means
-	// the ingest route answers 503 rather than pretending to have applied one.
-	Lifecycle LifecycleIngest
-	// Currency is the one currency this deployment sells credit in
-	// (TOKEVO_BILLING_CURRENCY). Every amount on the credits surface is
-	// denominated in it, and until D2 that was true only implicitly.
-	Currency string
-	// FeeSchedules resolves the ACTIVE schedule so the credits surface can
-	// publish the bounds a purchase will be validated and priced against.
-	//
-	// It is a separate, one-method port rather than the whole DepositStore
-	// because the credits surface is not the deposit surface: a deployment with
-	// no Stripe credential mounts no deposit routes but still answers balances,
-	// and the fee schedule is a database row rather than a provider capability.
-	// Nil means "this build cannot answer it", and the response omits the bounds
-	// rather than inventing them.
-	FeeSchedules FeeScheduleSource
-	// SubjectKinds answers whether the caller is a personal account, for the fee
-	// tier (P2). Nil prices against `any`.
-	SubjectKinds billing.SubjectKindReader
+	StatusPolicy    billing.StatusPolicy
+	Lifecycle       LifecycleIngest
+	Currency        string
+	FeeSchedules    FeeScheduleSource
+	SubjectKinds    billing.SubjectKindReader
 }
 
-// FeeScheduleSource is the credits surface's view of the fee-schedule table.
-// The tier flag (P2) makes the published bounds the ones THIS caller will be
-// priced against, rather than the `any` fallback's.
 type FeeScheduleSource interface {
 	ActiveFeeSchedule(ctx context.Context, currency string, at time.Time, isPersonal bool) (billing.FeeSchedule, error)
 }
@@ -63,18 +35,6 @@ func (a *API) now() time.Time {
 	return time.Now().UTC()
 }
 
-// PostAuthorization is POST /internal/v1/authorizations.
-//
-// Idempotent on charge_event_id, refuses over a tombstone, and applies the
-// guard precedence of ADR-0001 §6a exactly — the whole precedence is evaluated
-// inside the store's single transaction, so the answer a caller sees and the
-// state billing committed cannot disagree.
-//
-// A protocol refusal is a 4xx/410 with its own code, and it is NOT an error in
-// the transport sense: the transaction still committed (a refused fenced
-// operation must durably advance the highest-seen fence, AZ-22d), so the handler
-// writes the refusal from the same result the store returned rather than from a
-// separate error path.
 func (a *API) PostAuthorization(c *gin.Context) {
 	var req authorizeRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -90,9 +50,6 @@ func (a *API) PostAuthorization(c *gin.Context) {
 		return
 	}
 	if req.OperationEpoch.IsZero() {
-		// AZ-17: the epoch is what the replay horizon is evaluated against. A
-		// zero value would read as 1970 and 410 every request, so refusing it as
-		// malformed is the honest answer.
 		writeError(c, billing.ErrInvalidRequest("operation_epoch is required (AZ-17)"))
 		return
 	}
@@ -120,13 +77,6 @@ func (a *API) PostAuthorization(c *gin.Context) {
 	a.writeOperation(c, res)
 }
 
-// PostResolve is POST /internal/v1/authorizations/{chargeEventId}/resolve.
-//
-// It takes the shared CAPTURE/RELEASE envelope (AT-19c) and validates the money
-// equations including the RatedActualKnown coherence rules (AT-28l) — a KNOWN
-// zero rated cost and NO rated figure are different facts that both leave
-// `rated_actual` at zero, and conflating them let a known-zero result be dressed
-// as a positive ESTIMATED loss.
 func (a *API) PostResolve(c *gin.Context) {
 	chargeEventID := c.Param("chargeEventId")
 	if chargeEventID == "" {
@@ -143,9 +93,6 @@ func (a *API) PostResolve(c *gin.Context) {
 		return
 	}
 	if req.OccurredAt.IsZero() {
-		// AT-19c lists it in the envelope and AT-19a makes the envelope
-		// immutable, so billing cannot supply it: a receipt-time substitute
-		// would mean the stored resolution is not the one that was sent.
 		writeError(c, billing.ErrInvalidRequest("occurred_at is required on a resolution (AT-19c)"))
 		return
 	}
@@ -169,12 +116,6 @@ func (a *API) PostResolve(c *gin.Context) {
 	a.writeOperation(c, res)
 }
 
-// PostCancel is POST /internal/v1/authorizations/{chargeEventId}/cancel.
-//
-// AZ-7: a cancel with no existing row creates a terminal CANCELLED TOMBSTONE
-// and answers 200 — never 404. That is what makes cancel a complete
-// compensation for "I sent an Authorize and never learned its outcome": the
-// tombstone is what a reordered Authorize then hits (AZ-8).
 func (a *API) PostCancel(c *gin.Context) {
 	chargeEventID := c.Param("chargeEventId")
 	if chargeEventID == "" {
@@ -190,11 +131,6 @@ func (a *API) PostCancel(c *gin.Context) {
 		writeError(c, billing.ErrInvalidRequest("operation_epoch is required (AZ-17)"))
 		return
 	}
-	// R3, and AZ-10. Billing records core's non-contact assertion verbatim and
-	// cannot verify it, which is exactly why its ABSENCE has to be refused at the
-	// boundary: an unattributed cancel is a free request nobody can account for.
-	// The store checks it again — a validation that exists only at the transport
-	// layer is one an internal caller can bypass.
 	if strings.TrimSpace(req.CancelReason) == "" {
 		writeError(c, billing.ErrInvalidRequest("cancel_reason is required"))
 		return
@@ -222,12 +158,6 @@ func (a *API) PostCancel(c *gin.Context) {
 	a.writeOperation(c, res)
 }
 
-// PostStrand is POST /internal/v1/authorizations/{chargeEventId}/strand.
-//
-// STRANDED is not terminal (AZ-1) and the hold deliberately STAYS. It is the
-// enforcement point for "deadline expiry is operational, never financial": a
-// stranded hold resolves only to CAPTURE or to an audited, evidence-backed
-// RELEASE, and AZ-9 refuses a Cancel over it.
 func (a *API) PostStrand(c *gin.Context) {
 	chargeEventID := c.Param("chargeEventId")
 	if chargeEventID == "" {
@@ -257,24 +187,16 @@ func (a *API) PostStrand(c *gin.Context) {
 	a.writeOperation(c, res)
 }
 
-// writeOperation renders a truthful-state answer, refusal or not.
 func (a *API) writeOperation(c *gin.Context, res billing.OperationResult) {
 	logRefusal(res.Alert, res.Code, res.Problem)
 	if res.NoStore {
 		c.Header("Cache-Control", "no-store")
 	}
 	if res.HTTPStatus >= 400 {
-		// A refusal still reports the ACTUAL state, so the caller can see what
-		// billing holds without a second round trip. AZ-6b guarantees the state
-		// is unchanged by the refusal itself.
 		rule, _ := splitRule(res.Problem)
 		c.AbortWithStatusJSON(res.HTTPStatus, gin.H{
-			"error": errorBody{Code: res.Code, Message: refusedMessage, Rule: rule},
-			"state": string(res.State),
-			// The obligations survive a refusal on purpose (AZ-29a / AT-28f): a
-			// capped capture that fails validation still owes its breaker trip,
-			// because the mispricing is real whether or not the record was
-			// well-formed.
+			"error":       errorBody{Code: res.Code, Message: refusedMessage, Rule: rule},
+			"state":       string(res.State),
 			"obligations": obligationsToDTO(res.Obligations),
 		})
 		return
@@ -291,12 +213,6 @@ func (a *API) writeOperation(c *gin.Context, res billing.OperationResult) {
 	c.JSON(res.HTTPStatus, operationToDTO(res, wallet))
 }
 
-// PostLateEvidence is POST /internal/v1/charges/{chargeEventId}/late-evidence.
-//
-// Option B of ADR-0002 §8: the correction is derived and committed under one
-// read, keyed on the PAIR (charge_event_id, evidence_id), with the totals
-// RE-DERIVED rather than trusted and the customer credit discharged as an LG-18
-// downward correction in the same transaction.
 func (a *API) PostLateEvidence(c *gin.Context) {
 	chargeEventID := c.Param("chargeEventId")
 	if chargeEventID == "" {
@@ -353,13 +269,10 @@ func (a *API) PostLateEvidence(c *gin.Context) {
 		wallet = w
 	}
 	c.JSON(out.Outcome.HTTPStatus, gin.H{
-		"charge_event_id": chargeEventID,
-		"evidence_id":     req.EvidenceID,
-		"code":            out.Outcome.Code,
-		"stored_result":   out.Outcome.Stored,
-		// AT-37h's four derived quantities, all four returned, because a
-		// consumer that sees only the obligations cannot tell a delta from a
-		// total.
+		"charge_event_id":       chargeEventID,
+		"evidence_id":           req.EvidenceID,
+		"code":                  out.Outcome.Code,
+		"stored_result":         out.Outcome.Stored,
 		"cumulative_credit":     out.Result.CumulativeCredit.String(),
 		"effective_net_payment": out.Result.EffectiveNetPayment.String(),
 		"cumulative_loss":       out.Result.CumulativeLoss.String(),
@@ -370,13 +283,6 @@ func (a *API) PostLateEvidence(c *gin.Context) {
 	})
 }
 
-// GetCredits is GET /v1/billing/credits — the gateway-facing parity surface.
-//
-// It answers the field list, with `available` COMPUTED (LG-4) rather
-// than read from a column. The wallet is resolved from the delegation JWT's
-// identity, never from a caller-supplied org: PB-5 rejects request-time org
-// selection outright, because a caller-selectable payer is spoofable and is not
-// a security boundary.
 func (a *API) GetCredits(c *gin.Context) {
 	subjectID, err := a.SubjectResolver.Resolve(c)
 	if err != nil {
@@ -390,11 +296,6 @@ func (a *API) GetCredits(c *gin.Context) {
 			writeError(c, err)
 			return
 		}
-		// A subject with no wallet is not an error to the customer: an org that
-		// has never been enrolled holds nothing. Provisioning it here (rather
-		// than answering 404) is what makes the endpoint safe to call from a UI
-		// before the first deposit, and ProvisionWallet is concurrency-safe
-		// under the org_public_id UNIQUE constraint.
 		provisioned, _, perr := a.Store.ProvisionWallet(c.Request.Context(), subjectID)
 		if perr != nil {
 			writeError(c, perr)
@@ -408,14 +309,6 @@ func (a *API) GetCredits(c *gin.Context) {
 		return
 	}
 	body.Currency = a.Currency
-	// THE BOUNDS ARE BEST-EFFORT AND THE BALANCE IS NOT.
-	//
-	// A missing or unreadable fee schedule means this deployment cannot sell
-	// credit right now. It does not mean the customer cannot see what they hold,
-	// and failing the balance read on it would turn a purchasing outage into a
-	// billing-page outage — including for the org that is trying to find out why
-	// its requests are being refused. The bounds are omitted and the client falls
-	// back to refusing to quote, which is the correct client behaviour anyway.
 	if a.FeeSchedules != nil && a.Currency != "" {
 		personal := false
 		if a.SubjectKinds != nil {
@@ -440,63 +333,19 @@ func (a *API) GetCredits(c *gin.Context) {
 	c.JSON(http.StatusOK, body)
 }
 
-// GetSubjectStatus is GET /internal/v1/subjects/{billingSubjectId}/status.
-//
-// It is the CORE-facing pre-flight read, and it answers three facts in one round
-// trip because the design budgets core's admission pre-flight at exactly one
-// billing RTT: the activation entry with its authority-issued
-// `valid_until` and epoch, the ADR-0001 §10 status lease that lets a free model
-// be admitted as FREE_STATUS_APPROVED instead of refused 503 (AT-5), and the
-// balance projection that turns a free-model refusal under debt into the 402 the
-// debt row requires.
-//
-// It is a READ. It provisions nothing: an unprovisioned subject is 503, not a
-// wallet created as a side effect of somebody asking about it — provisioning on
-// read would turn a misrouted request into a payer.
-//
-// EVERY refusal is a 4xx/5xx with the shared envelope, and core reads all of
-// them as "billing unavailable", including a 404. That is deliberate on both
-// sides: enrolment is the ACTIVATION STATE, and a response core could not read
-// tells it nothing about that state, so "no wallet, therefore not enrolled,
-// therefore proceed unbilled" is exactly the reasoning that un-bills an enforced
-// org during a routing mistake.
 func (a *API) GetSubjectStatus(c *gin.Context) {
 	subjectID := c.Param("billingSubjectId")
-	// R3, and BS-2. Validated here as well as in the store, because a validation
-	// that exists only in one layer is one the other layer's next caller skips.
 	if err := billing.ValidateSubjectID(subjectID); err != nil {
 		writeError(c, billing.ErrInvalidRequest(
 			"the billing subject in the path is malformed: "+err.Error()))
 		return
 	}
-	// THE ANCHOR IS SAMPLED BEFORE THE READ, and it is passed at FULL precision.
-	//
-	// BEFORE, because the lease certifies the state the snapshot shows, so its
-	// `issued_at` must not postdate that snapshot. Sampling after would let this
-	// sequence happen — read OK at freeze epoch 4, a reversal commits IN_DEBT at
-	// epoch 5, and only then is an OK lease stamped with an `issued_at` LATER than
-	// the debt crossing. A replica that has not yet observed epoch 5 has no way to
-	// tell that the lease describes a state which had already changed, and it
-	// serves free traffic that owed a 402. Anchoring first makes the lease honestly
-	// retrospective: it says "as of this instant", and the instant precedes the
-	// read.
-	//
-	// UNTRUNCATED, because the projection needs both resolutions of "now" and only
-	// it knows which is which: the raw instant orders a scheduled cutover against
-	// the raw `activation_effective_at` column, and a truncated copy of it is what
-	// every published timestamp derives from. Truncating here would hand it one
-	// value for two questions, which is how a cutover 300ms away came to look
-	// already past.
 	sampledAt := a.now().UTC()
 
 	snap, err := a.Store.ReadSubjectStatus(c.Request.Context(), subjectID)
 	if err != nil {
 		pe := billing.AsProtocolError(err)
 		if pe.Code == billing.CodeWalletNotFound {
-			// 503, never 404-as-"not enrolled". Authorize already answers 503 for an
-			// unprovisioned subject for the same reason, and answering the two
-			// differently would let a status read be more permissive than the
-			// authorization it precedes.
 			writeError(c, billing.ErrUnavailable(
 				"no wallet is provisioned for billing subject "+subjectID+" yet, so its "+
 					"activation state is not established"))
@@ -510,12 +359,6 @@ func (a *API) GetSubjectStatus(c *gin.Context) {
 		writeError(c, err)
 		return
 	}
-	// A WITHHELD LEASE SAYS WHY, here, because nowhere else can.
-	//
-	// The projection declines a lease only when the lease it just built fails the
-	// AZ-35 bound it is checked against — a self-check on this service's own
-	// arithmetic. Every other symptom of that shows up on the CORE side, as
-	// free-model traffic refused 503 with nothing on this side explaining it.
 	if answer.LeaseDeclined != "" {
 		log.Warn().
 			Str("billing_subject_id", subjectID).
@@ -523,18 +366,10 @@ func (a *API) GetSubjectStatus(c *gin.Context) {
 			Msg("no status lease issued: the lease this service built fails its own AZ-35 " +
 				"bound, so core will refuse free admission for this subject")
 	}
-	// no-store on every answer. The response carries an authority-issued expiry
-	// and a lease bound to an instant, so a cached copy served after either has
-	// passed is precisely the stale entry the two-phase activation design exists
-	// to make impossible.
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, subjectStatusToDTO(answer))
 }
 
-// GetAuthorization is GET /internal/v1/authorizations/{chargeEventId}, the
-// read-only truthful-state view reconciliation and an operator queue need. A
-// STRANDED row is the one an operator has to act on, and AZ-1 forbids any sweep
-// from treating it as terminal, so it has to be visible.
 func (a *API) GetAuthorization(c *gin.Context) {
 	chargeEventID := c.Param("chargeEventId")
 	auth, err := a.Store.ReadAuthorization(c.Request.Context(), chargeEventID)

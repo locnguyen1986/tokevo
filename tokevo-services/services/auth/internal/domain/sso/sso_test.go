@@ -84,8 +84,6 @@ func TestEmailDomain(t *testing.T) {
 
 func TestCheckAccountProvenance(t *testing.T) {
 	ctx := context.Background()
-	// Org 7's connection once covered acme.test and acme.example; org 8's has
-	// since been deleted, but its history stays.
 	store := &mem{history: map[string][]string{AliasFor(7): {"acme.example", "acme.test"}, AliasFor(8): {"globex.test"}}}
 	cases := []struct {
 		name               string

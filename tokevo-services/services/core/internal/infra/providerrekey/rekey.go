@@ -1,5 +1,3 @@
-// Package providerrekey performs the offline, bounded legacy provider-key job.
-// It never touches auth-owned keys, Claude Pool records or financial tables.
 package providerrekey
 
 import (
@@ -11,9 +9,6 @@ import (
 	"tokevo/contract/utils/crypto"
 )
 
-// Run validates every selected record before committing any changes. Dry runs
-// use a read-only transaction. An operator must rerun while writes are paused;
-// a concurrent credential update causes the compare-and-swap to abort the batch.
 func Run(ctx context.Context, conn *pgx.Conn, schema, current, previous string, apply bool) (int, error) {
 	if !regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`).MatchString(schema) {
 		return 0, errors.New("invalid schema")
@@ -29,7 +24,7 @@ func Run(ctx context.Context, conn *pgx.Conn, schema, current, previous string, 
 	if err != nil {
 		return 0, errors.New("could not start rekey transaction")
 	}
-	defer func() { _ = tx.Rollback(context.Background()) }() // a no-op once committed
+	defer func() { _ = tx.Rollback(context.Background()) }()
 	for _, statement := range []string{"SET LOCAL lock_timeout = '5s'", "SET LOCAL statement_timeout = '30s'"} {
 		if _, err := tx.Exec(ctx, statement); err != nil {
 			return 0, errors.New("could not bound rekey transaction")

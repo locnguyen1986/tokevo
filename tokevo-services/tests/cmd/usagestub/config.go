@@ -17,9 +17,6 @@ const (
 	maxBodyBytes   = 2 << 20
 )
 
-// Counts are synthetic wire evidence, not tokenizer output or financial prices.
-// Messages input excludes read/create cache tokens; Chat/Responses input includes
-// cached tokens, exactly as in the respective native dialects.
 type config struct {
 	InputTokens     int
 	OutputTokens    int
@@ -128,8 +125,6 @@ func (s *stub) waitBefore(r *http.Request, model string, stream bool) bool {
 	return r.Context().Err() == nil
 }
 
-// Local test-only server: it never loads keys, makes upstream requests or stores
-// caller bodies. Reject inherited provider/financial credentials at process boot.
 func rejectSecretEnvironment(environment []string) error {
 	for _, item := range environment {
 		name, value, _ := strings.Cut(item, "=")

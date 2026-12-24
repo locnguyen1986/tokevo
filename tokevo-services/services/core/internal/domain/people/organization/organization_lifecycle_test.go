@@ -6,11 +6,10 @@ import (
 	"testing"
 )
 
-// lifecycleEvent is one emitted fact, recorded in order.
 type lifecycleEvent struct {
 	kind  string
-	from  string // billing subject of the (only, or absorbed) org
-	into  string // merge survivor, empty otherwise
+	from  string
+	into  string
 	actor string
 }
 
@@ -50,9 +49,6 @@ func newLifecycleTestService() (*Service, *fakeStore, *fakeSync, *fakeLifecycle)
 	return svc, store, sync, lifecycle
 }
 
-// TestArchiveEmitsTheArchivedLifecycleFact is the core of Q5: archiving an org
-// must produce an EXPLICIT org.archived fact, not only the org.upsert snapshot
-// whose archived_at a consumer would have to diff to notice.
 func TestArchiveEmitsTheArchivedLifecycleFact(t *testing.T) {
 	svc, store, sync, lifecycle := newLifecycleTestService()
 	store.orgs[7] = &Organization{ID: 7, PublicID: "org_00000000000000a7", Name: "Acme"}
@@ -66,8 +62,6 @@ func TestArchiveEmitsTheArchivedLifecycleFact(t *testing.T) {
 	if lifecycle.events[0].from != "org_00000000000000a7" {
 		t.Errorf("billing subject = %q, want the org public_id", lifecycle.events[0].from)
 	}
-	// The snapshot still goes out: auth's switcher reads the mirror row, and
-	// dropping the upsert to "replace" it with the fact would break it.
 	if sync.orgs != 1 {
 		t.Errorf("org.upsert emitted %d times, want 1 alongside the fact", sync.orgs)
 	}
@@ -92,12 +86,6 @@ func TestUnarchiveEmitsTheUnarchivedLifecycleFact(t *testing.T) {
 	}
 }
 
-// TestNoOpArchiveEmitsNothing: archiving an already-archived org changes
-// nothing, so it must not emit a fresh fact.
-//
-// A no-op emission would carry a NEW version and a NEW occurred_at, which a
-// consumer records as a second, later transition that never happened — and
-// under BS-11a the higher version makes it un-ignorable.
 func TestNoOpArchiveEmitsNothing(t *testing.T) {
 	svc, store, _, lifecycle := newLifecycleTestService()
 	store.orgs[7] = &Organization{ID: 7, PublicID: "org_00000000000000a7", Name: "Acme"}
@@ -113,7 +101,6 @@ func TestNoOpArchiveEmitsNothing(t *testing.T) {
 	}
 }
 
-// TestNoOpUnarchiveEmitsNothing is the same guard on the reverse direction.
 func TestNoOpUnarchiveEmitsNothing(t *testing.T) {
 	svc, store, _, lifecycle := newLifecycleTestService()
 	store.orgs[7] = &Organization{ID: 7, PublicID: "org_00000000000000a7", Name: "Acme"}
@@ -126,16 +113,9 @@ func TestNoOpUnarchiveEmitsNothing(t *testing.T) {
 	}
 }
 
-// TestEmittedFactFollowsTheReReadStateNotTheArgument: setArchived holds no
-// transaction and takes no row lock, so a concurrent request can flip the row
-// between the UPDATE and the re-read. The fact must describe what is ACTUALLY
-// true, not what this call intended — otherwise a lost race publishes a
-// transition that did not happen.
 func TestEmittedFactFollowsTheReReadStateNotTheArgument(t *testing.T) {
 	svc, store, _, lifecycle := newLifecycleTestService()
 	store.orgs[7] = &Organization{ID: 7, PublicID: "org_00000000000000a7", Name: "Acme"}
-	// Simulate the interleaving: this call asks to archive, but by the time the
-	// row is re-read a concurrent unarchive has already won.
 	store.afterSetArchived = func() {
 		store.orgs[7].ArchivedAt = nil
 	}
@@ -143,16 +123,11 @@ func TestEmittedFactFollowsTheReReadStateNotTheArgument(t *testing.T) {
 	if _, err := svc.ArchiveOrganization(context.Background(), 7); err != nil {
 		t.Fatalf("ArchiveOrganization: %v", err)
 	}
-	// The row ended up NOT archived, and it started NOT archived, so no
-	// transition occurred and nothing may be emitted.
 	if len(lifecycle.events) != 0 {
 		t.Fatalf("lifecycle events = %+v, want none — the row never changed state", lifecycle.events)
 	}
 }
 
-// TestArchiveRefusalEmitsNothing: the default org cannot be archived, and a
-// refused transition must not emit a fact. BS-11 wants refusals recorded, not
-// converted into events.
 func TestArchiveRefusalEmitsNothing(t *testing.T) {
 	svc, store, _, lifecycle := newLifecycleTestService()
 	store.orgs[1] = &Organization{ID: 1, PublicID: "org_0000000000000001", Name: "Tokevo", IsDefault: true}
@@ -165,10 +140,6 @@ func TestArchiveRefusalEmitsNothing(t *testing.T) {
 	}
 }
 
-// TestLifecycleEmissionFailureFailsTheOperation: the fact and the state change
-// must not diverge. In production both are outbox rows in the caller's
-// transaction, so an enqueue error has to surface rather than leave the row
-// archived with no fact emitted.
 func TestLifecycleEmissionFailureFailsTheOperation(t *testing.T) {
 	svc, store, _, lifecycle := newLifecycleTestService()
 	store.orgs[7] = &Organization{ID: 7, PublicID: "org_00000000000000a7", Name: "Acme"}
@@ -179,8 +150,6 @@ func TestLifecycleEmissionFailureFailsTheOperation(t *testing.T) {
 	}
 }
 
-// TestArchiveWithoutLifecycleWiringStillWorks: the port is optional (tests,
-// single-store setups), and an unwired emitter must not break archival.
 func TestArchiveWithoutLifecycleWiringStillWorks(t *testing.T) {
 	svc, store, _ := newTestService()
 	store.orgs[7] = &Organization{ID: 7, PublicID: "org_00000000000000a7", Name: "Acme"}
@@ -193,10 +162,6 @@ func TestArchiveWithoutLifecycleWiringStillWorks(t *testing.T) {
 	}
 }
 
-// TestRecordOrganizationDeletedEmitsTheTerminalFact exercises the seam a
-// future org-deletion flow must call. It emits and does not delete — core has
-// no org-deletion path, and the seam exists so that when one lands the fact
-// cannot be forgotten.
 func TestRecordOrganizationDeletedEmitsTheTerminalFact(t *testing.T) {
 	svc, store, _, lifecycle := newLifecycleTestService()
 	store.orgs[7] = &Organization{ID: 7, PublicID: "org_00000000000000a7", Name: "Acme"}
@@ -225,8 +190,6 @@ func TestRecordOrganizationDeletedRejectsAnUnknownOrg(t *testing.T) {
 	}
 }
 
-// TestRecordOrganizationMergedNamesBothSides: the direction is not inferable,
-// so both subjects travel and the loser is `from` (BS-9).
 func TestRecordOrganizationMergedNamesBothSides(t *testing.T) {
 	svc, store, _, lifecycle := newLifecycleTestService()
 	store.orgs[7] = &Organization{ID: 7, PublicID: "org_00000000000000a7", Name: "Absorbed"}

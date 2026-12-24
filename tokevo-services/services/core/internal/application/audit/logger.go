@@ -8,7 +8,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// AdminAuditLogger records admin actions to the audit_logs table.
 type AdminAuditLogger struct {
 	db     *gorm.DB
 	logger zerolog.Logger
@@ -31,7 +30,6 @@ type AdminAuditEntry struct {
 	Error       error
 }
 
-// Log persists the admin action; best-effort (logs warning on failure).
 func (l *AdminAuditLogger) Log(ctx context.Context, entry AdminAuditEntry) {
 	if l == nil || l.db == nil {
 		return

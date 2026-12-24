@@ -21,10 +21,6 @@ const meta: Meta<typeof Select> = {
 export default meta;
 type Story = StoryObj<typeof Select>;
 
-/**
- * Interaction test: opening the trigger reveals the listbox (portalled), and
- * choosing an option updates the trigger's displayed value.
- */
 export const SelectOptionInteraction: Story = {
   render: () => (
     <Select>

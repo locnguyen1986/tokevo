@@ -7,21 +7,11 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// Background upkeep for stored keys (jobs.BYOKMaintenanceJob): re-sealing
-// secrets under the current encryption key, and a daily re-check that each
-// active key still reaches the models it maps.
-
-// KeyRotator is the part of the cipher Rekey needs beyond Cipher (the Claude
-// Pool cipher has it).
 type KeyRotator interface {
 	CurrentKeyID() string
 	DecryptableKeyIDs() []string
 }
 
-// Rekey re-encrypts up to limit keys that are not under the current
-// encryption key, so a previous key can be retired after a rotation. A key it
-// cannot open is left as it is and logged: a background sweep with no request
-// behind it must not disable keys because this server is misconfigured.
 func (s *Service) Rekey(ctx context.Context, limit int) (int, error) {
 	kr, ok := s.cipher.(KeyRotator)
 	if s.cipher == nil || !ok {
@@ -48,7 +38,7 @@ func (s *Service) Rekey(ctx context.Context, limit int) (int, error) {
 			return done, err
 		}
 		if !changed {
-			continue // rotated or deleted since the batch was read
+			continue
 		}
 		s.invalidate(c.OrganizationID, c.PublicID)
 		done++
@@ -56,12 +46,6 @@ func (s *Service) Rekey(ctx context.Context, limit int) (int, error) {
 	return done, nil
 }
 
-// Reverify re-checks up to limit active keys with an id above afterID and
-// returns the last id it looked at (0 when the pass is complete). For each key
-// it lists the account's models: a rejected key (401) is disabled exactly as
-// on the request path. Otherwise each enabled mapping is probed again, free of
-// charge: a model the account can no longer use stops serving from the key,
-// and a verified one records when it was last seen working.
 func (s *Service) Reverify(ctx context.Context, afterID int64, limit int) (int64, error) {
 	if s.cipher == nil {
 		return 0, nil
@@ -100,7 +84,7 @@ func (s *Service) reverifyOne(ctx context.Context, c *Credential) {
 	}
 	secret, err := s.decrypt(c)
 	if err != nil {
-		return // this server's configuration; the request path records it
+		return
 	}
 	probe := s.prober.ListModels(ctx, ep, secret, c.UpstreamHeaders)
 	if !probe.OK {
@@ -108,7 +92,7 @@ func (s *Service) reverifyOne(ctx context.Context, c *Credential) {
 			s.autoDisable(ctx, c, "401 authentication_error",
 				fmt.Sprintf("%s rejected the key in the daily check (%s)", providerName(c.Kind), probe.Reason))
 		}
-		return // anything else says nothing about the key
+		return
 	}
 	models, err := s.repo.ListModels(ctx, []int64{c.ID})
 	if err != nil {

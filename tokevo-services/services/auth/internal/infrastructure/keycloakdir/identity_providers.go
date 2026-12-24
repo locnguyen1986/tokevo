@@ -10,8 +10,6 @@ import (
 	"net/url"
 )
 
-// IdentityProvider is the slice of Keycloak's IdentityProviderRepresentation
-// an organization connection writes.
 type IdentityProvider struct {
 	Alias                     string            `json:"alias"`
 	DisplayName               string            `json:"displayName,omitempty"`
@@ -24,7 +22,6 @@ type IdentityProvider struct {
 	Config                    map[string]string `json:"config"`
 }
 
-// IdentityProviderMapper is an IdentityProviderMapperRepresentation.
 type IdentityProviderMapper struct {
 	ID                     string            `json:"id,omitempty"`
 	Name                   string            `json:"name"`
@@ -49,9 +46,6 @@ func keycloakError(op string, status int, body []byte) error {
 	return fmt.Errorf("keycloak %s: %d %s", op, status, msg)
 }
 
-// ImportProviderDocument has Keycloak parse an OIDC discovery document or SAML
-// metadata that the caller already fetched, and returns the provider config
-// it derives. The document is uploaded, so Keycloak itself fetches nothing.
 func (d *Directory) ImportProviderDocument(ctx context.Context, providerID string, document []byte) (map[string]string, error) {
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
@@ -99,7 +93,6 @@ func (d *Directory) ImportProviderDocument(ctx context.Context, providerID strin
 	return nil, fmt.Errorf("keycloak import provider metadata: unauthorized")
 }
 
-// GetIdentityProvider returns the provider with alias, or (nil, nil).
 func (d *Directory) GetIdentityProvider(ctx context.Context, alias string) (*IdentityProvider, error) {
 	status, body, err := d.admin(ctx, http.MethodGet, "/identity-provider/instances/"+url.PathEscape(alias), nil)
 	if err != nil {
@@ -118,7 +111,6 @@ func (d *Directory) GetIdentityProvider(ctx context.Context, alias string) (*Ide
 	return &idp, nil
 }
 
-// SaveIdentityProvider creates the provider, or replaces it when it exists.
 func (d *Directory) SaveIdentityProvider(ctx context.Context, idp IdentityProvider) error {
 	existing, err := d.GetIdentityProvider(ctx, idp.Alias)
 	if err != nil {
@@ -138,7 +130,6 @@ func (d *Directory) SaveIdentityProvider(ctx context.Context, idp IdentityProvid
 	return nil
 }
 
-// DeleteIdentityProvider removes the provider; a missing one is not an error.
 func (d *Directory) DeleteIdentityProvider(ctx context.Context, alias string) error {
 	status, body, err := d.admin(ctx, http.MethodDelete, "/identity-provider/instances/"+url.PathEscape(alias), nil)
 	if err != nil {
@@ -150,8 +141,6 @@ func (d *Directory) DeleteIdentityProvider(ctx context.Context, alias string) er
 	return nil
 }
 
-// EnsureIdentityProviderMapper creates the mapper unless one with its name
-// exists on the provider.
 func (d *Directory) EnsureIdentityProviderMapper(ctx context.Context, m IdentityProviderMapper) error {
 	base := "/identity-provider/instances/" + url.PathEscape(m.IdentityProviderAlias) + "/mappers"
 	status, body, err := d.admin(ctx, http.MethodGet, base, nil)
@@ -180,14 +169,8 @@ func (d *Directory) EnsureIdentityProviderMapper(ctx context.Context, m Identity
 	return nil
 }
 
-// IdentityProviderClaim is the access-token claim that names the provider a
-// login was brokered through. Keycloak records it as the user-session note
-// `identity_provider`; EnsureIdentityProviderClaim maps that note into the
-// login client's tokens so auth can bind a brokered login to its domains.
 const IdentityProviderClaim = "identity_provider"
 
-// EnsureIdentityProviderClaim adds the session-note mapper to the login
-// client unless it is already there.
 func (d *Directory) EnsureIdentityProviderClaim(ctx context.Context) error {
 	status, body, err := d.admin(ctx, http.MethodGet, "/clients?clientId="+url.QueryEscape(d.cfg.LoginClientID), nil)
 	if err != nil {
@@ -247,8 +230,6 @@ func (d *Directory) EnsureIdentityProviderClaim(ctx context.Context) error {
 	return nil
 }
 
-// FederatedIdentities returns the aliases of the identity providers a realm
-// user is linked to (the providers that brokered it). A missing user has none.
 func (d *Directory) FederatedIdentities(ctx context.Context, userID string) ([]string, error) {
 	status, body, err := d.admin(ctx, http.MethodGet, "/users/"+url.PathEscape(userID)+"/federated-identity", nil)
 	if err != nil {
@@ -273,8 +254,6 @@ func (d *Directory) FederatedIdentities(ctx context.Context, userID string) ([]s
 	return aliases, nil
 }
 
-// UserAttribute returns the values of one attribute of a realm user. A
-// missing user has none.
 func (d *Directory) UserAttribute(ctx context.Context, userID, name string) ([]string, error) {
 	status, body, err := d.admin(ctx, http.MethodGet, "/users/"+url.PathEscape(userID), nil)
 	if err != nil {
@@ -295,7 +274,6 @@ func (d *Directory) UserAttribute(ctx context.Context, userID, name string) ([]s
 	return user.Attributes[name], nil
 }
 
-// UserProfileAttribute is a declared attribute of the realm's user profile.
 type UserProfileAttribute struct {
 	Name        string `json:"name"`
 	Permissions struct {
@@ -304,9 +282,6 @@ type UserProfileAttribute struct {
 	} `json:"permissions"`
 }
 
-// UserProfileAttribute returns the realm user profile's declaration of name,
-// or nil when the profile does not declare it. Keycloak silently drops an
-// undeclared attribute written by a mapper.
 func (d *Directory) UserProfileAttribute(ctx context.Context, name string) (*UserProfileAttribute, error) {
 	status, body, err := d.admin(ctx, http.MethodGet, "/users/profile", nil)
 	if err != nil {

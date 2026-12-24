@@ -11,8 +11,6 @@ import (
 	"tokevo/core/internal/domain/platform/adminconfig"
 )
 
-// --- GET /v1/internal/runtime-config/:service ---
-
 // RuntimeConfig delivers one peer service's admin overrides.
 //
 // This is the override delivery path a peer binary has no other way to get:

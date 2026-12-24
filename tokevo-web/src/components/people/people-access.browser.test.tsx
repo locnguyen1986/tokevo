@@ -7,11 +7,6 @@ import { PeopleAccess } from "./people-access";
 import { useAuth } from "@/stores/auth-store";
 import { useOrganizationStore } from "@/stores/organization-store";
 
-// The access view of People › Members rendered in jsdom with the services
-// and the Radix primitives replaced by plain elements, so the test drives the
-// page's own logic: which rows are locked, and which
-// endpoint each action calls.
-
 const mocks = vi.hoisted(() => ({
   listMembers: vi.fn(), listSuspended: vi.fn(), upsert: vi.fn(), remove: vi.fn(), disable: vi.fn(), enable: vi.fn(),
   teams: vi.fn(), success: vi.fn(), error: vi.fn(), info: vi.fn(), changed: vi.fn(),
@@ -81,9 +76,6 @@ const roster = [
 let root: Root;
 let host: HTMLDivElement;
 
-// A real login stores the identity provider's subject as the auth-store user
-// id (a Keycloak UUID), never the numeric user id. Core marks the caller's
-// roster row is_self; the page must find "me" through that.
 const IDP_SUBJECT = "5f0c2b1e-8d4a-4c6e-9b7f-2a1d3e4f5a6b";
 async function render(asUser: number, rows: OrganizationMember[] = roster) {
   useAuth.setState({ user: { id: IDP_SUBJECT, name: "Caller", email: "caller@example.com" } });
@@ -129,7 +121,6 @@ describe("People › Members access rows", () => {
     expect((await menuItem(3, "Disable…")).disabled).toBe(true);
     expect(personRow(1)!.getAttribute("data-locked")).toBe("true");
     expect(personRow(2)!.getAttribute("data-locked")).toBe("true");
-    // A member row stays editable, and an admin cannot offer the admin role.
     expect(personRow(5)!.getAttribute("data-locked")).toBeNull();
     const adminOption = personRow(5)!.querySelector("option[value=admin]");
     expect(adminOption === null || (adminOption as HTMLOptionElement).disabled).toBe(true);

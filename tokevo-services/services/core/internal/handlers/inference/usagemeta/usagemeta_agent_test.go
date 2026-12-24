@@ -20,16 +20,13 @@ func agentTestContext(principal *domain.Principal) *gin.Context {
 	return c
 }
 
-// Collect stamps the agent classification the delegation token carried — and
-// only that: no header, no key lookup, nothing derived.
 func TestCollectStampsAgentAttributionFromThePrincipal(t *testing.T) {
 	c := agentTestContext(&domain.Principal{
 		AuthMethod: domain.AuthMethodAPIKey,
 		Credentials: map[string]string{
-			"api_key_id": "11111111-1111-1111-1111-111111111111",
-			"agent_id":   "custom:0123456789abcdef",
-			"agent_type": "custom",
-			// The revision is bridged as text and parsed back.
+			"api_key_id":     "11111111-1111-1111-1111-111111111111",
+			"agent_id":       "custom:0123456789abcdef",
+			"agent_type":     "custom",
 			"agent_revision": "6",
 		},
 	})
@@ -43,7 +40,6 @@ func TestCollectStampsAgentAttributionFromThePrincipal(t *testing.T) {
 		t.Fatalf("Apply did not stamp the event: %+v", e)
 	}
 
-	// An unassigned key leaves every agent field nil.
 	plain := Collect(agentTestContext(&domain.Principal{
 		AuthMethod:  domain.AuthMethodAPIKey,
 		Credentials: map[string]string{"api_key_id": "11111111-1111-1111-1111-111111111111"},
@@ -52,8 +48,6 @@ func TestCollectStampsAgentAttributionFromThePrincipal(t *testing.T) {
 		t.Fatalf("unassigned key must collect nil agent fields: %+v", plain)
 	}
 
-	// A half-stamped triple never reaches the row: an identity without its
-	// type, or without a positive revision, collects as unassigned.
 	for name, creds := range map[string]map[string]string{
 		"no type":       {"api_key_id": "11111111-1111-1111-1111-111111111111", "agent_id": "codex", "agent_revision": "1"},
 		"zero revision": {"api_key_id": "11111111-1111-1111-1111-111111111111", "agent_id": "codex", "agent_type": "codex", "agent_revision": "0"},
@@ -65,7 +59,6 @@ func TestCollectStampsAgentAttributionFromThePrincipal(t *testing.T) {
 		}
 	}
 
-	// A session principal carrying stray agent credentials is ignored.
 	session := Collect(agentTestContext(&domain.Principal{
 		AuthMethod:  domain.AuthMethodJWT,
 		Credentials: map[string]string{"agent_id": "codex"},

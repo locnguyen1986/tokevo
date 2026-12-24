@@ -4,21 +4,10 @@ import { ORG_FEATURE_DATA_CAPTURE, orgFeatureOn, useOrgFeatures, useOrgFeaturesS
 import { resolveActiveOrganization, useOrganizationStore } from "@/stores/organization-store";
 import { PlatformPermissions, useOrgPermission, usePlatformRbacStore } from "@/stores/platform-rbac-store";
 
-// The gate every data-capture page shares, and the error text helper.
-
-/**
- * What the active organization's capture surfaces may show the caller. Fails
- * closed: nothing is "on" until both the feature map and the permission
- * snapshot are in. The gateway re-authorizes every call (org.admin).
- */
 export function useCaptureAccess() {
   return useOrgAdminFeatureAccess(ORG_FEATURE_DATA_CAPTURE);
 }
 
-/**
- * The same gate for any org.admin surface behind an organization feature the
- * platform operator switches (data capture, guardrails).
- */
 export function useOrgAdminFeatureAccess(feature: string) {
   const organizations = useOrganizationStore((s) => s.organizations);
   const activeOrganizationId = useOrganizationStore((s) => s.activeOrganizationId);

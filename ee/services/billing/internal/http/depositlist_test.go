@@ -14,13 +14,6 @@ import (
 	"tokevo/billing/internal/domain/money"
 )
 
-// listStore is a partial billing.DepositStore.
-//
-// The embedded nil interface supplies every method this surface does not call,
-// so the fake states exactly which behaviour the test is about. Any OTHER method
-// the handler starts calling panics with a nil-pointer rather than silently
-// returning a zero value — which is what makes the fake a specification instead
-// of a stub.
 type listStore struct {
 	billing.DepositStore
 	deposits []billing.Deposit
@@ -88,13 +81,6 @@ func listEnv(t *testing.T, store *listStore) env {
 	return env{router: router, priv: priv}
 }
 
-// TestDepositListIsScopedToTheTokensSubject.
-//
-// The list is the one billing read whose SIZE a caller can influence, so it is
-// also the one where an unscoped query would be least likely to be noticed: a
-// leak here looks like a long page, not like an error. The subject therefore
-// comes off the verified token and there is no request parameter that could
-// carry another one.
 func TestDepositListIsScopedToTheTokensSubject(t *testing.T) {
 	at := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	store := &listStore{deposits: []billing.Deposit{
@@ -103,7 +89,6 @@ func TestDepositListIsScopedToTheTokensSubject(t *testing.T) {
 	}}
 	e := listEnv(t, store)
 
-	// Even asked for another org explicitly, the answer is this token's.
 	rr := e.call(t, http.MethodGet,
 		"/v1/billing/deposits?org=org_00000000000000bb&subject_id=org_00000000000000bb&wallet_id=org_00000000000000bb",
 		e.gatewayToken(t, "org_00000000000000aa", 7), "")
@@ -136,12 +121,6 @@ func TestDepositListIsScopedToTheTokensSubject(t *testing.T) {
 	}
 }
 
-// TestDepositListIsSupportGrade.
-//
-// The point of the endpoint is a history a support engineer can act on, so the
-// row has to carry WHY a purchase's credit is gone — a refund and a chargeback
-// are different events with different remedies, and a screen that shows only a
-// status cannot tell them apart.
 func TestDepositListIsSupportGrade(t *testing.T) {
 	at := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	d := depositFixture("org_00000000000000aa", "11111111-1111-1111-1111-111111111111", at)
@@ -175,7 +154,6 @@ func TestDepositListIsSupportGrade(t *testing.T) {
 	if row["refunded_total"] == row["reversed_total"] {
 		t.Error("a refund and a chargeback must stay separate figures")
 	}
-	// The ops-only bookkeeping stays off the caller's surface.
 	for _, leaked := range []string{"reconcile_attempts", "next_reconcile_at", "parked_at",
 		"callback_token_hash", "wallet_id"} {
 		if _, ok := row[leaked]; ok {
@@ -184,12 +162,6 @@ func TestDepositListIsSupportGrade(t *testing.T) {
 	}
 }
 
-// TestDepositListCursorIsWholeOrRefused.
-//
-// Half a keyset silently restarts the page from the newest row, and a customer
-// paging through a purchase history would see it repeat. That reads exactly like
-// the double-charge this endpoint exists to let them rule out, so it is refused
-// rather than interpreted.
 func TestDepositListCursorIsWholeOrRefused(t *testing.T) {
 	e := listEnv(t, &listStore{})
 	tok := e.gatewayToken(t, "org_00000000000000aa", 7)
@@ -220,20 +192,13 @@ func TestDepositListCursorIsWholeOrRefused(t *testing.T) {
 	}
 }
 
-// TestDepositListPagesWithoutRepeatingOrSkipping.
-//
-// The tie-break on deposit_id is the whole reason the cursor carries two fields:
-// created_at is not unique, and two purchases in the same instant would either
-// repeat forever or lose one depending on which side of the comparison they fell.
 func TestDepositListPagesWithoutRepeatingOrSkipping(t *testing.T) {
 	at := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	var fixtures []billing.Deposit
 	for i := 0; i < 4; i++ {
-		// All FOUR share one timestamp on purpose.
 		fixtures = append(fixtures,
 			depositFixture("org_00000000000000aa", fmt.Sprintf("0000000%d-0000-0000-0000-000000000000", i), at))
 	}
-	// Newest-first is what the store returns; the fake preserves the given order.
 	for i, j := 0, len(fixtures)-1; i < j; i, j = i+1, j-1 {
 		fixtures[i], fixtures[j] = fixtures[j], fixtures[i]
 	}
@@ -280,9 +245,6 @@ func TestDepositListPagesWithoutRepeatingOrSkipping(t *testing.T) {
 	}
 }
 
-// TestDepositListNeedsAVerifiedSubject pins that the surface is not reachable
-// with a token carrying no billing subject: a missing subject is a provisioning
-// answer, never a guess at an org.
 func TestDepositListNeedsAVerifiedSubject(t *testing.T) {
 	store := &listStore{}
 	e := listEnv(t, store)

@@ -1,8 +1,3 @@
-// Package guardrailhook is the request-path glue of guardrails: it puts the
-// guardrail service on the gin context, screens a forward's body once per
-// request, and writes the refusal when a rule blocks. An organization with
-// guardrails off (or no policy) costs one cached lookup and the body is
-// forwarded byte-for-byte.
 package guardrailhook
 
 import (
@@ -22,7 +17,6 @@ const (
 	resultKey  = "tokevo.guardrail.result"
 )
 
-// Middleware puts the guardrail service on every request's context.
 func Middleware(svc *guardrail.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if svc != nil {
@@ -44,11 +38,6 @@ func serviceFrom(c *gin.Context) *guardrail.Service {
 	return svc
 }
 
-// UnscreenedVoiceRefused reports whether a request whose audio cannot be
-// screened (a file transcription) must be refused for orgID: a policy applies
-// to the caller's key and does not allow unscreened voice
-// (guardrail.Policy.AllowUnscreenedVoice). A policy that cannot be resolved is
-// left to Screen, which applies the organization's fail mode as for text.
 func UnscreenedVoiceRefused(c *gin.Context, orgID uint) bool {
 	svc := serviceFrom(c)
 	if svc == nil || orgID == 0 {
@@ -65,13 +54,9 @@ func UnscreenedVoiceRefused(c *gin.Context, orgID uint) bool {
 	return !rt.AllowsUnscreenedVoice()
 }
 
-// Outcome is what screening decided for the forward.
 type Outcome struct {
-	// Body is what to forward (the caller's bytes unless a mask/cloak applied).
-	Body []byte
-	// Output screens and restores the answer; nil when nothing to do.
-	Output *guardrail.OutputPlan
-	// Handled means the response was already written (block, fail-closed).
+	Body    []byte
+	Output  *guardrail.OutputPlan
 	Handled bool
 }
 
@@ -79,8 +64,6 @@ type memo struct {
 	out *Outcome
 }
 
-// Screen runs the input stage once per request. raw is the caller's body;
-// path is the forward's upstream suffix (/chat/completions, /messages, …).
 func Screen(c *gin.Context, orgID uint, raw []byte, path, model string) *Outcome {
 	if v, ok := c.Get(resultKey); ok {
 		if m, ok := v.(*memo); ok {
@@ -113,8 +96,6 @@ func screen(c *gin.Context, orgID uint, raw []byte, path, model string) (out *Ou
 	if ar, ok := contract.AuthorizedRequestFromContext(c); ok {
 		principal = ar.Principal
 	}
-	// Registered before Resolve so a panic while loading or compiling a policy
-	// follows the organization's fail mode too, not gin's 500.
 	defer func() {
 		if r := recover(); r != nil {
 			out = &Outcome{Body: raw}

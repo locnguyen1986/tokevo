@@ -51,19 +51,15 @@ func (f *fakeResolver) SelectProviderModelForModelPublicID(_ context.Context, id
 	return &domainmodel.ProviderModel{ModelPublicID: id, ProviderOriginalModelID: f.upstream}, p, nil
 }
 
-// fakeAnswer is one upstream attempt's outcome.
 type fakeAnswer struct {
 	status int
 	body   string
 	header http.Header
 }
 
-// fakeForwarder plays the shared forward: it records the request, walks the
-// scripted answers, and on a credential rejection asks RetryCredential exactly
-// as inference.ForwardPassthrough does before moving to the next answer.
 type fakeForwarder struct {
 	reqs    []inference.PassthroughRequest
-	creds   []*credentialsource.Credential // the credential each answer was produced with
+	creds   []*credentialsource.Credential
 	answers []fakeAnswer
 	err     error
 	block   time.Duration
@@ -124,7 +120,6 @@ func (s *fakeSession) Next(_ context.Context, _ claudepool.Observation) (*creden
 	if !s.nextOK {
 		return nil, false
 	}
-	// The order falls through to the provider key, reported as nil.
 	s.cred = nil
 	return nil, true
 }
@@ -166,8 +161,6 @@ func TestRoutedUsesTheOrganizationModelThroughTheSharedForward(t *testing.T) {
 	if len(res.calls) != 1 || res.calls[0] != "anthropic/claude-opus-5" {
 		t.Fatalf("resolver calls = %v", res.calls)
 	}
-	// An OpenAI-compatible provider gets chat completions with the provider's
-	// own model id, on its own credential, and the pool is never consulted.
 	if len(fwd.reqs) != 1 {
 		t.Fatalf("forwards = %d", len(fwd.reqs))
 	}
@@ -203,7 +196,6 @@ func TestRoutedSpeaksAnthropicMessagesToNativeProvidersThroughThePool(t *testing
 	if err != nil || text != `{"summary":"did things"}` || model != "anthropic/claude-opus-5" {
 		t.Fatalf("complete = %q %q %v", text, model, err)
 	}
-	// The pool is asked with the request's real shape and the organization.
 	if len(pool.begun) != 1 {
 		t.Fatalf("pool begun %d times", len(pool.begun))
 	}
@@ -214,7 +206,6 @@ func TestRoutedSpeaksAnthropicMessagesToNativeProvidersThroughThePool(t *testing
 	if b.Shape.Model != "anthropic/claude-opus-5" || b.Shape.UpstreamModel != "claude-opus-5-20260901" || b.Shape.FirstSystemBlock != "summarise this session" {
 		t.Fatalf("shape = %+v", b.Shape)
 	}
-	// The Messages shape goes to /messages on the pooled credential.
 	req := fwd.reqs[0]
 	if req.Path != "/messages" || req.Credential != pooled || req.RetryCredential == nil {
 		t.Fatalf("forward request = path %q cred %+v retry %v", req.Path, req.Credential, req.RetryCredential != nil)
@@ -226,7 +217,6 @@ func TestRoutedSpeaksAnthropicMessagesToNativeProvidersThroughThePool(t *testing
 	if body.Model != "claude-opus-5-20260901" || body.MaxTokens != summaryMaxTokens || body.System != "summarise this session" || len(body.Messages) != 1 || body.Messages[0].Role != "user" || body.Messages[0].Content != "prompts…" {
 		t.Fatalf("anthropic body = %+v", body)
 	}
-	// The one answer is observed exactly once.
 	if len(sess.observed) != 1 || sess.observed[0] != http.StatusOK || sess.nextCalls != 0 {
 		t.Fatalf("observed = %v next=%d", sess.observed, sess.nextCalls)
 	}
@@ -237,7 +227,6 @@ func TestRoutedRotatesThePoolCredentialOnRejectionAndObservesEachAnswerOnce(t *t
 	pooled := &credentialsource.Credential{Secret: "pooled", Scheme: credentialsource.SchemeBearer, Source: credentialsource.SourcePool}
 	limited := http.Header{"Retry-After": {"30"}}
 
-	// 429 on the pooled token, rotation to the provider key, then a 200.
 	sess := &fakeSession{cred: pooled, nextOK: true}
 	fwd := &fakeForwarder{answers: []fakeAnswer{{status: 429, body: `{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}`, header: limited}, {status: 200, body: okAnthropic}}}
 	r := NewRouted(orgs(map[uint]string{1: "anthropic/claude-opus-5"}), &fakeResolver{upstream: "claude-opus-5", provider: anthropicProvider()}, fwd, &fakePool{session: sess}, "", nil, 0)
@@ -251,8 +240,6 @@ func TestRoutedRotatesThePoolCredentialOnRejectionAndObservesEachAnswerOnce(t *t
 		t.Fatalf("observed = %v", sess.observed)
 	}
 
-	// The pool declines to rotate: the 429 is the final answer, observed once,
-	// and surfaces as the error.
 	sess = &fakeSession{cred: pooled, nextOK: false}
 	fwd = &fakeForwarder{answers: []fakeAnswer{{status: 429, body: `{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}`, header: limited}, {status: 200, body: okAnthropic}}}
 	r = NewRouted(orgs(map[uint]string{1: "anthropic/claude-opus-5"}), &fakeResolver{upstream: "claude-opus-5", provider: anthropicProvider()}, fwd, &fakePool{session: sess}, "", nil, 0)
@@ -264,7 +251,6 @@ func TestRoutedRotatesThePoolCredentialOnRejectionAndObservesEachAnswerOnce(t *t
 		t.Fatalf("declined rotation observed=%v served=%+v", sess.observed, fwd.creds)
 	}
 
-	// No session (pool does not apply): provider key, no hooks.
 	fwd = &fakeForwarder{answers: ok(okAnthropic)}
 	r = NewRouted(orgs(map[uint]string{1: "anthropic/claude-opus-5"}), &fakeResolver{upstream: "claude-opus-5", provider: anthropicProvider()}, fwd, &fakePool{}, "", nil, 0)
 	if _, _, err := r.Complete(ctx, 1, "s", "u"); err != nil || fwd.reqs[0].Credential != nil || fwd.reqs[0].RetryCredential != nil {
@@ -278,7 +264,6 @@ func TestRoutedFallsBackToTheDeploymentDefaultThenReportsNoModel(t *testing.T) {
 	fwd := &fakeForwarder{answers: ok(okAnswer)}
 	o := orgs(map[uint]string{})
 	r := NewRouted(o, res, fwd, nil, "minimaxai/minimax-m2.5", nil, time.Second)
-	// A deployment default answers Available without reading the organization.
 	if r.RequiresOrganizationModel() || !r.Available(ctx, 3) || o.calls != 0 {
 		t.Fatalf("default availability: requires=%v lookups=%d", r.RequiresOrganizationModel(), o.calls)
 	}
@@ -286,7 +271,6 @@ func TestRoutedFallsBackToTheDeploymentDefaultThenReportsNoModel(t *testing.T) {
 	if err != nil || model != "minimaxai/minimax-m2.5" || len(res.calls) != 1 || res.calls[0] != model {
 		t.Fatalf("default path: %q %v calls=%v", model, err, res.calls)
 	}
-	// No provider-side id recorded: the catalog id itself goes upstream.
 	var body chatRequest
 	_ = json.Unmarshal(fwd.reqs[0].Body, &body)
 	if body.Model != "minimaxai/minimax-m2.5" {
@@ -327,11 +311,9 @@ func TestRoutedPrefersTheOrganizationModelOverTheLegacyEndpoint(t *testing.T) {
 	if r.RequiresOrganizationModel() || !r.Available(ctx, 2) {
 		t.Fatal("legacy endpoint is a deployment-wide fallback")
 	}
-	// An organization with its own model never reaches the legacy endpoint.
 	if _, model, err := r.Complete(ctx, 1, "s", "u"); err != nil || model != "anthropic/claude-opus-5" || hits != 0 {
 		t.Fatalf("org model: %q %v hits=%d", model, err, hits)
 	}
-	// One without it uses the legacy endpoint, ahead of the routed default.
 	if _, model, err := r.Complete(ctx, 2, "s", "u"); err != nil || model != "ext/model" || hits != 1 || len(res.calls) != 1 {
 		t.Fatalf("legacy path: %q %v hits=%d calls=%v", model, err, hits, res.calls)
 	}
@@ -362,8 +344,6 @@ func TestRoutedSurfacesResolutionUpstreamAndTimeoutFailures(t *testing.T) {
 		t.Fatalf("transport failure: %v", err)
 	}
 
-	// The forward's upstream context is detached from ours, so the wait is
-	// bounded here: a slow model is abandoned, not waited on.
 	slow := &fakeForwarder{answers: ok(okAnswer), block: 300 * time.Millisecond}
 	r = NewRouted(orgs(map[uint]string{1: "a/b"}), &fakeResolver{upstream: "b"}, slow, nil, "", nil, 40*time.Millisecond)
 	start := time.Now()

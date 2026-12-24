@@ -29,15 +29,6 @@ import { ExportDialog } from "./capture-export-dialog";
 import { InsightsTabs, Pill, StatusPill, TagChips, TagInput } from "./capture-ui";
 import { useCursorList } from "./use-cursor-list";
 
-// Insights → Captured data: every recorded request of the active organization,
-// newest first, filtered in the URL so a narrowed view is a link:
-//
-//   /insights/captures?q=gripper&tags=task:pick,exp-42&user=31&model=claude-opus-5-5&client=claude-code&status=error&range=7d
-//   /insights/captures?record=<execution id>      — the record drawer open
-//
-// Search is Postgres full-text over the first user turn and the last assistant
-// text. Opening a record is audit-logged by the server.
-
 type CapturesSearch = Record<string, string>;
 
 const ANY = "__any";
@@ -63,14 +54,11 @@ function CapturesBody({ orgId, orgName, search, onSearch }: { orgId: number | un
     const page = await captureService.list({ ...query, cursor });
     return { rows: page.rows, nextCursor: page.nextCursor, extra: page.summary };
   });
-  // The summary covers the whole filter, so only the first page's is kept.
   const summary = list.extra;
   const overview = useLoaded(() => captureService.getOverview(), [orgId], Boolean(orgId));
   const members = useOrgMembers(orgId, true);
   const [exportOpen, setExportOpen] = useState(false);
 
-  // Model and client options: every value in the window (the facets route),
-  // plus anything on screen and the current choice.
   const facets = useLoaded(() => captureService.facets(), [orgId]);
   const seen = useMemo(() => {
     const model = new Set<string>(facets.data?.models ?? []);
@@ -172,7 +160,6 @@ function Filters({ search, tags, onSearch, people, models, clients }: {
   );
 }
 
-/** The full-text box; remounted when the URL's q changes, so back/forward resets the draft. */
 function SearchBox({ value, onCommit }: { value: string; onCommit: (q: string) => void }) {
   const [draft, setDraft] = useState(value);
   const commit = () => {

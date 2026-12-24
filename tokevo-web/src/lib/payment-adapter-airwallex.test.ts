@@ -13,13 +13,6 @@ import {
   type SuccessDetail,
 } from "./payment-adapter-airwallex";
 
-// The Airwallex adapter against a scripted SDK. The synthetic payloads model
-// @airwallex/components-sdk 1.35.1's `success` and `error`
-// events (`SuccessEvent = { detail: { intent?, consent? } }`,
-// `error: { detail: { error: { code, message } } }`); the adapter reads only
-// what they carry. Real sandbox validation is still required to check the
-// provider's lifecycle and behavior beyond these scripted fixtures.
-
 const SUCCESS_INTENT: { detail: SuccessDetail } = {
   detail: {
     intent: {
@@ -39,7 +32,6 @@ const ERROR_DECLINED = {
   detail: { error: { code: "card_declined", message: "The card was declined by the issuer." } },
 };
 
-/** scriptedElement is a drop-in whose events the test fires. */
 function scriptedElement(confirm?: DropInLike["confirm"], requireMount = false) {
   const handlers: Record<string, ((e?: unknown) => void)[]> = {};
   const element = {
@@ -54,7 +46,6 @@ function scriptedElement(confirm?: DropInLike["confirm"], requireMount = false) 
       element.destroyed = true;
     },
     on(event: string, handler: unknown) {
-      // The real SDK has no event target before mount and drops these listeners.
       if (requireMount && !element.mounted) return;
       (handlers[event] ??= []).push(handler as (e?: unknown) => void);
     },
@@ -82,7 +73,6 @@ function sdkWith(elements: DropInLike[], payments = { redirectToCheckout: vi.fn(
 }
 
 function handleFor(element: DropInLike, providerConfirms = false): CardFormHandle {
-  // What AirwallexCardForm hands back once the element is ready (see the form).
   const success = new Promise<SuccessDetail>((resolve, reject) => {
     element.on("success", (e) => resolve(e.detail ?? {}));
     element.on("error", (e) => reject(new Error(e.detail?.error?.message ?? "refused")));
@@ -210,7 +200,6 @@ describe("airwallex adapter", () => {
     const adapter = createAirwallexPaymentAdapter(sdk);
     await adapter.load({ env: "demo" });
     const pending = adapter.handleNextAction({ provider: "airwallex", clientSecret: "sec", intentId: "int_hkdm7hhj4h", currency: "USD" });
-    // The element is mounted into an overlay on the page before the customer acts.
     await vi.waitFor(() => expect(element.mounted).not.toBeNull());
     expect(document.querySelector('[data-testid="airwallex-next-action"]')).not.toBeNull();
     expect(created[0]).toMatchObject({ mode: "payment", intent_id: "int_hkdm7hhj4h", client_secret: "sec", currency: "USD" });
@@ -248,7 +237,6 @@ describe("airwallex adapter", () => {
     cancel.click();
     expect(await pending).toEqual({ error: "The card check was closed before it finished." });
     expect(document.querySelector('[data-testid="airwallex-next-action"]')).toBeNull();
-    // The element that arrives afterwards is torn down, never mounted.
     release!();
     await vi.waitFor(() => expect(element.destroyed).toBe(true));
     expect(element.mounted).toBeNull();
@@ -259,15 +247,11 @@ describe("airwallex adapter", () => {
     const { sdk } = sdkWith([], payments);
     const launch = { intent_id: "int_1", client_secret: "s" };
     const urls = { successUrl: "http://x/s", cancelUrl: "http://x/c" };
-    // Nothing configured: Airwallex's default origins are empty, so
-    // a handed-back URL is REFUSED and nothing navigates.
     const refusedNavigate = vi.fn();
     const closed = createAirwallexPaymentAdapter(sdk, refusedNavigate);
     await closed.load({ env: "demo" });
     expect(await closed.launchHosted(launch, urls, "USD")).toEqual({ error: expect.stringMatching(/will not open/) });
     expect(refusedNavigate).not.toHaveBeenCalled();
-    // The origin configured: parsed and opened; a malformed or non-https string
-    // is refused by the same check.
     const navigate = vi.fn();
     const open = createAirwallexPaymentAdapter(sdk, navigate, (raw) =>
       checkoutRedirectTarget(raw, "airwallex=https://checkout.airwallex.com", "airwallex"),

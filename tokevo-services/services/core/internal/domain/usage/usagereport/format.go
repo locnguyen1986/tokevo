@@ -9,7 +9,6 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// FormatUSD renders money as $1,234.56 (two decimals, half away from zero).
 func FormatUSD(d decimal.Decimal) string {
 	neg := d.IsNegative()
 	s := d.Abs().StringFixed(2)
@@ -21,7 +20,6 @@ func FormatUSD(d decimal.Decimal) string {
 	return out
 }
 
-// FormatInt renders 1234567 as 1,234,567.
 func FormatInt(n int64) string {
 	if n < 0 {
 		return "-" + groupDigits(strconv.FormatInt(-n, 10))
@@ -47,7 +45,6 @@ func groupDigits(s string) string {
 	return b.String()
 }
 
-// FormatTokens renders a token count compactly: 55.49 B, 822.6 M, 9.6 K.
 func FormatTokens(n int64) string {
 	f := float64(n)
 	switch {
@@ -62,12 +59,10 @@ func FormatTokens(n int64) string {
 	}
 }
 
-// FormatPct renders a fraction as a percentage with one decimal: 0.1534 → 15.3%.
 func FormatPct(f float64) string {
 	return strconv.FormatFloat(roundTo(f*100, 1), 'f', 1, 64) + "%"
 }
 
-// FormatChange renders a relative change with its direction: ▲ 15.3%, ▼ 8.4%, 0.0%.
 func FormatChange(f float64) string {
 	r := roundTo(f*100, 1)
 	switch {
@@ -80,7 +75,6 @@ func FormatChange(f float64) string {
 	}
 }
 
-// FormatDuration renders milliseconds as seconds with one decimal: 7.1 s.
 func FormatDuration(ms float64) string {
 	return strconv.FormatFloat(roundTo(ms/1000, 1), 'f', 1, 64) + " s"
 }
@@ -90,7 +84,6 @@ func roundTo(f float64, places int) float64 {
 	return math.Round(f*p) / p
 }
 
-// change is (cur-prev)/prev, nil when there is no previous figure.
 func change(cur, prev float64) *float64 {
 	if prev == 0 {
 		return nil

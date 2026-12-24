@@ -6,12 +6,6 @@ import (
 	"time"
 )
 
-// The provider vocabulary of ee/docs/adr/0006-multi-provider-billing.md §3.1.
-
-// TestProviderKeyLeavesStripeHistoryUntouched pins MP-3: a Stripe id IS its key
-// (so every existing row, ledger source, hold key and audit line stays
-// byte-identical) and every other provider's key is qualified, so two providers
-// cannot collide on one namespace.
 func TestProviderKeyLeavesStripeHistoryUntouched(t *testing.T) {
 	if got := ProviderKey(ProviderStripe, "du_123"); got != "du_123" {
 		t.Fatalf("stripe key = %q, want the bare id", got)
@@ -25,15 +19,11 @@ func TestProviderKeyLeavesStripeHistoryUntouched(t *testing.T) {
 	if got := ProviderKey(ProviderAirwallex, "  "); got != "" {
 		t.Fatalf("an empty id stays empty, got %q", got)
 	}
-	// And the same id at two providers is two keys.
 	if ProviderKey(ProviderStripe, "x") == ProviderKey(ProviderAirwallex, "x") {
 		t.Fatal("two providers collided on one key")
 	}
 }
 
-// TestSplitProviderKeyIsTheInverse pins the ops surface's parse: a qualified
-// key splits into its halves, a bare id is Stripe's, and a Stripe id containing
-// no colon cannot be mistaken for a qualified one.
 func TestSplitProviderKeyIsTheInverse(t *testing.T) {
 	for _, tc := range []struct {
 		key      string
@@ -61,7 +51,6 @@ func TestSplitProviderKeyIsTheInverse(t *testing.T) {
 	}
 }
 
-// fakeProvider is the smallest PaymentProvider the registry tests need.
 type fakeProvider struct {
 	PaymentProvider
 	name      ProviderName
@@ -71,7 +60,6 @@ type fakeProvider struct {
 func (f fakeProvider) Name() ProviderName                 { return f.name }
 func (f fakeProvider) Capabilities() ProviderCapabilities { return ProviderCapabilities{} }
 
-// listingWithoutDiscoverer declares the discovery capability but cannot discover.
 type listingWithoutDiscoverer struct{ fakeProvider }
 
 func (listingWithoutDiscoverer) Capabilities() ProviderCapabilities {
@@ -82,8 +70,6 @@ type availabilityProvider struct{ fakeProvider }
 
 func (a availabilityProvider) Available() bool { return a.available }
 
-// TestRegistryRefusesAnUnnamedOrUnconfiguredDefault pins MP-5's boot rule: with
-// any provider configured the default MUST name one of them.
 func TestRegistryRefusesAnUnnamedOrUnconfiguredDefault(t *testing.T) {
 	stripe := fakeProvider{name: ProviderStripe}
 	if _, err := NewProviderRegistry("", stripe); err == nil {
@@ -101,7 +87,6 @@ func TestRegistryRefusesAnUnnamedOrUnconfiguredDefault(t *testing.T) {
 	if _, err := NewProviderRegistry(ProviderAirwallex, listingWithoutDiscoverer{fakeProvider{name: ProviderAirwallex}}); err == nil {
 		t.Fatal("an adapter declaring DisputeListingByTime without DiscoverDisputes must refuse boot")
 	}
-	// No provider and no default is the deployment that sells no credit.
 	empty, err := NewProviderRegistry("")
 	if err != nil {
 		t.Fatal(err)
@@ -117,8 +102,6 @@ func TestRegistryRefusesAnUnnamedOrUnconfiguredDefault(t *testing.T) {
 	}
 }
 
-// TestRegistryNeverFallsBackToTheDefault pins MP-4: a row whose provider is not
-// configured is a RECORDED REFUSAL, never routed to the default.
 func TestRegistryNeverFallsBackToTheDefault(t *testing.T) {
 	r, err := NewProviderRegistry(ProviderStripe, fakeProvider{name: ProviderStripe})
 	if err != nil {
@@ -140,9 +123,6 @@ func TestRegistryNeverFallsBackToTheDefault(t *testing.T) {
 	}
 }
 
-// TestRegistryReportsAnUnavailableAdapterAs503 pins MP-12: an adapter that was
-// unreachable at boot stays registered and answers a retryable 503, while the
-// other providers keep serving.
 func TestRegistryReportsAnUnavailableAdapterAs503(t *testing.T) {
 	down := availabilityProvider{fakeProvider{name: ProviderAirwallex, available: false}}
 	r, err := NewProviderRegistry(ProviderStripe, fakeProvider{name: ProviderStripe}, down)
@@ -165,7 +145,6 @@ func TestRegistryReportsAnUnavailableAdapterAs503(t *testing.T) {
 	}
 }
 
-// TestMappedEnumsAnswerTheDomainsQuestions pins MP-7's three enums.
 func TestMappedEnumsAnswerTheDomainsQuestions(t *testing.T) {
 	for state, want := range map[PaymentIntentState]PaymentStatus{
 		PaymentIntentSucceeded:             PaymentSucceeded,
@@ -201,8 +180,6 @@ func TestMappedEnumsAnswerTheDomainsQuestions(t *testing.T) {
 	}
 }
 
-// TestIdempotencyPolicyParksOnAnUnknownWindow pins MP-10: zero retention means
-// unknown, and unknown means no automatic re-drive.
 func TestIdempotencyPolicyParksOnAnUnknownWindow(t *testing.T) {
 	if (IdempotencyPolicy{}).ReDriveAllowed(0) {
 		t.Fatal("an unknown window never allows a re-drive")
@@ -213,10 +190,6 @@ func TestIdempotencyPolicyParksOnAnUnknownWindow(t *testing.T) {
 	}
 }
 
-// TestReceiptModeAcceptsTheStripeAliasAndKeepsTheWire: `provider`
-// is spelled `stripe` on the wire until the contract release, and `stripe` is
-// accepted on input as an alias; MP-14 publishes the Tokevo receipt whenever the
-// provider has none.
 func TestReceiptModeAcceptsTheStripeAliasAndKeepsTheWire(t *testing.T) {
 	for _, raw := range []string{"provider", "stripe", " STRIPE "} {
 		m, ok := ParseReceiptMode(raw)
@@ -236,9 +209,6 @@ func TestReceiptModeAcceptsTheStripeAliasAndKeepsTheWire(t *testing.T) {
 	}
 }
 
-// TestDepositAnchorReadsTheRow pins that the read side consults the bound ids,
-// not the kind: a hosted-page deposit on a provider with no session object is
-// anchored on its intent.
 func TestDepositAnchorReadsTheRow(t *testing.T) {
 	d := Deposit{Kind: DepositKindCheckout}
 	if d.Anchor().Kind != AnchorNone || d.AnchoredOnPaymentIntent() {
@@ -254,8 +224,6 @@ func TestDepositAnchorReadsTheRow(t *testing.T) {
 	}
 }
 
-// TestProvenanceConflictComparesTheProviderFirst pins MP-4's reading of facts
-// from one provider about another provider's deposit.
 func TestProvenanceConflictComparesTheProviderFirst(t *testing.T) {
 	d := Deposit{DepositID: "d1", Provider: ProviderStripe, ProviderPaymentID: "pi_1"}
 	if err := d.ProvenanceConflict(ProviderPaymentFacts{Provider: ProviderStripe, PaymentIntentID: "pi_1"}); err != nil {
@@ -269,8 +237,6 @@ func TestProvenanceConflictComparesTheProviderFirst(t *testing.T) {
 	}
 }
 
-// TestWebhookEnvelopeHeaderIsCaseInsensitive pins the transport-neutral header
-// read the adapters rely on.
 func TestWebhookEnvelopeHeaderIsCaseInsensitive(t *testing.T) {
 	env := WebhookEnvelope{Headers: map[string][]string{"X-Signature": {"abc"}}}
 	if env.Header("x-signature") != "abc" || env.Header("X-SIGNATURE") != "abc" || env.Header("missing") != "" {
@@ -279,6 +245,5 @@ func TestWebhookEnvelopeHeaderIsCaseInsensitive(t *testing.T) {
 	if (ProviderEvent{Provider: ProviderAirwallex, ID: "evt_1"}).Key() != "airwallex:evt_1" {
 		t.Fatal("an event keys by its qualified id")
 	}
-	// Context is unused by the registry itself; asserted so the import stays honest.
 	_ = context.Background()
 }

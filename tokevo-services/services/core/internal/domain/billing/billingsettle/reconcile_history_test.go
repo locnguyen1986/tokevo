@@ -57,7 +57,6 @@ func TestHistoricalSweepPagesMixedEvidenceAndRetries(t *testing.T) {
 	require.Error(t, err)
 	require.Equal(t, repo.rows[1].ExecutionID, *repo.historyID)
 	repo.historyErr = nil
-	// A different replica (or restart) resumes the shared repository cursor.
 	second := NewReconciler(repo, &fixedClock{at: testNow}, 2, zerolog.Nop())
 	page, err = second.CheckHistorical(ctx)
 	require.NoError(t, err)

@@ -13,9 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// stores are the implementations under test: the in-process map always, and
-// Redis when REALTIMESTORE_TEST_REDIS names one (host:port), so the Lua
-// scripts run against a real server.
 func stores(t *testing.T) map[string]Store {
 	out := map[string]Store{"memory": NewMemory()}
 	if addr := os.Getenv("REALTIMESTORE_TEST_REDIS"); addr != "" {
@@ -31,15 +28,13 @@ func stores(t *testing.T) map[string]Store {
 	return out
 }
 
-// Keys sees every key of a prefix, wherever its slot lives: on a cluster
-// that means every master, not the one node a plain SCAN visits.
 func TestKeys_ListsEveryKeyOfAPrefix(t *testing.T) {
 	for name, s := range stores(t) {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			prefix := "realtimestore-test:keys:" + name + ":" + time.Now().Format("150405.000000") + ":"
 			want := map[string]bool{}
-			for i := 0; i < 40; i++ { // spread across hash slots
+			for i := 0; i < 40; i++ {
 				k := prefix + string(rune('a'+i%26)) + strconv.Itoa(i)
 				require.NoError(t, s.Set(ctx, k, "v", time.Minute))
 				want[k] = true

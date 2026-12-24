@@ -20,15 +20,6 @@ import (
 	"tokevo/core/internal/handlers/inference/creditgate"
 )
 
-// Decision D-6a2: realtime sessions and calls, their
-// re-attachment and input transcription, and speech (which runs on a
-// realtime session) stay on legacy pricing in every PRICE_SOURCE mode until
-// realtime's own cutover. Under offerings the catalog admin mirror keeps
-// provider_models.pricing at each offering's current sell price, and that
-// column is what realtime admits, charges and records as its cost.
-
-// countingPrices is an offering price store that would answer with prices
-// unlike the rows' own, counting every read: realtime must read none.
 type countingPrices struct {
 	mu    sync.Mutex
 	sell  domainmodel.Pricing
@@ -60,13 +51,6 @@ func voicePrice(in, out domainmodel.MicroUSD) domainmodel.Pricing {
 	}}
 }
 
-// TestSession_RealtimeIsPricedFromTheLegacyPathInEveryMode: under
-// PRICE_SOURCE=offerings and shadow, every admission of a realtime session
-// (the probe, each turn, a transcribed item) is asked at the row's
-// provider_models.pricing with no offering prices, settles on a row that
-// carries none, and no offering price is ever read, even when another
-// replica publishes a sell version mid-session. Under shadow each admission
-// is counted realtime_legacy, never a match.
 func TestSession_RealtimeIsPricedFromTheLegacyPathInEveryMode(t *testing.T) {
 	for _, mode := range []pricesource.Mode{pricesource.Offerings, pricesource.Shadow} {
 		t.Run(string(mode), func(t *testing.T) {
@@ -108,8 +92,6 @@ func TestSession_RealtimeIsPricedFromTheLegacyPathInEveryMode(t *testing.T) {
 
 			write(t, conn, map[string]any{"type": "response.create"})
 			readUntil(t, conn, "response.done")
-			// Another replica publishes a new sell price: realtime does not
-			// read it.
 			prices.mu.Lock()
 			prices.sell = voicePrice(123000, 456000)
 			prices.mu.Unlock()
@@ -150,9 +132,6 @@ func TestSession_RealtimeIsPricedFromTheLegacyPathInEveryMode(t *testing.T) {
 	}
 }
 
-// TestRealtimeCostToServeIsTheLegacyPrice: a realtime turn's usage row
-// records its estimate and its cost to serve at provider_models.pricing
-// under PRICE_SOURCE=offerings, as under legacy (D-6a2).
 func TestRealtimeCostToServeIsTheLegacyPrice(t *testing.T) {
 	pricesource.Install(pricesource.New(pricesource.Offerings, &countingPrices{sell: voicePrice(77000, 99000)}))
 	t.Cleanup(func() { pricesource.Install(nil) })
@@ -160,7 +139,6 @@ func TestRealtimeCostToServeIsTheLegacyPrice(t *testing.T) {
 	model := pricedModel{key: "openai/rt", upstream: "rt", providerModel: pm, provider: &domainmodel.Provider{ID: 1, DisplayName: "OpenAI", Kind: domainmodel.ProviderOpenAI}}
 	tk := &ticket{m: &meter{c: testGinContext()}, model: model, source: sourceTurn, opened: time.Now()}
 	e := tk.event(settledUsage{known: true, turn: turnUsage{AudioInput: 1000, AudioOutput: 1000}})
-	// 1000*40000/1e9 + 1000*80000/1e9 = 0.12.
 	require.Equal(t, "0.12", e.CostUSD.String())
 	require.NotNil(t, e.ProviderCostUSD)
 	require.Equal(t, "0.12", e.ProviderCostUSD.String())

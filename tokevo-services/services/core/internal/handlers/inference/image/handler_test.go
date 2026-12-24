@@ -26,7 +26,6 @@ var janRouter = &domainmodel.Provider{ID: 11, PublicID: "prov_jan", DisplayName:
 
 var gptImage = &domainmodel.ProviderModel{ID: 1, ModelPublicID: "openai/gpt-image-2", ProviderOriginalModelID: "gpt-image-2"}
 
-// catalogResolver knows one model under its catalog id and one alias of it.
 type catalogResolver struct{ alias string }
 
 func (r *catalogResolver) SelectProviderModelForModelPublicID(ctx context.Context, model string) (*domainmodel.ProviderModel, *domainmodel.Provider, error) {
@@ -36,8 +35,6 @@ func (r *catalogResolver) SelectProviderModelForModelPublicID(ctx context.Contex
 	return nil, nil, platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeNotFound, "no such model", nil, "test-not-found")
 }
 
-// recordingForwarder keeps the forward it was handed and answers like the
-// Images API does: a JSON body with the images and a usage block.
 type recordingForwarder struct {
 	got    inference.PassthroughRequest
 	answer string
@@ -63,8 +60,6 @@ func newCtx(method, target, contentType string, body []byte) (*gin.Context, *htt
 	return c, rec
 }
 
-// capturing wraps the real forward so a test can see the Admission it was
-// handed as well as what reached the forwarder.
 func capturing(into *passthrough.Admission) forwardFunc {
 	return func(ctx context.Context, c *gin.Context, f passthrough.Forwarder, p *domainmodel.Provider, path string, rec passthrough.UsageRecorder, adm passthrough.Admission) (bool, error) {
 		*into = adm
@@ -154,8 +149,6 @@ func TestGenerate_RequestErrorsAreOpenAIShaped(t *testing.T) {
 	}
 }
 
-// buildEditForm is OpenAI's /images/edits request: a multipart form with the
-// image file(s), the prompt and the model.
 func buildEditForm(t *testing.T, model string, n string) (string, []byte) {
 	t.Helper()
 	var buf bytes.Buffer
@@ -197,7 +190,6 @@ func TestEdit_ForwardsTheMultipartFormWithOnlyTheModelRewritten(t *testing.T) {
 	if adm.Images != 2 || adm.RewriteBody == nil || adm.Classification == nil || adm.Classification.Producer != billingroute.ProducerImageEdit {
 		t.Fatalf("admission: images=%d rewrite=%v producer=%v", adm.Images, adm.RewriteBody != nil, adm.Classification)
 	}
-	// The image bytes are not a prompt: the input estimate covers the text fields only.
 	if adm.EstimatedInputTokens <= 0 || adm.EstimatedInputTokens > 64 {
 		t.Fatalf("input estimate should cover the short text fields, got %d", adm.EstimatedInputTokens)
 	}
@@ -243,10 +235,6 @@ func TestEdit_UnknownModelInTheFormIs404(t *testing.T) {
 	}
 }
 
-// The admission an image forward makes prices images, not output tokens, and
-// a count over the cap is unboundable rather than clamped (the bytes are the
-// customer's). Pinned here against the real passthrough translation so the
-// handler's Admission and the gate request cannot drift apart.
 func TestImagesAdmissionPricesTheDeclaredCount(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, n := range []int64{1, 10, 11} {

@@ -7,21 +7,17 @@ import (
 	"time"
 )
 
-// --- fakes -------------------------------------------------------------------
-
 type fakeStore struct {
-	teams    map[uint]*Team
-	members  map[uint]map[uint]*Member
-	nextID   uint
-	archived map[uint]bool
-	deleted  map[uint]bool
-	// Hierarchy.
+	teams      map[uint]*Team
+	members    map[uint]map[uint]*Member
+	nextID     uint
+	archived   map[uint]bool
+	deleted    map[uint]bool
 	kinds      map[uint]*Kind
 	nextKindID uint
 	moveCalls  []string
 }
 
-// systemKinds mirrors the three rows the schema seeds: ids 1..3.
 func systemKinds() map[uint]*Kind {
 	return map[uint]*Kind{
 		1: {ID: 1, Key: KindKeyDepartment, Label: "Department", SortOrder: 10},
@@ -150,8 +146,6 @@ func (f *fakeStore) RemoveTeamMember(_ context.Context, teamID, userID uint) err
 	return nil
 }
 
-// failUpsertAfter makes the Nth UpsertTeamMember call fail, so the
-// create-time roster write can be broken without touching anything else.
 type failingRosterStore struct {
 	*fakeStore
 	upsertCalls int
@@ -165,8 +159,6 @@ func (f *failingRosterStore) UpsertTeamMember(ctx context.Context, m *Member) er
 	}
 	return f.fakeStore.UpsertTeamMember(ctx, m)
 }
-
-// --- hierarchy -------------------------------------------------------
 
 func (f *fakeStore) WithTreeLock(_ context.Context, _ uint, fn func(Store) error) error {
 	return fn(f)
@@ -339,9 +331,8 @@ func (f *fakeMirror) PurgeScope(_ context.Context, kind string, id uint) error {
 	return nil
 }
 
-// fakeOrgMembers stands in for the organization roster.
 type fakeOrgMembers struct {
-	members map[uint]bool // userID -> in the org
+	members map[uint]bool
 	err     error
 }
 
@@ -352,7 +343,6 @@ func (f *fakeOrgMembers) IsOrgMember(_ context.Context, _ uint, userID uint) (bo
 	return f.members[userID], nil
 }
 
-// fakeTransferrer stands in for auth's atomic transfer-ownership endpoint.
 type fakeTransferrer struct {
 	calls []string
 	orgs  []uint
@@ -388,8 +378,6 @@ func newService() (*Service, *fakeStore, *fakeMirror) {
 	return NewService(store, mirror), store, mirror
 }
 
-// --- tests -------------------------------------------------------------------
-
 func TestSlugifyCollapsesPunctuationAndCase(t *testing.T) {
 	cases := map[string]string{
 		"Platform":         "platform",
@@ -411,8 +399,6 @@ func TestValidateNameRejectsNamesWithNoSluggableCharacters(t *testing.T) {
 	}
 }
 
-// The owner must reach auth BEFORE the roster is written: auth's owner floor
-// (R8) rejects the first member write into a scope with no healthy owner.
 func TestCreateTeamSeedsOwnerBeforeRoster(t *testing.T) {
 	svc, store, mirror := newService()
 	created, err := svc.CreateTeam(context.Background(), 42, 7, "Platform", "")
@@ -428,8 +414,6 @@ func TestCreateTeamSeedsOwnerBeforeRoster(t *testing.T) {
 	}
 }
 
-// A team that is live but ownerless cannot be fixed by an org admin, so a
-// failed owner seed must not leave one published.
 func TestCreateTeamArchivesWhenOwnerGrantFails(t *testing.T) {
 	store := newFakeStore()
 	mirror := &fakeMirror{failOwner: true}
@@ -443,10 +427,6 @@ func TestCreateTeamArchivesWhenOwnerGrantFails(t *testing.T) {
 	}
 }
 
-// The nastier half of the create window: the RBAC owner grant has ALREADY
-// landed in auth, so a live team here would show an empty roster while its
-// owner holds real standing on it — and a retry with the same name would
-// collide on the slug rather than resuming.
 func TestCreateTeamArchivesWhenTheOwnerRosterWriteFails(t *testing.T) {
 	base := newFakeStore()
 	store := &failingRosterStore{fakeStore: base, failOnCall: 1}
@@ -464,8 +444,6 @@ func TestCreateTeamArchivesWhenTheOwnerRosterWriteFails(t *testing.T) {
 	}
 }
 
-// The cross-org check is the security boundary: auth authorized the caller
-// against their OWN org, so core must confirm the team actually sits there.
 func TestGetTeamRefusesATeamFromAnotherOrg(t *testing.T) {
 	svc, _, _ := newService()
 	created, err := svc.CreateTeam(context.Background(), 42, 7, "Platform", "")
@@ -485,8 +463,6 @@ func TestUpsertMemberRejectsOwnerRole(t *testing.T) {
 	}
 }
 
-// Demoting the owner here would desync core's teams.owner_id from auth's
-// owner assignment.
 func TestUpsertMemberRefusesToRerollTheOwner(t *testing.T) {
 	svc, _, _ := newService()
 	created, _ := svc.CreateTeam(context.Background(), 42, 7, "Platform", "")
@@ -520,8 +496,6 @@ func TestUpsertMemberMirrorsBeforeWritingTheRoster(t *testing.T) {
 	}
 }
 
-// Team ids are reissued by a restored sequence; a surviving assignment would
-// hand the next team the old one's grants.
 func TestDeleteTeamPurgesTheScopeBeforeDropping(t *testing.T) {
 	svc, store, mirror := newService()
 	created, _ := svc.CreateTeam(context.Background(), 42, 7, "Platform", "")
@@ -538,7 +512,6 @@ func TestDeleteTeamPurgesTheScopeBeforeDropping(t *testing.T) {
 	}
 }
 
-// The list view asks once for every team rather than once per team.
 func TestMemberCountsIsScopedToTheCallersOrganization(t *testing.T) {
 	svc, _, _ := newService()
 	mine, _ := svc.CreateTeam(context.Background(), 42, 7, "Mine", "")
@@ -556,8 +529,6 @@ func TestMemberCountsIsScopedToTheCallersOrganization(t *testing.T) {
 	}
 }
 
-// Leaving the org must leave its teams too — otherwise the departing user
-// keeps team-scope RBAC grants inside an org they are no longer in.
 func TestRemoveUserFromAllTeamsDropsEveryMembership(t *testing.T) {
 	svc, store, mirror := newService()
 	a, _ := svc.CreateTeam(context.Background(), 42, 7, "Alpha", "")
@@ -579,19 +550,14 @@ func TestRemoveUserFromAllTeamsDropsEveryMembership(t *testing.T) {
 			t.Fatalf("%s still lists the departed user", tm.Name)
 		}
 	}
-	// The other org's team is untouched — the cascade is org-scoped.
 	if m, _ := store.GetTeamMembership(context.Background(), other.ID, 8); m == nil {
 		t.Fatal("a team in ANOTHER organization must not be touched")
 	}
-	// Each removal must reach auth, or the grant outlives the roster row.
 	if got := len(mirror.removeCalls) - removalsBefore; got != 2 {
 		t.Fatalf("RBAC removal calls = %d, want 2", got)
 	}
 }
 
-// Removing a team's owner would leave it ownerless, which auth's owner floor
-// refuses — so the org removal is refused up front with a message naming what
-// to transfer, rather than half-processing the teams.
 func TestRemoveUserFromAllTeamsRefusesWhenTheyStillOwnATeam(t *testing.T) {
 	svc, store, _ := newService()
 	owned, _ := svc.CreateTeam(context.Background(), 42, 7, "Owned", "")
@@ -614,8 +580,6 @@ func TestTransferOwnershipRequiresAnExistingMember(t *testing.T) {
 	}
 }
 
-// Half a transfer is worse than none: without the atomic path the only
-// alternative is the member mirror, which cannot demote an owner.
 func TestTransferOwnershipRefusedWithoutTheAtomicPath(t *testing.T) {
 	svc, _, _ := newService()
 	created, _ := svc.CreateTeam(context.Background(), 42, 7, "Platform", "")
@@ -627,10 +591,6 @@ func TestTransferOwnershipRefusedWithoutTheAtomicPath(t *testing.T) {
 	}
 }
 
-// The regression this replaced: promote-then-demote through the member mirror
-// left TWO owners in auth (SyncTeamMember leaves a current owner untouched and
-// returns success) against one in core. The RBAC side must be exactly one
-// atomic call, and the member mirror must not be involved at all.
 func TestTransferOwnershipUsesOneAtomicCallAndNoMemberMirror(t *testing.T) {
 	store := newFakeStore()
 	mirror := &fakeMirror{}
@@ -655,11 +615,9 @@ func TestTransferOwnershipUsesOneAtomicCallAndNoMemberMirror(t *testing.T) {
 	if len(transferrer.calls) != 1 || transferrer.calls[0] != want {
 		t.Fatalf("transfer calls = %v, want [%s]", transferrer.calls, want)
 	}
-	// Auth locks the memberships in the team's organization.
 	if len(transferrer.orgs) != 1 || transferrer.orgs[0] != 42 {
 		t.Fatalf("transfer organizations = %v, want [42]", transferrer.orgs)
 	}
-	// No extra owner-mirror or role-mirror traffic: auth did both sides.
 	if len(mirror.ownerCalls) != 1 {
 		t.Fatalf("owner mirror calls = %v, want only the create-time seed", mirror.ownerCalls)
 	}
@@ -671,22 +629,17 @@ func TestTransferOwnershipUsesOneAtomicCallAndNoMemberMirror(t *testing.T) {
 	if newOwner == nil || newOwner.Role != RoleOwner {
 		t.Fatalf("new owner membership = %+v, want role owner", newOwner)
 	}
-	// core's roster is brought into line with the demote auth already did.
 	previous, _ := store.GetTeamMembership(context.Background(), created.ID, 7)
 	if previous == nil || previous.Role != RoleAdmin {
 		t.Fatalf("previous owner = %+v, want demoted to admin", previous)
 	}
 }
 
-// The invariant lives on the DOMAIN method, not only in the HTTP handler:
-// a stale team roster row must not let ownership land on somebody who has
-// left the organization, whichever caller arrives.
 func TestTransferOwnershipRefusesANewOwnerWhoLeftTheOrganization(t *testing.T) {
 	store := newFakeStore()
 	transferrer := &fakeTransferrer{}
 	svc := NewService(store, &fakeMirror{})
 	svc.SetOwnershipTransferrer(transferrer)
-	// User 8 is on the team roster but no longer on the org roster.
 	svc.SetOrgMembershipReader(&fakeOrgMembers{members: map[uint]bool{7: true}})
 
 	created, _ := svc.CreateTeam(context.Background(), 42, 7, "Platform", "")
@@ -706,7 +659,6 @@ func TestTransferOwnershipRefusesANewOwnerWhoLeftTheOrganization(t *testing.T) {
 	}
 }
 
-// Still allowed when they ARE a current org member.
 func TestTransferOwnershipAllowsACurrentOrganizationMember(t *testing.T) {
 	store := newFakeStore()
 	svc := NewService(store, &fakeMirror{})
@@ -726,7 +678,6 @@ func TestTransferOwnershipAllowsACurrentOrganizationMember(t *testing.T) {
 	}
 }
 
-// Auth moves first: if it refuses, core must not record a new owner.
 func TestTransferOwnershipLeavesCoreUntouchedWhenAuthRefuses(t *testing.T) {
 	store := newFakeStore()
 	svc := NewService(store, &fakeMirror{})

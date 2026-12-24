@@ -118,7 +118,6 @@ describe("bootstrap memory", () => {
   it("re-reads memberships the known list cannot vouch for", async () => {
     const memory = await load();
     const shared = { id: 9, active: true };
-    // Provisioning just finished after a pending answer: the known list predates it.
     request.mockResolvedValueOnce(response({ active_organization_id: 9 }))
       .mockResolvedValueOnce(response({ personal_org: { state: "pending" } }))
       .mockResolvedValueOnce(response({ personal_org: { state: "active", organization_id: 7 } }))

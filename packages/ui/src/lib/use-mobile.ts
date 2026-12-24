@@ -2,12 +2,6 @@ import * as React from "react";
 
 const MOBILE_BREAKPOINT = 768;
 
-/**
- * useIsMobile — returns true when viewport width < 768px.
- *
- * For primitives that change shape on small screens: Sidebar becomes a sheet
- * and CommandDialog does not open the keyboard. Consumers can also use it directly.
- */
 export function useIsMobile(): boolean {
   const [isMobile, setIsMobile] = React.useState<boolean | undefined>(
     undefined,

@@ -15,9 +15,6 @@ func NewToolInsightsRepository(db *gorm.DB) toolinsights.Repository {
 	return &TokenUsageGormRepository{db: db}
 }
 
-// Fixed vocabulary caps cardinality even for historical unvalidated headers.
-// It mirrors clientidentity.Normalize: every alias there needs its branch here,
-// which tool_insights_test.go checks in both directions.
 const clientExpr = `CASE lower(trim(COALESCE(r.client_name,'')))
  WHEN 'claude' THEN 'claude-code' WHEN 'claude_code' THEN 'claude-code' WHEN 'claude-cli' THEN 'claude-code'
  WHEN 'codex' THEN 'codex-cli' WHEN 'codex_cli' THEN 'codex-cli' WHEN 'tokevo-app' THEN 'codex-app'
@@ -40,9 +37,6 @@ func (r *TokenUsageGormRepository) Inference(ctx context.Context, q tokenusage.A
 		toolinsights.Row `gorm:"embedded"`
 		IsTotal          int
 	}
-	// One statement gives totals and tool groups the same PostgreSQL snapshot.
-	// Distinct owners/keys and percentiles must be aggregated independently for
-	// the total; summing per-tool values would double-count shared owners.
 	query := toolInferenceSQL(where)
 	if err := r.customPlanRead(ctx, func(tx *gorm.DB) error { return tx.Raw(query, args...).Scan(&aggregates).Error }); err != nil {
 		return totals, nil, insightsError(ctx, err)
@@ -69,14 +63,6 @@ func (r *TokenUsageGormRepository) Activity(ctx context.Context, q tokenusage.An
 	return rows, nil
 }
 
-// customPlanRead plans a Tools read for this request's bounds. pgx caches each
-// statement per pooled connection, and after five executions PostgreSQL may
-// keep a generic plan that cannot see the window or scope. On a large organization's data
-// the generic Activity plan lost its parallel scan (several times slower) and
-// the generic Inference plan walked the organization index serially (roughly
-// twice as slow). SET LOCAL
-// confines the setting to one read-only transaction, so it never leaks to the
-// pool; the pattern matches clientsessionsrepo.insightsEventsCustomPlan.
 func (r *TokenUsageGormRepository) customPlanRead(ctx context.Context, read func(*gorm.DB) error) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec("SET LOCAL plan_cache_mode = force_custom_plan").Error; err != nil {
@@ -86,20 +72,6 @@ func (r *TokenUsageGormRepository) customPlanRead(ctx context.Context, read func
 	}, &sql.TxOptions{ReadOnly: true})
 }
 
-// toolInferenceSQL takes the time window as its first two placeholders,
-// followed by rawScopeSQL's scope fragment.
-//
-// The window's requests are first folded per (raw client name, owner, key) —
-// a hash of a few hundred groups where the window holds
-// hundreds of thousands of requests — and every figure is then taken from those groups: counts
-// and sums add up, owners and keys stay distinct because each group carries
-// exactly one of each, and the mean is the summed durations over their count,
-// the same numeric division AVG performs. The p95 still sees every duration:
-// each group keeps its durations in an array the percentile reads unnested.
-// Normalizing the client name once per group rather than per request, and
-// counting distinct owners and keys over those groups rather than over every
-// request, made the 30- and 90-day reads about 1.4 times faster on a large
-// organization's data.
 func toolInferenceSQL(scope string) string {
 	where := "r.created_at>=? AND r.created_at<? AND r.source IN ('proxy','passthrough','image')" + scope
 	return fmt.Sprintf(`WITH owner_keys AS MATERIALIZED (
@@ -131,7 +103,6 @@ LEFT JOIN (SELECT o.client, GROUPING(o.client) AS is_total,
 ORDER BY a.requests DESC, a.client ASC`, clientExpr, where)
 }
 
-// toolActivitySQL takes the same placeholders as toolInferenceSQL.
 func toolActivitySQL(scope string) string {
 	return `SELECT r.client_name AS client,
  COUNT(*) FILTER (WHERE signal='logs') AS logs,

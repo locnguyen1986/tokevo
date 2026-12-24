@@ -6,8 +6,6 @@ import (
 )
 
 func TestFeatureEnabled_MissingKeyMeansEnabled(t *testing.T) {
-	// A missing key resolves to the key's default: on for the surfaces, off
-	// for the member-usage opt-in (TestMemberUsageTransparencyDefaultsOff).
 	org := &Organization{}
 	for _, key := range KnownFeatures() {
 		if org.FeatureEnabled(key) != featureDefault(key) {
@@ -24,9 +22,6 @@ func TestFeatureEnabled_MissingKeyMeansEnabled(t *testing.T) {
 }
 
 func TestLegacyFeatureAliasesReadAndWriteAsTheCurrentKey(t *testing.T) {
-	// A row migrated by the schema holds only the current key; the old name reads
-	// through to it and is answered beside it, so a launcher built before
-	// the rename still sees the prompt-summaries decision.
 	org := &Organization{EnabledFeatures: map[string]bool{FeatureInsights: true, FeatureInsightsPromptSummaries: true}}
 	if !org.FeatureEnabled("pulse") || !org.FeatureEnabled("pulse_prompt_summaries") {
 		t.Fatal("legacy names do not read through to the current keys")
@@ -38,7 +33,6 @@ func TestLegacyFeatureAliasesReadAndWriteAsTheCurrentKey(t *testing.T) {
 	if !resolved["pulse"] || !resolved["pulse_prompt_summaries"] || !resolved[FeatureInsights] {
 		t.Fatalf("resolved = %v", resolved)
 	}
-	// A write under the old name lands on the current key.
 	merged, err := MergeFeatures(context.Background(), map[string]bool{}, map[string]bool{"pulse": true})
 	if err != nil {
 		t.Fatal(err)
@@ -46,7 +40,6 @@ func TestLegacyFeatureAliasesReadAndWriteAsTheCurrentKey(t *testing.T) {
 	if _, stored := merged["pulse"]; stored || !merged[FeatureInsights] {
 		t.Fatalf("merged = %v", merged)
 	}
-	// Both names with different values is refused, not resolved by map order.
 	if _, err := MergeFeatures(context.Background(), map[string]bool{}, map[string]bool{"pulse": true, FeatureInsights: false}); err == nil {
 		t.Fatal("conflicting old and new names accepted")
 	}
@@ -55,7 +48,6 @@ func TestLegacyFeatureAliasesReadAndWriteAsTheCurrentKey(t *testing.T) {
 func TestResolvedFeatures_FillsAllKnownKeys(t *testing.T) {
 	org := &Organization{EnabledFeatures: map[string]bool{FeatureAnalytics: false}}
 	resolved := org.ResolvedFeatures()
-	// Every known key, plus each legacy alias beside its current key.
 	if len(resolved) != len(KnownFeatures())+len(LegacyFeatureAliases) {
 		t.Fatalf("resolved has %d keys, want %d", len(resolved), len(KnownFeatures())+len(LegacyFeatureAliases))
 	}
@@ -94,9 +86,6 @@ func TestCreateOrganization_Templates(t *testing.T) {
 			t.Fatalf("full_workspace: %s = %v, want its default %v", key, enabled, featureDefault(key))
 		}
 	}
-	// A full workspace starts with member usage transparency ON, like every
-	// other key. An organization that wants it restricted stores an explicit
-	// false through PATCH /features.
 	if !store.orgs[full.ID].FeatureEnabled(FeatureMemberUsageTransparency) {
 		t.Fatal("full_workspace must seed member usage transparency on")
 	}
@@ -111,8 +100,6 @@ func TestCreateOrganization_Templates(t *testing.T) {
 			t.Fatalf("api_only: %s should be disabled", key)
 		}
 	}
-	// All keys are written explicitly so default-true semantics can't
-	// silently re-enable a feature later.
 	if len(persisted.EnabledFeatures) != len(KnownFeatures()) {
 		t.Fatalf("api_only stored %d keys, want %d explicit", len(persisted.EnabledFeatures), len(KnownFeatures()))
 	}
@@ -137,7 +124,6 @@ func TestUpdateOrganizationFeatures(t *testing.T) {
 		t.Fatal("untouched keys must stay enabled")
 	}
 
-	// Partial merge keeps the earlier write.
 	resolved, err = svc.UpdateOrganizationFeatures(context.Background(), 7, map[string]bool{FeatureMemberUsageTransparency: false})
 	if err != nil {
 		t.Fatalf("second update: %v", err)
@@ -171,10 +157,6 @@ func TestServiceFeatureEnabled_DefaultOrgFallback(t *testing.T) {
 	}
 }
 
-// TestMemberUsageTransparencyDefaultsOn: a missing key, a nil map and a nil
-// organization all resolve member usage transparency to ON, like every other
-// key — and an explicit false is honoured, which is how an organization that
-// wants the usage surface admin-only gets it.
 func TestMemberUsageTransparencyDefaultsOn(t *testing.T) {
 	var none *Organization
 	if !none.FeatureEnabled(FeatureMemberUsageTransparency) {
@@ -191,9 +173,6 @@ func TestMemberUsageTransparencyDefaultsOn(t *testing.T) {
 	if !resolved[FeatureMemberUsageTransparency] || !resolved[FeatureAnalytics] {
 		t.Fatalf("resolved = %v", resolved)
 	}
-	// The opt-OUT is the half that carries the privacy decision now: an
-	// organization that stored false keeps it, and this default must not
-	// reach past it.
 	org.EnabledFeatures = map[string]bool{FeatureMemberUsageTransparency: false}
 	if org.FeatureEnabled(FeatureMemberUsageTransparency) {
 		t.Fatal("an explicit opt-out must be honoured over the default")

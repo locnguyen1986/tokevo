@@ -17,17 +17,10 @@ import (
 func uintPtr(v uint) *uint { return &v }
 func intPtr(v int) *int    { return &v }
 
-// TestUsageAnalyticsQueries exercises the analytics A10 repository family
-// against a real schema at HEAD: rollup-backed totals (both table choices),
-// breakdowns with label joins and sentinel normalisation, the grouped series,
-// the raw-table reliability aggregate and series, and the scope predicates
-// on the generalised v2 readers. The fixture is two organizations, one team,
-// three users and one key, so every level has something to contain.
 func TestUsageAnalyticsQueries(t *testing.T) {
 	h := New(t)
 	h.MigrateTo(t, baselineVersion)
 
-	// Label joins read core-owned entities; seed the rows the labels come from.
 	for _, stmt := range []string{
 		`INSERT INTO organizations (id, public_id, name, slug) VALUES (5, 'org_acme', 'Acme', 'acme'), (6, 'org_globex', 'Globex', 'globex')`,
 		`INSERT INTO users (id, issuer, subject, email) VALUES (9, 't', 'u9', 'a@acme.test'), (10, 't', 'u10', 'b@acme.test'), (20, 't', 'u20', 'c@globex.test')`,
@@ -50,31 +43,23 @@ func TestUsageAnalyticsQueries(t *testing.T) {
 	upstreamErr := "upstream_error"
 
 	rows := []*tokenusage.TokenUsage{
-		// u9 on team 3 with key A: two rows in different 5-minute buckets.
 		{UserID: "9", OrganizationID: &org5, TeamID: &team3, APIKeyID: &keyA, Model: "vendor/alpha", Provider: "prov-a",
 			PromptTokens: 10, CompletionTokens: 5, TotalTokens: 15, EstimatedCostUSD: decimal.NewFromFloat(0.10),
 			DurationMS: intPtr(120), TimeToFirstTokenMS: intPtr(40), RequestID: strPtr("an_1"), Source: "proxy", CreatedAt: base},
 		{UserID: "9", OrganizationID: &org5, TeamID: &team3, APIKeyID: &keyA, Model: "vendor/alpha", Provider: "prov-a",
 			PromptTokens: 20, CompletionTokens: 10, TotalTokens: 30, EstimatedCostUSD: decimal.NewFromFloat(0.20),
 			DurationMS: intPtr(200), TimeToFirstTokenMS: intPtr(60), RequestID: strPtr("an_2"), Source: "proxy", CreatedAt: base.Add(time.Hour)},
-		// u9, no team, no key: a failure row (zero tokens, an error class).
 		{UserID: "9", OrganizationID: &org5, Model: "vendor/beta", Provider: "prov-b", ErrorClass: &upstreamErr,
 			DurationMS: intPtr(900), RequestID: strPtr("an_3"), Source: "proxy", CreatedAt: base.Add(2 * time.Hour)},
-		// u10, no team, no key.
 		{UserID: "10", OrganizationID: &org5, Model: "vendor/alpha", Provider: "prov-a",
 			PromptTokens: 100, CompletionTokens: 50, TotalTokens: 150, EstimatedCostUSD: decimal.NewFromFloat(1.0),
 			DurationMS: intPtr(300), RequestID: strPtr("an_4"), Source: "proxy", CreatedAt: base.Add(3 * time.Hour)},
-		// Another organization entirely: invisible to every org-5 query.
 		{UserID: "20", OrganizationID: &org6, Model: "vendor/alpha", Provider: "prov-a",
 			PromptTokens: 999, CompletionTokens: 999, TotalTokens: 1998, EstimatedCostUSD: decimal.NewFromFloat(5.0),
 			RequestID: strPtr("an_5"), Source: "proxy", CreatedAt: base},
-		// The next day, so the daily series has two buckets.
 		{UserID: "9", OrganizationID: &org5, TeamID: &team3, APIKeyID: &keyA, Model: "vendor/alpha", Provider: "prov-a",
 			PromptTokens: 30, CompletionTokens: 15, TotalTokens: 45, EstimatedCostUSD: decimal.NewFromFloat(0.30),
 			DurationMS: intPtr(100), RequestID: strPtr("an_6"), Source: "proxy", CreatedAt: base.Add(24 * time.Hour)},
-		// Half an hour into the THIRD day: just past the two-day window's exclusive
-		// midnight edge. A daily-bucket reader that admitted the whole third day
-		// would count it; the window ending at that midnight must not.
 		{UserID: "10", OrganizationID: &org5, Model: "vendor/alpha", Provider: "prov-a",
 			PromptTokens: 1000, CompletionTokens: 1000, TotalTokens: 2000, EstimatedCostUSD: decimal.NewFromFloat(9.0),
 			RequestID: strPtr("an_7"), Source: "proxy", CreatedAt: day.Add(48*time.Hour + 30*time.Minute)},
@@ -83,9 +68,7 @@ func TestUsageAnalyticsQueries(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int64(7), inserted)
 
-	// Two full days, day-aligned: the daily rollup answers this.
 	windowA := tokenusage.AnalyticsQuery{StartDate: day, EndDate: day.Add(48 * time.Hour)}
-	// Ninety minutes inside one day: the 5-minute rollup answers this.
 	windowB := tokenusage.AnalyticsQuery{StartDate: base.Add(-30 * time.Minute), EndDate: base.Add(90 * time.Minute)}
 	scoped := func(q tokenusage.AnalyticsQuery, s tokenusage.AnalyticsScope) tokenusage.AnalyticsQuery {
 		q.Scope = s
@@ -108,8 +91,6 @@ func TestUsageAnalyticsQueries(t *testing.T) {
 		require.Equal(t, int64(2), intraDay.RequestCount, "5-minute rollup bounds the intra-day window exactly")
 		require.Equal(t, int64(45), intraDay.TotalTokens)
 
-		// A long window that is NOT day-aligned must not be answered with whole
-		// days: from 10:30 on day one, the 09:00 and 10:00 rows are outside.
 		partial, err := repo.GetAnalyticsTotals(ctx, scoped(tokenusage.AnalyticsQuery{
 			StartDate: base.Add(90 * time.Minute), EndDate: day.Add(4*24*time.Hour + 12*time.Hour),
 		}, orgScope))
@@ -117,16 +98,12 @@ func TestUsageAnalyticsQueries(t *testing.T) {
 		require.Equal(t, int64(4), partial.RequestCount, "noon-to-noon windows are exact to the 5-minute bucket")
 		require.Equal(t, int64(2195), partial.TotalTokens)
 
-		// An inclusive end at the last second of day two is the same window as an
-		// exclusive end at the following midnight.
 		lastSecond, err := repo.GetAnalyticsTotals(ctx, scoped(tokenusage.AnalyticsQuery{
 			StartDate: day, EndDate: day.Add(48*time.Hour - time.Second),
 		}, orgScope))
 		require.NoError(t, err)
 		require.Equal(t, org.RequestCount, lastSecond.RequestCount)
 
-		// Bucket overlap at the edges: a window ending exactly at 09:00 does not
-		// take the 09:00–09:05 bucket; one starting at 09:03 does.
 		before, err := repo.GetAnalyticsTotals(ctx, scoped(tokenusage.AnalyticsQuery{
 			StartDate: base.Add(-time.Hour), EndDate: base,
 		}, orgScope))
@@ -237,10 +214,6 @@ func TestUsageAnalyticsQueries(t *testing.T) {
 	})
 
 	t.Run("day series over a non-aligned window is exact", func(t *testing.T) {
-		// [Aug24 10:30, Aug26 12:00): a day granularity on a noon-shifted window.
-		// The daily rollup would round out to whole days (Aug24 = all four rows,
-		// 195 tokens); the fix aggregates the 5-minute rollup to days instead, so
-		// the series covers exactly the window and matches the totals beside it.
 		q := scoped(tokenusage.AnalyticsQuery{
 			StartDate: base.Add(90 * time.Minute), EndDate: day.Add(2*24*time.Hour + 12*time.Hour),
 		}, orgScope)
@@ -255,7 +228,6 @@ func TestUsageAnalyticsQueries(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.Len(t, points, 3, "one point per day the window touches")
-		// The series sums to the totals — not the boundary-day expansion.
 		var seriesReq, seriesTok int64
 		for _, p := range points {
 			seriesReq += p.RequestCount
@@ -267,7 +239,6 @@ func TestUsageAnalyticsQueries(t *testing.T) {
 		require.Equal(t, int64(2), points[0].RequestCount, "only the rows after 10:30, not the whole day")
 		require.Equal(t, int64(150), points[0].TotalTokens)
 
-		// A day series over a day-aligned window still reads the daily rollup.
 		aligned, err := repo.GetActivityPoints(ctx, tokenusage.ActivityFilter{
 			OrganizationID: uintPtr(5), StartDate: day, EndDate: day.Add(48 * time.Hour), Granularity: tokenusage.ActivityDay,
 		})
@@ -316,7 +287,6 @@ func TestUsageAnalyticsQueries(t *testing.T) {
 		require.Len(t, orgRows, 6, "every org-5 row, no window")
 		require.Equal(t, "an_7", *orgRows[0].RequestID, "newest first")
 
-		// The raw listing honours the same closed window as the rollups.
 		windowed, err := repo.ListUserRequests(ctx, tokenusage.RequestFilter{
 			OrganizationID: uintPtr(5), StartDate: day, EndDate: day.Add(48 * time.Hour), Limit: 10,
 		})
@@ -339,7 +309,6 @@ func TestUsageAnalyticsQueries(t *testing.T) {
 		require.Equal(t, int64(45), points[0].TotalTokens)
 		require.Equal(t, int64(45), points[1].TotalTokens)
 
-		// The original caller-scoped shape still behaves: user 9 only.
 		mine, err := repo.GetActivityPoints(ctx, tokenusage.ActivityFilter{
 			UserID: "9", StartDate: day, EndDate: day.Add(48 * time.Hour), Granularity: tokenusage.ActivityDay,
 		})

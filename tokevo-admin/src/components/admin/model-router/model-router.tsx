@@ -61,8 +61,6 @@ interface PageData {
   options: { models: string[]; classifiers: string[] };
 }
 
-// fetchPageData reads everything the page shows. The organization and model
-// lists only feed pickers, so their failures degrade to empty lists.
 async function fetchPageData(): Promise<PageData> {
   const [list, orgList, options] = await Promise.all([
     modelRouterService.list(),
@@ -123,9 +121,6 @@ function PolicySummary({ policy }: { policy: ModelRouterPolicy }) {
   );
 }
 
-// ModelRouter is the console page for `tokevo/auto`: the platform policy,
-// per-organization overrides, and a preview that runs the classifier on a
-// sample conversation.
 export function ModelRouter() {
   const [data, setData] = useState<ModelRouterPolicyList | null>(null);
   const [orgs, setOrgs] = useState<PlatformOrganization[]>([]);
@@ -136,7 +131,6 @@ export function ModelRouter() {
   const [newOrg, setNewOrg] = useState<string>("");
   const [removing, setRemoving] = useState<ModelRouterPolicy | null>(null);
 
-  // Stable (setters never change), so the mount effect can depend on them.
   const applyLoaded = useCallback((loaded: PageData) => {
     setData(loaded.list);
     setOrgs(loaded.orgs);
@@ -160,9 +154,6 @@ export function ModelRouter() {
     }
   }
 
-  // After a save or a removal only the policies changed: re-read them and
-  // keep the organization and model pickers already loaded, rather than
-  // re-reading the whole organization list and every provider-model page.
   async function reloadPolicies() {
     setLoading(true);
     try {

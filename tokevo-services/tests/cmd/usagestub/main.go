@@ -1,8 +1,3 @@
-// Command usagestub is a deterministic, credential-free upstream for local
-// usage tests. It serves native Chat, Messages, Responses and Images shapes,
-// makes no outbound calls and stores no request data.
-// Explicit :9876 binding is
-// retained for the existing dev-container invocation; local default is loopback.
 package main
 
 import (
@@ -62,7 +57,6 @@ func handleModels(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})
 }
 
-// Kept for the legacy regression tests and existing in-package test callers.
 func handleChat(w http.ResponseWriter, r *http.Request) {
 	legacyStub.chat(w, r)
 }

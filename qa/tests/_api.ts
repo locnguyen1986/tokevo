@@ -1,13 +1,3 @@
-// Shared, deterministic helpers for the API side of the flows. No model, no
-// browser: plain fetch against the gateway the SPA calls. Self-contained on
-// purpose: the e2e-runner specs import it, and must not pull in the Playwright
-// fixtures module (and its import-time URL derivation) with it.
-
-/**
- * The variable a credential is read from: the bare name, or under
- * E2E_CREDENTIAL_SCOPE=STAG `E2E_STAG_<rest>` and nothing else. Mirrors
- * fixtures.ts credentialVar.
- */
 function credentialVar(name: string): string {
   const scope = process.env.E2E_CREDENTIAL_SCOPE?.trim();
   if (!scope) return name;
@@ -21,12 +11,6 @@ function credential(name: string): string | null {
   return v && v.trim() ? v.trim() : null;
 }
 
-/**
- * The gateway origin: E2E_API_URL, or derived from the web origin the same
- * way the Playwright fixtures do (fixtures.ts deriveApiOrigin): the local
- * compose stack publishes the gateway on 8080 and `<env>.example.com` is
- * fronted by `api-<env>.example.com`; anything else needs E2E_API_URL.
- */
 export function apiUrl(): string {
   const explicit = process.env.E2E_API_URL?.trim();
   if (explicit) return explicit.replace(/\/+$/, '');
@@ -47,13 +31,6 @@ export interface Identity {
   api_key_id?: string;
 }
 
-/**
- * A bearer for the owner. E2E_API_KEY when the environment provides one (the
- * dev sandbox); otherwise the deployment's preview login, which only a local
- * preview stack answers. Fails loudly, naming what to provision, instead of
- * letting every flow fail with a login timeout that reads like the product
- * being down.
- */
 export async function ownerBearer(): Promise<string> {
   const key = credential('E2E_API_KEY');
   if (key) return key;

@@ -18,12 +18,6 @@ import (
 	"tokevo/core/internal/responses"
 )
 
-// toContractAppUser copies a domain user into the contract-level type
-// that crosses the gateway → core boundary. The two structs are
-// field-for-field aligned by design; the duplication is the explicit
-// trade contract makes for module independence from the domain tree
-// (contract cannot import internal/domain/people/user once it becomes its own
-// Go module).
 func toContractAppUser(usr *user.User) *contract.AppUser {
 	if usr == nil {
 		return nil
@@ -43,10 +37,6 @@ func toContractAppUser(usr *user.User) *contract.AppUser {
 	}
 }
 
-// fromContractAppUser is the inverse of toContractAppUser. Gateway-side
-// callers that need a *user.User (to invoke user.Service methods) read
-// the contract value off the context and convert back. Fields stay
-// identical, so the round-trip is lossless.
 func fromContractAppUser(u *contract.AppUser) *user.User {
 	if u == nil {
 		return nil
@@ -66,12 +56,6 @@ func fromContractAppUser(u *contract.AppUser) *user.User {
 	}
 }
 
-// GetUserFromContext returns the ensured application user from the request context.
-//
-// Internally the context stores a *contract.AppUser (the boundary type
-// that core handlers read via contract.AppUserFromContext). Gateway
-// callers that need a *user.User for domain-service calls get a fresh
-// copy from fromContractAppUser; the conversion is field-for-field.
 func GetUserFromContext(c *gin.Context) (*user.User, bool) {
 	appUsr, ok := contract.AppUserFromContext(c)
 	if !ok || appUsr == nil {
@@ -92,8 +76,6 @@ func (h *AuthHandler) ensureAppUser() gin.HandlerFunc {
 			return
 		}
 
-		// The user_load admission stage, recorded only for an
-		// inference request; every exit below is either a refusal or c.Next.
 		loadStart := time.Now()
 		refused := func() {
 			middleware.ObserveAdmissionStage(c, inferencemetrics.AdmissionUserLoad, inferencemetrics.OutcomeRejected, loadStart)
@@ -129,18 +111,6 @@ func (h *AuthHandler) ensureAppUser() gin.HandlerFunc {
 
 		usr, err = h.userService.GetByID(c.Request.Context(), uint(userID))
 		if err != nil || usr == nil {
-			// Self-heal: a gateway-minted delegation carries the
-			// auth-service user id as its `sub` plus a vouched email
-			// (tokevo.principal.email). A freshly-provisioned auth account
-			// has no Core row yet, so FindByID misses. Mirror it into Core
-			// under the same id so this and subsequent /v1 calls resolve.
-			// issuer/subject are provisioning placeholders; email is the
-			// meaningful field (see user.Service.ProvisionByID).
-			// An agent key arrives as its agent's backing
-			// principal, which has no email by design. The gateway signs the
-			// agent's id beside it; that, not an email, is what admits it. It
-			// is mirrored WITHOUT the person-only post-upsert bootstrap
-			// (personal org, team links by email, platform membership).
 			if saID := delegatedServiceAccountID(c); saID != "" && principal.Email == "" {
 				provisioned, perr := h.userService.ProvisionServicePrincipalByID(c.Request.Context(), &user.User{
 					ID:           uint(userID),
@@ -184,9 +154,6 @@ func (h *AuthHandler) ensureAppUser() gin.HandlerFunc {
 			}
 		}
 
-		// An agent's backing row carries the agent's current name: analytics
-		// label its usage with users.name, and an agent can be renamed. A
-		// failed rename is logged, never fatal: it is a label.
 		if name := delegatedServiceAccountName(c); name != "" {
 			if rerr := h.userService.SyncServicePrincipalName(c.Request.Context(), usr, name); rerr != nil {
 				h.logger.Warn().Err(rerr).Uint64("user_id", userID).Msg("agent principal rename failed")
@@ -195,17 +162,11 @@ func (h *AuthHandler) ensureAppUser() gin.HandlerFunc {
 
 		c.Set(appUserContextKey, toContractAppUser(usr))
 
-		// Carry the resolved numeric users.id on the contract.AuthorizedRequest,
-		// so handlers read the canonical id rather than a Keycloak UUID.
 		if ar, ok := contract.AuthorizedRequestFromContext(c); ok {
 			ar.Principal.ID = int64(usr.ID) //nolint:gosec // G115: database-issued id; the conversion cannot overflow
 			contract.SetAuthorizedRequest(c, ar)
 		}
 
-		// Attach the caller's auth-service permission snapshot so the
-		// platform/org standing helpers work on every authenticated
-		// request, not just route families that mount the RBAC
-		// middlewares explicitly.
 		if h.attachSnapshot != nil {
 			h.attachSnapshot(c)
 		}
@@ -222,8 +183,6 @@ func numericUserIDSubject(principal coredomain.Principal) string {
 	return strings.TrimSpace(principal.Subject)
 }
 
-// delegatedServiceAccountID is the agent id (sa_…) the gateway signed onto an
-// agent key's delegation, or "".
 func delegatedServiceAccountID(c *gin.Context) string {
 	ar, ok := contract.AuthorizedRequestFromContext(c)
 	if !ok || ar.Principal.Type != contract.PrincipalAPIKey {
@@ -232,8 +191,6 @@ func delegatedServiceAccountID(c *gin.Context) string {
 	return ar.Principal.ServiceAccountID
 }
 
-// delegatedServiceAccountName is the agent's display name the gateway signed
-// beside its id, or "".
 func delegatedServiceAccountName(c *gin.Context) string {
 	if delegatedServiceAccountID(c) == "" {
 		return ""
@@ -242,8 +199,6 @@ func delegatedServiceAccountName(c *gin.Context) string {
 	return ar.Principal.ServiceAccountName
 }
 
-// delegatedServiceAccountLabel names a newly mirrored agent row: the agent's
-// name, or its sa_… id from a gateway that does not sign the name yet.
 func delegatedServiceAccountLabel(c *gin.Context, saID string) string {
 	if name := delegatedServiceAccountName(c); name != "" {
 		return name

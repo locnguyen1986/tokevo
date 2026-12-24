@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# ──────────────────────────────────────────────────────────────────────
-# usage-test.sh — Verify tokevo usage command (macOS/Linux)
-# ──────────────────────────────────────────────────────────────────────
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../helpers/test-framework.sh"

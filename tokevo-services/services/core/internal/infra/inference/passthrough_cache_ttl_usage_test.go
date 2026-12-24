@@ -5,10 +5,6 @@ import (
 	"testing"
 )
 
-// TestUsageScanner_CacheWriteTTLSplit is the parse step: Anthropic
-// reports cache writes per TTL under usage.cache_creation, and the 1h part is
-// carried as a subset of the cache-write total. A report with only the flat
-// cache_creation_input_tokens is all 5m.
 func TestUsageScanner_CacheWriteTTLSplit(t *testing.T) {
 	for _, tc := range []struct {
 		name             string
@@ -41,8 +37,6 @@ func TestUsageScanner_CacheWriteTTLSplit(t *testing.T) {
 			cacheWrite: 8000, cacheWrite1h: 5000,
 		},
 		{
-			// The flat figure is the total; the part the breakdown does not place
-			// at 1h is 5m, as with a flat-only report.
 			name:        "json: a breakdown that sums below the flat figure keeps the flat total",
 			contentType: "application/json",
 			body: `{"type":"message","usage":{"input_tokens":4,"output_tokens":9,` +
@@ -66,8 +60,6 @@ func TestUsageScanner_CacheWriteTTLSplit(t *testing.T) {
 			cacheWrite: 100, wantInconsistent: true,
 		},
 		{
-			// The capture shape (runs e/e2): message_start carries the split,
-			// message_delta restates the counters without it.
 			name:        "sse: the split on message_start survives message_delta",
 			contentType: "text/event-stream",
 			body: strings.Join([]string{
@@ -115,7 +107,6 @@ func TestUsageScanner_CacheWriteTTLSplit(t *testing.T) {
 			if got.Inconsistent != tc.wantInconsistent {
 				t.Fatalf("inconsistent = %v (%q), want %v", got.Inconsistent, got.Contradiction, tc.wantInconsistent)
 			}
-			// The split is a subset: it never changes the volume the limit sees.
 			if !got.Inconsistent && got.TotalTokens() != got.PromptTokens+got.CompletionTokens+got.CacheReadTokens+got.CacheWriteTokens {
 				t.Fatalf("TotalTokens changed with the split: %d", got.TotalTokens())
 			}

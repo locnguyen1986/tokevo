@@ -10,8 +10,6 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// EventJournal owns durable intake. Pending visits a bounded page, rotating
-// past failed records so one bad event cannot starve later evidence.
 type EventJournal interface {
 	Put(UsageEvent) error
 	Pending(int) ([]JournalEntry, error)
@@ -23,10 +21,6 @@ type JournalEntry struct {
 	Event UsageEvent
 }
 
-// ConfigureJournal must run before the HTTP server and Start. j must be an
-// EventJournal (the per-replica file journal) or a ClaimJournal (the shared
-// database journal); anything else would accept intake and never replay it,
-// so it is refused loudly.
 func (s *Service) ConfigureJournal(j JournalIntake) {
 	_, file := j.(EventJournal)
 	_, shared := j.(ClaimJournal)
@@ -36,35 +30,17 @@ func (s *Service) ConfigureJournal(j JournalIntake) {
 	s.journal = j
 }
 
-// JournalStats is an optional EventJournal capability: the backlog depth and
-// the age of its oldest entry, for the pending and oldest-age gauges.
 type JournalStats interface {
 	Stats() (depth int, oldest time.Time, err error)
 }
 
-// Replay remembers, per journal id and in memory only, the smallest batch
-// that failed to persist while holding the entry. That makes the poison
-// bisection resumable: a tick that runs out of deadline mid-descent leaves
-// its findings behind, and the next tick continues one level deeper instead
-// of re-running the same failing prefix. Entries without a record are
-// replayed first, then suspects (smallest failing batch first), and
-// quarantined entries (a failing batch of one) last, on a single attempt.
-// Nothing here acknowledges, drops or edits an entry: a quarantined entry is
-// retried at the end of every page that holds it and stays on disk until it
-// persists. The state is a bounded hint; losing it (restart, eviction)
-// only costs a fresh bisection.
 const (
-	// maxReplaySuspects bounds the in-memory map. Past it, newly failing
-	// entries are simply not remembered and replay as unsuspected.
 	maxReplaySuspects = 4096
-	// replaySuspectTTL forgets ids that no page has returned for this long
-	// (acknowledged by an earlier process or removed by an operator). It is
-	// far above one rotation of any realistic backlog.
-	replaySuspectTTL = time.Hour
+	replaySuspectTTL  = time.Hour
 )
 
 type replaySuspect struct {
-	level int // size of the smallest failing batch that held the entry
+	level int
 	seen  time.Time
 }
 
@@ -89,8 +65,6 @@ func (r *replayState) touch(entries []JournalEntry, now time.Time) {
 	}
 }
 
-// failed records that a batch of len(entries) could not persist. A failure
-// caused by the expired deadline is not evidence and must not be recorded.
 func (r *replayState) failed(entries []JournalEntry, now time.Time) {
 	if r.suspects == nil {
 		r.suspects = make(map[string]replaySuspect)
@@ -106,24 +80,17 @@ func (r *replayState) failed(entries []JournalEntry, now time.Time) {
 	}
 }
 
-// cleared forgets entries whose rows persisted: they are not poison.
 func (r *replayState) cleared(entries []JournalEntry) {
 	for _, entry := range entries {
 		delete(r.suspects, entry.ID)
 	}
 }
 
-// replayChunk is one unit of replay work. quarantined chunks hold only
-// entries that already failed alone and skip the retry ladder.
 type replayChunk struct {
 	entries     []JournalEntry
 	quarantined bool
 }
 
-// plan orders a page: unsuspected entries first as one batch, then
-// suspects grouped by the size of their smallest failing batch (smallest
-// first, in halves of that size, continuing the bisection), then the
-// quarantined entries as one batch so a recovered outage drains in one call.
 func (r *replayState) plan(entries []JournalEntry) []replayChunk {
 	var fresh, quarantined []JournalEntry
 	byLevel := map[int][]JournalEntry{}
@@ -206,18 +173,10 @@ func (w *batchWriter) replay() {
 	w.replayBatch(ctx, entries)
 }
 
-// replayBatch replays one page under one shared deadline, so an outage
-// cannot wedge the replay worker. Each planned chunk is one database
-// transaction; a failed transaction is bisected to isolate poison records,
-// and no entry is acknowledged on a failed write.
 func (w *batchWriter) replayBatch(ctx context.Context, entries []JournalEntry) {
 	if len(entries) == 0 || ctx.Err() != nil {
 		return
 	}
-	// A journal may survive an upgrade from the legacy OTLP importer. Retain
-	// those entries for operator reconciliation without pricing, persisting or
-	// finalizing them. Pending rotates past retained entries, so valid server
-	// evidence in this and later pages can still progress.
 	eligible := make([]JournalEntry, 0, len(entries))
 	for _, entry := range entries {
 		if isClientTelemetry(entry.Event) {
@@ -263,7 +222,7 @@ func (w *batchWriter) replayChunk(ctx context.Context, entries []JournalEntry, q
 		}
 		var err error
 		if quarantined {
-			err = write() // already failed alone: one attempt, not the ladder
+			err = write()
 		} else {
 			err = w.svc.withRetry(ctx, "token_usage_batch", write)
 		}
@@ -326,7 +285,7 @@ func (w *batchWriter) durableLoop() {
 		case _, ok := <-w.ch:
 			if !ok {
 				return
-			} // Pending evidence survives shutdown and restart.
+			}
 		case <-ticker.C:
 			w.replay()
 		}

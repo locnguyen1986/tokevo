@@ -7,31 +7,12 @@ import (
 	"strings"
 )
 
-// Upstream headers are extra request headers an administrator configures on a
-// credential's owner (a platform provider row, or an organization's own key),
-// for an upstream that wants more than the key: Anthropic's
-// anthropic-workspace-id, an OpenAI-Organization, a gateway's routing header.
-//
-// They travel WITH THE CREDENTIAL, never with the provider kind: a platform
-// provider's headers go only with that provider's own key, an organization's
-// only with its key, and a pooled account's request carries none. So a header
-// that names something the key's account owns (a workspace, an organization)
-// never reaches the upstream beside another account's key.
-//
-// They are configuration, not secrets: they are stored in plain text and
-// returned to the administrators who can edit them. Anything that
-// authenticates belongs in the key, which is why the auth headers are refused.
-
-// Limits on a credential's upstream headers.
 const (
 	MaxUpstreamHeaders          = 16
 	MaxUpstreamHeaderNameLength = 128
 	MaxUpstreamHeaderValueLen   = 1024
 )
 
-// reservedUpstreamHeaders are names an administrator may not set: the
-// credential headers core writes itself, the framing headers the forward owns,
-// hop-by-hop headers, and the caller-identity families core strips.
 var reservedUpstreamHeaders = map[string]struct{}{
 	"Authorization":       {},
 	"Proxy-Authorization": {},
@@ -61,20 +42,12 @@ var reservedUpstreamHeaders = map[string]struct{}{
 	"X-Real-Ip":           {},
 }
 
-// reservedUpstreamHeaderPrefixes are families no configured header may enter:
-// Tokevo's own request metadata and the gateway → core authorization family.
 var reservedUpstreamHeaderPrefixes = []string{"X-Tokevo-", "X-Principal-", "X-User-", "X-Auth-"}
 
-// UpstreamHeaderError is a validation failure, worded for the administrator
-// who sent the headers.
 type UpstreamHeaderError struct{ Reason string }
 
 func (e *UpstreamHeaderError) Error() string { return e.Reason }
 
-// NormalizeUpstreamHeaders validates a configured header set and returns it
-// with canonical names and trimmed values. An empty set (or nil) is nil: no
-// extra headers. A blank value is refused rather than dropped, so a typo does
-// not silently configure nothing.
 func NormalizeUpstreamHeaders(in map[string]string) (map[string]string, error) {
 	if len(in) == 0 {
 		return nil, nil
@@ -116,8 +89,6 @@ func NormalizeUpstreamHeaders(in map[string]string) (map[string]string, error) {
 	return out, nil
 }
 
-// IsReservedUpstreamHeader reports whether a header name may never be
-// configured. The name is compared canonically.
 func IsReservedUpstreamHeader(name string) bool {
 	canonical := http.CanonicalHeaderKey(strings.TrimSpace(name))
 	if _, ok := reservedUpstreamHeaders[canonical]; ok {
@@ -131,10 +102,6 @@ func IsReservedUpstreamHeader(name string) bool {
 	return false
 }
 
-// ApplyUpstreamHeaders sets each configured header on an outgoing request,
-// replacing any value the caller sent under the same name: the credential's
-// owner decides, for example, which workspace its key bills. A reserved name
-// that somehow reached storage is skipped, never written.
 func ApplyUpstreamHeaders(h http.Header, headers map[string]string) {
 	for name, value := range headers {
 		if IsReservedUpstreamHeader(name) {
@@ -144,8 +111,6 @@ func ApplyUpstreamHeaders(h http.Header, headers map[string]string) {
 	}
 }
 
-// CloneUpstreamHeaders copies a header set so a request-scoped credential can
-// never alias a cached row's map.
 func CloneUpstreamHeaders(in map[string]string) map[string]string {
 	if len(in) == 0 {
 		return nil
@@ -166,7 +131,6 @@ func sortedKeys(m map[string]string) []string {
 	return keys
 }
 
-// validHeaderName is RFC 9110's token: visible ASCII except separators.
 func validHeaderName(name string) bool {
 	for i := 0; i < len(name); i++ {
 		c := name[i]
@@ -180,8 +144,6 @@ func validHeaderName(name string) bool {
 	return true
 }
 
-// validHeaderValue refuses control characters (CR and LF above all, which
-// would split the request) and non-ASCII bytes.
 func validHeaderValue(value string) bool {
 	for i := 0; i < len(value); i++ {
 		c := value[i]

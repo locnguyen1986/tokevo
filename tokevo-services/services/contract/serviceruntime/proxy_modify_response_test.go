@@ -14,14 +14,6 @@ func init() {
 	gin.SetMode(gin.TestMode)
 }
 
-// TestNewReverseProxy_ModifyResponseRuns proves that ProxyOptions's
-// new ModifyResponse hook actually fires on the response path. The
-// gateway depends on this to strip duplicate CORS headers from
-// upstreams that have their own CORS middleware (a proxy in front of Core,
-// for example) — without it, browsers see two Access-Control-Allow-
-// Origin lines and refuse the response. The previous bare-proxy
-// pattern shipped no such hook, which is what we're explicitly
-// covering here.
 func TestNewReverseProxy_ModifyResponseRuns(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Upstream-Header", "should-be-stripped")
@@ -74,9 +66,6 @@ func TestNewReverseProxy_ModifyResponseRuns(t *testing.T) {
 	}
 }
 
-// TestNewReverseProxy_ModifyResponseNilIsNoop confirms back-compat:
-// callers that don't supply ModifyResponse get the same behaviour as
-// before this field was added.
 func TestNewReverseProxy_ModifyResponseNilIsNoop(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Pass-Through", "intact")
@@ -105,24 +94,14 @@ func TestNewReverseProxy_ModifyResponseNilIsNoop(t *testing.T) {
 	}
 }
 
-// newFrontend stands up a real httptest.Server so the proxy's
-// streaming-mode dependency on http.CloseNotifier is satisfied —
-// httptest.ResponseRecorder doesn't implement it (gin's response
-// writer panics when proxy.ServeHTTP reaches FlushInterval=-1), so
-// we need a live socket.
 func newFrontend(handler gin.HandlerFunc) *httptest.Server {
 	router := gin.New()
 	router.GET("/probe", handler)
 	return httptest.NewServer(router)
 }
 
-// A caller that installs its own limits on a request is the only party that
-// can translate the resulting failure into a status the client should see.
-// Without this hook the default handler answered 502 to every transport
-// failure, including a body that the CALLER's own ceiling rejected.
 func TestNewReverseProxy_ErrorHandlerOverride(t *testing.T) {
 	proxy, err := NewReverseProxy(ProxyOptions{
-		// Unroutable target: the transport fails before any response.
 		TargetURL:  "http://127.0.0.1:1",
 		TargetName: "test",
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {

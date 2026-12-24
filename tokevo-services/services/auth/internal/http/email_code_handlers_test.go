@@ -45,7 +45,6 @@ func (m *codeMailer) SendLoginCode(_ context.Context, _, code, _, _ string) erro
 	return nil
 }
 
-// knownDirectory has exactly one enabled, verified account.
 type knownDirectory struct{ stubDirectory }
 
 func (knownDirectory) FindUserByEmail(_ context.Context, email string) (passwordauth.DirectoryUser, bool, error) {

@@ -1,5 +1,3 @@
-// Package mcpobserve records MCP operational metadata, never credentials,
-// caller-supplied arguments, response content, or billing usage.
 package mcpobserve
 
 import (
@@ -46,14 +44,12 @@ func (r *Recorder) Collectors() []prometheus.Collector {
 
 type contextKey struct{}
 
-// Access is request-local, synchronized because SDK dispatch may use a goroutine.
 type Access struct {
 	mu                                        sync.Mutex
 	actorID, organizationID                   int64
 	grantID, requestID, method, tool, outcome string
 }
 
-// Snapshot contains only the same normalized metadata emitted by access logs.
 type Snapshot struct {
 	ActorID, OrganizationID                   int64
 	GrantID, RequestID, Method, Tool, Outcome string

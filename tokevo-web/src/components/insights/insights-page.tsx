@@ -38,29 +38,6 @@ import { resolveActiveOrganization, useOrganizationStore } from "@/stores/organi
 import { useUIPreferences } from "@/stores/ui-preferences-store";
 import { DetailModeToggle } from "@/components/workspace/detail-mode-toggle";
 
-// Insights (formerly Pulse): who is coding through Tokevo right now, and when the organisation,
-// a team or one person works. An ADMINISTRATOR view the organisation has to
-// switch on: it renders for holders of org.admin (owners and admins — not
-// billing administrators) at the active organisation, once the organisation's `insights` feature resolves ON (a
-// platform administrator toggles it in the platform console). Every scope is
-// the organisation-admin analytics surface narrowed by a pinned filter, and
-// the controls live in the URL so a drilled-in view is a link:
-//
-//   /insights?scope=org
-//   /insights?scope=team&team=3&grain=member_hour
-//   /insights?scope=org&filter_team=3&model=claude-opus-5&client=claude-code&q=james
-//   /insights?scope=me&session=<row id>
-//   /insights/members/<user id>          — one person (insights_.members.$userId.tsx)
-//   /activities?scope=org&session=<row id> — the sessions list alone (activities.tsx)
-//
-// Activities is the same page at view="activities": the same scopes, range,
-// filters and search in the same URL shape, showing only the Sessions list;
-// a session opens in the side panel on either page.
-//
-// The navbar's Simple / Advanced depth decides how much of each view shows:
-// Simple is who is here, the digest and the People table; Advanced adds the
-// trend, the counters, cost, rhythm and reliability.
-
 type Scope = "me" | "team" | "org";
 const SCOPES: Scope[] = ["me", "team", "org"];
 const RANGES: RangePreset[] = ["today", "week", "24h", "7d", "30d", "90d", "custom"];
@@ -102,8 +79,6 @@ function serializeState(state: InsightsViewState): Record<string, string> {
   if (state.filters.model) out.model = String(state.filters.model);
   if (state.filters.apiKeyId) out.key = String(state.filters.apiKeyId);
   if (state.filters.userId) out.member = String(state.filters.userId);
-  // `team` is the Team scope's picker; the organization-scope Team filter
-  // travels as `filter_team` so the two never collide in one link.
   if (state.filters.teamId) out.filter_team = String(state.filters.teamId);
   if (state.filters.client) out.client = String(state.filters.client);
   if (state.search?.trim()) out.q = state.search.trim();
@@ -129,8 +104,6 @@ export function InsightsPage({ rawSearch, view = "overview" }: { rawSearch: Anal
   const rosterReady = organizationsLoaded && authority.rbacReady;
   const insightsOn = orgFeatureOn(orgFeatures.features, ORG_FEATURE_INSIGHTS);
   const summariesOn = orgFeatureOn(orgFeatures.features, ORG_FEATURE_INSIGHTS_PROMPT_SUMMARIES);
-  // Captured data joins the Insights tabs for administrators once the
-  // organization's `data_capture` feature is on (/insights/captures).
   const captureOn = orgFeatureOn(orgFeatures.features, ORG_FEATURE_DATA_CAPTURE) && authority.canViewInsights;
   const depth = useUIPreferences((s) => s.detailMode);
   const featuresKnown = orgFeatures.features !== undefined;
@@ -140,11 +113,8 @@ export function InsightsPage({ rawSearch, view = "overview" }: { rawSearch: Anal
     invalidateAnalytics();
   }, [identity]);
 
-  // Teams for the picker: administrators read the directory.
   const directory = useTeamsDirectory(authority.canViewOrgUsage ? activeOrg?.id : null);
   const teams = useMemo(() => (directory.data ?? []).map((t) => ({ id: t.internal_id, name: t.name, path: t.path_names })), [directory.data]);
-  // The roster names who sent nothing; read only where the caller may read
-  // the directory (usage authority alone does not open it).
   const orgMembers = useOrgMembers(authority.canViewDirectory ? activeOrg?.id : null, authority.canViewDirectory);
   const roster = useMemo(() => {
     if (!authority.canViewDirectory || !orgMembers.data) return undefined;

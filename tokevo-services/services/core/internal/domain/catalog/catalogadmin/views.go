@@ -10,59 +10,42 @@ import (
 	"tokevo/core/internal/domain/catalog/offeringprice"
 )
 
-// OfferingView is an offering as the admin area shows it.
 type OfferingView struct {
 	Offering *domainmodel.ProviderModel
-	// Provider is nil when the provider was deleted.
 	Provider *domainmodel.Provider
-	// Eligible: active, not paused, on an active provider. The model's own
-	// lifecycle is not part of it.
 	Eligible bool
 	Price    offeringprice.Resolved
 }
 
-// ModelView is a model with its offerings in route order.
 type ModelView struct {
 	Model     *domainmodel.ModelCatalog
 	Offerings []OfferingView
 }
 
-// UnitRange is the lowest and highest amount of one price unit.
 type UnitRange struct {
 	Unit domainmodel.PriceUnit
 	Min  domainmodel.MicroUSD
 	Max  domainmodel.MicroUSD
 }
 
-// ModelSummary is one row of the model list.
 type ModelSummary struct {
-	Model *domainmodel.ModelCatalog
-	// DefaultSell is the open model default; nil when there is none.
-	DefaultSell *domainmodel.Pricing
-	// CostRange spans the costs in effect of the model's offerings, per unit.
+	Model             *domainmodel.ModelCatalog
+	DefaultSell       *domainmodel.Pricing
 	CostRange         []UnitRange
 	OfferingCount     int
 	EligibleOfferings int
 }
 
-// ListFilter narrows the model list. Zero values do not filter.
 type ListFilter struct {
 	Lifecycle  domainmodel.Lifecycle
 	Query      string
 	ProviderID *uint
 }
 
-// resolve reads the offerings' open price versions straight from the
-// repository. The admin views never use the inference path's cached
-// resolver: its cache is per process, and a price write invalidates only the
-// writing replica's, so another replica could give a stale editor back the
-// version whose write just failed.
 func (s *Service) resolve(ctx context.Context, offerings []*domainmodel.ProviderModel) (map[uint]offeringprice.Resolved, error) {
 	return offeringprice.Load(ctx, s.repos.Prices, offerings)
 }
 
-// ListModels lists the models with their default sell price, cost range and
-// offering counts.
 func (s *Service) ListModels(ctx context.Context, f ListFilter) ([]ModelSummary, error) {
 	if f.Lifecycle != "" && !f.Lifecycle.Valid() {
 		return nil, platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeValidation, "lifecycle is draft, live or retired", nil, "91356570-80b8-4639-9647-23781a8b56b7")
@@ -173,8 +156,6 @@ func sortRanges(r []UnitRange) {
 	}
 }
 
-// GetModel returns a model and its offerings in route order, each with its
-// resolved prices and eligibility.
 func (s *Service) GetModel(ctx context.Context, modelID uint) (*ModelView, error) {
 	m, err := loadModel(ctx, s.repos, modelID)
 	if err != nil {
@@ -191,7 +172,6 @@ func (s *Service) GetModel(ctx context.Context, modelID uint) (*ModelView, error
 	return &ModelView{Model: m, Offerings: views}, nil
 }
 
-// GetOffering returns one offering with its resolved prices.
 func (s *Service) GetOffering(ctx context.Context, offeringID uint) (*OfferingView, error) {
 	pm, err := loadOffering(ctx, s.repos, offeringID)
 	if err != nil {
@@ -204,7 +184,6 @@ func (s *Service) GetOffering(ctx context.Context, offeringID uint) (*OfferingVi
 	return &views[0], nil
 }
 
-// OfferingViews resolves offerings the service just returned.
 func (s *Service) OfferingViews(ctx context.Context, offerings []*domainmodel.ProviderModel) ([]OfferingView, error) {
 	return s.offeringViews(ctx, offerings)
 }
@@ -228,14 +207,11 @@ func (s *Service) offeringViews(ctx context.Context, offerings []*domainmodel.Pr
 	return out, nil
 }
 
-// SellHistory is a model's sell-price versions: the default's and each
-// override's, newest first.
 type SellHistory struct {
 	Default   []domainmodel.SellPriceVersion
 	Overrides map[uint][]domainmodel.SellPriceVersion
 }
 
-// SellPriceHistory returns the model's sell-price history.
 func (s *Service) SellPriceHistory(ctx context.Context, modelID uint) (*SellHistory, error) {
 	if _, err := loadModel(ctx, s.repos, modelID); err != nil {
 		return nil, err
@@ -255,7 +231,6 @@ func (s *Service) SellPriceHistory(ctx context.Context, modelID uint) (*SellHist
 	return h, nil
 }
 
-// CostHistory returns an offering's cost versions, newest first.
 func (s *Service) CostHistory(ctx context.Context, offeringID uint) ([]domainmodel.CostVersion, error) {
 	if _, err := loadOffering(ctx, s.repos, offeringID); err != nil {
 		return nil, err
@@ -263,7 +238,6 @@ func (s *Service) CostHistory(ctx context.Context, offeringID uint) ([]domainmod
 	return s.repos.Prices.CostHistory(ctx, offeringID)
 }
 
-// Discovery runs one inbox view, for one provider or all.
 func (s *Service) Discovery(ctx context.Context, view domainmodel.InboxView, providerID *uint) ([]domainmodel.InboxRow, error) {
 	if !view.Valid() {
 		return nil, platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeValidation, "view is new, price_changed or gone", nil, "7a56bb80-20a6-4750-a906-d9f00e795b4a")
@@ -271,21 +245,6 @@ func (s *Service) Discovery(ctx context.Context, view domainmodel.InboxView, pro
 	return s.repos.Discovery.ListView(ctx, view, providerID)
 }
 
-// PreviewPrice re-rates the last 30 days of usage of the offerings a sell
-// price write would reprice, its mirror scope (sellEditScope): the one
-// offering for an override, or, for the default, every inheriting offering
-// that already has a legacy price (under PRICE_SOURCE=offerings, every
-// inheriting offering: the write projects the default onto each). Before
-// the cutover an inheritor with no legacy price is shown unaffected,
-// because the default write leaves it unpriced. Decision-less usage is matched by each affected
-// offering's own routing key and provider, so an offering keyed differently
-// from the model's public id keeps its fallback rows. The old price is what
-// admission charges today: provider_models.pricing until PRICE_SOURCE is
-// offerings, the resolved sell price after it. Before cutover an offering with
-// no legacy price is charged the model-wide rate of its key
-// (legacyModelKeyRates), so its traffic is re-rated wherever the write moves
-// that rate, also an unpriced row of another model, or of none, serving an
-// edited key; offering ids still lists only the offerings the write prices.
 func (s *Service) PreviewPrice(ctx context.Context, modelID uint, offeringID *uint, price domainmodel.Pricing) (*offeringprice.PreviewResult, []uint, error) {
 	if err := ValidatePrice(ctx, price); err != nil {
 		return nil, nil, err
@@ -302,16 +261,10 @@ func (s *Service) PreviewPrice(ctx context.Context, modelID uint, offeringID *ui
 	if err != nil {
 		return nil, nil, err
 	}
-	// Every offering goes to the previewer, the unaffected ones at their
-	// current price, so a provider serving the model at more than one price
-	// is seen as ambiguous whichever offering is previewed.
 	all := make([]offeringprice.PreviewOffering, 0, len(offerings))
 	ids := []uint{}
 	found := offeringID == nil
 	scope := sellEditScope(offeringID, s.offeringsMode())
-	// Before cutover inference bills from the legacy price, which can differ
-	// from the sell price (an offering not yet backfilled has none), so the
-	// baseline is the rate actually charged.
 	legacyAdmission := !s.costEditsAllowed()
 	inScope := map[uint]bool{}
 	for _, pm := range offerings {
@@ -334,8 +287,6 @@ func (s *Service) PreviewPrice(ctx context.Context, modelID uint, offeringID *ui
 			old = normalizedPrice(pm.Pricing)
 			next = old
 		case legacyAdmission:
-			// Admission prices an unpriced serving row at the model-wide
-			// rate of its key, which the write can move.
 			old, next = keyOld[pm.ModelPublicID], keyNew[pm.ModelPublicID]
 		case r.SellPriced:
 			old, next = r.Sell, r.Sell
@@ -353,9 +304,6 @@ func (s *Service) PreviewPrice(ctx context.Context, modelID uint, offeringID *ui
 		}
 		all = append(all, o)
 	}
-	// An unpriced row of another model, or of none, serving an edited key
-	// is charged the same model-wide rate, so its traffic is re-rated
-	// wherever the write moves that rate.
 	for _, row := range outside {
 		old, next := keyOld[row.ModelPublicID], keyNew[row.ModelPublicID]
 		if domainmodel.PricingHash(old.Lines) == domainmodel.PricingHash(next.Lines) {
@@ -374,15 +322,6 @@ func (s *Service) PreviewPrice(ctx context.Context, modelID uint, offeringID *ui
 	return &res, ids, nil
 }
 
-// legacyModelKeyRates is the model-wide rate admission falls back to before
-// cutover for a serving row with no price of its own
-// (pricing.DBSource.LookupCatalog): per unit, the highest amount across every
-// active row sharing the key, whatever its model. It returns that rate,
-// before the write and after it (the offerings in scope then priced at
-// price), for every key the write edits (an offering in scope serves it)
-// and every key of the model's unpriced offerings, and outside: the rows
-// with no legacy price serving one of those keys that are not the model's
-// offerings, of another model or of none, charged the same rate.
 func (s *Service) legacyModelKeyRates(ctx context.Context, offerings []*domainmodel.ProviderModel, inScope map[uint]bool, price domainmodel.Pricing) (before, after map[string]domainmodel.Pricing, outside []*domainmodel.ProviderModel, err error) {
 	own := map[uint]bool{}
 	keys := []string{}
@@ -394,7 +333,6 @@ func (s *Service) legacyModelKeyRates(ctx context.Context, offerings []*domainmo
 	}
 	before, after = map[string]domainmodel.Pricing{}, map[string]domainmodel.Pricing{}
 	if len(keys) == 0 {
-		// An empty ModelPublicIDs filter reads every row.
 		return before, after, nil, nil
 	}
 	slices.Sort(keys)
@@ -416,9 +354,6 @@ func (s *Service) legacyModelKeyRates(ctx context.Context, offerings []*domainmo
 	return before, after, outside, nil
 }
 
-// maxRate is the model-wide rate of the rows' key (domainmodel.ModelKeyRate,
-// the rate admission falls back to), a row in override priced at price
-// instead of its own.
 func maxRate(rows []*domainmodel.ProviderModel, override map[uint]bool, price domainmodel.Pricing) domainmodel.Pricing {
 	priced := make([]*domainmodel.ProviderModel, 0, len(rows))
 	for _, row := range rows {

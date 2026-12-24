@@ -17,9 +17,6 @@ import (
 	requestmodels "tokevo/core/internal/requests/models"
 )
 
-// RegisterProvider, through the admin handler, syncs the new provider's
-// listing: with no auto_enable_new_models the offering it discovers arrives
-// inactive (the default), and an explicit true or false is honoured.
 func TestRegisterProviderAutoEnableThroughTheHandlerPostgres(t *testing.T) {
 	on, off := true, false
 	for _, tc := range []struct {

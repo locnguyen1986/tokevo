@@ -34,7 +34,6 @@ it("uses the deployment's callback, and lets the backend fill it in at the excha
   expect(sentBody()).toEqual({ grant_type: "authorization_code", code: "c", code_verifier: "v" });
 });
 
-// Keycloak refuses an exchange whose redirect_uri differs from the authorize request's.
 it("uses an application's own callback in both steps", async () => {
   configureSession({ onIdentityChange: () => {}, callbackUri: () => own });
   expect(new URL(await buildIdpAuthUrl("microsoft")).searchParams.get("redirect_uri")).toBe(own);

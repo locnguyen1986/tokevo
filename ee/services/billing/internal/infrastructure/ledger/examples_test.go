@@ -12,33 +12,17 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// The ADR-0003 §8 worked examples, as integration fixtures.
-//
-// The ADR works all five out with numbers because "an equation that has never
-// been evaluated is a hypothesis". These tests evaluate them against the real
-// schema, transition by transition, asserting the SAME table the ADR prints —
-// including its LG-1 column, which assertBalances re-derives from the rows.
-
-// TestExample1PartialSpendChargeback: dep-1 principal 100, of which 30 was
-// spent, then the whole 100 is charged back.
-//
-// The point is LG-12's scoping: the chargeback first revokes the deposit's OWN
-// unspent 70, and only the already-spent 30 becomes debt. A reversal that swept
-// any available lot would destroy the provenance a won dispute needs.
 func TestExample1PartialSpendChargeback(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 101)
 
-	// T1 — dep-1 credited.
 	h.deposit(t, subject, "dep-1", "100", nil)
 	h.assertBalances(t, subject, "100", "100", "0", "0")
 
-	// T2 — capture 30.
 	h.authorize(t, subject, "ce-1", "30")
 	h.resolve(t, "ce-1", captureEnvelope("ex-1", "30", "30", 1))
 	h.assertBalances(t, subject, "70", "70", "0", "0")
 
-	// T3 — chargeback 100.
 	res, err := h.store.ApplyReversal(context.Background(), billing.ReversalCommand{
 		SubjectID: subject, DisputeID: "dsp-1", DepositID: "dep-1",
 		Amount: money.MustParse("100"), IncurredAt: fixedNow, Now: fixedNow,
@@ -54,7 +38,6 @@ func TestExample1PartialSpendChargeback(t *testing.T) {
 	}
 	h.assertBalances(t, subject, "-30", "0", "30", "0")
 
-	// Plan §4.7: a dispute freezes the wallet — paid AND free traffic blocked.
 	w := h.wallet(t, subject)
 	if !w.Frozen() {
 		t.Fatal("a chargeback must freeze the wallet")
@@ -68,12 +51,6 @@ func TestExample1PartialSpendChargeback(t *testing.T) {
 	}
 }
 
-// TestExample2DepositAfterDebt continues example 1: dep-2 principal 50 arrives
-// against 30 of debt, so r = 30 and g = 20.
-//
-// The ADR is explicit that this writes TWO effects, not one, so the ledger
-// itself records that 30 of this deposit went to debt (LG-9) — and that the
-// deposit is PERMANENTLY refund-ineligible afterwards (LG-23).
 func TestExample2DepositAfterDebt(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 102)
@@ -95,7 +72,6 @@ func TestExample2DepositAfterDebt(t *testing.T) {
 	}
 	h.assertBalances(t, subject, "20", "20", "0", "0")
 
-	// LG-9: two effects, both keyed on the deposit id.
 	if n := h.countEffects(t, "debt_repayment", "dep-2"); n != 1 {
 		t.Fatalf("%d debt_repayment effects for dep-2, want 1", n)
 	}
@@ -103,9 +79,6 @@ func TestExample2DepositAfterDebt(t *testing.T) {
 		t.Fatalf("%d deposit_credit effects for dep-2, want 1", n)
 	}
 
-	// LG-22 R8 / LG-23: the deposit is refund-ineligible even though the lot it
-	// created is entirely unspent and inside its window. Part of that money was
-	// consumed the instant it landed — it discharged an obligation.
 	lots := h.grantByKind(t, subject, billing.GrantPurchased)
 	var dep2Lot billing.Grant
 	for _, l := range lots {
@@ -126,32 +99,15 @@ func TestExample2DepositAfterDebt(t *testing.T) {
 		t.Fatalf("dep-2 must be refund-ineligible (LG-23), failed conditions = %v", failed)
 	}
 
-	// purchased_principal counts the WHOLE principal, including the part that
-	// discharged the obligation: 100 + 50.
 	if w := h.wallet(t, subject); w.PurchasedPrincipal != money.MustParse("150").String() {
 		t.Fatalf("purchased_principal = %s, want 150", w.PurchasedPrincipal)
 	}
 }
 
-// TestDebtOnlyDepositReplayDoesNotMintCredit is the regression test for a
-// free-money bug that per-effect idempotency could not see.
-//
-// Take principal P into a wallet owing exactly D = P. The first delivery splits
-// to (repaid P, spendable 0) and — because LG-9 omits a zero leg — writes ONLY
-// the `debt_repayment` effect, clearing the debt. The identical retry then
-// re-reads the debt as ZERO, splits to (repaid 0, spendable P), finds no
-// `deposit_credit` effect for the deposit (the first delivery never wrote one),
-// inserts one, and mints a grant lot for P. The customer gets P for free, and
-// LG-1 holds at every step so nothing downstream notices.
-//
-// The fix is to decide idempotency on the DEPOSIT, from the ledger, before the
-// split is recomputed from a debt figure that has since moved.
 func TestDebtOnlyDepositReplayDoesNotMintCredit(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 120)
 
-	// Manufacture debt of exactly 100: a 100 deposit, all of it spent, then
-	// charged back in full.
 	h.deposit(t, subject, "dep-1", "100", nil)
 	h.authorize(t, subject, "ce-1", "100")
 	h.resolve(t, "ce-1", captureEnvelope("ex-1", "100", "100", 1))
@@ -187,7 +143,6 @@ func TestDebtOnlyDepositReplayDoesNotMintCredit(t *testing.T) {
 		t.Fatalf("the retry reported a DIFFERENT split (%s / %s); it must answer with the stored one",
 			replay.DebtRepaid, replay.Spendable)
 	}
-	// The whole point: no lot, no second credit, nothing moved.
 	h.assertBalances(t, subject, "0", "0", "0", "0")
 	if n := h.countEffects(t, "deposit_credit", "dep-2"); n != 0 {
 		t.Fatalf("%d deposit_credit effects for a debt-only deposit, want 0", n)
@@ -200,20 +155,11 @@ func TestDebtOnlyDepositReplayDoesNotMintCredit(t *testing.T) {
 	}
 }
 
-// TestCompensationIsBoundToItsOwnWallet is the regression test for the other
-// critical: a dispute id is an idempotency key, never an authorization.
-//
-// Before the fix, every query in the compensation path filtered on the dispute
-// id alone, so a command naming subject B with subject A's dispute id
-// reconstructed A's provenance and restored A's value into B — and the resulting
-// transaction could still satisfy LG-1 on B, so no invariant check would have
-// caught it.
 func TestCompensationIsBoundToItsOwnWallet(t *testing.T) {
 	h := newHarness(t)
 	victim := h.subject(t, 121)
 	attacker := h.subject(t, 122)
 
-	// The dispute belongs to `victim`.
 	h.deposit(t, victim, "dep-1", "100", nil)
 	if _, err := h.store.ApplyReversal(context.Background(), billing.ReversalCommand{
 		SubjectID: victim, DisputeID: "dsp-1", DepositID: "dep-1",
@@ -223,7 +169,6 @@ func TestCompensationIsBoundToItsOwnWallet(t *testing.T) {
 	}
 	before := h.wallet(t, attacker)
 
-	// Compensating it against a DIFFERENT subject must be refused outright.
 	_, err := h.store.CompensateReversal(context.Background(), CompensateReversalCommand{
 		SubjectID: attacker, DisputeID: "dsp-1", Now: fixedNow,
 	})
@@ -240,7 +185,6 @@ func TestCompensationIsBoundToItsOwnWallet(t *testing.T) {
 	h.assertInvariants(t, attacker)
 	h.assertInvariants(t, victim)
 
-	// And the rightful owner can still compensate it.
 	if _, err := h.store.CompensateReversal(context.Background(), CompensateReversalCommand{
 		SubjectID: victim, DisputeID: "dsp-1", Now: fixedNow,
 	}); err != nil {
@@ -249,20 +193,10 @@ func TestCompensationIsBoundToItsOwnWallet(t *testing.T) {
 	h.assertBalances(t, victim, "100", "100", "0", "0")
 }
 
-// TestReversalDoesNotRevokeARestitutionLot is the regression test for the LG-12
-// over-match.
-//
-// A restitution grant records the REPAYING DEPOSIT in its provenance, because
-// LG-13c makes that triple mandatory. Matching a reversal's scope on the deposit
-// id ALONE therefore swept the restitution lot into a later reversal of that
-// deposit — revoking money handed back for a different dispute, violating LG-I8,
-// and producing the wrong revocation/debt split.
 func TestReversalDoesNotRevokeARestitutionLot(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 123)
 
-	// dsp-1 on dep-1 creates debt; dep-2 repays it; winning dsp-1 hands the
-	// repaid money back as a restitution lot that NAMES dep-2.
 	h.deposit(t, subject, "dep-1", "100", nil)
 	h.authorize(t, subject, "ce-1", "100")
 	h.resolve(t, "ce-1", captureEnvelope("ex-1", "100", "100", 1))
@@ -289,8 +223,6 @@ func TestReversalDoesNotRevokeARestitutionLot(t *testing.T) {
 		t.Fatalf("restitution lots = %+v, want one of 100", restitutions)
 	}
 
-	// Now charge dep-2 back. LG-12 scopes the revocation to dep-2's OWN lot; the
-	// restitution lot merely mentions dep-2 and must be untouched.
 	if _, err := h.store.ApplyReversal(context.Background(), billing.ReversalCommand{
 		SubjectID: subject, DisputeID: "dsp-2", DepositID: "dep-2",
 		Amount: money.MustParse("100"), IncurredAt: fixedNow.Add(time.Hour), Now: fixedNow,
@@ -308,13 +240,6 @@ func TestReversalDoesNotRevokeARestitutionLot(t *testing.T) {
 	h.assertInvariants(t, subject)
 }
 
-// TestReversalReplayWithADifferentIncurredAtIsRefused pins that `incurred_at` is
-// part of what makes two reversals "the same".
-//
-// It is what LG-11a orders repayment by, so it decides which obligation the next
-// deposit pays off first. A retry that changes it is asserting a different
-// position in the repayment queue for the same obligation — a divergent intent,
-// which LG-7 refuses rather than absorbing as a replay.
 func TestReversalReplayWithADifferentIncurredAtIsRefused(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 124)
@@ -332,11 +257,9 @@ func TestReversalReplayWithADifferentIncurredAtIsRefused(t *testing.T) {
 	if err := apply(fixedNow); err != nil {
 		t.Fatal(err)
 	}
-	// The identical retry is a replay.
 	if err := apply(fixedNow); err != nil {
 		t.Fatalf("an identical retry must be a no-op: %v", err)
 	}
-	// A different incurred_at is not.
 	err := apply(fixedNow.Add(48 * time.Hour))
 	pe := billing.AsProtocolError(err)
 	if pe == nil || pe.Code != "reversal_semantics_conflict" {
@@ -345,12 +268,6 @@ func TestReversalReplayWithADifferentIncurredAtIsRefused(t *testing.T) {
 	h.assertInvariants(t, subject)
 }
 
-// TestExample3aDisputeWonBeforeRepayment: from example 1's end state, the
-// dispute is won with nothing yet repaid.
-//
-// The net position must land exactly where T2 of example 1 left it — 100
-// purchased, 30 spent, 70 spendable — so the reversal round trip leaves no
-// residue.
 func TestExample3aDisputeWonBeforeRepayment(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 103)
@@ -388,16 +305,6 @@ func TestExample3aDisputeWonBeforeRepayment(t *testing.T) {
 	}
 }
 
-// TestExample3bDisputeWonAfterRepayment is the case the ADR calls out as the one
-// a naive implementation gets wrong.
-//
-// Naively "reversing the debt increase" would set outstanding_debt = -30,
-// violating LG-5, and the 30 the customer actually paid would VANISH. LG-13
-// instead reduces the debt only by the still-outstanding portion (here zero) and
-// hands the repaid 30 back as a spendable restitution grant.
-//
-// Independent check from the ADR: the customer paid in 100 (dep-1, restored to
-// us by the won dispute) + 50 (dep-2) = 150, and spent 30. They should hold 120.
 func TestExample3bDisputeWonAfterRepayment(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 104)
@@ -436,9 +343,6 @@ func TestExample3bDisputeWonAfterRepayment(t *testing.T) {
 	}
 	h.assertBalances(t, subject, "120", "120", "0", "0")
 
-	// LG-13a: the restitution inherits the REPAYING DEPOSIT's snapshotted term,
-	// exactly, because it is in the future. LG-13c: the provenance triple is
-	// mandatory. LG-13/LG-28d: it is never refundable.
 	restitutions := h.grantByKind(t, subject, billing.GrantDebtRepaymentRestoration)
 	if len(restitutions) != 1 {
 		t.Fatalf("%d restitution lots", len(restitutions))
@@ -463,12 +367,6 @@ func TestExample3bDisputeWonAfterRepayment(t *testing.T) {
 	}
 }
 
-// TestRestitutionWithAnElapsedTermIsExtended is LG-13a's third case and LG-13d.
-//
-// Handing back money that is already expired is not restitution. The replacement
-// lifetime must be POSITIVE and the extension must be recorded: a zero lifetime
-// yields a grant expiring at `now + 0`, i.e. credit the customer cannot spend,
-// while the ledger identity holds perfectly and nothing downstream notices.
 func TestRestitutionWithAnElapsedTermIsExtended(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 105)
@@ -506,8 +404,6 @@ func TestRestitutionWithAnElapsedTermIsExtended(t *testing.T) {
 	}
 }
 
-// TestCompensationIsIdempotent pins the effect key ('reversal_compensation',
-// dispute_id).
 func TestCompensationIsIdempotent(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 106)
@@ -533,16 +429,9 @@ func TestCompensationIsIdempotent(t *testing.T) {
 	h.assertBalances(t, subject, "100", "100", "0", "0")
 }
 
-// TestExample5DownwardCorrectionRestoresTheOriginalLots is the ADR's example 5,
-// end to end through the late-evidence path.
-//
-// Independent check from the ADR: 140 paid in, true cost 35, so 105 remains —
-// and g6 is restored to exactly its original 100, because the correction put the
-// money back where it came from rather than into a fresh lot.
 func TestExample5DownwardCorrectionRestoresTheOriginalLots(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 107)
-	// g5 has the EARLIER expiry, so LG-10 allocates it first.
 	earlier := fixedNow.Add(24 * time.Hour)
 	later := fixedNow.Add(48 * time.Hour)
 	if _, err := h.store.CreditDeposit(context.Background(), CreditDepositCommand{
@@ -559,8 +448,6 @@ func TestExample5DownwardCorrectionRestoresTheOriginalLots(t *testing.T) {
 	}
 	h.assertBalances(t, subject, "140", "140", "0", "0")
 
-	// T1 — authorize 60: hold 40 from g5 + 20 from g6. `available` drops from
-	// 140 to 80 while `ledger_balance` stays 140: a hold is not a debit.
 	res := h.authorize(t, subject, "ce-9", "60")
 	if len(res.Allocations) != 2 {
 		t.Fatalf("allocations = %+v, want two lots", res.Allocations)
@@ -575,12 +462,9 @@ func TestExample5DownwardCorrectionRestoresTheOriginalLots(t *testing.T) {
 		t.Fatalf("available = %s, want 80", avail)
 	}
 
-	// T2 — capture 55: allocate 40 from g5 and 15 from g6, release the residual 5.
 	h.resolve(t, "ce-9", captureEnvelope("ex-9", "55", "60", 1))
 	h.assertBalances(t, subject, "85", "85", "0", "0")
 
-	// T3 — late downward evidence: the true rated cost was 35, so the customer
-	// is owed 20.
 	out, err := h.store.ApplyLateEvidence(context.Background(), billing.LateEvidenceCommand{
 		Evidence: billing.LateEvidence{
 			EvidenceID:    "ev-1",
@@ -606,8 +490,6 @@ func TestExample5DownwardCorrectionRestoresTheOriginalLots(t *testing.T) {
 	}
 	h.assertBalances(t, subject, "105", "105", "0", "0")
 
-	// LG-18: the money went back where it came from. g6 is restored to exactly
-	// its original 100.
 	for _, lot := range h.grantByKind(t, subject, billing.GrantPurchased) {
 		switch lot.SourceKey {
 		case "dep-5":
@@ -626,21 +508,11 @@ func TestExample5DownwardCorrectionRestoresTheOriginalLots(t *testing.T) {
 			}
 		}
 	}
-	// No lot was created: the correction restored the originals rather than
-	// silently extending expiry and changing spend priority.
 	if lots := h.grantByKind(t, subject, billing.GrantCorrectionCredit); len(lots) != 0 {
 		t.Fatalf("%d replacement lots created, want 0 while the originals are available", len(lots))
 	}
 }
 
-// TestLateEvidenceOnACappedSettlement walks AT-37h's own worked cases, which are
-// the ones AT-37a exists for: direction is measured against the settled RATED
-// amount, not the settled charge.
-//
-// Baseline: rated 80 against a ceiling of 60, so the charge is 60 and 20 is
-// booked as loss. A revision to 70 is genuinely DOWNWARD — the platform's loss
-// shrank from 20 to 10 — but a charge comparison reads 70 > 60 as upward and
-// books a fictional new loss.
 func TestLateEvidenceOnACappedSettlement(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 108)
@@ -663,8 +535,6 @@ func TestLateEvidenceOnACappedSettlement(t *testing.T) {
 	}
 	res := h.resolve(t, "ce-1", capped)
 	requireCode(t, res, 200, billingcontract.CodeCaptured)
-	// AZ-29/AT-28f: a rated cost above the ceiling is a real mispricing, so the
-	// breaker trip is owed even though the capture itself is well-formed.
 	if !res.Obligations.TripOverageBreaker {
 		t.Fatal("a capped capture must return the breaker obligation")
 	}
@@ -673,9 +543,6 @@ func TestLateEvidenceOnACappedSettlement(t *testing.T) {
 	}
 	h.assertBalances(t, subject, "140", "140", "0", "0")
 
-	// Revision to 70: ReduceBookedLoss 10, no customer credit. AT-37e discharges
-	// the reduction as an append-only linked fact, never by revising the original
-	// loss record — that figure was correct for the evidence available then.
 	out, err := h.store.ApplyLateEvidence(context.Background(), billing.LateEvidenceCommand{
 		Evidence: billing.LateEvidence{
 			EvidenceID: "ev-70", ExecutionID: "ex-1", ChargeEventID: "ce-1",
@@ -700,12 +567,8 @@ func TestLateEvidenceOnACappedSettlement(t *testing.T) {
 	if !out.Result.Obligations.IssueCustomerCredit.IsZero() {
 		t.Fatal("the customer already paid less than the corrected cost, so nothing is owed back (AT-37d)")
 	}
-	// No money moved: this revision only shrank the platform's recorded loss.
 	h.assertBalances(t, subject, "140", "140", "0", "0")
 
-	// Revision to 45: ReduceBookedLoss 20 AND IssueCustomerCredit 15 together —
-	// AT-37k's exclusivity is between the two LOSS obligations, not between an
-	// obligation and the rest of the record.
 	out, err = h.store.ApplyLateEvidence(context.Background(), billing.LateEvidenceCommand{
 		Evidence: billing.LateEvidence{
 			EvidenceID: "ev-45", ExecutionID: "ex-1", ChargeEventID: "ce-1",
@@ -724,14 +587,11 @@ func TestLateEvidenceOnACappedSettlement(t *testing.T) {
 	if out.Result.Obligations.IssueCustomerCredit != money.MustParse("15") {
 		t.Fatalf("customer credit = %s, want 15", out.Result.Obligations.IssueCustomerCredit)
 	}
-	// The cumulative loss is now zero, so the reduction is measured against the
-	// 10 that stood after the previous revision, not against the original 20.
 	if out.Result.Obligations.ReduceBookedLoss != money.MustParse("10") {
 		t.Fatalf("ReduceBookedLoss = %s, want 10 (the delta from the CURRENT booked figure)", out.Result.Obligations.ReduceBookedLoss)
 	}
 	h.assertBalances(t, subject, "155", "155", "0", "0")
 
-	// A later UPWARD revision must not claw the credit back (AT-37c).
 	out, err = h.store.ApplyLateEvidence(context.Background(), billing.LateEvidenceCommand{
 		Evidence: billing.LateEvidence{
 			EvidenceID: "ev-70b", ExecutionID: "ex-1", ChargeEventID: "ce-1",
@@ -754,18 +614,12 @@ func TestLateEvidenceOnACappedSettlement(t *testing.T) {
 	if out.Result.CumulativeCredit != money.MustParse("15") {
 		t.Fatalf("cumulative credit = %s, want the issued 15 held", out.Result.CumulativeCredit)
 	}
-	// The platform absorbs the whole difference from the reduced net payment.
 	if out.Result.Obligations.RecordRealizedLoss != money.MustParse("25") {
 		t.Fatalf("realized loss delta = %s, want 25", out.Result.Obligations.RecordRealizedLoss)
 	}
 	h.assertBalances(t, subject, "155", "155", "0", "0")
 }
 
-// TestLateEvidenceReplayChangesNothing is AT-37j rule 1, and the failure it
-// closes is specific: re-assigning the cumulative totals from a stored result
-// makes the sequence ev1 -> ev2 -> replay(ev1) REWIND the booked loss from ev2's
-// figure back to ev1's, un-booking real platform loss with no ReduceBookedLoss
-// effect to account for it and no error raised.
 func TestLateEvidenceReplayChangesNothing(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 109)
@@ -794,8 +648,8 @@ func TestLateEvidenceReplayChangesNothing(t *testing.T) {
 		}
 		return out
 	}
-	apply(ev1) // credit 10 (55 - 45)
-	apply(ev2) // credit a further 10 (45 -> 35)
+	apply(ev1)
+	apply(ev2)
 	before := h.wallet(t, subject)
 
 	replay, err := h.store.ApplyLateEvidence(context.Background(),
@@ -814,9 +668,6 @@ func TestLateEvidenceReplayChangesNothing(t *testing.T) {
 	h.assertInvariants(t, subject)
 }
 
-// TestLateEvidenceDivergentUnderAReusedKeyIsRefused is AT-37g: a reused
-// idempotency key carrying a new intent is never a retry, and silently
-// overwriting would replace one financial correction with another.
 func TestLateEvidenceDivergentUnderAReusedKeyIsRefused(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 110)
@@ -850,11 +701,6 @@ func TestLateEvidenceDivergentUnderAReusedKeyIsRefused(t *testing.T) {
 	}
 }
 
-// TestLateEvidenceIsRefusedWithoutASettledCapture pins the scope of AT-37: late
-// evidence revises a SETTLED figure. After an audited RELEASE the difference is
-// platform loss recorded on the attempt, not a customer-facing correction, so
-// there is no baseline to correct against and the submission is refused rather
-// than invented.
 func TestLateEvidenceIsRefusedWithoutASettledCapture(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 111)
@@ -876,14 +722,6 @@ func TestLateEvidenceIsRefusedWithoutASettledCapture(t *testing.T) {
 	}
 }
 
-// TestEquationsHoldUnderConcurrentOperations is the §5 B2 gate's property test.
-//
-// Many goroutines drive a randomised mix of the typed operations against one
-// wallet — deposits, authorizations, captures, releases, cancels, strands and
-// expiries — and the invariants are re-derived FROM THE ROWS afterwards. The
-// point is not that any individual operation succeeds (many legitimately refuse
-// with 402 or a protocol conflict) but that no interleaving can leave the wallet
-// in a state its own history does not support.
 func TestEquationsHoldUnderConcurrentOperations(t *testing.T) {
 	if testing.Short() {
 		t.Skip("concurrency property test is not -short")
@@ -905,13 +743,11 @@ func TestEquationsHoldUnderConcurrentOperations(t *testing.T) {
 				ce := "ce-" + itoa(wkr) + "-" + itoa(op)
 				switch rng.Intn(6) {
 				case 0:
-					// A deposit. Each is uniquely keyed, so none is a replay.
 					_, _ = h.store.CreditDeposit(ctx, CreditDepositCommand{
 						SubjectID: subject, DepositID: "dep-" + ce,
 						Principal: money.MustParse("7"), Now: fixedNow,
 					})
 				case 1, 2:
-					// Authorize then capture part of it.
 					res, err := h.store.Authorize(ctx, billing.AuthorizeCommand{
 						ChargeEventID: ce, SubjectID: subject,
 						MaxAmount: money.MustParse("4"), Currency: "USD", PricingVersion: "pv-1",
@@ -926,7 +762,6 @@ func TestEquationsHoldUnderConcurrentOperations(t *testing.T) {
 						OperationEpoch: fixedNow, Now: fixedNow,
 					})
 				case 3:
-					// Authorize then release.
 					res, err := h.store.Authorize(ctx, billing.AuthorizeCommand{
 						ChargeEventID: ce, SubjectID: subject,
 						MaxAmount: money.MustParse("4"), Currency: "USD", PricingVersion: "pv-1",
@@ -941,8 +776,6 @@ func TestEquationsHoldUnderConcurrentOperations(t *testing.T) {
 						OperationEpoch: fixedNow, Now: fixedNow,
 					})
 				case 4:
-					// Authorize then cancel — and sometimes cancel FIRST, which
-					// exercises the tombstone path under contention.
 					if rng.Intn(2) == 0 {
 						_, _ = h.store.Cancel(ctx, billing.CancelCommand{
 							ChargeEventID: ce, CancelReason: "race",
@@ -961,8 +794,6 @@ func TestEquationsHoldUnderConcurrentOperations(t *testing.T) {
 						OperationEpoch:  fixedNow, Now: fixedNow,
 					})
 				case 5:
-					// Authorize then strand, leaving the hold outstanding — the
-					// state a naive `reserved` computation forgets about.
 					res, err := h.store.Authorize(ctx, billing.AuthorizeCommand{
 						ChargeEventID: ce, SubjectID: subject,
 						MaxAmount: money.MustParse("2"), Currency: "USD", PricingVersion: "pv-1",
@@ -981,11 +812,8 @@ func TestEquationsHoldUnderConcurrentOperations(t *testing.T) {
 	}
 	wg.Wait()
 
-	// The whole point: every equation holds, re-derived from the rows.
 	h.assertInvariants(t, subject)
 
-	// And the wallet must have actually done something, or the property test is
-	// asserting invariants over an untouched wallet.
 	w := h.wallet(t, subject)
 	if w.LifetimeSettledSpend == "" || w.LifetimeSettledSpend == money.Zero.String() {
 		t.Fatal("no capture landed; the property test exercised nothing")

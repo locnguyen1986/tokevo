@@ -22,7 +22,6 @@ func TestSettledRequestDimensionsReachAnalytics(t *testing.T) {
 	h := s.h
 	h.MigrateTo(t, baselineVersion)
 	h.Exec(t, `INSERT INTO organizations (id, public_id, name, slug) VALUES (7, 'org_usage_test', 'Usage test', 'usage-test')`)
-	// kind_id is required since that schema change; the seeded "team" kind is the default.
 	h.Exec(t, `INSERT INTO teams (id, public_id, organization_id, name, slug, kind_id)
 VALUES (3, 'team_usage_test', 7, 'Usage test', 'usage-test', (SELECT id FROM team_kinds WHERE organization_id IS NULL AND key = 'team'))`)
 	repo := tokenusagerepo.NewTokenUsageGormRepository(s.gdb)

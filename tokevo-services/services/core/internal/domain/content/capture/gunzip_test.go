@@ -6,9 +6,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A proxy in front of an organization's bucket (Cloudflare in front of an
-// S3-compatible origin) decodes a gzip object for a client that does not accept
-// gzip, which the AWS SDK declares on GetObject. Both forms must read.
 func TestGunzipAcceptsStoredAndProxyDecodedBytes(t *testing.T) {
 	gz, err := gzipJSON(map[string]any{"capture_mode": "full"})
 	require.NoError(t, err)

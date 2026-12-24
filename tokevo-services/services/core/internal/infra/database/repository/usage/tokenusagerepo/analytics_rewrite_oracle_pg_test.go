@@ -17,8 +17,6 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// The routing statement binds the window and the scope once per read of
-// token_usage: the scan and the primary-key re-read.
 func TestRoutingSnapshotSQLPlaceholders(t *testing.T) {
 	for _, scope := range []string{"", " AND r.organization_id = ?", " AND r.organization_id = ? AND r.team_id IN ?"} {
 		for _, recent := range []bool{false, true} {
@@ -28,8 +26,6 @@ func TestRoutingSnapshotSQLPlaceholders(t *testing.T) {
 			}
 		}
 	}
-	// The two branches together produce each grouping the snapshot files
-	// exactly once, over known columns.
 	known := map[string]bool{}
 	for _, column := range routingGroupColumns {
 		known[column] = true
@@ -58,13 +54,6 @@ func TestRoutingSnapshotSQLPlaceholders(t *testing.T) {
 	}
 }
 
-// TestRoutingSnapshotMatchesLegacyPostgres compares the single-scan routing
-// statement with the per-grouping statements it replaced, snapshot for
-// snapshot, over records of every shape the report guards against: typed and
-// mistyped fields, absent and JSON-null model_route, a model_route that is not
-// an object, double-encoded (jsonb string) decisions, rejected lists that are
-// not arrays, NULL organizations and other organizations, and sources outside
-// the routed share. Confidences are dyadic so the mean is exact in any order.
 func TestRoutingSnapshotMatchesLegacyPostgres(test *testing.T) {
 	db := analyticsTestDB(test)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -80,7 +69,7 @@ func TestRoutingSnapshotMatchesLegacyPostgres(test *testing.T) {
 	windows := [][2]time.Time{
 		{end.Add(-41 * 24 * time.Hour), end},
 		{end.Add(-7*24*time.Hour - 3*time.Hour - 17*time.Minute), end.Add(-2 * time.Hour)},
-		{end.Add(-90 * 24 * time.Hour), end.Add(-60 * 24 * time.Hour)}, // empty
+		{end.Add(-90 * 24 * time.Hour), end.Add(-60 * 24 * time.Hour)},
 	}
 	compared := 0
 	for _, scope := range scopes {
@@ -101,8 +90,6 @@ func TestRoutingSnapshotMatchesLegacyPostgres(test *testing.T) {
 	}
 	require.Equal(test, len(scopes)*len(windows)*4, compared)
 
-	// The fixture reaches every list, so the comparison above is not of empty
-	// reports.
 	full, err := repository.RoutingSnapshot(ctx, tokenusage.AnalyticsQuery{Scope: scopes[0], StartDate: windows[0][0], EndDate: windows[0][1]},
 		routinginsights.GranularityDay, routinginsights.Options{RecentCorrections: true})
 	require.NoError(test, err)
@@ -118,8 +105,6 @@ func TestRoutingSnapshotMatchesLegacyPostgres(test *testing.T) {
 	}
 	require.Len(test, full.RecentCorrections, routinginsights.MaxRecentCorrections)
 
-	// The double-encoded and non-object records exist, and stay outside the
-	// routed requests exactly as before.
 	var shapes struct{ Strings, Nulls, Scalars int64 }
 	require.NoError(test, db.Raw(`SELECT COUNT(*) FILTER (WHERE jsonb_typeof(routing_decision) = 'string') AS strings,
  COUNT(*) FILTER (WHERE jsonb_typeof(routing_decision->'model_route') = 'null') AS nulls,
@@ -129,9 +114,6 @@ func TestRoutingSnapshotMatchesLegacyPostgres(test *testing.T) {
 	require.Positive(test, shapes.Scalars)
 }
 
-// seedRoutingOracleFixture writes ~1,100 requests over 41 days through the
-// batch writer, then turns some decisions into jsonb strings the way the
-// batch writer stored them before its payload fix. Rows stay unsettled.
 func seedRoutingOracleFixture(test *testing.T, db *gorm.DB) time.Time {
 	test.Helper()
 	require.NoError(test, db.Exec(`INSERT INTO organizations(id,public_id,name,slug) VALUES (910001,'org_routing','Routing','routing'),(910002,'org_routing_other','Other','routing-other')`).Error)
@@ -236,11 +218,6 @@ func seedRoutingOracleFixture(test *testing.T, db *gorm.DB) time.Time {
 	return end
 }
 
-// TestToolInferenceMatchesLegacyPostgres compares the per-owner fold with the
-// statement it replaced over the Tools fixture (every client alias, shared and
-// distinct owners and keys, NULL keys, statuses and durations, an excluded
-// source, a second organization) for each scope and window, an empty one
-// included.
 func TestToolInferenceMatchesLegacyPostgres(test *testing.T) {
 	db := analyticsTestDB(test)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

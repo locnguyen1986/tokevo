@@ -1,59 +1,3 @@
-// Command fakeairwallex is a DEVELOPMENT-ONLY stand-in for the Airwallex
-// Payment Acceptance API, sufficient to drive the whole purchase, saved-card,
-// dispute and refund flow against a local stack — the Airwallex half of the
-// provider matrix ee/devtools/fakestripe covers for Stripe.
-//
-// WHY IT EXISTS. The economic half of the multi-provider plan is proven by the
-// DB-backed deposits suite over an in-process fake. That suite cannot exercise
-// the HTTP surfaces a customer touches: the gateway's route policy for
-// /v1/billing/webhooks/airwallex, the HMAC over x-timestamp ‖ body, the boot
-// login, the request_id idempotency, the config route's providers map. This
-// binary closes that gap by answering the Airwallex calls airwallexgw makes.
-//
-// IT IS NOT AN AIRWALLEX SIMULATOR. It implements the fields this codebase
-// reads and nothing else, and it is wired only into compose.dev.yml.
-// Point a TEST-BAND billing service at it with TOKEVO_BILLING_AIRWALLEX_BASE_URL
-// (env demo); airwallexgw refuses that variable on the live band, so it cannot
-// be turned on in production by configuration.
-//
-//	go run ee/devtools/fakeairwallex -addr :12112 -webhook-secret ...
-//
-// Beyond the API it exposes control endpoints, because the flows under test
-// need a provider that can be told what happened:
-//
-//	POST /_control/pay?intent=int_…              the customer paid in the drop-in:
-//	          [&consent=cst_…][&card=4242…]      attempt SETTLED, intent SUCCEEDED,
-//	                                             emit payment_intent.succeeded
-//	POST /_control/decline?intent=int_…          the attempt failed: intent back to
-//	                                             REQUIRES_PAYMENT_METHOD, emit
-//	                                             payment_attempt.failed_to_process
-//	                                             and payment_intent.payment_failed
-//	POST /_control/require-action?intent=int_…   park it in REQUIRES_CUSTOMER_ACTION
-//	POST /_control/verify?consent=cst_…          the customer verified the consent
-//	          [&card=4242…]                      in the drop-in: VERIFIED, emit
-//	                                             payment_consent.verified
-//	POST /_control/decline?consent=cst_…         script a consent to decline every
-//	                                             later merchant-triggered confirm
-//	POST /_control/require-action?consent=cst_…  script a consent to need 3DS
-//	POST /_control/pause?consent=cst_…           PAUSED (present, not chargeable)
-//	POST /_control/dispute?intent=int_…          open a dispute, default stage
-//	          [&stage=&status=]                  CHARGEBACK / REQUIRES_RESPONSE,
-//	                                             emit payment_dispute.<status>
-//	POST /_control/dispute-move?dispute=dsp_…    move it (stage/status), emit
-//	          &stage=&status=                    payment_dispute.<status>
-//	POST /_control/external-refund?attempt=att_… refund outside our own saga,
-//	          [&amount=10.00]                    SUCCEEDED, emit refund.succeeded
-//	POST /_control/settle-refunds                settle every RECEIVED refund now
-//	POST /_control/outage?login=503|0            make the login fail (MP-12 demo)
-//	GET  /_control/state                         everything the fake holds
-//
-// Each one signs its webhook the way Airwallex does — x-signature is the hex
-// HMAC-SHA256 of x-timestamp ‖ raw body under the subscription secret — and
-// POSTs it to -webhook-url, so the receiver's verification is exercised rather
-// than bypassed. Objects carry no livemode; the fake is the demo environment.
-//
-// The browser leg is /pay/<intent>: the page a web stub adapter lands on in
-// place of the Airwallex drop-in, with a Pay and a Fail button.
 package main
 
 import (
@@ -122,10 +66,8 @@ type consent struct {
 	Metadata        map[string]string
 	Card            card
 	PaymentMethodID string
-	// Script decides what a merchant-triggered confirm does with this consent:
-	// "" succeeds, "decline" fails the attempt, "require_action" demands 3DS.
-	Script  string
-	Created time.Time
+	Script          string
+	Created         time.Time
 }
 
 type refund struct {
@@ -170,11 +112,8 @@ type server struct {
 	consents  map[string]*consent
 	refunds   map[string]*refund
 	disputes  map[string]*dispute
-	// idem remembers a create's answer under (path, request_id). The persisted
-	// request machinery in the service exists for exactly this behaviour, so a
-	// fake without it would let a broken re-drive pass.
-	idem   map[string]idemEntry
-	tokens map[string]time.Time
+	idem      map[string]idemEntry
+	tokens    map[string]time.Time
 
 	seq           int
 	clientID      string
@@ -187,9 +126,6 @@ type server struct {
 	nonce         string
 }
 
-// envOr gives each flag a default from the environment, for deployments that set
-// env but not args (the developer template's common chart has no args). An
-// explicit flag still wins.
 func envOr(key, fallback string) string {
 	if v, ok := os.LookupEnv(key); ok && v != "" {
 		return v
@@ -198,9 +134,6 @@ func envOr(key, fallback string) string {
 }
 
 func main() {
-	// LOOPBACK BY DEFAULT: /_control/* has no authentication. Compose overrides
-	// this to ":12112" inside the container, where the port mapping
-	// (127.0.0.1:12112:12112) is the boundary.
 	addr := flag.String("addr", envOr("FAKEAIRWALLEX_ADDR", "127.0.0.1:12112"), "listen address (loopback by default; the control surface is unauthenticated)")
 	clientID := flag.String("client-id", envOr("FAKEAIRWALLEX_CLIENT_ID", ""), "the x-client-id the login must present (empty = any non-empty)")
 	apiKey := flag.String("api-key", envOr("FAKEAIRWALLEX_API_KEY", ""), "the x-api-key the login must present (empty = any non-empty)")
@@ -236,8 +169,6 @@ func newServer(clientID, apiKey, webhookURL, webhookSecret, publicURL string, se
 	}
 }
 
-// newNonce keeps ids distinct across restarts (see fakestripe for why the
-// wall clock alone was not enough).
 func newNonce() string {
 	var b [3]byte
 	_, _ = rand.Read(b[:])
@@ -249,9 +180,6 @@ func (s *server) id(prefix string) string {
 	return fmt.Sprintf("%s_fake%s%04d", prefix, s.nonce, s.seq)
 }
 
-// routes wires the whole surface. Every /api/v1/pa/* route sits behind the
-// bearer check, exactly as the real API does; login and the control surface
-// do not.
 func (s *server) routes() http.Handler {
 	api := http.NewServeMux()
 	api.HandleFunc("POST /api/v1/pa/customers/create", s.createCustomer)
@@ -295,12 +223,6 @@ func (s *server) routes() http.Handler {
 	return withCORS(mux)
 }
 
-// ── authentication ──────────────────────────────────────────────────────────
-
-// login is `POST /api/v1/authentication/login` with x-client-id and x-api-key:
-// a bearer token that expires in 30 minutes. A missing or (when configured)
-// wrong credential is 401 — the answer the adapter treats as a configuration
-// error at boot; -outage flips it to 503, the answer it treats as an outage.
 func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	outage := s.loginStatus

@@ -13,13 +13,7 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// Customers and payment intents.
-
-// checkoutDescriptor is the statement descriptor (≤ 32 characters [doc]). A
-// constant because it is part of the request BODY under a body-bound key.
 const checkoutDescriptor = "Tokevo API credit"
-
-// ── customers ───────────────────────────────────────────────────────────────
 
 type customerObject struct {
 	ID                 string            `json:"id"`
@@ -29,9 +23,6 @@ type customerObject struct {
 	Metadata           map[string]string `json:"metadata"`
 }
 
-// CreateCustomer: `POST /api/v1/pa/customers/create` with `request_id` derived
-// from the persisted key, `merchant_customer_id` = the wallet id, and metadata
-// for humans plus the binding tag the lookup adopts by.
 func (g *Gateway) CreateCustomer(ctx context.Context, in billing.CreateCustomerInput) (string, error) {
 	if strings.TrimSpace(in.IdempotencyKey) == "" {
 		return "", errors.New("airwallexgw: refusing to create a customer without an idempotency key")
@@ -66,16 +57,9 @@ type customerList struct {
 	HasMore bool             `json:"has_more"`
 }
 
-// LookupCustomer is the §5.5 recovery read: `GET
-// /api/v1/pa/customers?merchant_customer_id=<wallet id>` [doc], adopting a
-// customer whose metadata carries our wallet tag. Found-and-untagged is "not
-// ours": a merchant id collision at the provider is not a binding.
 func (g *Gateway) LookupCustomer(ctx context.Context, walletID string) (string, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, providerReadTimeout)
 	defer cancel()
-	// Paged to completion, with a cap: "not found" is only authoritative when the
-	// whole list was seen, and a list that cannot be finished is an error rather
-	// than a miss (a miss would license another create).
 	var matches []string
 	for page := 0; ; page++ {
 		var out customerList
@@ -105,8 +89,6 @@ func (g *Gateway) LookupCustomer(ctx context.Context, walletID string) (string, 
 	case 1:
 		return matches[0], true, nil
 	}
-	// Two customers carrying OUR tag for one wallet is the duplicate the binding
-	// exists to prevent; adopting either would hide it. Refused for an operator.
 	return "", false, &billing.ProtocolError{
 		Code: billing.CodeVerificationFailed, Status: http.StatusConflict,
 		Message: "airwallexgw: " + itoa(len(matches)) + " customers carry wallet " + walletID + "'s binding tag; refusing to adopt one",
@@ -114,8 +96,6 @@ func (g *Gateway) LookupCustomer(ctx context.Context, walletID string) (string, 
 	}
 }
 
-// customerClientSecret mints a fresh 60-minute customer secret [doc], which is
-// what the drop-in needs for a consent.
 func (g *Gateway) customerClientSecret(ctx context.Context, customerID string) (string, error) {
 	var out struct {
 		ClientSecret string `json:"client_secret"`
@@ -127,10 +107,6 @@ func (g *Gateway) customerClientSecret(ctx context.Context, customerID string) (
 	return out.ClientSecret, nil
 }
 
-// ── payment intents ─────────────────────────────────────────────────────────
-
-// intentObject is the narrow projection of a PaymentIntent: the fields a money
-// decision rests on, decoded with json.Number.
 type intentObject struct {
 	ID                   string            `json:"id"`
 	RequestID            string            `json:"request_id"`
@@ -154,7 +130,6 @@ type intentObject struct {
 	} `json:"last_error"`
 }
 
-// attemptObject is a PaymentAttempt [doc].
 type attemptObject struct {
 	ID                      string      `json:"id"`
 	PaymentIntentID         string      `json:"payment_intent_id"`
@@ -178,10 +153,6 @@ type attemptObject struct {
 	} `json:"payment_method"`
 }
 
-// IntentStatusToState maps Airwallex's intent status onto the domain state
-// (MP-7). Only SUCCEEDED and CANCELLED are terminal [doc]; REQUIRES_CAPTURE,
-// PENDING and PENDING_REVIEW are in flight; an unrecognised status is in flight
-// too, for the reason every adapter gives.
 func IntentStatusToState(status string) billing.PaymentIntentState {
 	switch strings.ToUpper(strings.TrimSpace(status)) {
 	case "SUCCEEDED":
@@ -198,7 +169,6 @@ func IntentStatusToState(status string) billing.PaymentIntentState {
 	return billing.PaymentIntentProcessing
 }
 
-// intentMetadata is the metadata every intent carries.
 func (g *Gateway) intentMetadata(depositID, subjectID, binding string, principalMinor, feeMinor int64) map[string]string {
 	meta := map[string]string{
 		metaDepositID:      depositID,
@@ -213,9 +183,6 @@ func (g *Gateway) intentMetadata(depositID, subjectID, binding string, principal
 	return meta
 }
 
-// CreateHostedPayment: `POST /api/v1/pa/payment_intents/create`. There is no
-// session object; the browser launches the hosted page from the intent id and
-// client secret, and the deposit anchors on the intent.
 func (g *Gateway) CreateHostedPayment(ctx context.Context, in billing.CreateCheckoutInput) (billing.HostedPayment, error) {
 	if strings.TrimSpace(in.IdempotencyKey) == "" {
 		return billing.HostedPayment{}, errors.New("airwallexgw: refusing to create a payment without an idempotency key")
@@ -264,9 +231,6 @@ func (g *Gateway) CreateHostedPayment(ctx context.Context, in billing.CreateChec
 	}, nil
 }
 
-// ReadPayment is NOT supported: there are no sessions
-// (`Capabilities().HostedSessions == false`), and ReadPaymentIntent is the
-// authoritative read for every Airwallex deposit.
 func (g *Gateway) ReadPayment(_ context.Context, sessionID string) (billing.ProviderPaymentFacts, error) {
 	return billing.ProviderPaymentFacts{}, &billing.ProtocolError{
 		Code: billing.CodeVerificationFailed, Status: http.StatusConflict,
@@ -275,10 +239,6 @@ func (g *Gateway) ReadPayment(_ context.Context, sessionID string) (billing.Prov
 	}
 }
 
-// ReadPaymentIntent is the authoritative read: `Paid` iff SUCCEEDED
-// with `captured_amount == amount`, the attempt's refunded amount and card, and
-// `Disputed` from a COMPLETE dispute listing — or a refusal if the listing cannot
-// be completed.
 func (g *Gateway) ReadPaymentIntent(ctx context.Context, intentID string) (billing.ProviderPaymentFacts, error) {
 	if strings.TrimSpace(intentID) == "" {
 		return billing.ProviderPaymentFacts{}, errors.New("airwallexgw: a payment intent id is required")
@@ -295,8 +255,6 @@ func (g *Gateway) ReadPaymentIntent(ctx context.Context, intentID string) (billi
 	return facts, nil
 }
 
-// CancelPaymentIntent: `POST /api/v1/pa/payment_intents/{id}/cancel`, the
-// abandonment path for an intent nobody paid.
 func (g *Gateway) CancelPaymentIntent(ctx context.Context, intentID string) (billing.ProviderPaymentFacts, error) {
 	if strings.TrimSpace(intentID) == "" {
 		return billing.ProviderPaymentFacts{}, errors.New("airwallexgw: a payment intent id is required")
@@ -314,9 +272,6 @@ func (g *Gateway) CancelPaymentIntent(ctx context.Context, intentID string) (bil
 	return facts, nil
 }
 
-// factsFromIntent projects an intent onto the settlement facts. `withDisputes`
-// says whether to run the complete dispute listing (an authoritative read does;
-// a cancel's answer is never credited and does not).
 func (g *Gateway) factsFromIntent(ctx context.Context, pi intentObject, withDisputes bool) (billing.ProviderPaymentFacts, error) {
 	state := IntentStatusToState(pi.Status)
 	amount, err := g.minorOf("amount", pi.Amount, pi.Currency)
@@ -348,10 +303,6 @@ func (g *Gateway) factsFromIntent(ctx context.Context, pi intentObject, withDisp
 	}
 	at := pi.LatestPaymentAttempt
 	if at != nil && at.ID != "" && at.PaymentIntentID == "" {
-		// The embedded attempt names no parent, so its provenance is not on the
-		// page: the attempt is READ and its own `payment_intent_id` decides.
-		// Provenance is never optional — the attempt becomes the charge handle
-		// refunds and disputes are keyed by.
 		full, rerr := g.readAttempt(ctx, at.ID)
 		if rerr != nil {
 			return billing.ProviderPaymentFacts{}, rerr
@@ -373,9 +324,6 @@ func (g *Gateway) factsFromIntent(ctx context.Context, pi intentObject, withDisp
 		}
 	}
 	if paid && (at == nil || at.ID == "") {
-		// A paid intent with no attempt has no charge handle to refund or dispute
-		// against and no way to complete the dispute listing: not an authoritative
-		// "paid", a refusal.
 		return billing.ProviderPaymentFacts{}, &billing.ProtocolError{
 			Code: billing.CodeVerificationFailed, Status: http.StatusConflict,
 			Message: "payment intent " + pi.ID + " is SUCCEEDED but names no payment attempt; refusing to treat it as paid",
@@ -395,8 +343,6 @@ func (g *Gateway) factsFromIntent(ctx context.Context, pi intentObject, withDisp
 			f.CardBrand = strings.ToLower(at.PaymentMethod.Card.Brand)
 			f.CardLast4 = at.PaymentMethod.Card.Last4
 		}
-		// BalanceTransactionID stays EMPTY until Q5 confirms
-		// `acquirer_reference_number` is the reconciliation handle finance wants.
 		if withDisputes && paid {
 			listing, derr := g.listDisputesForIntent(ctx, pi.ID, at.ID)
 			if derr != nil {
@@ -408,10 +354,6 @@ func (g *Gateway) factsFromIntent(ctx context.Context, pi intentObject, withDisp
 	return f, nil
 }
 
-// CreatePaymentIntent is CREATE ONLY (MP-15): the intent comes back unconfirmed
-// whether or not a saved card was named; the service stamps its id, persists
-// the confirm request and calls ConfirmPaymentIntent. Without a saved card the
-// create alone returns the client secret for the drop-in.
 func (g *Gateway) CreatePaymentIntent(ctx context.Context, in billing.CreatePaymentIntentInput) (billing.PaymentIntent, error) {
 	if strings.TrimSpace(in.IdempotencyKey) == "" {
 		return billing.PaymentIntent{}, errors.New("airwallexgw: refusing to create a payment intent without an idempotency key")
@@ -423,7 +365,6 @@ func (g *Gateway) CreatePaymentIntent(ctx context.Context, in billing.CreatePaym
 		return billing.PaymentIntent{}, errors.New("airwallexgw: a payment intent needs the wallet's customer")
 	}
 	if in.SaveForFutureUse {
-		// Refused until the consent-on-confirm shape is confirmed.
 		return billing.PaymentIntent{}, &billing.ProtocolError{
 			Code: billing.CodeInvalidRequest, Status: http.StatusBadRequest,
 			Message: "saving a card during an Airwallex payment is not supported; save it through the setup flow",
@@ -456,12 +397,6 @@ func (g *Gateway) CreatePaymentIntent(ctx context.Context, in billing.CreatePaym
 	return g.intentToDomain(out, in.PaymentMethodID)
 }
 
-// ConfirmPaymentIntent: `POST …/payment_intents/{id}/confirm` with a derived
-// `request_id`, the consent, and `triggered_by` = merchant (off-session, the
-// job) or customer (present). A REQUIRES_CUSTOMER_ACTION answer to a
-// MERCHANT-triggered confirm is a DECLINE (`authentication_required`), exactly
-// as Stripe's off-session path is treated; a declined confirm is a RESULT, never
-// an error.
 func (g *Gateway) ConfirmPaymentIntent(ctx context.Context, in billing.ConfirmPaymentIntentInput) (billing.PaymentIntent, error) {
 	if strings.TrimSpace(in.IdempotencyKey) == "" {
 		return billing.PaymentIntent{}, errors.New("airwallexgw: refusing to confirm without an idempotency key")
@@ -488,22 +423,9 @@ func (g *Gateway) ConfirmPaymentIntent(ctx context.Context, in billing.ConfirmPa
 		if pe == nil || !pe.Terminal {
 			return billing.PaymentIntent{}, err
 		}
-		// A 4xx on the confirm is NOT taken as a decline on its own: a malformed
-		// request, a lost permission, a missing intent or an idempotency conflict
-		// all answer 4xx too, and one of them can follow a confirm that already
-		// charged. The intent is RE-READ (MP-16) and its own state decides:
-		// SUCCEEDED is the charge; REQUIRES_PAYMENT_METHOD is the decline ONLY when
-		// this refusal itself carries a decline code — the intent's `last_error`
-		// may belong to an earlier attempt and is not consulted; anything else
-		// propagates the refusal so the deposit stays payable for the sweep or an
-		// operator.
 		var pi intentObject
 		if rerr := g.call(ctx, "retrieve payment intent", http.MethodGet,
 			"/api/v1/pa/payment_intents/"+urlEscape(in.PaymentIntentID), nil, &pi); rerr != nil {
-			// The re-read's OWN failure is the answer: an unreachable provider is
-			// ambiguous and retryable, a refused read is its own refusal. The
-			// confirm's 4xx must not stand in for it — it would hide an outcome we
-			// could not verify.
 			return billing.PaymentIntent{}, rerr
 		}
 		if pi.ID != in.PaymentIntentID {
@@ -561,8 +483,6 @@ func (g *Gateway) intentToDomain(pi intentObject, paymentMethodID string) (billi
 		out.LatestChargeID = pi.LatestPaymentAttempt.ID
 	}
 	if pi.LastError != nil && out.State == billing.PaymentIntentRequiresPaymentMethod && paymentMethodID != "" {
-		// A saved-card confirm the provider declined leaves the intent payable and
-		// records the failure on it.
 		out.Declined = true
 		out.State = billing.PaymentIntentFailed
 		out.FailureCode = firstNonEmpty(pi.LastError.Code, "payment_failed")
@@ -571,21 +491,14 @@ func (g *Gateway) intentToDomain(pi intentObject, paymentMethodID string) (billi
 	return out, nil
 }
 
-// urlEscape escapes a value interpolated into a PATH SEGMENT (an object id
-// between slashes): the standard library's segment escaper.
 func urlEscape(s string) string {
 	return url.PathEscape(s)
 }
 
-// queryEscape escapes a value placed after `?` or `&`: the query escaper, which
-// unlike the segment escaper also escapes `&`, `=` and `+`, so a value can
-// never inject or override an adjacent parameter.
 func queryEscape(s string) string {
 	return url.QueryEscape(s)
 }
 
-// isDeclineCode is the documented Airwallex decline vocabulary on a confirm: the
-// codes that mean the CARD was refused, as opposed to the request.
 func isDeclineCode(code string) bool {
 	switch strings.ToLower(strings.TrimSpace(code)) {
 	case "card_declined", "insufficient_funds", "expired_card", "incorrect_cvc", "do_not_honor",

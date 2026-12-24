@@ -7,7 +7,6 @@ import {
   DialogTitle,
 } from "@tokevo/ui";
 
-/** Dialog on desktop, edge-to-edge sheet on small screens. */
 export function BillingDialog({
   open,
   onOpenChange,

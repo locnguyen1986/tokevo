@@ -27,11 +27,9 @@ func TestInviteChecker_ApprovedAndHeaders(t *testing.T) {
 	defer srv.Close()
 
 	ic := NewInviteChecker(srv.URL, "svc-token")
-	// Mixed-case input must be normalized before the call.
 	if !ic.HasApprovedInvite(context.Background(), "User@Gmail.com") {
 		t.Fatal("expected approved=true")
 	}
-	// Second call within TTL is served from cache (no extra HTTP hit).
 	if !ic.HasApprovedInvite(context.Background(), "user@gmail.com") {
 		t.Fatal("expected cached approved=true")
 	}
@@ -84,7 +82,6 @@ func TestInviteChecker_EmptyEmailAndUnconfigured(t *testing.T) {
 		t.Fatal("blank email must not be approved (and must not hit auth)")
 	}
 
-	// No URL/token configured → fail closed without panicking.
 	unset := NewInviteChecker("", "")
 	if unset.HasApprovedInvite(context.Background(), "user@gmail.com") {
 		t.Fatal("unconfigured checker must fail closed")

@@ -33,14 +33,13 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # it imports its neighbour
+sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
 SERVICES = ROOT / "tokevo-services/services"
 
 POSTGRES_VERSION = "18.7.0"
 MAVEN = "https://repo1.maven.org/maven2/io/zonky/test/postgres"
 
-# target: (GOOS, GOARCH, zonky platform, SHA-256 of its jar)
 TARGETS = {
     "linux-x64": ("linux", "amd64", "linux-amd64", "10a1954a80519c634b59a9c452c3a4c5ea24c409fa0a65ba28b76f36157edecc"),
     "linux-arm64": ("linux", "arm64", "linux-arm64v8", "762b7e43792918748e1e19c027f3ea2b294e8574c58a110faeef0e239affac0f"),
@@ -48,7 +47,6 @@ TARGETS = {
     "darwin-x64": ("darwin", "amd64", "darwin-amd64", "b30057b89dcf6d9c45b22d1f9acddd1a0c8999193d00e7fad8058b6863c6620b"),
 }
 
-# (module directory, package, output name)
 BINARIES = (
     (SERVICES / "gateway", "./cmd/gateway", "gateway"),
     (SERVICES / "core", "./cmd/core", "core"),
@@ -115,7 +113,6 @@ def fetch_postgres(platform: str, sha256: str, cache: Path) -> bytes:
 
 
 def wanted_postgres_file(name: str) -> bool:
-    """Keep what a server needs; drop headers, static libraries and build files."""
     return not (name.endswith(".a") or name.startswith("include/") or "/pgxs/" in name or "/pkgconfig/" in name)
 
 
@@ -146,9 +143,6 @@ def build_go(target: str, version: str, app: Path) -> None:
 
 
 def write_archive(tree: Path, out: Path) -> None:
-    """A reproducible archive: sorted, owned by root, one timestamp, and each
-    distinct content stored once (some PostgreSQL builds repeat a library
-    under three names)."""
     seen: dict[tuple[str, int], str] = {}
     with out.open("wb") as raw, gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=0, compresslevel=9) as packed, \
             tarfile.open(fileobj=packed, mode="w", format=tarfile.PAX_FORMAT) as tar:

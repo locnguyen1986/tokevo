@@ -8,9 +8,6 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// Whether a catalog is active or deleted decides whether its models resolve,
-// so every catalog write must bump the version the resolution cache keys on.
-// Without it a catalog PATCHed off kept serving for the cache TTL.
 func TestModelCatalogWritesInvalidateResolutions(t *testing.T) {
 	repo := NewModelCatalogGormRepository(transaction.NewDatabase(dryRun(t)))
 	ctx := context.Background()
@@ -30,7 +27,7 @@ func TestModelCatalogWritesInvalidateResolutions(t *testing.T) {
 		},
 	} {
 		before := domainmodel.CatalogVersion()
-		_ = write() // a dry run reaches no database; only the version bump is under test
+		_ = write()
 		if domainmodel.CatalogVersion() == before {
 			t.Errorf("%s did not bump the catalog version", name)
 		}

@@ -63,7 +63,7 @@ func TestApplyUpstreamHeadersReplacesTheCallersValue(t *testing.T) {
 	h.Set("Authorization", "Bearer platform")
 	ApplyUpstreamHeaders(h, map[string]string{
 		"Anthropic-Workspace-Id": "wrkspc_owner",
-		"Authorization":          "Bearer smuggled", // never valid, never written
+		"Authorization":          "Bearer smuggled",
 	})
 	if got := h.Values("Anthropic-Workspace-Id"); len(got) != 1 || got[0] != "wrkspc_owner" {
 		t.Fatalf("the owner's value must replace the caller's: %v", got)

@@ -1,4 +1,3 @@
-# Exercise a disposable member's immutable default-team key through live auth.
 $ErrorActionPreference = 'Stop'
 $uxApi = 'http://localhost:38080'
 $uxProject = docker inspect --format '{{ index .Config.Labels "com.docker.compose.project" }}' tokevo-customer-ux-api-db-1
@@ -20,8 +19,6 @@ try {
     Invoke-RestMethod "$uxApi/v1/models" -Headers $uxKeyHeaders | Out-Null
     Invoke-RestMethod -Method Delete "$uxApi/v1/admin/active-org/teams/4/members/$uxUserId" -Headers $uxHeaders | Out-Null
     $uxRemoved = $true
-    # Core mirrors team membership to auth through its existing durable outbox.
-    # Wait for that propagation; each key authentication then rechecks auth state.
     $uxRefused = $false
     for ($uxAttempt = 0; $uxAttempt -lt 30; $uxAttempt++) {
         try { Invoke-RestMethod "$uxApi/v1/models" -Headers $uxKeyHeaders | Out-Null }

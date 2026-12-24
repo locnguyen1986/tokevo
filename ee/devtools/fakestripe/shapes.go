@@ -18,12 +18,6 @@ import (
 	"time"
 )
 
-// deliver POSTs a signed event and reports what the receiver said, so a driver
-// script can assert on the webhook's own outcome rather than guessing.
-//
-// It MUST be called with s.mu released: the receiver answers a webhook by
-// reading the object back (GET /v1/payment_intents/:id with expansions), and a
-// delivery made under the lock would wait on itself.
 func (s *server) deliver(event map[string]any) map[string]any {
 	payload, _ := json.Marshal(event)
 	if s.webhookURL == "" {
@@ -52,11 +46,6 @@ func (s *server) deliver(event map[string]any) map[string]any {
 	}
 }
 
-// deliverAsync is what the Stripe API paths use: Stripe answers the API call
-// and sends the webhook from another process, so the two race — the receiver
-// may see payment_intent.succeeded before its own confirm call has returned.
-// The _control endpoints and browser pages stay synchronous, because their
-// callers want the delivery result.
 func (s *server) deliverAsync(events []map[string]any) {
 	for _, ev := range events {
 		go func(ev map[string]any) {
@@ -65,8 +54,6 @@ func (s *server) deliverAsync(events []map[string]any) {
 		}(ev)
 	}
 }
-
-// ── JSON shapes ────────────────────────────────────────────────────────────
 
 func (s *server) sessionJSON(sess *session, expand []string) map[string]any {
 	out := map[string]any{
@@ -136,8 +123,6 @@ func (s *server) chargeJSON(ch *charge, expand []string) map[string]any {
 	return out
 }
 
-// chargeCard is the card a charge was made with, or the default one for a
-// hosted-checkout charge the fake never saw a card for.
 func chargeCard(ch *charge) card {
 	if ch.Card.Last4 == "" {
 		return defaultCard
@@ -201,10 +186,6 @@ func cardJSON(c card) map[string]any {
 	}
 }
 
-// setupIntentJSON and paymentIntentJSON expand STRICTLY — nil means nothing
-// expanded — unlike the checkout-era shapes above. The events these objects
-// ride in are built with nil, and Stripe never expands a webhook payload; the
-// receiver's expandable-id decoding is exercised on the bare-string form.
 func (s *server) setupIntentJSON(si *setupIntent, expand []string) map[string]any {
 	out := map[string]any{
 		"id": si.ID, "object": "setup_intent", "client_secret": si.ClientSecret,
@@ -269,8 +250,6 @@ func (s *server) eventJSON(kind string, object map[string]any) map[string]any {
 	}
 }
 
-// cardError is the body Stripe returns (HTTP 402) when a confirm is refused by
-// the card network, and the same map lands on the intent's last_payment_error.
 func cardError(code, declineCode, msg string) map[string]any {
 	out := map[string]any{
 		"type": "card_error", "code": code, "message": msg,
@@ -282,30 +261,14 @@ func cardError(code, declineCode, msg string) map[string]any {
 	return out
 }
 
-// ── plumbing ───────────────────────────────────────────────────────────────
-
 func (s *server) form(r *http.Request) url.Values {
 	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	vals, _ := url.ParseQuery(string(body))
 	r.Body = io.NopCloser(bytes.NewReader(body))
-	// Stashed so replayed/remember can compare the bytes, which is what makes
-	// same-key-different-body an idempotency error rather than a silent replay.
 	r.Header.Set("X-Fake-Body", string(body))
 	return vals
 }
 
-// replayed answers a repeat of a create, writing the remembered answer — status
-// and all, a declined confirm replays as the same 402 — and reporting true when
-// the caller has nothing left to do.
-//
-// THE KEY IS THE KEY, and the stored BODY is compared separately. Keying the
-// entry on `key+body` — which this fake did at first — makes a reused
-// Idempotency-Key with DIFFERENT bytes miss the entry and create a second
-// customer, session or refund. Stripe refuses that outright, and the difference
-// matters: the persisted-request machinery in B3/B4b exists precisely so a
-// re-drive presents byte-identical bytes, and a fake that quietly creates a
-// second object would let a broken re-drive pass locally while doubling money
-// against the real provider.
 func (s *server) replayed(w http.ResponseWriter, r *http.Request) bool {
 	key := r.Header.Get("Idempotency-Key")
 	if key == "" {
@@ -332,36 +295,26 @@ func (s *server) remember(r *http.Request, out map[string]any) {
 	s.rememberWith(r, http.StatusOK, out)
 }
 
-// rememberWith stores an answer with its status. Stripe saves the FIRST
-// outcome of a key whatever it was, including a card_error, and a re-driven
-// confirm gets that same refusal back rather than a second attempt.
 func (s *server) rememberWith(r *http.Request, status int, out map[string]any) {
 	key := r.Header.Get("Idempotency-Key")
 	if key == "" {
 		return
 	}
 	raw, _ := json.Marshal(out)
-	// The first answer went out through json.Encoder, newline included; the
-	// replay must be the same bytes.
 	raw = append(raw, '\n')
 	s.idem[s.idemKey(r, key)] = idemEntry{body: r.Header.Get("X-Fake-Body"), status: status, answer: raw}
 }
 
-// idemKey scopes the key by endpoint, as Stripe does: the same key on
-// /v1/refunds and /v1/customers is two different requests.
 func (s *server) idemKey(r *http.Request, key string) string {
 	return r.URL.Path + "|" + key
 }
 
-// idemEntry is one remembered create: the bytes it was made with, and the answer
-// it produced.
 type idemEntry struct {
 	body   string
 	status int
 	answer json.RawMessage
 }
 
-// idempotencyError is Stripe's answer to a reused key with a different body.
 func (s *server) idempotencyError(w http.ResponseWriter, key string) {
 	s.fail(w, http.StatusBadRequest, "idempotency_error", "",
 		"Keys for idempotent requests can only be used with the same parameters they "+
@@ -386,19 +339,6 @@ func writeStatusJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// withCORS lets a browser talk to the Elements-shaped surface directly, which
-// is what the web app's stub adapter does in place of js.stripe.com. Only the
-// paths a browser legitimately touches are opened: creating a payment method,
-// confirming an intent it holds the client_secret for, and the ONE control
-// endpoint the stub adapter calls to complete 3DS (stripe-adapter-stub.tsx
-// posts /_control/confirm). Creating a payment intent — where the amount lives
-// — stays server-only, and so does the rest of /_control/: pay, decline,
-// dispute, external-refund, require-action and state are driven by tests and
-// curl, never by a page, and the fake's own /pay and /setup pages post
-// same-origin forms that need no CORS. CORS is not what stops a hostile page
-// from POSTing to them — a form post needs no preflight, and the loopback bind
-// is that boundary — but the wildcard did let such a page READ the state and
-// the webhook results back, which nothing in a browser has any business doing.
 func withCORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if corsPath(r.URL.Path) {
@@ -427,9 +367,6 @@ func metadataFromForm(vals url.Values) map[string]string {
 	return metadataFromFormPrefix(vals, "metadata[")
 }
 
-// metadataFromFormPrefix reads a bracketed map out of a form: `prefix` is the
-// opening up to and including the last "[", so "metadata[" reads metadata[k]
-// and "payment_intent_data[metadata][" reads the nested one.
 func metadataFromFormPrefix(vals url.Values, prefix string) map[string]string {
 	out := map[string]string{}
 	for k := range vals {
@@ -440,8 +377,6 @@ func metadataFromFormPrefix(vals url.Values, prefix string) map[string]string {
 	return out
 }
 
-// typesFromForm reads payment_method_types[N] in index order; a request that
-// names none (automatic_payment_methods) gets card, the only type the fake has.
 func typesFromForm(vals url.Values) []string {
 	idx := []int{}
 	byIdx := map[int]string{}
@@ -465,20 +400,6 @@ func typesFromForm(vals url.Values) []string {
 	return out
 }
 
-// expandOf gathers expand[] from wherever stripe-go put it: the query on a GET,
-// the form body on a POST.
-// expandOf collects the requested expansions from the query string and the form
-// body.
-//
-// STRIPE'S CLIENTS DO NOT AGREE ON THE PARAMETER SHAPE, and reading only one of
-// them is a silent under-expansion rather than an error. curl and the JS SDK
-// send `expand[]=latest_charge`; the GO SDK sends INDEXED keys,
-// `expand[0]=latest_charge&expand[1]=…`; some senders use a bare `expand`.
-// Reading only `expand[]` meant every retrieve from the Go service came back
-// with `latest_charge` as a bare id — so the receipt url and the card brand
-// were absent, the deposit settled without them, and nothing anywhere failed.
-// A fake that under-expands invents an integration bug that production does not
-// have, which is worse than not having the fake.
 func expandOf(r *http.Request, form url.Values) []string {
 	out := []string{}
 	for _, vals := range []url.Values{r.URL.Query(), form} {
@@ -491,11 +412,6 @@ func expandOf(r *http.Request, form url.Values) []string {
 	return out
 }
 
-// expandedAny reports whether any requested expansion reaches the given path.
-// Stripe expands a prefix implicitly, so "payment_intent.latest_charge.x"
-// implies "payment_intent.latest_charge" — and this fake is generous on
-// purpose: over-expanding cannot make a caller wrong, while under-expanding
-// makes a guarded dereference look like an absent field.
 func expandedAny(expand []string, path string) bool {
 	if len(expand) == 0 {
 		return true
@@ -508,8 +424,6 @@ func expandedAny(expand []string, path string) bool {
 	return false
 }
 
-// wantsExpand is the strict form: only an explicit request (or a deeper path
-// under it) expands, and nil expands nothing.
 func wantsExpand(expand []string, path string) bool {
 	for _, e := range expand {
 		if e == path || strings.HasPrefix(e, path+".") {
@@ -519,9 +433,6 @@ func wantsExpand(expand []string, path string) bool {
 	return false
 }
 
-// subExpand rebases expansions under a prefix, so latest_charge.refunds becomes
-// refunds for the charge shape. An empty result stays non-nil so the generous
-// checkout-era shape does not read it as "expand everything".
 func subExpand(expand []string, prefix string) []string {
 	out := []string{"-"}
 	for _, e := range expand {
@@ -541,8 +452,6 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
-// orNil renders an optional Stripe string field: null when unset, as Stripe
-// does, rather than an empty string a decoder might mistake for a value.
 func orNil(v string) any {
 	if v == "" {
 		return nil

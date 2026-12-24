@@ -12,16 +12,12 @@ import (
 	"tokevo/core/internal/domain/people/user"
 )
 
-// TokenIssuer signs the access token of an operator impersonation, which the
-// gateway checks like any other session.
 type TokenIssuer struct {
 	signingKey []byte
 	issuer     string
 	accessTTL  time.Duration
 }
 
-// NewTokenIssuer creates a token issuer.
-// signingKey must be at least 32 bytes.
 func NewTokenIssuer(signingKey []byte, issuer string, accessTTL time.Duration) (*TokenIssuer, error) {
 	if len(signingKey) < 32 {
 		return nil, fmt.Errorf("signing key must be at least 32 bytes, got %d", len(signingKey))
@@ -39,8 +35,6 @@ func NewTokenIssuer(signingKey []byte, issuer string, accessTTL time.Duration) (
 	}, nil
 }
 
-// IssueImpersonationAccessToken creates a signed access token for the target user
-// with additional claims identifying the admin who initiated the impersonation.
 func (t *TokenIssuer) IssueImpersonationAccessToken(u *user.User, roles []string, impersonatorID, impersonatorEmail string) (string, error) {
 	now := time.Now().UTC()
 	jti, err := generateJTI()
@@ -83,7 +77,6 @@ func (t *TokenIssuer) IssueImpersonationAccessToken(u *user.User, roles []string
 	return token.SignedString(t.signingKey)
 }
 
-// AccessTTL returns the configured access token TTL.
 func (t *TokenIssuer) AccessTTL() time.Duration {
 	return t.accessTTL
 }

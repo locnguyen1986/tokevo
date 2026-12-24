@@ -25,10 +25,6 @@ func validateEffectiveOverride(cfg *config.Config, key, value string) error {
 	return candidate.ValidateStreamLifetime()
 }
 
-// validateValue checks a candidate override against the registry entry's
-// declared type, options and overlay validator. It never echoes the input,
-// which might accidentally contain a secret, and it rejects non-editable and
-// unknown keys outright.
 func validateValue(key, value string) error {
 	reg, ok := RegistryMap[key]
 	if !ok || !reg.Editable {
@@ -43,11 +39,6 @@ func validateValue(key, value string) error {
 	}
 
 	trimmed := strings.TrimSpace(value)
-	// "Set to empty" is deliberately not expressible through an override:
-	// clearing a setting is the reset path (source='env'). Refusing here
-	// makes that contract explicit at the API instead of relying on the UI's
-	// submit guard; a legacy empty row that reaches the store anyway is
-	// reported in the apply loop's rejection list, never applied.
 	if trimmed == "" {
 		return errors.New("setting value must not be empty; reset the override to restore the environment value")
 	}
@@ -70,7 +61,6 @@ func validateValue(key, value string) error {
 			return errors.New("setting requires a Go duration (e.g. 30s, 5m, 2h)")
 		}
 	case "string":
-		// length/control checks above suffice
 	default:
 		return errors.New("setting has an unsupported value type")
 	}
@@ -89,16 +79,11 @@ func validateValue(key, value string) error {
 	}
 
 	if reg.Validate != nil {
-		// The hook sees the same canonical (trimmed) form every generic rule
-		// above checked, so whitespace can never make the two disagree.
 		return reg.Validate(trimmed)
 	}
 	return nil
 }
 
-// ValidateValue checks value for key as UpdateEntry would, without storing
-// it: a typed surface that writes several keys in one save validates them
-// all first, so a later key's refusal cannot leave the save half-applied.
 func ValidateValue(key, value string) error {
 	if reg, ok := RegistryMap[key]; !ok || !reg.Editable {
 		return fmt.Errorf("config key %q is not in the admin-visible registry", key)

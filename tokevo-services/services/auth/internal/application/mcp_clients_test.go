@@ -14,8 +14,6 @@ import (
 	"tokevo/contract/insightsaccess"
 )
 
-// mcpClientStore keeps registered clients in memory; every other store
-// method panics (nil embedded Store), so a test touching one fails loudly.
 type mcpClientStore struct {
 	mcpgrant.Store
 	mu      sync.Mutex
@@ -158,22 +156,20 @@ func TestMCPRegisteredClientRedirectMatching(t *testing.T) {
 	}
 	request := MCPAuthorizeRequest{ClientID: registration.ClientID, ResponseType: "code", CodeChallenge: strings.Repeat("A", 43), CodeChallengeMethod: "S256", Resource: service.Resource(), Scope: insightsaccess.UsageRead, State: strings.Repeat("s", 32)}
 	for redirect, want := range map[string]bool{
-		"http://localhost:53682/callback":                 true,
-		"http://localhost:61000/callback":                 true, // RFC 8252 §7.3: any loopback port
-		"http://localhost/callback":                       true,
-		"http://127.0.0.1:4242/cb":                        true,
-		"https://client.example.test/oauth/callback":      true,
-		"http://127.0.0.1:53682/callback":                 false, // host must match the registration
-		"http://localhost:53682/other":                    false,
-		"http://localhost:53682/callback?x=1":             false,
-		"http://localhost:53682/callback#x":               false,
-		"http://user@localhost:53682/callback":            false,
-		"https://localhost:53682/callback":                false,
-		"https://client.example.test:8443/oauth/callback": false, // non-loopback is exact
-		"https://client.example.test/oauth/callback/":     false,
-		"https://evil.example.test/oauth/callback":        false,
-		// A registered query is part of the URI: exact over https, and
-		// over loopback only the port may differ.
+		"http://localhost:53682/callback":                          true,
+		"http://localhost:61000/callback":                          true,
+		"http://localhost/callback":                                true,
+		"http://127.0.0.1:4242/cb":                                 true,
+		"https://client.example.test/oauth/callback":               true,
+		"http://127.0.0.1:53682/callback":                          false,
+		"http://localhost:53682/other":                             false,
+		"http://localhost:53682/callback?x=1":                      false,
+		"http://localhost:53682/callback#x":                        false,
+		"http://user@localhost:53682/callback":                     false,
+		"https://localhost:53682/callback":                         false,
+		"https://client.example.test:8443/oauth/callback":          false,
+		"https://client.example.test/oauth/callback/":              false,
+		"https://evil.example.test/oauth/callback":                 false,
 		"https://client.example.test/callback?integration=tokevo":  true,
 		"https://client.example.test/callback?integration=other":   false,
 		"https://client.example.test/callback":                     false,
@@ -189,13 +185,10 @@ func TestMCPRegisteredClientRedirectMatching(t *testing.T) {
 			t.Errorf("%s: err=%v, want accepted=%v", redirect, err, want)
 		}
 	}
-	// An unknown (or cleaned up) registration is invalid_client, so the
-	// client registers again; never unavailable or a bare invalid_request.
 	request.ClientID, request.RedirectURI = RegisteredClientPrefix+"AAAAAAAAAAAAAAAAAAAAAA", "http://localhost:53682/callback"
 	if err := service.ValidateAuthorization(context.Background(), request); !errors.Is(err, mcpgrant.ErrInvalidClient) {
 		t.Fatalf("unknown client: %v", err)
 	}
-	// Configured clients stay exact-match and never loopback-relaxed.
 	request.ClientID, request.RedirectURI = "configured", "https://configured.example.test/cb"
 	if err := service.ValidateAuthorization(context.Background(), request); err != nil {
 		t.Fatalf("configured client: %v", err)
@@ -225,14 +218,10 @@ func TestMCPClientInfo(t *testing.T) {
 	}
 }
 
-// grantStore adds what approval needs to the client store and records which
-// clients approval touched.
 type grantStore struct {
 	mcpClientStore
-	grants  []mcpgrant.Grant
-	touched []string
-	// createErr refuses approval the way the Postgres store does (cap,
-	// membership, MCP switched off) before anything is recorded.
+	grants    []mcpgrant.Grant
+	touched   []string
 	createErr error
 }
 
@@ -245,8 +234,6 @@ func (s *grantStore) MCPOrganizationSettings(_ context.Context, _, orgID int64) 
 	return mcpgrant.OrganizationSettings{OrganizationID: orgID, Enabled: true}, nil
 }
 
-// CreateMCPGrant records a registered client's use with the grant, as the
-// Postgres store does in one transaction.
 func (s *grantStore) CreateMCPGrant(ctx context.Context, grant mcpgrant.Grant) error {
 	if s.createErr != nil {
 		return s.createErr
@@ -262,8 +249,6 @@ func (s *grantStore) CreateMCPGrant(ctx context.Context, grant mcpgrant.Grant) e
 	return nil
 }
 
-// ExchangeMCPGrant redeems a code the fake issued; PKCE and expiry are the
-// Postgres store's job and tested there.
 func (s *grantStore) ExchangeMCPGrant(_ context.Context, exchange mcpgrant.Exchange, _ mcpgrant.Tokens) (mcpgrant.Grant, error) {
 	for _, grant := range s.grants {
 		if grant.CodeHash == exchange.Hash && grant.ClientID == exchange.ClientID {
@@ -273,7 +258,6 @@ func (s *grantStore) ExchangeMCPGrant(_ context.Context, exchange mcpgrant.Excha
 	return mcpgrant.Grant{}, mcpgrant.ErrInvalidGrant
 }
 
-// exchangeCallback redeems the code in an approval callback.
 func exchangeCallback(t *testing.T, service *MCPService, request MCPAuthorizeRequest, callback string) {
 	t.Helper()
 	parsed, err := url.Parse(callback)
@@ -285,9 +269,6 @@ func exchangeCallback(t *testing.T, service *MCPService, request MCPAuthorizeReq
 	}
 }
 
-// A client an operator configured keeps its configured rules even when its id
-// has the shape Register issues: neither approval nor token exchange looks for
-// or touches a registration. A registered client's exchange does record use.
 func TestMCPConfiguredClientInRegisteredNamespace(t *testing.T) {
 	configuredID := RegisteredClientPrefix + "Q29uZmlndXJlZENsaWVudA"
 	if !ValidRegisteredClientID(configuredID) {
@@ -318,7 +299,6 @@ func TestMCPConfiguredClientInRegisteredNamespace(t *testing.T) {
 		t.Fatalf("client info %+v %v", info, err)
 	}
 
-	// Control: a registered client's exchange records its use.
 	registration, err := service.Register(context.Background(), MCPRegistrationRequest{RedirectURIs: []string{"https://registered.example.test/cb"}})
 	if err != nil {
 		t.Fatal(err)
@@ -339,8 +319,6 @@ func TestMCPConfiguredClientInRegisteredNamespace(t *testing.T) {
 	}
 }
 
-// A registered query reaches the client byte for byte, with the response
-// parameters after it; approval and denial build the callback alike.
 func TestMCPCallbackKeepsRegisteredQuery(t *testing.T) {
 	store := &grantStore{}
 	service, err := NewMCPService(store, MCPConfig{PublicURL: "https://api.example.test", AppURL: "https://app.example.test"})
@@ -374,8 +352,6 @@ func TestMCPCallbackKeepsRegisteredQuery(t *testing.T) {
 	}
 }
 
-// A client that names no scope asks for usage and insights, never summaries;
-// a scope that is present is validated as sent.
 func TestMCPAuthorizeDefaultsAnAbsentScope(t *testing.T) {
 	store := &grantStore{}
 	service, err := NewMCPService(store, MCPConfig{PublicURL: "https://api.example.test", AppURL: "https://app.example.test", Clients: []MCPClient{{ID: "configured", RedirectURIs: []string{"https://configured.example.test/cb"}}}})
@@ -405,9 +381,6 @@ func TestMCPAuthorizeDefaultsAnAbsentScope(t *testing.T) {
 	}
 }
 
-// A refused approval does not count as a use: the registration keeps the
-// one-day unused retention. A registration that expired is invalid_client on
-// approval and on refresh, so the client registers again.
 func TestMCPRegisteredClientUseAndExpiry(t *testing.T) {
 	store := &grantStore{createErr: mcpgrant.ErrConnectionLimit}
 	service, err := NewMCPService(store, MCPConfig{PublicURL: "https://api.example.test", AppURL: "https://app.example.test"})

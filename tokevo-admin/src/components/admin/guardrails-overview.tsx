@@ -44,13 +44,6 @@ import {
   type GuardrailPlatformOverview,
 } from "@/services/guardrail-admin-service";
 
-// Platform → Guardrails: the one platform-wide lever for incidents (Enforce /
-// Flag only / Off, confirmed before it applies), the detection ruleset this
-// deployment runs, and every organization using the feature — counts only.
-// A row opens that organization's side panel on its Guardrails tab.
-//
-// Reads GET /v1/admin/guardrails/organizations; writes PUT /v1/admin/guardrails/platform.
-
 const nf = new Intl.NumberFormat();
 
 const EFFECT: Record<GuardrailEnforcement, string> = {
@@ -258,7 +251,6 @@ function EnforcementCard({
         </ToggleGroup>
       )}
       {current && <p className="text-xs text-muted-foreground">{EFFECT[current]}</p>}
-      {/* A platform that never changed it answers the zero time. */}
       {overview?.platform.updated_at && !overview.platform.updated_at.startsWith("0001-") && (
         <p className="text-xs text-muted-foreground">
           Last changed {when(overview.platform.updated_at)}

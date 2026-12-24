@@ -5,11 +5,6 @@ import { useCaptureAccess } from "./capture-access";
 
 type Access = ReturnType<typeof useCaptureAccess>;
 
-/**
- * The Insights-side capture pages render only for an organization
- * administrator of an organization whose `data_capture` feature is on; every
- * other state says why, the way Insights does for its own switch.
- */
 export function CaptureGate({ children }: { children: (access: Access) => ReactNode }) {
   const access = useCaptureAccess();
   if (access.rbacError) return <ErrorBanner message="Could not load your permissions, so captured data is unavailable until they are." onRetry={access.retryRbac} />;

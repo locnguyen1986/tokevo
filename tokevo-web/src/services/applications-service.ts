@@ -2,13 +2,6 @@ import { ApiError, fetchJsonWithAuth } from "@tokevo/session/api-client";
 
 declare const TOKEVO_API_BASE_URL: string;
 
-/**
- * Connected applications: an application such as example-app
- * signs people in through the realm with its own client and asks auth
- * whether they may enter it in an organization. An organization admin
- * enables it and issues it directory tokens; each member decides whether it
- * may act for them on the MCP resource (a delegation).
- */
 export interface OrganizationApplication {
   id: string;
   name: string;
@@ -75,7 +68,6 @@ function validOrganizationId(id: number): number {
   return id;
 }
 
-/** applicationsErrorMessage turns an auth refusal into a sentence. */
 export function applicationsErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     switch (error.code) {
@@ -96,7 +88,6 @@ export function applicationsErrorMessage(error: unknown): string {
   return error instanceof Error && error.message ? error.message : "Something went wrong.";
 }
 
-/** A deployment with no applications answers 404: an empty list, not an error. */
 async function orEmpty<T>(request: Promise<T>, empty: T): Promise<T> {
   try {
     return await request;

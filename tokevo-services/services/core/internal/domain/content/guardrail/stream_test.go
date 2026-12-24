@@ -10,8 +10,6 @@ func patternPolicy(a Action, patterns ...string) Policy {
 	return Policy{Name: "c", Enabled: true, Rules: []Rule{{ID: "re", Type: RuleRegex, Stage: StageBoth, Action: a, Enabled: true, Patterns: patterns}}}
 }
 
-// An output block sees the same matches as a mask, also when what identifies
-// the value left the holdback long ago.
 func TestStreamBlocksWhatTheWholeAnswerBlocks(t *testing.T) {
 	text := "Your social security number is 536228847 on file. " + strings.Repeat("More text. ", 60)
 	for _, sf := range streamFormats {
@@ -26,8 +24,6 @@ func TestStreamBlocksWhatTheWholeAnswerBlocks(t *testing.T) {
 	}
 }
 
-// A stream never holds more than the limits say, whatever the pattern, and a
-// match that never ends is masked instead of let through.
 func TestStreamHoldIsBounded(t *testing.T) {
 	line := "one more line of the internal report, "
 	long := "Intro. <secret>" + strings.Repeat(line, 1500)
@@ -50,7 +46,7 @@ func TestStreamHoldIsBounded(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := sf.read(out.String())
-			got, _, _ = strings.Cut(got, "\n<<") // the done event masks one time too
+			got, _, _ = strings.Cut(got, "\n<<")
 			if got != "Intro. [REDACTED] Outro." {
 				t.Errorf("%s: %.200q", sf.dialect, got)
 			}
@@ -84,8 +80,6 @@ func TestStreamHoldIsBounded(t *testing.T) {
 	})
 }
 
-// A stand-in split across chunks is restored, and one that begins another
-// stand-in does not win over it.
 func TestRestorePrefersTheLongestStandIn(t *testing.T) {
 	restore := map[string]string{"192.0.2.1": "10.1.1.1", "192.0.2.15": "10.9.9.9", "u1234567@example.com": "jane@acme.com"}
 	text := "hosts 192.0.2.15, 192.0.2.1 and u1234567@example.com"
@@ -105,8 +99,6 @@ func TestRestorePrefersTheLongestStandIn(t *testing.T) {
 	}
 }
 
-// Every field that a non-streaming answer is screened in is screened in a
-// stream too.
 func TestStreamScreensEveryField(t *testing.T) {
 	half := len(fakeAnthropic) / 2
 	split := func(mk func(s string) string) []string {
@@ -168,7 +160,6 @@ func TestStreamScreensEveryField(t *testing.T) {
 	}
 }
 
-// Reasoning that is still held goes out before the answer that follows it.
 func TestStreamKeepsReasoningBeforeTheAnswer(t *testing.T) {
 	out := runStream(t, runtimeFor(t, secretsPolicy(ActionMask)).outputPlan(DialectChat, nil, EventMeta{}), []string{
 		chatChunkOf(map[string]any{"reasoning_content": "thinking", "content": ""}, nil),
@@ -178,8 +169,6 @@ func TestStreamKeepsReasoningBeforeTheAnswer(t *testing.T) {
 	}
 }
 
-// A custom tool call gets the real value back, in the deltas, the done event
-// and the finished item.
 func TestStreamRestoresCustomToolInput(t *testing.T) {
 	in := runtimeFor(t, piiPolicy(ActionCloak, "email")).
 		Input([]byte(`{"model":"m","input":"add jane.doe@acme.com"}`), "/responses", EventMeta{})
@@ -205,8 +194,6 @@ func TestStreamRestoresCustomToolInput(t *testing.T) {
 	}
 }
 
-// Tool arguments are masked where their name identifies the value, as in a
-// non-streaming answer, and stay valid JSON.
 func TestStreamToolArgumentsMatchTheWholeAnswer(t *testing.T) {
 	key := "q8Zr2LxV7nPw4TbK9mYc3HdF6sJg1AeU5oXi"
 	p := secretsPolicy(ActionMask)
@@ -230,7 +217,6 @@ func TestStreamToolArgumentsMatchTheWholeAnswer(t *testing.T) {
 	}
 }
 
-// Responses repeats a text in up to four summary events; its match is one.
 func TestStreamRecordsAMatchOnce(t *testing.T) {
 	text := "key " + fakeAnthropic
 	part := map[string]any{"type": "output_text", "text": text}
@@ -263,7 +249,6 @@ func TestOverlapLeavesNothingOver(t *testing.T) {
 	}
 }
 
-// The same holds for the answer, whole or streamed.
 func TestUnscreenableAnswerFollowsFailMode(t *testing.T) {
 	deep := `{"choices":[{"index":0,"message":{"content":"` + fakeAnthropic + `"},"delta":{"content":"` + fakeAnthropic + `"}}],"x":` + deepJSON(600) + `}`
 	for _, mode := range []string{FailOpen, FailClosed} {

@@ -13,22 +13,18 @@ import (
 	"tokevo/auth/internal/domain/apikey"
 )
 
-// Per-organization member disable / removal. These need a real
-// Postgres (TOKEVO_AUTH_TEST_DB_DSN): what is under test is the SQL — the
-// conditional key writes, the status predicate and the RBAC filter.
-
 type disableFixture struct {
 	store      *Store
-	orgID      int64 // the shared organization that disables the member
-	personalID int64 // the member's own organization
+	orgID      int64
+	personalID int64
 	teamID     int64
 	member     int64
 	owner      int64
-	keyOrg     string // live key bound to orgID
-	keyEarly   string // key bound to orgID the member disabled earlier
+	keyOrg     string
+	keyEarly   string
 	keyOrgID   string
 	keyEarlyID string
-	keyOwn     string // key bound to personalID
+	keyOwn     string
 }
 
 func boolPtr(v bool) *bool { return &v }
@@ -94,7 +90,6 @@ func newDisableFixture(t *testing.T) disableFixture {
 	seedOrgKey(t, store, f.member, f.orgID, f.keyEarly)
 	seedOrgKey(t, store, f.member, f.personalID, f.keyOwn)
 	f.keyOrgID, f.keyEarlyID = keyID(t, store, f.keyOrg), keyID(t, store, f.keyEarly)
-	// The member switched one org key off themselves before any of this.
 	if _, ok, err := store.SetAPIKeyDisabled(ctx(), f.keyEarlyID, true); err != nil || !ok {
 		t.Fatalf("owner disable: ok=%v err=%v", ok, err)
 	}
@@ -128,8 +123,6 @@ func TestMembershipDisableIsNoMembershipAndEnableRestoresOnlyItsKeys(t *testing.
 		t.Fatalf("disable: %v", err)
 	}
 
-	// Keys: the org-bound key is refused at once, the personal-org key works,
-	// the key the member disabled earlier keeps its own (NULL) reason.
 	if keyWorks(t, s, f.keyOrg) {
 		t.Fatal("org-bound key still admitted after the membership was disabled")
 	}
@@ -143,7 +136,6 @@ func TestMembershipDisableIsNoMembershipAndEnableRestoresOnlyItsKeys(t *testing.
 		t.Fatalf("earlier-disabled key state = (%v, %q), want (true, \"\")", d, r)
 	}
 
-	// Scope: no org or team authority there, no switch, no active org.
 	if hasPermissionAt(t, s, f.member, orgScope, "org.admin") {
 		t.Fatal("disabled membership still resolves org.admin")
 	}
@@ -181,18 +173,13 @@ func TestMembershipDisableIsNoMembershipAndEnableRestoresOnlyItsKeys(t *testing.
 	if u.ActiveOrganizationID == f.orgID {
 		t.Fatal("active organization still points at the disabling org")
 	}
-	// The RBAC rows are kept for re-enable.
 	if got := roleAtScope(t, s, f.member, "org", f.orgID); got != "admin" {
 		t.Fatalf("org role row = %q, want admin kept", got)
 	}
 
-	// The member cannot re-arm the org key themselves.
-	// (The store refuses with ErrDisabledByOrganization while the
-	// membership is disabled, the same 409 the service answered before.)
 	if _, ok, err := s.SetAPIKeyDisabled(ctx(), f.keyOrgID, false); !errors.Is(err, apikey.ErrDisabledByOrganization) || ok {
 		t.Fatalf("owner re-enable of an org-disabled key: ok=%v err=%v, want refused", ok, err)
 	}
-	// A routine role write while disabled keeps the membership disabled.
 	if err := s.SyncMembershipMirror(ctx(), f.orgID, f.member, "member"); err != nil {
 		t.Fatalf("role write while disabled: %v", err)
 	}
@@ -223,7 +210,6 @@ func TestMembershipDisableIsNoMembershipAndEnableRestoresOnlyItsKeys(t *testing.
 func TestOrgMemberRemovalDisablesOnlyThatOrgsKeys(t *testing.T) {
 	f := newDisableFixture(t)
 	s := f.store
-	// Disable first, so removal must override the reversible reason.
 	if err := s.SyncMembershipMirrorState(ctx(), f.orgID, f.member, "admin", boolPtr(true)); err != nil {
 		t.Fatalf("disable: %v", err)
 	}
@@ -239,16 +225,12 @@ func TestOrgMemberRemovalDisablesOnlyThatOrgsKeys(t *testing.T) {
 	if d, r := keyState(t, s, f.keyOrgID); !d || r != apikey.DisabledReasonOrgMembershipRemoved {
 		t.Fatalf("org key after removal = (%v, %q), want org_membership_removed", d, r)
 	}
-	// The key the member had switched off themselves takes the permanent
-	// reason too, so they cannot switch it back on after
-	// leaving; its original disabled_at is kept.
 	if d, r := keyState(t, s, f.keyEarlyID); !d || r != apikey.DisabledReasonOrgMembershipRemoved {
 		t.Fatalf("earlier-disabled key after removal = (%v, %q), want org_membership_removed", d, r)
 	}
 	if _, ok, _ := s.SetAPIKeyDisabled(ctx(), f.keyEarlyID, false); ok {
 		t.Fatal("the member re-enabled their own earlier-disabled key after removal")
 	}
-	// A re-invite re-enables nothing: removal keys stay off.
 	if err := s.SyncMembershipMirrorState(ctx(), f.orgID, f.member, "member", boolPtr(false)); err != nil {
 		t.Fatalf("re-add: %v", err)
 	}
@@ -260,8 +242,6 @@ func TestOrgMemberRemovalDisablesOnlyThatOrgsKeys(t *testing.T) {
 	}
 }
 
-// Leaving an organization, by removal or disable, clears it as the active one
-// and leaves the person signed in: refresh tokens belong to the account.
 func TestLosingAMembershipClearsTheActiveOrgAndKeepsTheSession(t *testing.T) {
 	for name, lose := range map[string]func(*Store, disableFixture) error{
 		"removal": func(s *Store, f disableFixture) error { return s.SyncOrgMemberRemoval(ctx(), f.orgID, f.member) },
@@ -289,10 +269,6 @@ func TestLosingAMembershipClearsTheActiveOrgAndKeepsTheSession(t *testing.T) {
 	}
 }
 
-// A membership sync blocked behind another transaction's lock fails with
-// lock_not_available within lock_timeout instead of hanging the outbox
-// dispatcher. Deterministic: the blocker holds the membership row lock before
-// the sync starts; the 30 s context bound only catches a hang.
 func TestMembershipSyncFailsFastWhenBlocked(t *testing.T) {
 	f := newDisableFixture(t)
 	s := f.store
@@ -309,13 +285,9 @@ func TestMembershipSyncFailsFastWhenBlocked(t *testing.T) {
 	c, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	for name, run := range map[string]func() error{
-		"disable": func() error { return s.SyncMembershipMirrorState(c, f.orgID, f.member, "admin", boolPtr(true)) },
-		"remove":  func() error { return s.SyncOrgMemberRemoval(c, f.orgID, f.member) },
-		// The org transfer locks the membership rows
-		// under the same lock_timeout.
+		"disable":  func() error { return s.SyncMembershipMirrorState(c, f.orgID, f.member, "admin", boolPtr(true)) },
+		"remove":   func() error { return s.SyncOrgMemberRemoval(c, f.orgID, f.member) },
 		"transfer": func() error { return s.TransferOwnership(c, "org", f.orgID, f.owner, f.member, f.owner) },
-		// The team transfer and the key re-enable take
-		// the same membership lock under the same lock_timeout.
 		"team transfer": func() error {
 			return s.TransferOwnershipInOrg(c, "team", f.teamID, f.orgID, f.owner, f.member, f.owner)
 		},

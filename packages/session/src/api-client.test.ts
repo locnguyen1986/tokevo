@@ -88,7 +88,6 @@ it("shares one in-flight GET between overlapping callers of the same session onl
   await expect(first).resolves.toEqual({ id: "42" });
   await expect(second).resolves.toEqual({ id: "42" });
 
-  // Settled requests are not cached, and another session never shares one.
   request.mockImplementation(async () => new Response(JSON.stringify({ id: "42" }), { status: 200 }));
   await fetchJsonWithAuthShared("/auth/me");
   auth.accessToken = "other-session";

@@ -26,9 +26,6 @@ import (
 
 const testKeyID = "billing-test-key"
 
-// jwksFixture serves a gateway-shaped JWKS document for one Ed25519 key
-// and returns the private half so tests can mint tokens the router will
-// actually verify.
 func jwksFixture(t *testing.T) (jwksURL string, priv ed25519.PrivateKey) {
 	t.Helper()
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
@@ -88,8 +85,6 @@ func mintToken(t *testing.T, priv ed25519.PrivateKey, audience, purpose string) 
 func newTestRouter(t *testing.T, jwksURL string) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	// No Redis revocation set exists yet; the verifier fails closed
-	// without an explicit dev/CI opt-in.
 	t.Setenv("TOKEVO_DELEGATION_PERMISSIVE_REVOCATION", "1")
 	router, err := NewRouter(context.Background(), Config{
 		DelegationJWKSURL:  jwksURL,
@@ -128,11 +123,6 @@ func TestLoadConfigDefaults(t *testing.T) {
 	}
 }
 
-// TestConfigValidateRequiresDSN pins the fail-closed boot contract: unlike
-// auth (which has a DB-less core-compat mode), billing has no meaningful
-// DB-less mode, so a missing DSN must stop the process rather than start a
-// service that can only answer wrongly. Run() turns this error into
-// log.Fatal; the check is factored out so it is testable.
 func TestConfigValidateRequiresDSN(t *testing.T) {
 	if err := (Config{}).validate(); err == nil {
 		t.Fatal("expected an empty DSN to be rejected at boot")
@@ -149,16 +139,6 @@ func TestConfigValidateRequiresDSN(t *testing.T) {
 	}
 }
 
-// TestConfigValidateRejectsInvertedRetention pins ADR-0001 AZ-I10:
-// tombstone_retention >= replay_horizon MUST hold at all times, including
-// immediately after a configuration change, and lowering it below the horizon
-// MUST be rejected AT BOOT.
-//
-// The inequality is the load-bearing one and it is easy to get wrong. If a
-// tombstone is reaped while its charge_event_id is still inside the replay
-// horizon, a delayed Authorize creates a NEW authorization over an operation
-// that was already compensated — so cancel silently stops being a complete
-// compensation, and nothing at request time can detect it.
 func TestConfigValidateRejectsInvertedRetention(t *testing.T) {
 	bad := billing.DefaultRetentionPolicy()
 	bad.TombstoneRetention = bad.ReplayHorizon - time.Hour
@@ -175,12 +155,6 @@ func TestConfigValidateRejectsInvertedRetention(t *testing.T) {
 	}
 }
 
-// TestConfigValidateRejectsAnOverlongStatusLease pins AZ-35 at boot.
-//
-// A lease that outlives the activation entry it was issued alongside is refused
-// by every core in the fleet, so the production symptom is "every free-model
-// request 503s" and the cause is one environment variable. That belongs at boot,
-// where an operator sees it, and not in a per-request log line nobody reads.
 func TestConfigValidateRejectsAnOverlongStatusLease(t *testing.T) {
 	bad := billing.DefaultStatusPolicy()
 	bad.LeaseTTL = bad.ActivationTTL + time.Second
@@ -197,9 +171,6 @@ func TestConfigValidateRejectsAnOverlongStatusLease(t *testing.T) {
 	}
 }
 
-// TestLoadConfigStatusDefaults pins that an unconfigured process publishes the
-// pair that fits core's own defaults, so the check above is never reached by
-// accident.
 func TestLoadConfigStatusDefaults(t *testing.T) {
 	cfg := LoadConfig()
 	if cfg.Status != billing.DefaultStatusPolicy() {
@@ -210,9 +181,6 @@ func TestLoadConfigStatusDefaults(t *testing.T) {
 	}
 }
 
-// TestLoadConfigRetentionDefaults pins that the recommended AZ-11 windows are
-// what an unconfigured process boots with, so the fail-closed check above is
-// never reached by accident.
 func TestLoadConfigRetentionDefaults(t *testing.T) {
 	cfg := LoadConfig()
 	want := billing.DefaultRetentionPolicy()
@@ -236,10 +204,6 @@ func TestHealthzNeedsNoCredential(t *testing.T) {
 	}
 }
 
-// TestHealthzIsLivenessNotReadiness pins the split: /healthz must stay 200
-// even with no usable database (the process is alive; restarting it would
-// not help), while /readyz must refuse to take traffic. The test router
-// carries no DSN at all, which is the strictest version of "no database".
 func TestHealthzIsLivenessNotReadiness(t *testing.T) {
 	jwksURL, _ := jwksFixture(t)
 	router := newTestRouter(t, jwksURL)
@@ -256,8 +220,6 @@ func TestHealthzIsLivenessNotReadiness(t *testing.T) {
 	}
 }
 
-// TestReadyzFailsOnUnreachableDSN pins that readiness is a real check, not
-// a config-presence check: a configured but dead database is not ready.
 func TestReadyzFailsOnUnreachableDSN(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	t.Setenv("TOKEVO_DELEGATION_PERMISSIVE_REVOCATION", "1")
@@ -307,8 +269,6 @@ func TestBillingPingAcceptsGatewayJWT(t *testing.T) {
 	}
 }
 
-// TestBillingPingRejectsForeignEnvelope pins the audience/purpose pinning:
-// a token the gateway minted for another service must not open billing.
 func TestBillingPingRejectsForeignEnvelope(t *testing.T) {
 	cases := []struct {
 		name              string
@@ -345,9 +305,6 @@ func TestBillingPingRejectsForeignSigningKey(t *testing.T) {
 	}
 }
 
-// TestRouterWithoutJWKSHasNoAuthenticatedSurface pins the fail-closed
-// contract: with no way to verify gateway tokens, /v1/billing must not
-// exist at all rather than serve unauthenticated.
 func TestRouterWithoutJWKSHasNoAuthenticatedSurface(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router, err := NewRouter(context.Background(), Config{}, nil)
@@ -373,8 +330,6 @@ func TestNewRouterRejectsBlankAudience(t *testing.T) {
 	}
 }
 
-// TestServeDrainsOnContextCancel pins the graceful-shutdown path: serve
-// returns cleanly once the process context is cancelled.
 func TestServeDrainsOnContextCancel(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")

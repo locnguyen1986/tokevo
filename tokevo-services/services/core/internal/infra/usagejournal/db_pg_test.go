@@ -1,13 +1,5 @@
 package usagejournal
 
-// PostgreSQL tests for the shared usage journal driven by
-// the real usagetracking replay, the real token_usage writer and the real
-// usage-limit finalizer. Opt-in, serial and database-local: the DSN must name
-// the disposable tokevo_perf531_tests database, the actual database is
-// verified before AutoMigrate or any mutation, every test runs in a random
-// schema dropped on cleanup, every id is synthetic and no role is created. Run
-// them only with TOKEVO_TEST_ALLOW_PIPELINE_FIXTURES=1.
-
 import (
 	"context"
 	"crypto/rand"
@@ -52,7 +44,6 @@ type pgJournalRig struct {
 func pgJournalOK(t testing.TB, err error, operation string) {
 	t.Helper()
 	if err != nil {
-		// Do not render DSNs or SQL parameters.
 		t.Fatalf("%s failed: error_type=%T error=%s", operation, err, strings.ReplaceAll(err.Error(), os.Getenv("TOKEVO_CORE_TEST_DB_DSN"), "<dsn>"))
 	}
 }
@@ -107,7 +98,6 @@ func (r *pgJournalRig) journal(t testing.TB, owner string, cfg DBConfig, fallbac
 	return NewDB(r.db, fallback, cfg, zerolog.Nop())
 }
 
-// reserve admits one request against the seeded policy and returns its group.
 func (r *pgJournalRig) reserve(t testing.TB) string {
 	t.Helper()
 	res, err := r.limits.CheckAndReserve(context.Background(), usagelimits.CheckRequest{
@@ -134,9 +124,6 @@ func pgEvent(group string, cost string, tokens int) usagetracking.UsageEvent {
 	return e
 }
 
-// hookRepo wraps the real token_usage writer. before fails a call without
-// writing; after fails it AFTER the rows were written inside the journal's
-// transaction (a crash before commit).
 type hookRepo struct {
 	tokenusage.Repository
 	mu     sync.Mutex
@@ -170,7 +157,6 @@ func (r *hookRepo) callCount() int {
 	return r.calls
 }
 
-// countingFinalizer counts finalizations per group around the real one.
 type countingFinalizer struct {
 	inner usagetracking.UsageLimitFinalizer
 	mu    sync.Mutex
@@ -201,8 +187,6 @@ func (f *countingFinalizer) count(group string) int {
 	return f.calls[group]
 }
 
-// intake submits through a service so events are normalized exactly as in
-// production before Put.
 func intake(t testing.TB, j usagetracking.JournalIntake, events ...usagetracking.UsageEvent) {
 	t.Helper()
 	svc := usagetracking.NewService(nil, nil, nil, zerolog.Nop())
@@ -212,8 +196,6 @@ func intake(t testing.TB, j usagetracking.JournalIntake, events ...usagetracking
 	}
 }
 
-// replayOnce runs exactly one durable replay tick: Start replays immediately,
-// Stop waits for it.
 func replayOnce(j usagetracking.JournalIntake, repo tokenusage.Repository, finalizer usagetracking.UsageLimitFinalizer, batch int) {
 	svc := usagetracking.NewService(tokenusage.NewService(repo), finalizer, nil, zerolog.New(os.Stderr))
 	svc.ConfigureJournal(j)
@@ -258,7 +240,6 @@ func TestPGJournalReplayPersistsExactValuesAndAcknowledgesAtomically(t *testing.
 	plain := pgEvent("", "12.345678901234", 42)
 	intake(t, j, priced, plain)
 	require.Equal(t, int64(2), rig.count(t, `SELECT count(*) FROM usage_journal_entries`))
-	// The payload keeps money as an exact decimal string.
 	require.Equal(t, "0.000123456789", rig.str(t, `SELECT payload->>'CostUSD' FROM usage_journal_entries WHERE entry_key = ?`, priced.ExecutionID.String()))
 
 	finalizer := newCountingFinalizer(rig.limits)
@@ -282,8 +263,6 @@ func TestPGJournalCrashBeforePersistCommitLeavesTheEntryIntact(t *testing.T) {
 	group := rig.reserve(t)
 	event := pgEvent(group, "0.25", 10)
 	intake(t, j, event)
-	// The rows are written inside the journal transaction, then the process
-	// "dies" before commit (every attempt of the ladder).
 	crashing := &hookRepo{Repository: rig.repo, after: func([]*tokenusage.TokenUsage) error { return errors.New("process killed before commit") }}
 	finalizer := newCountingFinalizer(rig.limits)
 	replayOnce(j, crashing, finalizer, 10)
@@ -294,7 +273,7 @@ func TestPGJournalCrashBeforePersistCommitLeavesTheEntryIntact(t *testing.T) {
 	require.Equal(t, int64(1), rig.count(t, `SELECT attempts FROM usage_journal_entries`))
 	require.Equal(t, int64(0), rig.count(t, `SELECT count(*) FROM usage_journal_entries WHERE lease_owner IS NOT NULL OR persisted_at IS NOT NULL`))
 
-	time.Sleep(20 * time.Millisecond) // past the 2ms backoff
+	time.Sleep(20 * time.Millisecond)
 	replayOnce(j, rig.repo, finalizer, 10)
 	require.Equal(t, int64(1), rig.usageRows(t, event))
 	require.Equal(t, 1, finalizer.count(group))
@@ -308,7 +287,6 @@ func TestPGJournalCrashAfterPersistBeforeSettleSettlesOnceOnTakeover(t *testing.
 	event := pgEvent(group, "0.000000000007", 77)
 	intake(t, dying, event)
 
-	// Replica A claims and commits the persist step, then dies before Settle.
 	lease, entries, err := dying.Claim(context.Background(), 10)
 	pgJournalOK(t, err, "claim")
 	require.Len(t, entries, 1)
@@ -327,7 +305,6 @@ func TestPGJournalCrashAfterPersistBeforeSettleSettlesOnceOnTakeover(t *testing.
 	require.Equal(t, int64(1), rig.usageRows(t, event))
 	require.Equal(t, int64(1), rig.count(t, `SELECT count(*) FROM usage_journal_entries WHERE persisted_at IS NOT NULL AND lease_owner = ?`, lease))
 
-	// Before the lease expires nobody else may take it.
 	b := rig.journal(t, "replica-b", DBConfig{}, nil)
 	_, early, err := b.Claim(context.Background(), 10)
 	pgJournalOK(t, err, "early claim")
@@ -343,7 +320,6 @@ func TestPGJournalCrashAfterPersistBeforeSettleSettlesOnceOnTakeover(t *testing.
 	require.Equal(t, int64(1), rig.usageRows(t, event))
 	require.Zero(t, rig.count(t, `SELECT count(*) FROM usage_journal_entries`))
 
-	// The dead replica's late Settle finds nothing it holds.
 	held, err := dying.Settle(context.Background(), lease, entries[0].ID, func(context.Context) error {
 		t.Fatal("a fenced lease must not settle")
 		return nil
@@ -431,8 +407,6 @@ func TestPGJournalExpiredLeaseIsTakenOverAndTheOldOwnerIsFenced(t *testing.T) {
 	pgJournalOK(t, err, "take over")
 	require.Len(t, taken, 2, "an expired lease is claimable")
 
-	// The stalled replica wakes up while the successor holds the entries: it
-	// must neither write, settle, fail nor release them.
 	called := false
 	pgJournalOK(t, stalled.Persist(context.Background(), lease, entries, func(context.Context, []usagetracking.ClaimedEntry) ([]usagetracking.ClaimedEntry, error) {
 		called = true
@@ -466,14 +440,12 @@ func TestPGJournalDuplicateExecutionIDIsOneEntryAndOneRow(t *testing.T) {
 	event := pgEvent("", "0.5", 9)
 	intake(t, j, event, event)
 	require.Equal(t, int64(1), rig.count(t, `SELECT count(*) FROM usage_journal_entries`))
-	// Redelivered after its first copy was already persisted and deleted.
 	replayOnce(j, rig.repo, nil, 10)
 	intake(t, j, event)
 	replayOnce(j, rig.repo, nil, 10)
 	require.Equal(t, int64(1), rig.usageRows(t, event), "token_usage deduplicates the execution id")
 	require.Zero(t, rig.count(t, `SELECT count(*) FROM usage_journal_entries`))
 
-	// Reservation-only events (no usage row, no execution id) get distinct keys.
 	group := rig.reserve(t)
 	skipped := pgEvent(group, "0", 0)
 	skipped.RecordTokenUsage, skipped.ExecutionID = false, nil
@@ -493,7 +465,6 @@ func TestPGJournalOutageFallsBackToFileAndDrainsIntoTheTable(t *testing.T) {
 
 	t.Run("insert timeout", func(t *testing.T) {
 		j := rig.journal(t, "replica-a", DBConfig{PutTimeout: 300 * time.Millisecond}, fallback)
-		// Hold the table so the insert cannot finish within PutTimeout.
 		tx := rig.db.Begin()
 		pgJournalOK(t, tx.Exec(`LOCK TABLE usage_journal_entries IN ACCESS EXCLUSIVE MODE`).Error, "lock journal")
 		event := pgEvent("", "0.75", 12)
@@ -507,7 +478,7 @@ func TestPGJournalOutageFallsBackToFileAndDrainsIntoTheTable(t *testing.T) {
 		require.Equal(t, 1, depth, "parked in the file fallback")
 		require.Zero(t, rig.count(t, `SELECT count(*) FROM usage_journal_entries`))
 
-		replayOnce(j, rig.repo, nil, 10) // drains, then persists
+		replayOnce(j, rig.repo, nil, 10)
 		depth, _ = fallback.Depth()
 		require.Zero(t, depth)
 		require.Equal(t, int64(1), rig.usageRows(t, event))
@@ -525,8 +496,6 @@ func TestPGJournalOutageFallsBackToFileAndDrainsIntoTheTable(t *testing.T) {
 		depth, _ := fallback.Depth()
 		require.Equal(t, 1, depth)
 
-		// Recovery on another replica (or the same one after restart): DrainAll
-		// at startup, twice to prove the move is idempotent.
 		up := rig.journal(t, "replica-up", DBConfig{}, fallback)
 		moved, err := up.DrainAll(context.Background())
 		pgJournalOK(t, err, "drain")
@@ -578,7 +547,6 @@ func TestPGJournalPoisonIsIsolatedBackedOffAndDeadLettered(t *testing.T) {
 	require.Contains(t, lastErr, "synthetic poison")
 	require.NotContains(t, lastErr, "\x00")
 
-	// Not due yet: a tick neither claims nor counts it.
 	calls := repo.callCount()
 	replayOnce(j, repo, nil, 50)
 	require.Equal(t, calls, repo.callCount())
@@ -599,7 +567,6 @@ func TestPGJournalPoisonIsIsolatedBackedOffAndDeadLettered(t *testing.T) {
 	pgJournalOK(t, err, "claim")
 	require.Empty(t, claimed, "a dead-lettered entry is never claimed")
 
-	// The operator requeue documented in usage-metering.md.
 	require.NoError(t, rig.db.Exec(`UPDATE usage_journal_entries SET dead_lettered_at = NULL, attempts = 0, next_attempt_at = now() WHERE dead_lettered_at IS NOT NULL`).Error)
 	replayOnce(j, rig.repo, nil, 50)
 	require.Equal(t, int64(9), rig.usageRows(t, events...))
@@ -627,7 +594,6 @@ func TestPGJournalClaimOrderIsDueFirstThenFIFO(t *testing.T) {
 	require.Equal(t, events[2].ExecutionID, rest[1].Event.ExecutionID)
 	pgJournalOK(t, j.Release(context.Background(), lease2, []string{rest[0].ID, rest[1].ID}), "release")
 
-	// Once due again it is the oldest due entry and comes first.
 	require.NoError(t, rig.db.Exec(`UPDATE usage_journal_entries SET next_attempt_at = created_at WHERE id = ?`, first[0].ID).Error)
 	late := pgEvent("", "0.01", 4)
 	intake(t, j, late)
@@ -649,7 +615,6 @@ func TestPGJournalClientTelemetryNeverEntersUsage(t *testing.T) {
 	require.ErrorIs(t, j.Put(otlp), usagetracking.ErrClientTelemetryNotUsage)
 	require.Zero(t, rig.count(t, `SELECT count(*) FROM usage_journal_entries`))
 
-	// A legacy file journal may still hold OTLP records: drained dead-lettered.
 	pgJournalOK(t, fallback.Put(otlp), "legacy file entry")
 	replayOnce(j, rig.repo, nil, 10)
 	require.Zero(t, rig.usageRows(t, otlp))

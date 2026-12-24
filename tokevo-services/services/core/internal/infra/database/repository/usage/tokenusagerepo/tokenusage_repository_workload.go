@@ -8,28 +8,14 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// Breakdown and grouped series by a FACT-TABLE dimension: workload class
-// and agent identity.
-//
-// Both live on token_usage only: the rollups' eight-column keys are frozen and
-// their writer is mirrored by a fold trigger, so a new rollup dimension is not
-// a column but a migration project. The fact table answers the question for
-// the windows people ask about, the way reliability and cost to serve already
-// do. Both functions produce the same row shapes as their rollup-backed
-// siblings so the analytics workspace renders them with the same components.
-
 const (
 	workloadClassKeyExpr = "COALESCE(workload_class, '')"
 	agentKeyExpr         = "COALESCE(agent_id, '')"
-	// tagKeyExpr reads the lateral unnest in tagFactFrom: one row per tag, and
-	// one NULL row for an untagged request so it still counts.
-	tagKeyExpr  = "COALESCE(usage_tag.tag, '')"
-	tagFactFrom = "token_usage r LEFT JOIN LATERAL unnest(r.tags) AS usage_tag(tag) ON true"
-	plainFrom   = "token_usage r"
+	tagKeyExpr           = "COALESCE(usage_tag.tag, '')"
+	tagFactFrom          = "token_usage r LEFT JOIN LATERAL unnest(r.tags) AS usage_tag(tag) ON true"
+	plainFrom            = "token_usage r"
 )
 
-// factDimensionFrom is the FROM clause a fact-table dimension reads; only tags
-// need the lateral unnest.
 func factDimensionFrom(by tokenusage.BreakdownDimension) string {
 	if by == tokenusage.BreakdownTag {
 		return tagFactFrom
@@ -37,9 +23,6 @@ func factDimensionFrom(by tokenusage.BreakdownDimension) string {
 	return plainFrom
 }
 
-// factDimensionKeyExpr maps a fact-table dimension to the SQL expression that
-// yields the row's Key. Every value is a literal from this switch, never
-// caller input, so interpolating it into SQL is safe.
 func factDimensionKeyExpr(by tokenusage.BreakdownDimension) (string, bool) {
 	switch by {
 	case tokenusage.BreakdownWorkloadClass:
@@ -49,14 +32,10 @@ func factDimensionKeyExpr(by tokenusage.BreakdownDimension) (string, bool) {
 	case tokenusage.BreakdownTag:
 		return tagKeyExpr, true
 	default:
-		// only the fact-table dimensions are supported here
 	}
 	return "", false
 }
 
-// rawScopeSQL is applyRawScope as a WHERE fragment for Raw queries, with the
-// same NULL semantics (an organization or team of 0 means "unattributed",
-// which on the fact table is NULL).
 func rawScopeSQL(scope tokenusage.AnalyticsScope, alias string) (string, []interface{}) {
 	col := func(name string) string {
 		if alias == "" {

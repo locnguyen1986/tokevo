@@ -1,5 +1,3 @@
-// Barrel — all @tokevo/ui primitives.
-
 export * from "./alert";
 export * from "./alert-dialog";
 export * from "./avatar";

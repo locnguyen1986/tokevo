@@ -6,8 +6,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 )
 
-// counterValue reads one kind of tokevo_usage_tokens_total through a private
-// registry, so the test needs no import beyond client_golang.
 func counterValue(t *testing.T, kind string) float64 {
 	t.Helper()
 	reg := prometheus.NewPedanticRegistry()
@@ -31,15 +29,12 @@ func counterValue(t *testing.T, kind string) float64 {
 	return 0
 }
 
-// TestObserveEventSplitsCacheCreationByTTL: tokevo_usage_tokens_total gains
-// cache_creation_5m and cache_creation_1h next to cache_creation, and the two
-// sum to it.
 func TestObserveEventSplitsCacheCreationByTTL(t *testing.T) {
 	kind := func(k string) float64 { return counterValue(t, k) }
 	total0, fiveMin0, oneHour0 := kind("cache_creation"), kind("cache_creation_5m"), kind("cache_creation_1h")
 
 	observeEvent(UsageEvent{Source: "proxy", CacheCreationTokens: 8000, CacheCreation1hTokens: 6000})
-	observeEvent(UsageEvent{Source: "proxy", CacheCreationTokens: 500}) // flat report: all 5m
+	observeEvent(UsageEvent{Source: "proxy", CacheCreationTokens: 500})
 
 	if got := kind("cache_creation") - total0; got != 8500 {
 		t.Fatalf("cache_creation grew by %v, want 8500", got)

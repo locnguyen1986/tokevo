@@ -8,24 +8,6 @@ import (
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
-// The metadata a caller choosing a model needs, on the list they already
-// fetch.
-//
-// /v1/models answered with ids, display names and sort orders and nothing a
-// developer could budget or size a prompt with, although the catalog holds
-// per-model pricing, context length and completion caps behind the admin
-// console. Someone arriving from a gateway that publishes those on its model
-// list had to ask an administrator or guess. Every field here is ADDITIVE and
-// omitted when unknown, so the OpenAI shape and every existing client stay as
-// they were.
-//
-// Prices are decimal strings, never floats — the catalog stores integer
-// micro-USD per thousand tokens and the strings are derived by integer
-// arithmetic, so what a caller reads is what accounting charges. Two units are
-// offered because two audiences read them: per token, the convention other
-// model gateways publish and code multiplies; and per million tokens, the unit
-// the admin console prices in and a human compares.
-
 // ModelPricingResponse is a model's price list. Per-token fields are USD per
 // token; per-request fields are USD per unit.
 type ModelPricingResponse struct {
@@ -90,13 +72,6 @@ type ModelArchitectureResponse struct {
 	OutputModalities []string `json:"output_modalities,omitempty"`
 }
 
-// ModelMetadata is the additive block both list shapes embed.
-//
-// MaxInputTokens repeats ContextLength under the name Anthropic's model list
-// and Claude Desktop's gateway discovery read: Cowork offers a model's 1M
-// context only when max_input_tokens is at least 1,000,000 (or supports_1m is
-// set), and lists every model as 200k without it. Set it wherever
-// ContextLength is set (WithInputWindow).
 type ModelMetadata struct {
 	Pricing             *ModelPricingResponse      `json:"pricing,omitempty"`
 	ContextLength       int                        `json:"context_length,omitempty"`
@@ -106,14 +81,11 @@ type ModelMetadata struct {
 	Architecture        *ModelArchitectureResponse `json:"architecture,omitempty"`
 }
 
-// WithInputWindow returns md with MaxInputTokens mirroring ContextLength.
 func (md ModelMetadata) WithInputWindow() ModelMetadata {
 	md.MaxInputTokens = md.ContextLength
 	return md
 }
 
-// buildModelMetadata reads limits, pricing and reasoning from the provider
-// model and the capability flags from its catalog row; catalog may be nil.
 func buildModelMetadata(pm *domainmodel.ProviderModel, catalog *domainmodel.ModelCatalog) ModelMetadata {
 	var md ModelMetadata
 	if pm == nil {
@@ -148,13 +120,6 @@ func buildModelMetadata(pm *domainmodel.ProviderModel, catalog *domainmodel.Mode
 	return md
 }
 
-// buildArchitecture publishes the catalog's declared modalities as written.
-// When no input list was declared, the Vision, Audio and Video Support flags
-// stand in for one: text plus each modality a ticked box implies. A declared
-// list also gains a modality its flag implies, but never `text` — a catalog
-// declaring ["audio"] is a model that takes no text prompt. The block is
-// omitted when the catalog says nothing, so a row nobody filled in is
-// "unknown", not a text-only declaration a client would enforce.
 func buildArchitecture(catalog *domainmodel.ModelCatalog) *ModelArchitectureResponse {
 	input := append([]string(nil), catalog.Architecture.InputModalities...)
 	implied := []struct {
@@ -223,8 +188,6 @@ func buildPricing(p domainmodel.Pricing) *ModelPricingResponse {
 		case domainmodel.Per1KImageCacheReadTokens:
 			out.ImageInputCacheRead, perM.ImageInputCacheRead, anyToken = perTokenUSD(line.Amount), perMillionUSD(line.Amount), true
 		case domainmodel.Per1KAudioInputSeconds:
-			// Micro-USD per thousand seconds is the same scale as per thousand
-			// tokens, so the per-token conversion gives USD per second.
 			out.AudioInputSecond = perTokenUSD(line.Amount)
 		case domainmodel.PerRequest:
 			out.Request = perUnitUSD(line.Amount)
@@ -235,7 +198,6 @@ func buildPricing(p domainmodel.Pricing) *ModelPricingResponse {
 		case domainmodel.PerInternalReasoning:
 			out.InternalReasoning = perUnitUSD(line.Amount)
 		default:
-			// units without a published price field (e.g. the 1h cache write)
 		}
 	}
 	if out.Currency == "" {
@@ -250,25 +212,18 @@ func buildPricing(p domainmodel.Pricing) *ModelPricingResponse {
 	return out
 }
 
-// perTokenUSD converts micro-USD per thousand tokens to USD per token:
-// micro / 1e6 (to USD) / 1e3 (to one token) = micro / 1e9.
 func perTokenUSD(perThousand domainmodel.MicroUSD) string {
 	return decimalString(int64(perThousand), 9)
 }
 
-// perMillionUSD converts micro-USD per thousand tokens to USD per million
-// tokens: micro * 1e3 (to a million) / 1e6 (to USD) = micro / 1e3.
 func perMillionUSD(perThousand domainmodel.MicroUSD) string {
 	return decimalString(int64(perThousand), 3)
 }
 
-// perUnitUSD converts micro-USD to USD.
 func perUnitUSD(micro domainmodel.MicroUSD) string {
 	return decimalString(int64(micro), 6)
 }
 
-// decimalString renders value / 10^scale exactly, with trailing zeros
-// trimmed and at least one digit either side of the point.
 func decimalString(value int64, scale int) string {
 	pow := int64(1)
 	for i := 0; i < scale; i++ {

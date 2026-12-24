@@ -10,8 +10,6 @@ import (
 )
 
 func TestLiftRealtimeToken(t *testing.T) {
-	// A browser WebSocket: the token rides in the subprotocols and is removed
-	// from them, leaving `realtime` for core to echo.
 	r := httptest.NewRequest(http.MethodGet, "/v1/realtime?model=m", nil)
 	r.Header.Set("Sec-WebSocket-Protocol", "realtime, openai-insecure-api-key.tkrt_abc.def.ghi")
 	tok, present, refused := liftRealtimeToken(r)
@@ -22,7 +20,6 @@ func TestLiftRealtimeToken(t *testing.T) {
 		t.Fatalf("the token must leave the subprotocol list; got %q", got)
 	}
 
-	// A browser WebRTC offer: the token is the bearer.
 	r = httptest.NewRequest(http.MethodPost, "/v1/realtime/calls", nil)
 	r.Header.Set("Authorization", "Bearer tkrt_abc.def.ghi")
 	tok, present, _ = liftRealtimeToken(r)
@@ -30,14 +27,12 @@ func TestLiftRealtimeToken(t *testing.T) {
 		t.Fatalf("bearer token: got %q present=%v auth=%q", tok, present, r.Header.Get("Authorization"))
 	}
 
-	// A long-lived key in a browser-visible subprotocol is refused.
 	r = httptest.NewRequest(http.MethodGet, "/v1/realtime", nil)
 	r.Header.Set("Sec-WebSocket-Protocol", "realtime, openai-insecure-api-key.sk_live_secret")
 	if _, _, refused := liftRealtimeToken(r); refused == "" {
 		t.Fatal("an API key in the subprotocol must be refused")
 	}
 
-	// An ordinary API-key request carries no token.
 	r = httptest.NewRequest(http.MethodGet, "/v1/realtime", nil)
 	r.Header.Set("Authorization", "Bearer sk_live_secret")
 	r.Header.Set("Sec-WebSocket-Protocol", "realtime")
@@ -78,8 +73,6 @@ func TestRealtimeRoutesAreInferenceClass(t *testing.T) {
 	release()
 }
 
-// A tkrt_ token's principal is rate-limited as the credential that minted it:
-// an API key's token lands on that key's bucket and class rule.
 func TestRealtimeTokenIdentityFeedsThePrincipalLimits(t *testing.T) {
 	cl := &pkgdelegation.Claims{
 		TokevoPrincipalType:            pkgdelegation.PrincipalAPIKey,

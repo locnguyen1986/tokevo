@@ -17,10 +17,6 @@ func (c *RBACAdminClient) ServicePrincipalNames(ctx context.Context, after uint)
 	return body.Data, nil
 }
 
-// AgentOrganization reports the organization of the live agent whose backing
-// principal is principalUserID. It reads the same directory page the name job
-// does, starting just before the id. An unknown principal, a deleted agent or
-// an auth build that does not report organizations answers found=false.
 func (c *RBACAdminClient) AgentOrganization(ctx context.Context, principalUserID uint) (uint, bool, error) {
 	if principalUserID == 0 {
 		return 0, false, nil

@@ -2,13 +2,6 @@ import { ApiError, fetchJsonWithAuth } from "@tokevo/session/api-client";
 
 declare const TOKEVO_API_BASE_URL: string;
 
-// Redeeming an organization invitation.
-//
-// Both endpoints are authenticated but NOT org-scoped: the recipient is by
-// definition not yet a member of the organization they are joining, so an
-// org-scoped gate would refuse exactly the people this exists for. The
-// single-use token plus the recipient's own address is the authorization.
-
 const INVITES = `${TOKEVO_API_BASE_URL}v1/invites`;
 
 export interface InvitePreview {
@@ -31,8 +24,6 @@ export interface InviteAcceptance {
 }
 
 export const inviteService = {
-  // preview resolves what the invitation offers without consuming it, so the
-  // page can name the organization before the recipient commits.
   preview: async (token: string): Promise<InvitePreview> => {
     try {
       const resp = await fetchJsonWithAuth<{ data: InvitePreview }>(

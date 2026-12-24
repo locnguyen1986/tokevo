@@ -2,20 +2,13 @@ import { fetchJsonWithAuth } from "@tokevo/session/api-client";
 
 declare const TOKEVO_API_BASE_URL: string;
 
-// The `tokevo/auto` routing policies (core domain/routing/modelrouter): a request
-// that names the virtual model is classified by a Jev (TypeSafe) System One
-// model into one of the policy's tiers, cheapest first, and served by the
-// first available model of that tier. Platform scope, admin.models.manage.
-
 export interface ModelRouterTier {
   name: string;
   description: string;
   models: string[];
-  /** Per candidate, the kinds of work (tasks) it goes first for within this tier. */
   strengths?: Record<string, string[]>;
 }
 
-/** One kind of work the classifier names alongside the tier. */
 export interface ModelRouterTask {
   name: string;
   description: string;
@@ -28,14 +21,10 @@ export interface ModelRouterPolicyInput {
   classifier_timeout_ms?: number;
   fallback_tier?: string;
   tiers: ModelRouterTier[];
-  /** Empty: no kind-of-work question, and no strengths. */
   tasks?: ModelRouterTask[];
   task_min_confidence?: number;
-  /** Try the model family of the request's API first (anthropic/* for Messages, openai/* for Responses). */
   prefer_native_api?: boolean;
-  /** Start a follow-up that corrects the previous answer one tier above that answer's. */
   escalate_on_correction?: boolean;
-  /** Keep a session on its model from this request size on (tokens); 0 is off. */
   sticky_min_context_tokens?: number;
 }
 
@@ -67,10 +56,8 @@ export interface ModelRouterDefaults {
   min_confidence: number;
   classifier_timeout_ms: number;
   tiers: ModelRouterTier[];
-  /** The evaluated kinds of work, to start a policy's taxonomy from. */
   tasks: ModelRouterTask[];
   task_min_confidence: number;
-  /** What a new policy is offered; a stored policy without them has both off. */
   escalate_on_correction: boolean;
   sticky_min_context_tokens: number;
 }
@@ -91,7 +78,6 @@ export interface ModelRouterDecision {
   requested: string;
   model: string;
   tier: string;
-  /** Tier's position in the policy, 0 = the cheapest. */
   tier_rank: number;
   classified_tier?: string;
   reason:
@@ -104,20 +90,15 @@ export interface ModelRouterDecision {
     | "correction_escalated";
   confidence?: number;
   probabilities?: Record<string, number>;
-  /** The kind of work the classifier named; task_applied when it was confident enough to order the tier. */
   task?: string;
   task_confidence?: number;
   task_applied?: boolean;
-  /** Why a model other than the tier's first servable one served. */
   picked_by?: "strength" | "native_api";
-  /** The follow-up corrects an earlier answer (asked only when there are earlier prompts). */
   correction?: boolean;
   correction_probability?: number;
-  /** How the previous turn was routed: the session memory's, or the preview's stated model. */
   previous_model?: string;
   previous_tier?: string;
   previous_tier_rank?: number;
-  /** Kept on the previous turn's model for its prompt cache. */
   sticky?: boolean;
   classifier: string;
   classifier_version?: string;
@@ -131,7 +112,6 @@ export interface ModelRouterDecision {
   context_window_ignored?: boolean;
   continuation_unpinned?: boolean;
   rejected?: ModelRouterRejection[];
-  /** The always-strongest-tier alternative the usage row prices the request at. */
   baseline_model?: string;
 }
 
@@ -169,11 +149,8 @@ export const modelRouterService = {
     prompt: string;
     earlier_prompts?: string[];
     policy?: ModelRouterPolicyInput;
-    /** The API the sample arrives on; what prefer_native_api orders by. */
     dialect?: "chat" | "messages" | "responses";
-    /** The model that answered the earlier prompts, as a session would remember it. */
     previous_model?: string;
-    /** The request size to assume, for the stickiness threshold and context windows. */
     context_tokens?: number;
   }): Promise<ModelRouterPreview> =>
     fetchJsonWithAuth<ModelRouterPreview>(`${BASE()}/preview`, {
@@ -182,7 +159,6 @@ export const modelRouterService = {
     }),
 };
 
-/** policyInput strips a stored policy down to the fields a save accepts. */
 export function policyInput(p: ModelRouterPolicy): ModelRouterPolicyInput {
   return {
     enabled: p.enabled,
@@ -205,7 +181,6 @@ function copyTier(t: ModelRouterTier): ModelRouterTier {
   return out;
 }
 
-/** draftFromDefaults is the starting point for a new policy. */
 export function draftFromDefaults(d: ModelRouterDefaults): ModelRouterPolicyInput {
   return {
     enabled: false,

@@ -13,7 +13,6 @@ import (
 	"tokevo/core/internal/infra/database/dbschema"
 )
 
-// WithTreeLock serializes changes to one organization's team tree.
 func (r *PostgresRepository) WithTreeLock(ctx context.Context, organizationID uint, fn func(team.Store) error) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", fmt.Sprintf("team-tree:%d", organizationID)).Error; err != nil {
@@ -24,10 +23,6 @@ func (r *PostgresRepository) WithTreeLock(ctx context.Context, organizationID ui
 	})
 }
 
-// SetTeamParent re-parents a team and rewrites the ancestor chain of its whole
-// subtree in one transaction. The rows are locked FOR UPDATE first so
-// two concurrent moves of overlapping subtrees serialize instead of
-// interleaving their ancestor rewrites.
 func (r *PostgresRepository) SetTeamParent(ctx context.Context, teamID uint, parentID *uint, ancestorsByTeam map[uint][]uint) error {
 	ids := make([]uint, 0, len(ancestorsByTeam)+1)
 	ids = append(ids, teamID)
@@ -60,8 +55,6 @@ func (r *PostgresRepository) SetTeamParent(ctx context.Context, teamID uint, par
 	return nil
 }
 
-// ancestorsToRow encodes the chain as a bigint[]; pq.Int64Array is a
-// driver.Valuer, which a plain []int64 is not.
 func ancestorsToRow(a []uint) pq.Int64Array {
 	out := make(pq.Int64Array, 0, len(a))
 	for _, v := range a {
@@ -79,7 +72,6 @@ func (r *PostgresRepository) SetTeamKind(ctx context.Context, teamID, kindID uin
 	return nil
 }
 
-// CountDistinctMembers counts distinct live users across the teams.
 func (r *PostgresRepository) CountDistinctMembers(ctx context.Context, teamIDs []uint) (int, error) {
 	if len(teamIDs) == 0 {
 		return 0, nil
@@ -97,7 +89,6 @@ func (r *PostgresRepository) CountDistinctMembers(ctx context.Context, teamIDs [
 	return int(n), nil
 }
 
-// ListTeamMembersMany is ListTeamMembers over several teams at once.
 func (r *PostgresRepository) ListTeamMembersMany(ctx context.Context, teamIDs []uint) ([]team.MemberView, error) {
 	if len(teamIDs) == 0 {
 		return []team.MemberView{}, nil
@@ -124,8 +115,6 @@ func (r *PostgresRepository) ListTeamMembersMany(ctx context.Context, teamIDs []
 	}
 	return out, nil
 }
-
-// --- kinds ------------------------------------------------------------------
 
 func (r *PostgresRepository) ListKinds(ctx context.Context, organizationID uint, includeArchived bool) ([]team.Kind, error) {
 	var rows []dbschema.TeamKind
@@ -157,8 +146,6 @@ func (r *PostgresRepository) GetKindByID(ctx context.Context, id uint) (*team.Ki
 	return row.EtoD(), nil
 }
 
-// GetKindByKey resolves a key against the organization's own kinds first,
-// then the system ones, so an organization may shadow a system label.
 func (r *PostgresRepository) GetKindByKey(ctx context.Context, organizationID uint, key string) (*team.Kind, error) {
 	var row dbschema.TeamKind
 	err := r.db.WithContext(ctx).

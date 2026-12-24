@@ -8,17 +8,10 @@ import (
 	"tokevo/contract"
 )
 
-// Route binds the /v1/internal/* surface onto a router group. Mounted
-// on core via the v1 router; only the gateway can reach it — enforced by
-// AcceptGatewayJWT + RequireCoreAccessPurpose (handler-level). Path params
-// follow scoped camelCase per the manifest invariants.
 type Route struct {
 	handler *Handler
 }
 
-// NewRoute wires the route. AuthGate is intentionally absent here:
-// authentication for /v1/internal/* is the gateway-minted JWT, which
-// AcceptGatewayJWT verifies before any handler runs.
 func NewRoute(h *Handler) *Route {
 	return &Route{handler: h}
 }

@@ -1,18 +1,3 @@
-// person.go — the platform console's People directory and the page it opens
-// on one person.
-//
-// Authorization: every route here is registered inside the /v1/admin group,
-// which runs RequireAdmin, and the gateway's policy table gates the
-// /v1/admin/users prefix on admin.users.manage. Nothing in this file lowers
-// that bar, and nothing here is reachable org-scoped — the Platform ->
-// Organization wall stays where it is, because these reads are ABOUT a person
-// rather than about an organization's traffic.
-//
-// Shape: core answers identity, memberships, usage, failures, logins and the
-// activity timeline from its own tables; auth answers keys, credential leases
-// and suspension. The two halves are merged here, and the auth half is
-// best-effort on every read — a People page with an unknown key column beats
-// no People page at all.
 package adminusers
 
 import (
@@ -32,12 +17,6 @@ import (
 	middleware "tokevo/core/internal/middleware"
 )
 
-// AuthDirectory is the consumer-side port for the auth facts the console
-// shows. The production implementation is the HTTP client in
-// internal/infra/auth, which the handler tree must not import at all (plan
-// §5.7 depguard fence) — so the shapes are declared in domain/people/persondirectory
-// and both sides refer to them there, the same way the RBAC admin port is
-// stated in terms of domain/people/rbac types.
 type AuthDirectory interface {
 	UserAPIKeys(ctx context.Context, userID uint) ([]persondirectory.AuthAPIKey, error)
 	UserSessions(ctx context.Context, userID uint) (persondirectory.AuthSessions, error)
@@ -47,8 +26,6 @@ type AuthDirectory interface {
 	RevokeUserSessions(ctx context.Context, userID uint) (int64, error)
 }
 
-// PersonHandler serves the directory list, the person page and the audit
-// reader.
 type PersonHandler struct {
 	directory *persondirectory.Service
 	authDir   AuthDirectory
@@ -64,8 +41,6 @@ func NewPersonHandler(
 ) *PersonHandler {
 	return &PersonHandler{directory: directory, authDir: authDir, audit: auditLogger, access: access}
 }
-
-// ── wire shapes ──────────────────────────────────────────────────────
 
 type activityDTO struct {
 	At     *time.Time `json:"at,omitempty"`
@@ -111,9 +86,6 @@ type keysDTO struct {
 	Known        bool       `json:"known"`
 }
 
-// personDTO is a SUPERSET of the DTO the old /v1/admin/users list returned.
-// The original field names and types are kept exactly — both frontends read
-// them and an older console must keep working against a newer core.
 type personDTO struct {
 	ID          string  `json:"id"`
 	Email       *string `json:"email,omitempty"`
@@ -127,37 +99,24 @@ type personDTO struct {
 	UpdatedAt   string  `json:"updated_at"`
 	LastLoginAt *string `json:"last_login_at,omitempty"`
 
-	// Added by the directory.
-	Provider     string          `json:"provider,omitempty"`
-	LastActivity activityDTO     `json:"last_activity"`
-	LoginCount   int64           `json:"login_count"`
-	Usage        usageDTO        `json:"usage"`
-	Errors       errorsDTO       `json:"errors"`
-	Spark        []int64         `json:"spark,omitempty"`
-	Memberships  []membershipDTO `json:"memberships"`
-	Keys         keysDTO         `json:"keys"`
-	LiveSessions int64           `json:"live_sessions"`
-	OrgCount     int64           `json:"org_count"`
-	// PrimaryOrg is the organization the row's pill shows: a real company
-	// wins over the auto-provisioned personal org, and "individual" is the
-	// absence of any company rather than a kind of its own.
-	PrimaryOrg         string `json:"primary_org,omitempty"`
-	PrimaryOrgRole     string `json:"primary_org_role,omitempty"`
-	PrimaryOrgPersonal bool   `json:"primary_org_is_personal"`
-	// PlatformRoles are the person's direct platform-scope roles from auth;
-	// null when auth did not answer (unknown), [] when they hold none.
-	PlatformRoles []string `json:"platform_roles"`
-	// OrgTeams is set only when the list is narrowed to one organization
-	// (org_id): the person's teams there, with their tree path.
-	OrgTeams []orgTeamRefDTO `json:"org_teams,omitempty"`
-	// OrgDisabled / OrgDisabledAt are set only with org_id: whether the
-	// person's membership in that organization is disabled, and since when.
-	// A disabled member is listed only with include_disabled=true.
-	OrgDisabled   *bool      `json:"org_disabled,omitempty"`
-	OrgDisabledAt *time.Time `json:"org_disabled_at,omitempty"`
+	Provider           string          `json:"provider,omitempty"`
+	LastActivity       activityDTO     `json:"last_activity"`
+	LoginCount         int64           `json:"login_count"`
+	Usage              usageDTO        `json:"usage"`
+	Errors             errorsDTO       `json:"errors"`
+	Spark              []int64         `json:"spark,omitempty"`
+	Memberships        []membershipDTO `json:"memberships"`
+	Keys               keysDTO         `json:"keys"`
+	LiveSessions       int64           `json:"live_sessions"`
+	OrgCount           int64           `json:"org_count"`
+	PrimaryOrg         string          `json:"primary_org,omitempty"`
+	PrimaryOrgRole     string          `json:"primary_org_role,omitempty"`
+	PrimaryOrgPersonal bool            `json:"primary_org_is_personal"`
+	PlatformRoles      []string        `json:"platform_roles"`
+	OrgTeams           []orgTeamRefDTO `json:"org_teams,omitempty"`
+	OrgDisabled        *bool           `json:"org_disabled,omitempty"`
+	OrgDisabledAt      *time.Time      `json:"org_disabled_at,omitempty"`
 }
-
-// ── the list ─────────────────────────────────────────────────────────
 
 // ListUsers serves GET /v1/admin/users.
 //
@@ -219,19 +178,11 @@ func (h *PersonHandler) ListUsers(c *gin.Context) {
 		h.listUsersByID(c, ids, window)
 		return
 	}
-	// org_id (numeric or public id), team_id, include_descendants, org_role
-	// and platform_role — person_filters.go.
 	emptyFilter, ok := h.applyDirectoryFilters(c, &q)
 	if !ok {
 		return
 	}
 
-	// Suspension lives in auth, so the filter needs auth's complete suspended
-	// set BEFORE the query runs — see ListQuery.Suspended. An auth that
-	// cannot answer means the filter cannot be honoured, and silently
-	// returning an unfiltered page under a filtered heading would be a wrong
-	// answer rather than a missing one, so it is reported instead. This is
-	// the one read on this page that does not degrade.
 	if raw := strings.TrimSpace(c.Query("enabled")); raw != "" {
 		if h.authDir == nil {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "auth service not configured"})
@@ -250,8 +201,6 @@ func (h *PersonHandler) ListUsers(c *gin.Context) {
 		for id := range disabled {
 			q.SuspendedIDs = append(q.SuspendedIDs, id)
 		}
-		// Deterministic order keeps the generated SQL stable across requests,
-		// which matters for statement caching and for readable logs.
 		sort.Slice(q.SuspendedIDs, func(i, j int) bool { return q.SuspendedIDs[i] < q.SuspendedIDs[j] })
 	}
 
@@ -269,11 +218,6 @@ func (h *PersonHandler) ListUsers(c *gin.Context) {
 	h.writePeoplePage(c, result, window)
 }
 
-// listUsersByID is the by-id lookup the old handler supported: a caller asking
-// for specific people gets exactly those, unpaged and unfiltered. It answers
-// before any list filter is resolved, so a filter parameter that needs auth
-// (platform_role) or names an unknown org cannot fail a lookup that ignores
-// it anyway.
 func (h *PersonHandler) listUsersByID(c *gin.Context, ids []uint, window persondirectory.Window) {
 	var result persondirectory.ListResult
 	for _, id := range ids {
@@ -299,9 +243,6 @@ func (h *PersonHandler) writePeoplePage(c *gin.Context, result persondirectory.L
 	})
 }
 
-// explicitPersonIDs parses the `ids` by-id lookup parameter. It writes the 400
-// and returns false for a list that is not ids: dropping it would answer a
-// lookup of specific people with the whole directory.
 func explicitPersonIDs(c *gin.Context) ([]uint, bool) {
 	raw := strings.TrimSpace(c.Query("ids"))
 	if raw == "" {
@@ -319,9 +260,6 @@ func explicitPersonIDs(c *gin.Context) ([]uint, bool) {
 	return ids, true
 }
 
-// mergeAuthFacts folds auth's per-user roll-up into the rows and converts to
-// the wire shape. A failing auth leaves Keys.Known false, which the console
-// renders as "—" rather than as zero keys.
 func (h *PersonHandler) mergeAuthFacts(ctx context.Context, people []persondirectory.Person) []personDTO {
 	ids := make([]uint, 0, len(people))
 	for i := range people {
@@ -362,10 +300,6 @@ func (h *PersonHandler) mergeAuthFacts(ctx context.Context, people []persondirec
 	return out
 }
 
-// ── the person page ──────────────────────────────────────────────────
-
-// GetUser serves GET /v1/admin/users/:id — the endpoint that used to answer
-// 501 Not Implemented.
 func (h *PersonHandler) GetUser(c *gin.Context) {
 	userID, ok := pathUserID(c)
 	if !ok {
@@ -389,10 +323,6 @@ func (h *PersonHandler) GetUser(c *gin.Context) {
 
 	dto := h.mergeAuthFacts(ctx, []persondirectory.Person{detail.Person})[0]
 
-	// Auth's mirror of the memberships, reported alongside core's own rather
-	// than instead of it: when the two disagree the operator is looking at a
-	// sync gap, and collapsing them would hide exactly the fault they came to
-	// find.
 	var authOrgs []persondirectory.AuthOrg
 	if h.authDir != nil {
 		authOrgs, _ = h.authDir.UserOrganizations(ctx, userID)
@@ -415,7 +345,6 @@ func (h *PersonHandler) GetUser(c *gin.Context) {
 	c.JSON(http.StatusOK, body)
 }
 
-// ListUserAPIKeys serves GET /v1/admin/users/:id/api-keys.
 func (h *PersonHandler) ListUserAPIKeys(c *gin.Context) {
 	userID, ok := pathUserID(c)
 	if !ok {
@@ -436,7 +365,6 @@ func (h *PersonHandler) ListUserAPIKeys(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": keys, "total": len(keys)})
 }
 
-// ListUserSessions serves GET /v1/admin/users/:id/sessions.
 func (h *PersonHandler) ListUserSessions(c *gin.Context) {
 	userID, ok := pathUserID(c)
 	if !ok {
@@ -463,9 +391,6 @@ func (h *PersonHandler) ListUserSessions(c *gin.Context) {
 		sessions.CLILogins = []persondirectory.AuthCLILogin{}
 	}
 
-	// Core's own login history is the durable half of this answer: auth keeps
-	// leases, core keeps the record that a session began. Returned together
-	// so the tab reads as one story.
 	logins, _ := h.directory.ListLoginEvents(ctx, userID, window, 100)
 	history := make([]gin.H, 0, len(logins))
 	for _, l := range logins {
@@ -488,11 +413,6 @@ func (h *PersonHandler) ListUserSessions(c *gin.Context) {
 	})
 }
 
-// RevokeUserSessions serves POST /v1/admin/users/:id/sessions/revoke.
-//
-// The one mutation in this file. Audited, and self-targeting is refused for
-// the same reason self-deactivation is: an operator who signed themselves out
-// would lose the session they need to undo it.
 func (h *PersonHandler) RevokeUserSessions(c *gin.Context) {
 	userID, ok := pathUserID(c)
 	if !ok {
@@ -521,7 +441,6 @@ func (h *PersonHandler) RevokeUserSessions(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"revoked": revoked})
 }
 
-// GetUserUsage serves GET /v1/admin/users/:id/usage.
 func (h *PersonHandler) GetUserUsage(c *gin.Context) {
 	userID, ok := pathUserID(c)
 	if !ok {
@@ -547,10 +466,7 @@ func (h *PersonHandler) GetUserUsage(c *gin.Context) {
 		"errors":    toErrorsDTO(detail.Person.Errors),
 		"daily":     detail.Daily,
 		"breakdown": detail.Breakdown,
-		// Every figure above is METERED — core's own token_usage, the billing
-		// authority. Client-reported Insights telemetry measures something else
-		// and is never blended in.
-		"basis": "metered",
+		"basis":     "metered",
 		"window": gin.H{
 			"start": window.Start.Format(time.RFC3339),
 			"end":   window.End.Format(time.RFC3339),
@@ -558,7 +474,6 @@ func (h *PersonHandler) GetUserUsage(c *gin.Context) {
 	})
 }
 
-// GetUserActivity serves GET /v1/admin/users/:id/activity.
 func (h *PersonHandler) GetUserActivity(c *gin.Context) {
 	userID, ok := pathUserID(c)
 	if !ok {
@@ -593,12 +508,6 @@ func (h *PersonHandler) GetUserActivity(c *gin.Context) {
 	})
 }
 
-// DirectoryStats serves GET /v1/admin/directory/stats — the header strip.
-//
-// Mounted under /directory rather than /users/stats on purpose: a static
-// segment sitting beside the :id wildcard is the kind of route pair that
-// resolves differently depending on registration order, and "stats" is a
-// plausible user id shape to a router that gets it wrong.
 func (h *PersonHandler) DirectoryStats(c *gin.Context) {
 	stats, err := h.directory.Stats(c.Request.Context())
 	if err != nil {
@@ -613,8 +522,6 @@ func (h *PersonHandler) DirectoryStats(c *gin.Context) {
 		"never_logged_in": stats.NeverLoggedIn,
 		"errors_24h":      stats.WithErrors24h,
 	}
-	// Suspended accounts are auth's count; absent when auth cannot be
-	// reached, so the tile says "unknown" instead of "none".
 	if h.authDir != nil {
 		if disabled, err := h.authDir.AllDisabledUserIDs(c.Request.Context()); err == nil {
 			body["disabled"] = len(disabled)
@@ -624,12 +531,6 @@ func (h *PersonHandler) DirectoryStats(c *gin.Context) {
 	c.JSON(http.StatusOK, body)
 }
 
-// ListAudit serves GET /v1/admin/audit.
-//
-// The core audit_logs table has been written since the schema and read
-// by nothing: every impersonation, suspension, role change, platform-setting
-// edit and Claude-pool action went into a table with no reader. This is that
-// reader.
 func (h *PersonHandler) ListAudit(c *gin.Context) {
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
 	offset, _ := strconv.Atoi(c.DefaultQuery("offset", "0"))
@@ -665,8 +566,6 @@ func (h *PersonHandler) ListAudit(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": entries, "total": total})
 }
 
-// ── helpers ──────────────────────────────────────────────────────────
-
 func (h *PersonHandler) logAudit(c *gin.Context, action, resourceType, resourceID string, payload any, status int, err error) {
 	if h == nil || h.audit == nil {
 		return
@@ -695,11 +594,8 @@ func pathUserID(c *gin.Context) (uint, bool) {
 	return uint(id), true
 }
 
-// maxWindowDays is the longest period the page measures over.
 const maxWindowDays = 92
 
-// requestWindow is parseWindow for a request: it writes the 400 and returns
-// false when a period parameter is present and cannot be read.
 func requestWindow(c *gin.Context) (persondirectory.Window, bool) {
 	refuse := func(message string) (persondirectory.Window, bool) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": message})
@@ -720,10 +616,6 @@ func requestWindow(c *gin.Context) (persondirectory.Window, bool) {
 	return parseWindow(c), true
 }
 
-// parseWindow reads the period every count on the page is measured over.
-// Accepts either explicit start_date / end_date, or a `window` shorthand
-// ("7d", "30d", "90d"). Defaults to 30 days, and never exceeds maxWindowDays:
-// a longer range keeps its end. A bare end_date includes that day.
 func parseWindow(c *gin.Context) persondirectory.Window {
 	end := time.Now().UTC()
 	start := end.AddDate(0, 0, -30)
@@ -754,7 +646,6 @@ func parseWindow(c *gin.Context) persondirectory.Window {
 	return persondirectory.Window{Start: start, End: end}
 }
 
-// parseTime accepts RFC3339 and bare dates, the two shapes the console sends.
 func parseTime(raw string) (time.Time, bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -823,9 +714,6 @@ func toPersonDTO(p persondirectory.Person) personDTO {
 		v := p.LastLoginAt.Format("2006-01-02T15:04:05Z")
 		dto.LastLoginAt = &v
 	}
-	// Core's own memberships decide the pill; auth's roll-up only fills it
-	// when core has none, so a row never claims an organization core cannot
-	// corroborate.
 	for _, m := range p.Memberships {
 		if !m.IsPersonal {
 			dto.PrimaryOrg = m.Name

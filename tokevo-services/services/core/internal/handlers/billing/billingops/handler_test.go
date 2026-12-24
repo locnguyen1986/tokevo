@@ -20,8 +20,6 @@ import (
 	"tokevo/core/internal/domain/billing/billingsettle"
 )
 
-// ── Fakes ───────────────────────────────────────────────────────────────────
-
 type fakeOutbox struct {
 	row *billingcharge.Row
 	err error
@@ -103,8 +101,6 @@ type fixedClock struct{ at time.Time }
 
 func (c fixedClock) Now() time.Time { return c.at }
 
-// ── Harness ─────────────────────────────────────────────────────────────────
-
 var testNow = time.Date(2026, 7, 8, 9, 10, 11, 0, time.UTC)
 
 func parkedRow() *billingcharge.Row {
@@ -125,8 +121,6 @@ func parkedRow() *billingcharge.Row {
 	}
 }
 
-// newRouter mounts the two verbs the way the admin route does, with the principal
-// already on the context — the surface takes the actor from there and nowhere else.
 func newRouter(t *testing.T, h *Handler, principal *contract.Principal) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -157,13 +151,6 @@ func do(t *testing.T, r *gin.Engine, method, path, body string) *httptest.Respon
 	return w
 }
 
-// ── Tests ───────────────────────────────────────────────────────────────────
-
-// TestTheRedriveIsAuditedAgainstTheVERIFIEDPrincipal.
-//
-// The audit row is the whole reason this is a verb rather than SQL somebody runs,
-// and an actor taken from the request body would make it an audit trail of whatever
-// the caller typed.
 func TestTheRedriveIsAuditedAgainstTheVerifiedPrincipal(t *testing.T) {
 	outbox := &fakeOutbox{row: parkedRow()}
 	repairs := &fakeRepairs{}
@@ -190,16 +177,11 @@ func TestTheRedriveIsAuditedAgainstTheVerifiedPrincipal(t *testing.T) {
 	if repairs.audits[0].Action != billingsettle.RepairRedrive {
 		t.Errorf("audit action = %s", repairs.audits[0].Action)
 	}
-	// The reason is the OPERATOR's, recorded verbatim: the next person reads it.
 	if !strings.Contains(repairs.audits[0].Reason, "misconfigured") {
 		t.Errorf("audit reason = %q", repairs.audits[0].Reason)
 	}
 }
 
-// TestAnUnattributableRepairIsRefused.
-//
-// No verified principal means no owner for the money movement. It is a 401 rather
-// than a fallback to "unknown", which is the value an audit trail is worthless with.
 func TestAnUnattributableRepairIsRefused(t *testing.T) {
 	outbox := &fakeOutbox{row: parkedRow()}
 	repairs := &fakeRepairs{}
@@ -216,10 +198,6 @@ func TestAnUnattributableRepairIsRefused(t *testing.T) {
 	}
 }
 
-// TestAnUnknownActionAndAMissingReasonAreRefusedWithTheirOwnMessage.
-//
-// They are 4xx rather than 500 because they are statements about what the operator
-// asked for, and a 500 would make them retry a request the system will never accept.
 func TestAnUnknownActionAndAMissingReasonAreRefused(t *testing.T) {
 	for _, tc := range []struct{ name, body string }{
 		{"an unknown action", `{"action":"delete_the_evidence","reason":"because"}`},
@@ -234,9 +212,6 @@ func TestAnUnknownActionAndAMissingReasonAreRefused(t *testing.T) {
 			})
 			w := do(t, r, http.MethodPost,
 				"/settlements/"+outbox.row.ExecutionID.String()+"/repair", tc.body)
-			// 400, not 409: the COMMAND is wrong, and retrying it unchanged is
-			// pointless. Answering a conflict would tell the operator to look at the
-			// state when the problem is what they typed.
 			if w.Code != http.StatusBadRequest {
 				t.Fatalf("status %d, want 400: %s", w.Code, w.Body.String())
 			}
@@ -247,12 +222,6 @@ func TestAnUnknownActionAndAMissingReasonAreRefused(t *testing.T) {
 	}
 }
 
-// TestEachRepairFailureClassGetsItsOwnStatus.
-//
-// Collapsing them was an operational cost rather than an aesthetic one: a database
-// outage answered as 409 tells an operator to stop trying while a money message
-// stays parked, and a malformed command answered as 500 tells them to retry
-// something the system will never accept.
 func TestEachRepairFailureClassGetsItsOwnStatus(t *testing.T) {
 	principal := &contract.Principal{ID: 7, Type: contract.PrincipalUser, Email: "ops@example.com"}
 
@@ -290,9 +259,6 @@ func TestEachRepairFailureClassGetsItsOwnStatus(t *testing.T) {
 		if w.Code != http.StatusServiceUnavailable {
 			t.Fatalf("status %d, want 503: %s", w.Code, w.Body.String())
 		}
-		// The body must NOT carry the repository's own text: it can contain a query, a
-		// constraint name or a hostname, and the operator's next action is the same
-		// either way.
 		if strings.Contains(w.Body.String(), errStorage.Error()) {
 			t.Errorf("the 503 body leaked the internal error: %s", w.Body.String())
 		}
@@ -304,8 +270,6 @@ func TestEachRepairFailureClassGetsItsOwnStatus(t *testing.T) {
 
 var errStorage = errors.New("pq: connection reset by peer while reading llm_api.billing_charge_outbox")
 
-// TestGetShowsWhyAnEnvelopeIsParked, which is what an operator needs before
-// deciding: redriving a malformed envelope twelve more times is not a repair.
 func TestGetShowsWhyAnEnvelopeIsParked(t *testing.T) {
 	outbox := &fakeOutbox{row: parkedRow()}
 	r := newRouter(t, testHandler(outbox, &fakeRepairs{}), &contract.Principal{
@@ -323,16 +287,11 @@ func TestGetShowsWhyAnEnvelopeIsParked(t *testing.T) {
 	if dto.DeadLetterReason == "" || dto.LastError == "" || dto.Attempts != 12 {
 		t.Fatalf("the operator cannot see why it stopped: %+v", dto)
 	}
-	// The immutable payload is NOT exposed: showing it invites a request to edit it.
 	if strings.Contains(w.Body.String(), "customer_charge") {
 		t.Error("the envelope payload must not be on this surface")
 	}
 }
 
-// TestAnAttemptWithNoEnvelopeIsDiagnosedRatherThanJust404d.
-//
-// It is a SETTLEMENT problem rather than a delivery one, and the operator's next
-// step is different — so the answer says which.
 func TestAnAttemptWithNoEnvelopeIsDiagnosed(t *testing.T) {
 	r := newRouter(t, testHandler(&fakeOutbox{}, &fakeRepairs{}), &contract.Principal{
 		ID: 7, Type: contract.PrincipalUser, Email: "ops@example.com",
@@ -347,7 +306,6 @@ func TestAnAttemptWithNoEnvelopeIsDiagnosed(t *testing.T) {
 	}
 }
 
-// TestAMalformedExecutionIDIsRefusedBeforeAnythingIsRead.
 func TestAMalformedExecutionIDIsRefused(t *testing.T) {
 	outbox := &fakeOutbox{row: parkedRow()}
 	r := newRouter(t, testHandler(outbox, &fakeRepairs{}), &contract.Principal{
@@ -361,11 +319,6 @@ func TestAMalformedExecutionIDIsRefused(t *testing.T) {
 	}
 }
 
-// TestAnUnconfiguredDeploymentAnswers503RatherThanPanicking.
-//
-// The routes are mounted in every deployment on purpose — a route that only exists
-// once billing is switched on is a route nobody has called — so the off state has to
-// be a state an operator can read.
 func TestAnUnconfiguredDeploymentAnswers503(t *testing.T) {
 	r := newRouter(t, NewHandler(nil, nil, zerolog.Nop()), &contract.Principal{
 		ID: 7, Type: contract.PrincipalUser, Email: "ops@example.com",
@@ -381,8 +334,6 @@ func TestAnUnconfiguredDeploymentAnswers503(t *testing.T) {
 	}
 }
 
-// TestANonUserPrincipalIsStillAttributable, because a service credential running a
-// scripted redrive is a legitimate operator — it just has to be named.
 func TestANonUserPrincipalIsStillAttributable(t *testing.T) {
 	outbox := &fakeOutbox{row: parkedRow()}
 	repairs := &fakeRepairs{}

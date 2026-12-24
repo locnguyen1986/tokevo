@@ -26,9 +26,6 @@ interface ScopeRoleGrantsPanelProps {
   description?: string;
 }
 
-// The roles attached to a whole organization or to the platform: every member
-// has their permissions. Attached roles can be detached; the server refuses new
-// ones. Pass scopeID=null for the platform.
 export function ScopeRoleGrantsPanel({
   scopeKind,
   scopeID,

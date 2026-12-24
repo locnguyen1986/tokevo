@@ -18,7 +18,6 @@ import (
 	"tokevo/core/internal/domain/catalog/routingcost"
 )
 
-// tables qualifies table names with the validated schema.
 type tables struct{ schema string }
 
 func (t tables) pm() string  { return t.schema + ".provider_models" }
@@ -27,56 +26,30 @@ func (t tables) oc() string  { return t.schema + ".offering_costs" }
 func (t tables) msp() string { return t.schema + ".model_sell_prices" }
 func (t tables) pv() string  { return t.schema + ".providers" }
 
-// row is one offering of the key being processed.
 type row struct {
 	id            uint
 	kind          string
 	catalogID     *uint
-	catalogAlive  bool // the linked catalog exists and is not soft-deleted
+	catalogAlive  bool
 	pricing       domainmodel.Pricing
 	pricingSource string
 	active        bool
 	position      *int
 	displayName   string
-	// backfilled: offerings_backfilled_at is set, so this command processed
-	// the row. Completion is never read from position, which the catalog
-	// admin writes too (a reorder, a map).
-	backfilled bool
-	// routable: inference can select the row today, by the catalog admin's
-	// rule (catalogadmin.EligibleOfferings: active, not paused, on an active
-	// provider).
-	routable bool
+	backfilled    bool
+	routable      bool
 }
 
 func (r row) priced() bool { return len(r.pricing.Lines) > 0 }
 
 type keyState struct {
-	key  string
-	rows []row // id order
-	// locked are the model rows locked FOR UPDATE before the key's rows
-	// (lockCatalogs).
+	key    string
+	rows   []row
 	locked map[uint]bool
 }
 
-// errCatalogsMoved is returned when a row of the key, or the model with the
-// key's public id, is not among the models lockCatalogs locked: a link,
-// remap or model create committed between the two locks. The transaction is
-// rolled back and the key retried (processKey), never written with a model
-// it does not hold the lock of.
 var errCatalogsMoved = errors.New("a row of the key changed model while the key was being locked")
 
-// lockCatalogs locks FOR UPDATE, in id order, every model the key's rows are
-// linked to and the model with the key's public id, the one unlinked rows are
-// linked to. It runs before loadKey locks the rows: the catalog admin takes a
-// model's row lock before its offerings' rows, and a sell price, cost or link
-// written here needs the model row (a sell version's foreign key takes FOR
-// KEY SHARE on it), so taking the model locks first is the one order both
-// follow; the reverse deadlocked with an admin sell edit.
-//
-// A dry run (prelocked) already holds every model lockAllCatalogs found, and
-// the locks of the keys it ran before: a wait here could close a cycle with
-// a transaction holding a model created since, so it takes the models with
-// NOWAIT and fails instead of waiting.
 func lockCatalogs(ctx context.Context, tx *sql.Tx, t tables, key string, prelocked bool) (map[uint]bool, error) {
 	wait := ""
 	if prelocked {
@@ -90,20 +63,11 @@ func lockCatalogs(ctx context.Context, tx *sql.Tx, t tables, key string, prelock
 		   FOR UPDATE%s`, t.mc(), t.pm(), wait), key)
 }
 
-// lockAllCatalogs locks every model FOR UPDATE, in id order, for a dry run.
-// A dry run keeps one transaction, and every lock it takes, across all keys,
-// so ordering the model locks within each key orders nothing across the run:
-// holding a model of an earlier key while waiting on a lower-id one of a
-// later key deadlocked with an admin edit locking them in id order. Taken
-// before the first key, the whole model set is locked in the catalog admin's
-// order, before any offering row; the dry run blocks model edits until it
-// rolls back.
 func lockAllCatalogs(ctx context.Context, tx *sql.Tx, t tables) error {
 	_, err := lockCatalogIDs(ctx, tx, fmt.Sprintf(`SELECT id FROM %s ORDER BY id FOR UPDATE`, t.mc()))
 	return err
 }
 
-// lockCatalogIDs runs a locking SELECT of model ids and returns the ids.
 func lockCatalogIDs(ctx context.Context, tx *sql.Tx, query string, args ...any) (map[uint]bool, error) {
 	rs, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -121,19 +85,14 @@ func lockCatalogIDs(ctx context.Context, tx *sql.Tx, query string, args ...any) 
 	return locked, rs.Err()
 }
 
-// unprocessed: no row of the key was backfilled yet.
 func (k keyState) unprocessed() bool {
 	return !slices.ContainsFunc(k.rows, func(r row) bool { return r.backfilled })
 }
 
-// processed: every row of the key was backfilled.
 func (k keyState) processed() bool {
 	return !slices.ContainsFunc(k.rows, func(r row) bool { return !r.backfilled })
 }
 
-// loadKey locks the key's models (lockCatalogs; prelocked on a dry run),
-// then reads and locks the key's live rows, in id order. A row linked to a model that was not locked
-// returns errCatalogsMoved.
 func loadKey(ctx context.Context, tx *sql.Tx, t tables, key string, prelocked bool) (keyState, error) {
 	locked, err := lockCatalogs(ctx, tx, t, key, prelocked)
 	if err != nil {
@@ -152,10 +111,6 @@ func loadKey(ctx context.Context, tx *sql.Tx, t tables, key string, prelocked bo
 	return k, nil
 }
 
-// loadRows reads and locks the key's live rows, in id order. A provider is
-// read without a lock: a row's routability decides only which price seeds a
-// model's default, and every row keeps its own price as an override where
-// that default differs, so a provider toggled meanwhile changes no charge.
 func loadRows(ctx context.Context, tx *sql.Tx, t tables, key string) (keyState, error) {
 	rs, err := tx.QueryContext(ctx, fmt.Sprintf(`
 		SELECT pm.id, pm.provider_id, pm.kind, pm.model_catalog_id, mc.id IS NOT NULL, pm.pricing, pm.pricing_source,
@@ -201,8 +156,6 @@ func loadRows(ctx context.Context, tx *sql.Tx, t tables, key string) (keyState, 
 			r.position = &p
 		}
 		if len(pricing) > 0 {
-			// A malformed document prices nothing, as the runtime's reader
-			// treats it.
 			_ = json.Unmarshal(pricing, &r.pricing)
 		}
 		k.rows = append(k.rows, r)
@@ -216,9 +169,6 @@ func loadRows(ctx context.Context, tx *sql.Tx, t tables, key string) (keyState, 
 	return k, nil
 }
 
-// rank orders rows the way the runtime picks among them: LegacySelect applied
-// repeatedly, each pick removed, starting from id order so a tie goes the way
-// the model-key lookup (also id order) sends it.
 func rank(rows []row) []row {
 	remaining := slices.Clone(rows)
 	sort.Slice(remaining, func(i, j int) bool { return remaining[i].id < remaining[j].id })
@@ -236,8 +186,6 @@ func rank(rows []row) []row {
 	return out
 }
 
-// borrowedMax is the per-unit maximum over the key's active priced rows: what
-// admission's catalog lookup charges a request whose serving row is unpriced.
 func borrowedMax(rows []row) domainmodel.Pricing {
 	byUnit := map[domainmodel.PriceUnit]domainmodel.PriceLine{}
 	for _, r := range rows {
@@ -266,20 +214,17 @@ func priceJSON(p domainmodel.Pricing) string {
 	if p.Lines == nil {
 		p.Lines = []domainmodel.PriceLine{}
 	}
-	raw, _ := json.Marshal(p) // a slice of plain structs always marshals
+	raw, _ := json.Marshal(p)
 	return string(raw)
 }
 
-// catalogRef names the model a row's sell prices belong to: an existing
-// catalog by id, or the one this transaction creates for the key.
 type catalogRef struct {
 	id       uint
-	publicID string // set when the catalog is created in this transaction
+	publicID string
 }
 
 func (c catalogRef) valid() bool { return c.id != 0 || c.publicID != "" }
 
-// expr is the SQL for the catalog id, using placeholder $n.
 func (c catalogRef) expr(t tables, n int) string {
 	if c.id != 0 {
 		return fmt.Sprintf("$%d::integer", n)
@@ -301,30 +246,17 @@ func (c catalogRef) String() string {
 	return fmt.Sprintf("model %q (new)", c.publicID)
 }
 
-// maxCatalogPublicID is the length of model_catalogs.public_id
-// (varchar(64)), which the catalog admin's public id validation also
-// enforces. provider_models.model_public_id holds up to 128 characters.
 const maxCatalogPublicID = 64
 
-// fitsCatalogPublicID reports whether key can be a model's public id:
-// varchar counts characters, not bytes.
 func fitsCatalogPublicID(key string) bool {
 	return utf8.RuneCountInString(key) <= maxCatalogPublicID
 }
 
-// resolveCatalog plans the catalog for rows with none: the key's own catalog
-// if it exists and is active, a new live one if no catalog holds the public
-// id. An inactive or soft-deleted catalog with that id would hide or block
-// the rows, so they are left unlinked and reported.
 func resolveCatalog(ctx context.Context, tx *sql.Tx, t tables, k keyState, unlinked []row, out io.Writer) (catalogRef, []op, error) {
 	if len(unlinked) == 0 {
 		return catalogRef{}, nil, nil
 	}
 	if !fitsCatalogPublicID(k.key) {
-		// No catalog can hold the key, so none matches it and creating one
-		// would fail the insert and stop the run before the later keys. The
-		// rows stay unlinked, as for an inactive catalog, and are reported;
-		// the rest of the key (positions, costs) is still processed.
 		fmt.Fprintf(out, "note: %s: the routing name is longer than a model id (%d characters); %d row(s) with no model stay unlinked and get no sell price\n",
 			k.key, maxCatalogPublicID, len(unlinked))
 		return catalogRef{}, nil, nil
@@ -354,7 +286,6 @@ func resolveCatalog(ctx context.Context, tx *sql.Tx, t tables, k keyState, unlin
 	case err != nil:
 		return catalogRef{}, nil, err
 	case !k.locked[id]:
-		// Created after lockCatalogs ran: not locked, so not written to.
 		return catalogRef{}, nil, errCatalogsMoved
 	case deleted || (active.Valid && !active.Bool):
 		fmt.Fprintf(out, "note: %s: model %d is deleted or inactive; %d row(s) with no model stay unlinked and get no sell price\n",
@@ -373,8 +304,6 @@ func resolveCatalog(ctx context.Context, tx *sql.Tx, t tables, k keyState, unlin
 	return ref, ops, nil
 }
 
-// groupRows maps each row to the model its sell prices belong to. A row
-// linked to a soft-deleted catalog, or left unlinked, has none.
 func groupRows(rows []row, created catalogRef) map[uint]catalogRef {
 	refs := map[uint]catalogRef{}
 	for _, r := range rows {
@@ -396,9 +325,6 @@ func positionOp(t tables, r row, pos int) op {
 	}
 }
 
-// markOps completes the key: every row is marked pricing_source manual, so
-// native sync no longer rewrites a price the version tables now mirror, and
-// stamped offerings_backfilled_at, the key's completion mark.
 func markOps(t tables, rows []row) []op {
 	var ops []op
 	for _, r := range rows {
@@ -415,11 +341,6 @@ func markOps(t tables, rows []row) []op {
 	return ops
 }
 
-// lifecycleFor is the lifecycle a model's active flag implies, along the
-// allowed transitions: an active model (or one with active unset, which the
-// listing treats as active) is live; an inactive live model is retired; an
-// inactive draft or retired model stays as it is. Nothing returns to draft,
-// so draft is only ever the column default of a model that was never live.
 func lifecycleFor(active sql.NullBool, current string) string {
 	if !active.Valid || active.Bool {
 		return string(domainmodel.LifecycleLive)
@@ -430,8 +351,6 @@ func lifecycleFor(active sql.NullBool, current string) string {
 	return current
 }
 
-// lifecycleOps sets the lifecycle of existing catalogs from their active
-// flag, where it differs.
 func lifecycleOps(ctx context.Context, tx *sql.Tx, t tables, ids []uint) ([]op, error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -467,7 +386,6 @@ func lifecycleOps(ctx context.Context, tx *sql.Tx, t tables, ids []uint) ([]op, 
 	return ops, rs.Err()
 }
 
-// planLifecycles is the reconcile pass over every model.
 func planLifecycles(ctx context.Context, tx *sql.Tx, t tables) ([]op, error) {
 	rs, err := tx.QueryContext(ctx, fmt.Sprintf(`SELECT id FROM %s WHERE deleted_at IS NULL ORDER BY id`, t.mc()))
 	if err != nil {
@@ -502,7 +420,6 @@ func unlinkedRows(rows []row) []row {
 	return out
 }
 
-// existingCatalogIDs lists the distinct live catalogs the rows link to.
 func existingCatalogIDs(refs map[uint]catalogRef) []uint {
 	var ids []uint
 	for _, ref := range refs {
@@ -514,11 +431,7 @@ func existingCatalogIDs(refs map[uint]catalogRef) []uint {
 	return ids
 }
 
-// keyReport collects what a key's plan reports in the run summary.
 type keyReport struct {
-	// models records, per model the key's rows belong to, whether any of
-	// them is priced and whether any is active and priced. The run combines
-	// these across keys, so a model shared by keys is judged once.
 	models map[catalogRef]modelPricing
 }
 
@@ -537,18 +450,8 @@ func (r *keyReport) note(ref catalogRef, rows []row) {
 	r.models[ref] = m
 }
 
-// routablePriced is the row a model's default sell price may be seeded
-// from: priced, and one inference can select (row.routable).
 func routablePriced(r row) bool { return r.routable && r.priced() }
 
-// planKey plans one key: the first backfill of a key none of whose rows is
-// backfilled, or a reconcile (reason) of one that was. Rows keep a position
-// they already have (the backfill's, or the admin's from a reorder or map);
-// the rest are ranked with LegacySelect among themselves and placed after
-// the key's maximum, so on a first run of an unordered key every row is
-// ranked from 1. Rows with no model are linked. Every priced row's cost and
-// sell price is brought to its current pricing, unpriced rows get the
-// current borrowed maximum, and every row is marked (markOps).
 func planKey(ctx context.Context, tx *sql.Tx, t tables, k keyState, reason string, rep *keyReport, out io.Writer) ([]op, error) {
 	maxPos := 0
 	var placed, fresh []row
@@ -570,7 +473,6 @@ func planKey(ctx context.Context, tx *sql.Tx, t tables, k keyState, reason strin
 	for i, r := range freshRanked {
 		ops = append(ops, positionOp(t, r, maxPos+1+i))
 	}
-	// The key's order: existing positions, then the new rows.
 	sort.SliceStable(placed, func(i, j int) bool { return *placed[i].position < *placed[j].position })
 	ranked := append(placed, freshRanked...)
 
@@ -600,13 +502,6 @@ func planKey(ctx context.Context, tx *sql.Tx, t tables, k keyState, reason strin
 	return append(ops, markOps(t, k.rows)...), nil
 }
 
-// planCosts gives each priced row an open cost version equal to its
-// pricing, so cost keeps equal to sell until costs are edited separately.
-// The source is costSource's. Unpriced rows get no cost, as today. An open
-// manual cost that differs from the price is never replaced: nothing on the
-// version proves this command wrote it (an administrator's cost can carry
-// any reason and no creator), so that offering's cost is refused with a
-// message and the other offerings go on.
 func planCosts(ctx context.Context, tx *sql.Tx, t tables, key string, rows []row, reason string, out io.Writer) ([]op, error) {
 	open, err := openCosts(ctx, tx, t, rows)
 	if err != nil {
@@ -633,17 +528,6 @@ func planCosts(ctx context.Context, tx *sql.Tx, t tables, key string, rows []row
 	return ops, nil
 }
 
-// costSource is the source of the cost version planCosts keeps equal to a
-// priced row's pricing. It is manual when an administrator set the row's
-// price before offerings existed: the row already has an open manual cost, or it is not
-// yet backfilled (so markOps has not rewritten pricing_source), its
-// pricing_source is manual and it has no open legacy cost. An unbackfilled
-// row with an open legacy cost had its pricing_source set by the catalog
-// admin's sell mirror (mirrorOffering), which before cutover marks the row
-// manual and keeps its legacy cost equal to the sell price; a manual cost
-// would outrank that legacy cost and stop following later sell edits.
-// Otherwise it is legacy, so a synced version still takes priority
-// later.
 func costSource(r row, open map[domainmodel.CostSource]openCost) domainmodel.CostSource {
 	if _, ok := open[domainmodel.CostSourceManual]; ok {
 		return domainmodel.CostSourceManual
@@ -656,21 +540,6 @@ func costSource(r row, open map[domainmodel.CostSource]openCost) domainmodel.Cos
 	return domainmodel.CostSourceLegacy
 }
 
-// planSells plans the sell prices of a key's rows, model by model, against
-// the versions already open. A model can have rows under several keys, so an
-// open default written for another key is kept, and this key's rows are
-// compared with it.
-//
-//   - Default: when the model has none (or an empty one), the price of its
-//     first-ranked row that is priced and routable (active, not paused, on
-//     an active provider). A model with no such row gets no default: its
-//     active rows are refused today, and a tariff inference cannot serve
-//     would make them billable, and would be what offerings mapped later
-//     inherit.
-//   - Override: a priced row's own price, or for an unpriced row the key's
-//     borrowed maximum, wherever that differs from what the row resolves to
-//     (its open override, else the default). An unpriced row with nothing
-//     to borrow has its old borrowed override closed.
 func planSells(ctx context.Context, tx *sql.Tx, t tables, k keyState, ranked []row, refs map[uint]catalogRef, reason string, rep *keyReport, out io.Writer) ([]op, error) {
 	open, err := openSells(ctx, tx, t, existingCatalogIDs(refs))
 	if err != nil {
@@ -695,15 +564,9 @@ func planSells(ctx context.Context, tx *sql.Tx, t tables, k keyState, ranked []r
 		rep.note(ref, rows)
 		def, hasDef := open[sellKey{ref.id, 0}]
 		if ref.id == 0 || len(def.Lines) == 0 {
-			// A model created in this transaction has no versions, and an
-			// empty open default prices nothing: both get a default below.
 			hasDef = false
 		}
 		if !hasDef {
-			// The first-ranked row that is priced and routable. Not simply
-			// the first row: an inactive, paused or disabled provider's row
-			// can rank first, and rows keep their positions, so an unpriced
-			// one can too.
 			if i := slices.IndexFunc(rows, routablePriced); i >= 0 {
 				def, hasDef = rows[i].pricing, true
 				ops = append(ops, sellOps(ref, nil, def, reason)...)
@@ -715,8 +578,6 @@ func planSells(ctx context.Context, tx *sql.Tx, t tables, k keyState, ranked []r
 			want, why := r.pricing, reason
 			if !r.priced() {
 				if len(borrowed.Lines) == 0 {
-					// Nothing active is priced, so there is nothing to borrow;
-					// an earlier borrowed override is stale.
 					if hasOverride {
 						ops = append(ops, closeSellOp(ref, r.id, reason+": no active priced offering to borrow from"))
 					}
@@ -740,7 +601,7 @@ func planSells(ctx context.Context, tx *sql.Tx, t tables, k keyState, ranked []r
 
 type sellKey struct {
 	catalog  uint
-	offering uint // 0: the model default
+	offering uint
 }
 
 func openSells(ctx context.Context, tx *sql.Tx, t tables, catalogIDs []uint) (map[sellKey]domainmodel.Pricing, error) {
@@ -774,12 +635,10 @@ func openSells(ctx context.Context, tx *sql.Tx, t tables, catalogIDs []uint) (ma
 	return out, rs.Err()
 }
 
-// openCost is an open cost version as planCosts needs it.
 type openCost struct {
 	price domainmodel.Pricing
 }
 
-// openCosts returns the open cost versions of the rows, per source.
 func openCosts(ctx context.Context, tx *sql.Tx, t tables, rows []row) (map[uint]map[domainmodel.CostSource]openCost, error) {
 	out := map[uint]map[domainmodel.CostSource]openCost{}
 	if len(rows) == 0 {

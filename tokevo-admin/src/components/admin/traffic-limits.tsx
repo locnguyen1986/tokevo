@@ -66,26 +66,6 @@ import {
   type Refusal,
 } from "./traffic-limits-model";
 
-// Traffic limits — admission control for live inference work.
-//
-// This is a dedicated page rather than a row in Platform settings because the
-// underlying setting is one JSON object, and editing admission limits as raw
-// JSON in a textarea is how a misplaced brace takes rate limiting off across
-// the platform. Here every limit is its own labelled numeric field, the
-// ceilings come from the server, and a save shows exactly which numbers move
-// before it is committed.
-//
-// The one thing that must stay loud on every surface: ZERO MEANS UNLIMITED.
-// Zero is the most likely value to be typed by accident and the only one that
-// removes a control rather than tightening it.
-//
-// The upstream 429 cooldown (INFERENCE_COOLDOWN_MAX) lives here too. It is a
-// different setting, but it is the same decision — the limits say how much
-// traffic a scope may have, the cooldown says how long ONE upstream refusal
-// takes that scope out entirely — and it used to require a core restart, which
-// meant the one number an operator wants during an incident was the one they
-// could not reach.
-
 const ZERO_NOTE = "0 = unlimited";
 
 export function TrafficLimits() {
@@ -95,8 +75,6 @@ export function TrafficLimits() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [resetting, setResetting] = useState(false);
-  // Errors are shown only after a save is attempted. Validating while typing
-  // would put "Required" under every box the moment one is cleared to retype.
   const [errors, setErrors] = useState<DraftErrors>({});
   const [confirming, setConfirming] = useState(false);
 
@@ -115,8 +93,6 @@ export function TrafficLimits() {
   }, []);
 
   useEffect(() => {
-    // Initial data fetch, the console-wide idiom (no query cache in this
-    // app). Every state update inside load() happens after the first await.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
@@ -126,9 +102,6 @@ export function TrafficLimits() {
     [draft, state],
   );
 
-  // Switches that this save would turn OFF. Confirming a number change and
-  // confirming "stop refusing" are not the same decision, and the dialog should
-  // not present them in the same voice.
   const turningOff = useMemo(() => {
     if (!state || !draft) return [];
     const current = enforcementToDraft(state.policy.enforce);
@@ -147,8 +120,6 @@ export function TrafficLimits() {
     ];
   }, [state, validation]);
 
-  // Read from the SAVED state, not the draft: this banner reports what is in
-  // force right now, and an unsaved switch has refused nothing yet.
   const enforcementOff = useMemo(
     () =>
       state
@@ -157,9 +128,6 @@ export function TrafficLimits() {
     [state],
   );
 
-  // Compared as TEXT, not as parsed policies: an invalid draft parses to
-  // nothing, so a policy-level comparison would report "no changes" and leave
-  // Save disabled with the operator unable to reach the error message.
   const dirty = useMemo(
     () =>
       state && draft
@@ -282,9 +250,6 @@ export function TrafficLimits() {
     }
   }
 
-  // Loads the shipped defaults into the form WITHOUT saving, so the operator
-  // sees the diff and still has to confirm. Restoring limits is as consequential
-  // as raising them — the defaults are far tighter than a tuned deployment.
   function fillWithDefaults() {
     if (!state) return;
     setDraft(policyToDraft(state.default, state.default_cooldown_max_seconds));

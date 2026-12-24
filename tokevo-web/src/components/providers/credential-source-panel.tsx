@@ -13,11 +13,6 @@ const SERIES = [
   { key: "fallback", label: "Fallback · charged at list", color: SOURCE_COLOR.org_key_fallback },
 ] as const;
 
-/**
- * Who served the organization's requests: usage cost at the
- * internal price for key-served requests and list price for the rest, next to
- * the one wallet figure — "Charged by Tokevo".
- */
 export function CredentialSourcePanel({ orgId, days }: { orgId: number; days: number }) {
   const usage = useByokUsage(orgId, days);
   if (usage.error) {
@@ -138,7 +133,6 @@ export function CredentialSourcePanel({ orgId, days }: { orgId: number; days: nu
   );
 }
 
-// recharts injects active/payload/label; styled like the analytics tooltip.
 function SourceTooltip({ active, payload, label }: { active?: boolean; payload?: { dataKey?: string | number; value?: number | string; color?: string; fill?: string }[]; label?: string }) {
   if (!active || !payload?.length) return null;
   const total = payload.reduce((sum, p) => sum + (Number(p.value) || 0), 0);

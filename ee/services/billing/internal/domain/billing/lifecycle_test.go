@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// stubStore implements just enough of Store for the lifecycle handler. The rest
-// of the interface panics on purpose: a lifecycle test that silently exercised a
-// money path would be testing the wrong thing.
 type stubStore struct {
 	Store
 	events   []LifecycleEvent
@@ -21,9 +18,6 @@ func (s *stubStore) ApplyLifecycleEvent(_ context.Context, ev LifecycleEvent) (L
 	return s.decision, s.err
 }
 
-// TestLifecycleHandlerValidatesTheSubjectAtTheBoundary pins BS-2: a subject id
-// billing does not recognise is a payer it cannot attribute money to, so the
-// event is refused before it reaches the store.
 func TestLifecycleHandlerValidatesTheSubjectAtTheBoundary(t *testing.T) {
 	store := &stubStore{decision: LifecycleDecision{Outcome: LifecycleApplied}}
 	h := StoreLifecycleHandler{Store: store}
@@ -42,10 +36,6 @@ func TestLifecycleHandlerValidatesTheSubjectAtTheBoundary(t *testing.T) {
 	}
 }
 
-// TestLifecycleHandlerRefusesASelfMerge pins LG-28b's one remaining refusal. A
-// merge carrying BOTH value and debt is legal — an earlier ADR draft wrongly
-// forbade it, which left exactly the wallets most likely to need merging
-// permanently unmergeable — but a subject cannot be merged into itself.
 func TestLifecycleHandlerRefusesASelfMerge(t *testing.T) {
 	store := &stubStore{decision: LifecycleDecision{Outcome: LifecycleApplied}}
 	h := StoreLifecycleHandler{Store: store}
@@ -65,7 +55,6 @@ func TestLifecycleHandlerRefusesASelfMerge(t *testing.T) {
 		t.Fatal("a self-merge must not reach the store")
 	}
 
-	// A merge into a DIFFERENT subject passes the boundary check.
 	if _, err := h.HandleEvent(context.Background(), LifecycleEvent{
 		Kind: EventOrgMerged, SubjectID: subject, IntoSubjectID: "org_0000000000000002",
 		EventID: "e2", SubjectVersion: 2,
@@ -77,9 +66,6 @@ func TestLifecycleHandlerRefusesASelfMerge(t *testing.T) {
 	}
 }
 
-// TestLifecycleHandlerRefusesAMergeWithNoTarget pins that org.merged without a
-// well-formed destination is refused rather than applied with a blank target —
-// BS-9 needs the surviving subject to record where the residual value went.
 func TestLifecycleHandlerRefusesAMergeWithNoTarget(t *testing.T) {
 	store := &stubStore{decision: LifecycleDecision{Outcome: LifecycleApplied}}
 	h := StoreLifecycleHandler{Store: store}
@@ -95,9 +81,6 @@ func TestLifecycleHandlerRefusesAMergeWithNoTarget(t *testing.T) {
 	}
 }
 
-// TestDrainLifecycleDoesNotSwallowAHandlerError is BS-17: the facts are
-// at-least-once, so a fact billing failed to apply has to be RETRIED, not
-// acknowledged. A drain that swallowed the error would silently lose it.
 func TestDrainLifecycleDoesNotSwallowAHandlerError(t *testing.T) {
 	boom := errors.New("store unavailable")
 	src := &fakeSource{events: []LifecycleEvent{{

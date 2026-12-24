@@ -8,8 +8,6 @@ import (
 	"tokevo/core/internal/domain/content/guardrail/guardrailtest"
 )
 
-// allow_unscreened_voice is written, read back and, being a full replace, a
-// PUT that omits it turns it off.
 func TestPolicyCarriesAllowUnscreenedVoice(t *testing.T) {
 	r, _ := newRouter(guardrailtest.Features{1: true})
 	rec := call(r, http.MethodPost, "/guardrails", `{"name":"voice","is_default":true,"allow_unscreened_voice":true,"rules":[{"id":"s","type":"secrets","stage":"both","action":"mask","enabled":true}]}`)

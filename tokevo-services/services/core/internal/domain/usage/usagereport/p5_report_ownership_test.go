@@ -11,32 +11,25 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// P5 report pipeline: ownership, lease, settle-lag and announcement decisions
-// of Service and Job, driven against an in-memory store whose individual
-// operations can be scripted. The PostgreSQL behaviour of the same decisions
-// is in infra/database/repository/usage/usagereportrepo/p5_report_*_pg_test.go.
-
-// p5Store is fakeStore with scriptable lease and announcement hooks.
 type p5Store struct {
 	*fakeStore
 
-	mu          sync.Mutex
-	claimNow    []time.Time
-	claimLease  []time.Time
-	claimErr    error
-	finishHeld  []time.Time
-	finishAt    []time.Time
-	finishOK    *bool // nil: delegate to fakeStore
-	finishErr   error
-	failHeld    []time.Time
-	failMsg     []string
-	failErr     error
-	createErr   map[uint]error
-	since       []time.Time
-	maxAttempts []int
-	markErr     error
-	marks       []p5Mark
-	// schedulePanic makes ScheduleCandidates panic (a phase panic in Job.tick).
+	mu            sync.Mutex
+	claimNow      []time.Time
+	claimLease    []time.Time
+	claimErr      error
+	finishHeld    []time.Time
+	finishAt      []time.Time
+	finishOK      *bool
+	finishErr     error
+	failHeld      []time.Time
+	failMsg       []string
+	failErr       error
+	createErr     map[uint]error
+	since         []time.Time
+	maxAttempts   []int
+	markErr       error
+	marks         []p5Mark
 	schedulePanic bool
 }
 
@@ -131,7 +124,6 @@ func (s *p5Store) report(id string) Report {
 	return *s.fakeStore.reports[id] //nolint:staticcheck // p5Store has its own mu; the embedded fakeStore.mu is the one Claim holds
 }
 
-// p5Mailer fails for the listed recipients and records every delivery.
 type p5Mailer struct {
 	mu   sync.Mutex
 	fail map[string]bool
@@ -158,9 +150,6 @@ func p5Service(t *testing.T, store Store, notifier Notifier, now *time.Time) *Se
 	return svc.WithClock(func() time.Time { return *now })
 }
 
-// The lease a worker writes on claim is the exact fencing token it presents to
-// Finish: now + lease, truncated to PostgreSQL's microsecond precision, so a
-// nanosecond clock can never make the worker fence itself out.
 func TestP5ReportRunOnceFencesOnTheClaimedLease(t *testing.T) {
 	ctx := context.Background()
 	store := newP5Store()
@@ -181,8 +170,6 @@ func TestP5ReportRunOnceFencesOnTheClaimedLease(t *testing.T) {
 	require.Equal(t, StateDone, store.report(r.ID).State)
 }
 
-// A worker whose lease was taken over learns it from Finish and leaves the
-// row alone: it does not record a failure over the new owner's run.
 func TestP5ReportRunOnceTakenOverLeavesRowToNewOwner(t *testing.T) {
 	ctx := context.Background()
 	store := newP5Store()
@@ -199,8 +186,6 @@ func TestP5ReportRunOnceTakenOverLeavesRowToNewOwner(t *testing.T) {
 	require.Equal(t, StateRunning, store.report(r.ID).State)
 }
 
-// A store error on Finish is recorded as a failure under the SAME lease, so
-// the fence still applies to the failure write.
 func TestP5ReportRunOnceFinishErrorFailsUnderSameLease(t *testing.T) {
 	ctx := context.Background()
 	store := newP5Store()
@@ -219,9 +204,6 @@ func TestP5ReportRunOnceFinishErrorFailsUnderSameLease(t *testing.T) {
 	require.Contains(t, got.Error, "synthetic finish outage")
 }
 
-// A claim error stops the drain loop (RunOnce false) instead of spinning, and
-// a failure that cannot be recorded still lets the loop advance: the row stays
-// leased and is only reclaimable after the lease expires.
 func TestP5ReportRunOnceErrorsDoNotSpin(t *testing.T) {
 	ctx := context.Background()
 	store := newP5Store()
@@ -242,9 +224,6 @@ func TestP5ReportRunOnceErrorsDoNotSpin(t *testing.T) {
 	require.False(t, failSvc.RunOnce(ctx), "the leased row is not claimed again before expiry")
 }
 
-// Partial is decided at generation time, not at request time: a month-to-date
-// request generated after the six-hour settle lag becomes a full report, and a
-// full request can never be generated as month to date.
 func TestP5ReportPartialFollowsGenerationTime(t *testing.T) {
 	ctx := context.Background()
 	store := newP5Store()
@@ -263,8 +242,6 @@ func TestP5ReportPartialFollowsGenerationTime(t *testing.T) {
 	require.True(t, snap.Summary.CostUSD.Equal(usd("300.00")), "usage cost stays an exact decimal")
 }
 
-// The settle lag boundary is inclusive: the schedule queues last month at
-// exactly end + 6 h and not one nanosecond earlier.
 func TestP5ReportScheduleSettleLagBoundary(t *testing.T) {
 	ctx := context.Background()
 	store := newP5Store()
@@ -287,8 +264,6 @@ func TestP5ReportScheduleSettleLagBoundary(t *testing.T) {
 	}
 }
 
-// One organization's store error does not stop the others; already-queued and
-// invalid organizations are skipped silently.
 func TestP5ReportScheduleIsolatesPerOrganizationErrors(t *testing.T) {
 	ctx := context.Background()
 	store := newP5Store()
@@ -323,8 +298,6 @@ func p5ScheduledDone(t *testing.T, svc *Service, store *p5Store) Report {
 	return Report{}
 }
 
-// The announcement read is bounded by the seven-day window and the five-try
-// cap the service passes to the store.
 func TestP5ReportNotifyWindowAndCapArePassedToStore(t *testing.T) {
 	ctx := context.Background()
 	store := newP5Store()
@@ -337,8 +310,6 @@ func TestP5ReportNotifyWindowAndCapArePassedToStore(t *testing.T) {
 	require.Equal(t, []int{5}, store.maxAttempts)
 }
 
-// An organization that emails its admins but has no owner or admin with an
-// address consumes the announcement: it is marked notified with no email sent.
 func TestP5ReportNotifyWithoutRecipientsConsumesTheAnnouncement(t *testing.T) {
 	ctx := context.Background()
 	store := newP5Store()
@@ -357,8 +328,6 @@ func TestP5ReportNotifyWithoutRecipientsConsumesTheAnnouncement(t *testing.T) {
 	require.Equal(t, 1, got.NotifyAttempts)
 }
 
-// A MarkNotified error aborts the pass after the email was delivered; the next
-// pass sends it again (at-least-once delivery).
 func TestP5ReportNotifyMarkErrorIsAtLeastOnce(t *testing.T) {
 	ctx := context.Background()
 	store := newP5Store()
@@ -379,9 +348,6 @@ func TestP5ReportNotifyMarkErrorIsAtLeastOnce(t *testing.T) {
 	require.Equal(t, 2, mail.sent["owner@example.invalid"], "delivered once per pass; the lost mark repeats it")
 }
 
-// One bouncing recipient fails the announcement, and every retry sends only
-// to the recipients no earlier attempt reached: the healthy recipient gets
-// exactly one email (docs/reference/usage-reports.md: "It is sent once").
 func TestP5ReportNotifyPartialFailureDoesNotResendDelivered(t *testing.T) {
 	ctx := context.Background()
 	store := newP5Store()
@@ -402,7 +368,6 @@ func TestP5ReportNotifyPartialFailureDoesNotResendDelivered(t *testing.T) {
 	require.Contains(t, got.NotifyError, "bounce@example.invalid")
 	require.Equal(t, 1, mail.sent["owner@example.invalid"], "a delivered recipient is never sent the same announcement again")
 
-	// Once the bouncing mailbox recovers, a retry within the cap reaches only it.
 	store2 := newP5Store()
 	mail2 := &p5Mailer{fail: map[string]bool{"bounce@example.invalid": true}}
 	svc2 := p5Service(t, store2, mail2, &now)
@@ -420,8 +385,6 @@ func TestP5ReportNotifyPartialFailureDoesNotResendDelivered(t *testing.T) {
 	require.Equal(t, map[string]int{"owner@example.invalid": 1, "bounce@example.invalid": 1}, mail2.sent)
 }
 
-// A notifier whose lease ran out mid-send stops before the next recipient and
-// its fenced mark records nothing once another worker holds the lease.
 func TestP5ReportNotifyStopsWhenLeaseExpires(t *testing.T) {
 	ctx := context.Background()
 	store := newP5Store()
@@ -460,8 +423,6 @@ func (m *p5SlowMailer) Notify(_ context.Context, to, _, _ string) error {
 	return nil
 }
 
-// A build that panics ends in 'failed' under its lease, and the job keeps
-// draining the queue.
 func TestP5ReportRunOnceRecoversPanickingBuild(t *testing.T) {
 	ctx := context.Background()
 	store := newP5Store()
@@ -484,15 +445,12 @@ func (p5PanicFeatures) FeatureEnabled(context.Context, uint, string) (bool, erro
 	panic("synthetic build panic")
 }
 
-// The build runs under a deadline inside the lease, leaving time for the
-// fenced Finish or Fail.
 func TestP5ReportBuildTimeoutInsideLease(t *testing.T) {
 	require.Equal(t, 9*time.Minute, buildTimeout(10*time.Minute))
 	require.Equal(t, 4*time.Second, buildTimeout(5*time.Second))
 	require.Equal(t, time.Second, buildTimeout(time.Second))
 }
 
-// Snapshot and Get are scoped to the caller's organization in every state.
 func TestP5ReportSnapshotScopeAndReadiness(t *testing.T) {
 	ctx := context.Background()
 	store := newP5Store()
@@ -516,8 +474,6 @@ func TestP5ReportSnapshotScopeAndReadiness(t *testing.T) {
 	require.Empty(t, list)
 }
 
-// Stored snapshots outside the readable schema range are refused rather than
-// rendered with a layout this build does not know.
 func TestP5ReportDecodeRefusesUnknownSchema(t *testing.T) {
 	for _, raw := range []string{`{"schema_version":0}`, `{"schema_version":2}`, `{"schema_version":"1"}`, `not json`} {
 		_, err := Decode([]byte(raw))
@@ -528,8 +484,6 @@ func TestP5ReportDecodeRefusesUnknownSchema(t *testing.T) {
 	require.Equal(t, 1, snap.SchemaVersion)
 }
 
-// The job drains every queued report on its first tick, then Stop ends the
-// loop and is idempotent.
 func TestP5ReportJobDrainsQueueAndStops(t *testing.T) {
 	ctx := context.Background()
 	store := newP5Store()
@@ -568,9 +522,6 @@ func TestP5ReportJobDrainsQueueAndStops(t *testing.T) {
 	require.Equal(t, len(ids)+1, claims, "one claim per report plus the empty claim that ends the drain")
 }
 
-// A report whose worker keeps dying is reclaimed at most maxGenerateAttempts
-// times: the claim after the last one fails it without building, RunOnce
-// reports it handled (the drain continues), and nothing claims it again.
 func TestP5ReportRunOnceAbandonsAfterAttemptCap(t *testing.T) {
 	ctx := context.Background()
 	store := newP5Store()
@@ -579,7 +530,6 @@ func TestP5ReportRunOnceAbandonsAfterAttemptCap(t *testing.T) {
 	r, err := svc.Request(ctx, 1, sep2026, false, nil, TriggerManual)
 	require.NoError(t, err)
 	for i := 0; i < maxGenerateAttempts; i++ {
-		// A worker claims and dies before Finish or Fail.
 		got, err := store.Claim(ctx, now, now.Add(defaultLease), maxGenerateAttempts)
 		require.NoError(t, err)
 		require.Equal(t, StateRunning, got.State)
@@ -598,9 +548,6 @@ func TestP5ReportRunOnceAbandonsAfterAttemptCap(t *testing.T) {
 	require.Len(t, store.claimNow, maxGenerateAttempts+2, "the dead workers' claims, the abandoning claim and the empty one")
 }
 
-// A notifier that panics mid-attempt does not lose the attempt: the panic
-// becomes the attempt's error, the recipients reached before it are recorded
-// (and not sent again), and the lease is released by MarkNotified.
 func TestP5ReportNotifyPanicRecordsTheAttempt(t *testing.T) {
 	ctx := context.Background()
 	store := newP5Store()
@@ -641,8 +588,6 @@ func (m *p5PanicMailer) Notify(_ context.Context, to, _, _ string) error {
 	return nil
 }
 
-// A panic while scheduling does not stop the same tick from generating the
-// queued reports.
 func TestP5ReportJobPhasePanicStillGenerates(t *testing.T) {
 	ctx := context.Background()
 	store := newP5Store()

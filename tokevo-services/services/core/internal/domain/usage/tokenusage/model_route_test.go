@@ -19,7 +19,6 @@ func TestGenerationFromRow_ModelRoute(t *testing.T) {
 	require.InDelta(t, 0.97, *g.ModelRoute.Confidence, 1e-9)
 	require.True(t, g.ModelRoute.Cached)
 
-	// The batch path used to store the document as a jsonb string.
 	wrapped, _ := json.Marshal(routed)
 	w := string(wrapped)
 	require.Equal(t, "fast", GenerationFromRow(&TokenUsage{RoutingDecision: &w}).ModelRoute.Tier)

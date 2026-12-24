@@ -23,11 +23,6 @@ import { errorMessage } from "./capture-access";
 import { formatBytes } from "./capture-model";
 import { Choice, TagInput } from "./capture-ui";
 
-// Export training dataset: one trajectory per session, written to the
-// organization's destination under exports/<id>/ with a dataset card and a
-// manifest written last. Filters are flags; nothing is deleted. The preview
-// line asks the server what the current choice would write, debounced.
-
 const FORMATS: { value: ExportFormat; title: string; body: string }[] = [
   { value: "atif", title: "ATIF v1.8", body: "Lossless. System step, tool definitions, compaction, subagents. SkyRL, NeMo, ADP." },
   { value: "trl", title: "TRL / OpenAI", body: "{messages, tools} JSONL, assistant-only loss. SFTTrainer, OpenAI SFT." },
@@ -44,11 +39,9 @@ interface ExportDefaults {
   to: string;
   tags: string[];
   userIds: string[];
-  /** Export exactly these sessions (the session page's "Export this session"). */
   sessionKeys?: string[];
 }
 
-/** YYYY-MM-DD in local time for a date input. */
 function dayOf(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
@@ -56,7 +49,6 @@ function dayOf(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-/** Local day bounds as RFC3339: the start of `from`, the end of `to`. */
 function dayBounds(from: string, to: string): { from: string; to: string } {
   const start = new Date(`${from}T00:00:00`);
   const end = new Date(`${to}T00:00:00`);
@@ -64,7 +56,6 @@ function dayBounds(from: string, to: string): { from: string; to: string } {
   return { from: start.toISOString(), to: end.toISOString() };
 }
 
-/** The two export surfaces: an administrator's (org) and a member's own (self). */
 const SURFACE: Record<ExportScope, { create: (req: ExportRequest) => Promise<CaptureExport>; preview: (req: ExportRequest) => Promise<ExportPreview> }> = {
   org: { create: captureService.createExport, preview: captureService.previewExport },
   self: { create: selfCaptureService.createExport, preview: selfCaptureService.previewExport },
@@ -75,12 +66,7 @@ interface ExportDialogProps {
   onOpenChange: (open: boolean) => void;
   defaults: ExportDefaults;
   title?: string;
-  /**
-   * self: the member's own requests only — no person filter, no annotations,
-   * the /v1/me/captures surface; the server pins the subject either way.
-   */
   scope?: ExportScope;
-  /** Called with the queued export instead of opening the organization's exports list. */
   onCreated?: (created: CaptureExport) => void;
 }
 
@@ -246,7 +232,6 @@ function ExportForm({ defaults, title, scope, onCreated, onDone }: { defaults: E
 
 type PreviewState = { kind: "idle" } | { kind: "loading" } | { kind: "ready"; data: ExportPreview } | { kind: "error"; message: string };
 
-/** Asks for a preview 400 ms after the last change; an answer for an older choice is never shown. */
 function useExportPreview(scope: ExportScope, request: ExportRequest | null): PreviewState {
   const [answer, setAnswer] = useState<{ key: string; state: PreviewState } | null>(null);
   const key = request ? JSON.stringify(request) : null;

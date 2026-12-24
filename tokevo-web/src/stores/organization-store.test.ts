@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Mock the service so the store can be tested without the network.
 const listMine = vi.fn();
 const setActive = vi.fn();
 vi.mock("@/services/organization-service", () => ({
@@ -12,7 +11,6 @@ vi.mock("@/services/organization-service", () => ({
 
 import { useOrganizationStore } from "./organization-store";
 
-// Stubs for the browser globals the store touches on switch (node test env).
 const removeItem = vi.fn();
 const assign = vi.fn();
 
@@ -91,10 +89,10 @@ describe("organization-store.fetchOrganizations", () => {
     listMine.mockResolvedValue({ data: [{ id: 1, public_id: "o", name: "O", active: true }] });
 
     await useOrganizationStore.getState().fetchOrganizations();
-    await useOrganizationStore.getState().fetchOrganizations(); // cached
+    await useOrganizationStore.getState().fetchOrganizations();
     expect(listMine).toHaveBeenCalledTimes(1);
 
-    await useOrganizationStore.getState().fetchOrganizations(true); // forced
+    await useOrganizationStore.getState().fetchOrganizations(true);
     expect(listMine).toHaveBeenCalledTimes(2);
   });
 

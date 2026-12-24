@@ -33,15 +33,11 @@ type MCPConfig struct {
 }
 
 type MCPService struct {
-	store  mcpgrant.Store
-	config MCPConfig
-	// applications reports a registered application id (appaccess); nil
-	// when none are registered.
+	store        mcpgrant.Store
+	config       MCPConfig
 	applications func(string) bool
 }
 
-// SetApplications installs the registered-application check service tokens
-// are issued against.
 func (s *MCPService) SetApplications(known func(string) bool) {
 	if s != nil {
 		s.applications = known
@@ -129,9 +125,6 @@ func (s *MCPService) Resource() string  { return s.config.PublicURL + insightsac
 func (s *MCPService) PublicURL() string { return s.config.PublicURL }
 func (s *MCPService) AppURL() string    { return s.config.AppURL }
 
-// ValidateAuthorization checks an authorization request. organization_id is
-// optional here: a standard MCP client never sends one, and the member picks
-// the organization on the consent page. Approval (Authorize) requires it.
 func (s *MCPService) ValidateAuthorization(ctx context.Context, req MCPAuthorizeRequest) error {
 	if !s.Configured() {
 		return mcpgrant.ErrUnavailable
@@ -150,11 +143,6 @@ func (s *MCPService) ValidateAuthorization(ctx context.Context, req MCPAuthorize
 	return nil
 }
 
-// registeredClient reports whether clientID names a dynamically registered
-// client: neither Tokevo's CLI nor an operator-configured client, and in the
-// shape Register issues. Validation, approval and exchange classify a client
-// through it alone, so a configured id in that shape stays a configured
-// client everywhere.
 func (s *MCPService) registeredClient(clientID string) bool {
 	if clientID == "tokevo-cli" {
 		return false
@@ -178,7 +166,6 @@ func (s *MCPService) validRedirect(ctx context.Context, clientID, raw string) (b
 	}
 	for _, client := range s.config.Clients {
 		if client.ID == clientID {
-			// Configured redirect URIs carry no query (NewMCPService).
 			return slices.Contains(client.RedirectURIs, raw), nil
 		}
 	}
@@ -187,8 +174,6 @@ func (s *MCPService) validRedirect(ctx context.Context, clientID, raw string) (b
 	}
 	client, err := s.store.MCPClient(ctx, clientID)
 	if errors.Is(err, mcpgrant.ErrNotFound) {
-		// A registration that expired (or never existed): invalid_client,
-		// so the MCP client knows to register again rather than retry.
 		return false, mcpgrant.ErrInvalidClient
 	}
 	if err != nil {
@@ -202,9 +187,6 @@ func (s *MCPService) validRedirect(ctx context.Context, clientID, raw string) (b
 	return false, nil
 }
 
-// MCPCallback appends OAuth response parameters to a validated redirect URI.
-// A registered query is kept byte for byte (RFC 6749 §3.1.2); registration
-// refuses one that names a response parameter, so nothing collides.
 func MCPCallback(redirectURI string, params url.Values) string {
 	redirect, err := url.Parse(redirectURI)
 	if err != nil {
@@ -218,12 +200,8 @@ func MCPCallback(redirectURI string, params url.Values) string {
 	return redirect.String()
 }
 
-// DefaultMCPScope is what a client that names no scope asks for: usage and
-// insights, never generated summaries, which a client must request itself.
 const DefaultMCPScope = insightsaccess.UsageRead + " " + insightsaccess.InsightsRead
 
-// MCPRequestedScope applies DefaultMCPScope to an absent or blank scope. A
-// scope that is present is kept as sent and validated as such.
 func MCPRequestedScope(scope string) string {
 	if strings.TrimSpace(scope) == "" {
 		return DefaultMCPScope
@@ -251,10 +229,6 @@ func (s *MCPService) Authorize(ctx context.Context, userID int64, req MCPAuthori
 		return "", err
 	}
 	now := time.Now().UTC()
-	// A registered client's use is recorded in the grant's transaction
-	// (CreateMCPGrant): only an approval that creates a grant extends the
-	// registration's retention, and a client cleaned up since validation
-	// gets no grant.
 	grant := mcpgrant.Grant{RegisteredClient: s.registeredClient(req.ClientID), ID: uuid.NewString(), UserID: userID, OrganizationID: req.OrganizationID, ClientID: req.ClientID, Scopes: strings.Fields(req.Scope), Resource: req.Resource, RedirectURI: req.RedirectURI, CodeHash: mcpHash(code), CodeChallenge: req.CodeChallenge, CodeExpiresAt: now.Add(5 * time.Minute), CreatedAt: now, ExpiresAt: now.Add(30 * 24 * time.Hour)}
 	if err := s.store.CreateMCPGrant(ctx, grant); err != nil {
 		return "", err
@@ -311,8 +285,6 @@ func (s *MCPService) Exchange(ctx context.Context, req MCPTokenRequest) (MCPToke
 		return MCPTokenResponse{}, err
 	}
 	if s.registeredClient(grant.ClientID) {
-		// Best effort: a use keeps the registration from cleanup. The grant
-		// itself is already issued; a failure here must not undo it.
 		_, _ = s.store.TouchMCPClient(ctx, grant.ClientID, now)
 	}
 	expires := min(900, int(grant.ExpiresAt.Sub(now).Seconds()))
@@ -373,8 +345,6 @@ func (s *MCPService) SetOrganizationSettings(ctx context.Context, userID, orgID 
 	return s.store.SetMCPOrganizationSettings(ctx, userID, orgID, enabled)
 }
 
-// SetLegacyEmailActor turns the legacy email actor path on or off. It takes
-// org.admin at that organization.
 func (s *MCPService) SetLegacyEmailActor(ctx context.Context, userID, orgID int64, on bool, snapshot rbac.Snapshot) (mcpgrant.OrganizationSettings, error) {
 	if userID <= 0 || orgID <= 0 || snapshot.UserID != uint(userID) {
 		return mcpgrant.OrganizationSettings{}, mcpgrant.ErrForbidden
@@ -386,9 +356,6 @@ func (s *MCPService) SetLegacyEmailActor(ctx context.Context, userID, orgID int6
 	return s.store.SetMCPLegacyEmailActor(ctx, userID, orgID, on)
 }
 
-// SetIdentityDomains replaces the organization's identity domains. Like the
-// MCP switch, it takes org.admin at that organization: the list decides which
-// addresses a service token may treat as one person there.
 func (s *MCPService) SetIdentityDomains(ctx context.Context, userID, orgID int64, domains []string, snapshot rbac.Snapshot) (mcpgrant.OrganizationSettings, error) {
 	if userID <= 0 || orgID <= 0 || snapshot.UserID != uint(userID) {
 		return mcpgrant.OrganizationSettings{}, mcpgrant.ErrForbidden

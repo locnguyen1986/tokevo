@@ -19,9 +19,6 @@ func TestAllowsScopedPermission(t *testing.T) {
 	}
 }
 
-// The engine models three scopes (platform, org, team). The org-admin
-// fallback must not authorize at a scope kind it does not model; see
-// TestHardWall_UnmodelledScopeKindsDenied for the full matrix.
 func TestOrgAdminFallbackDoesNotReachUnmodelledScopes(t *testing.T) {
 	snap := Snapshot{Permissions: map[string]map[string]bool{
 		"org:7": {"org.admin": true},
@@ -36,11 +33,6 @@ func TestOrgAdminFallbackDoesNotReachUnmodelledScopes(t *testing.T) {
 	}
 }
 
-// TestAllowsOrgAdminStaticScope pins the gateway ScopeStatic semantics:
-// /v1/admin/rbac/* sends {Scope: {Kind:org, ID:0}, Permission:"org.admin"}.
-// The authorize handler binds such org-scoped requests to the caller's ACTIVE
-// org via OrganizationID, so a user who is org/admin at their active org passes
-// the gate even though the gateway pins scope.ID=0.
 func TestAllowsOrgAdminStaticScope(t *testing.T) {
 	snap := Snapshot{Permissions: map[string]map[string]bool{
 		"org:1": {"org.admin": true},
@@ -48,27 +40,22 @@ func TestAllowsOrgAdminStaticScope(t *testing.T) {
 	ok, matched := Allows(snap, contract.AuthorizationCheckRequest{
 		Scope:          contract.ScopeRef{Kind: contract.ScopeOrg, ID: 0},
 		Permission:     "org.admin",
-		OrganizationID: 1, // active org, injected by the authorize handler
+		OrganizationID: 1,
 	}, []string{"org.admin"})
 	if !ok || matched != "org.admin" {
 		t.Fatalf("Allows = %v, %q; expected true/org.admin", ok, matched)
 	}
 }
 
-// TestDeniesCrossOrgAdminEscalation is the regression guard for the
-// active-org/any-org-admin privilege escalation: a user who is org admin of
-// org 1 but whose ACTIVE org is 2 (where they are only a member) must NOT pass
-// an org-scoped admin route — the core repositories scope writes by the active
-// org, so allowing this would let them manage org 2's resources.
 func TestDeniesCrossOrgAdminEscalation(t *testing.T) {
 	snap := Snapshot{Permissions: map[string]map[string]bool{
-		"org:1": {"org.admin": true}, // admin of org 1 only
+		"org:1": {"org.admin": true},
 	}}
 	for _, perm := range []string{"org.admin", "org.models.manage", "org.agent_pool.manage"} {
 		ok, _ := Allows(snap, contract.AuthorizationCheckRequest{
 			Scope:          contract.ScopeRef{Kind: contract.ScopeOrg, ID: 0},
 			Permission:     perm,
-			OrganizationID: 2, // active org 2 — caller is NOT admin here
+			OrganizationID: 2,
 		}, []string{perm})
 		if ok {
 			t.Fatalf("cross-org escalation allowed for %q (admin@1 acting in active org 2)", perm)
@@ -76,11 +63,6 @@ func TestDeniesCrossOrgAdminEscalation(t *testing.T) {
 	}
 }
 
-// TestHardWall_DeniesPlatformWorkspaceAdminOnOrgRoute pins the wall: the
-// generic platform workspace-admin grant used to carry a platform admin
-// through any org-scoped gate that had no .manage counterpart (notably
-// /v1/admin/rbac -> "org.admin"). It no longer does. A platform operator who
-// needs that surface inside an org impersonates the org's owner.
 func TestHardWall_DeniesPlatformWorkspaceAdminOnOrgRoute(t *testing.T) {
 	snap := Snapshot{Permissions: map[string]map[string]bool{
 		"platform:": {"admin.workspace.manage": true},
@@ -95,8 +77,6 @@ func TestHardWall_DeniesPlatformWorkspaceAdminOnOrgRoute(t *testing.T) {
 	}
 }
 
-// TestAllowsOrgAdminStaticScopeDenied keeps the negative path honest —
-// the wildcard fallback must NOT pass a user with no org-admin grant.
 func TestAllowsOrgAdminStaticScopeDenied(t *testing.T) {
 	snap := Snapshot{Permissions: map[string]map[string]bool{
 		"org:1": {"org.members.view": true},
@@ -110,11 +90,6 @@ func TestAllowsOrgAdminStaticScopeDenied(t *testing.T) {
 	}
 }
 
-// TestHardWall_DeniesPlatformCounterpartOnOrgResource pins the other half of
-// the wall: holding admin.<area>.manage at platform scope used to be accepted
-// in place of org.<area>.manage at org scope, which is how a platform admin
-// configured an org's models without any standing in it.
-// The mapping is gone.
 func TestHardWall_DeniesPlatformCounterpartOnOrgResource(t *testing.T) {
 	snap := Snapshot{Permissions: map[string]map[string]bool{
 		"platform:": {
@@ -135,10 +110,6 @@ func TestHardWall_DeniesPlatformCounterpartOnOrgResource(t *testing.T) {
 	}
 }
 
-// TestHardWall_AllowsGenuineOrgAdmin is the wall's other side: an admin OF THE
-// TARGET ORG passes, whether the org arrives as the route's resolved scope id
-// or as the caller's bound active org. Without this the wall would just be an
-// outage.
 func TestHardWall_AllowsGenuineOrgAdmin(t *testing.T) {
 	snap := Snapshot{Permissions: map[string]map[string]bool{
 		"org:7": {"org.admin": true},
@@ -160,9 +131,6 @@ func TestHardWall_AllowsGenuineOrgAdmin(t *testing.T) {
 	}
 }
 
-// TestHardWall_PlatformScopeUnaffected: the wall is about ORG-scoped checks.
-// Platform operations must keep working, or platform admins lose the surfaces
-// that are genuinely theirs (users, models catalog, settings).
 func TestHardWall_PlatformScopeUnaffected(t *testing.T) {
 	snap := Snapshot{Permissions: map[string]map[string]bool{
 		"platform:": {"admin.users.manage": true},
@@ -176,10 +144,6 @@ func TestHardWall_PlatformScopeUnaffected(t *testing.T) {
 	}
 }
 
-// TestHardWall_UnmodelledScopeKindsDenied: a scope kind outside platform/org/
-// team is not modelled. Nothing grants at it, so nothing may pass there —
-// least of all through an org or platform grant. 'team' is excluded: it is a
-// live scope (see the cross-org tests for its wall behaviour).
 func TestHardWall_UnmodelledScopeKindsDenied(t *testing.T) {
 	snap := Snapshot{Permissions: map[string]map[string]bool{
 		"platform:": {"admin.workspace.manage": true},
@@ -197,9 +161,6 @@ func TestHardWall_UnmodelledScopeKindsDenied(t *testing.T) {
 	}
 }
 
-// TestDeniesOrgScopedAdminRouteWithoutAnyGrant keeps the negative path
-// honest: a caller with neither the org permission, org.admin, nor the
-// platform admin.<area>.manage counterpart is denied.
 func TestDeniesOrgScopedAdminRouteWithoutAnyGrant(t *testing.T) {
 	snap := Snapshot{Permissions: map[string]map[string]bool{
 		"org:1": {"org.members.view": true},

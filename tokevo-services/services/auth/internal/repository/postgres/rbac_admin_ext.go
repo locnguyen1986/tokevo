@@ -15,10 +15,6 @@ import (
 	"tokevo/auth/internal/domain/rbac"
 )
 
-// roleClosureCTE expands every role id to itself plus everything it
-// transitively inherits from. Joining grants through the closure makes
-// custom roles (which hold permissions only via inheritance) resolve in the
-// snapshot, the authorize gate, and the bulk scope reads alike.
 const roleClosureCTE = `
 role_closure AS (
   SELECT id AS root_id, id AS role_id FROM rbac_role_definitions
@@ -28,9 +24,6 @@ role_closure AS (
   JOIN rbac_role_hierarchy h ON h.role_id = c.role_id
 )`
 
-// --- Role hierarchy ----------------------------------------------------------
-
-// RoleHierarchyEdge mirrors one inheritance edge.
 type RoleHierarchyEdge struct {
 	ID                 int64     `json:"id"`
 	RoleID             int64     `json:"role_id"`
@@ -38,11 +31,8 @@ type RoleHierarchyEdge struct {
 	CreatedAt          time.Time `json:"created_at"`
 }
 
-// ErrRoleHierarchyCycle is returned when an edge would create a cycle.
 var ErrRoleHierarchyCycle = errors.New("rbac: role inheritance would create a cycle")
 
-// AddRoleInheritance creates an inheritance edge after checking both roles
-// exist, share a scope kind, and the edge does not close a cycle.
 func (s *Store) AddRoleInheritance(ctx context.Context, roleID, inheritsFromRoleID int64) (RoleHierarchyEdge, error) {
 	if s == nil {
 		return RoleHierarchyEdge{}, ErrNoCredential
@@ -50,7 +40,6 @@ func (s *Store) AddRoleInheritance(ctx context.Context, roleID, inheritsFromRole
 	if roleID <= 0 || inheritsFromRoleID <= 0 || roleID == inheritsFromRoleID {
 		return RoleHierarchyEdge{}, rbac.ErrInvalidRole
 	}
-	// The subqueries yield NULL for a role that does not exist.
 	var childScope, parentScope sql.NullString
 	var childSystem sql.NullBool
 	if err := s.db.QueryRowContext(ctx, `
@@ -61,14 +50,6 @@ SELECT
 		roleID, inheritsFromRoleID).Scan(&childScope, &parentScope, &childSystem); err != nil {
 		return RoleHierarchyEdge{}, fmt.Errorf("load roles for inheritance: %w", err)
 	}
-	// Phase 2: a fixed role set whose members can be re-parented is not fixed.
-	// Pointing `member` at `admin` changes what every member holds — a role
-	// edit by another name, and exactly what the frozen enum prevents.
-	//
-	// Only the CHILD is guarded. A custom role inheriting FROM a system role
-	// does not mutate the system role, and custom roles are themselves frozen,
-	// so that direction cannot introduce anything new. The table holds zero
-	// rows in production either way.
 	if childSystem.Bool {
 		return RoleHierarchyEdge{}, rbac.ErrRoleModelFrozen
 	}
@@ -80,8 +61,6 @@ SELECT
 			rbac.ErrInvalidScopeKind, childScope.String, parentScope.String)
 	}
 
-	// Cycle check: if anything the parent (transitively) inherits from is
-	// the child, the new edge closes a loop.
 	var cycles bool
 	if err := s.db.QueryRowContext(ctx, `
 WITH RECURSIVE up AS (
@@ -116,7 +95,6 @@ RETURNING id, role_id, inherits_from_role_id, created_at`,
 	return edge, nil
 }
 
-// DeleteRoleInheritance removes an inheritance edge.
 func (s *Store) DeleteRoleInheritance(ctx context.Context, roleID, inheritsFromRoleID int64) error {
 	if s == nil {
 		return ErrNoCredential
@@ -140,9 +118,6 @@ DELETE FROM rbac_role_hierarchy WHERE role_id = $1 AND inherits_from_role_id = $
 	return nil
 }
 
-// --- Role detail --------------------------------------------------------------
-
-// RoleHierarchyRef is a compact role reference used by detail payloads.
 type RoleHierarchyRef struct {
 	RoleID      int64  `json:"role_id"`
 	RoleName    string `json:"role_name"`
@@ -150,8 +125,6 @@ type RoleHierarchyRef struct {
 	ScopeKind   string `json:"scope_kind"`
 }
 
-// RoleDetail extends a role definition with hierarchy + grant metadata —
-// the shape the admin role editor renders.
 type RoleDetail struct {
 	rbac.RoleDefinition
 	InheritsFrom           []RoleHierarchyRef `json:"inherits_from"`
@@ -160,7 +133,6 @@ type RoleDetail struct {
 	EffectivePermissionIDs []int64            `json:"effective_permission_ids"`
 }
 
-// GetRoleDetail returns one role with hierarchy + permission metadata.
 func (s *Store) GetRoleDetail(ctx context.Context, roleID int64) (RoleDetail, error) {
 	if s == nil {
 		return RoleDetail{}, ErrNoCredential
@@ -206,7 +178,6 @@ ORDER BY g.permission_id`, roleClosureCTE), roleID); err != nil {
 	return detail, nil
 }
 
-// ListRoleDetails returns RoleDetail for every role matching the filters.
 func (s *Store) ListRoleDetails(ctx context.Context, scopeKind string, organizationID int64) ([]RoleDetail, error) {
 	roles, err := s.ListRoles(ctx, scopeKind, organizationID)
 	if err != nil {
@@ -226,8 +197,6 @@ func (s *Store) ListRoleDetails(ctx context.Context, scopeKind string, organizat
 	return out, nil
 }
 
-// PermissionRoleRefs returns the roles granting a permission: directly, and
-// via inheritance (with the direct-granting ancestor recorded).
 type PermissionInheritedRef struct {
 	RoleHierarchyRef
 	Via []RoleHierarchyRef `json:"via"`
@@ -279,8 +248,6 @@ ORDER BY r.scope_kind, r.name`, roleClosureCTE), permissionID)
 	return direct, inherited, rows.Err()
 }
 
-// EffectivePermissionRow is one (assignment, permission) pair for the
-// principal inspector, inherited permissions included.
 type EffectivePermissionRow struct {
 	AssignmentID       int64  `json:"assignment_id"`
 	RoleID             int64  `json:"role_id"`
@@ -295,9 +262,6 @@ type EffectivePermissionRow struct {
 	Action             string `json:"action"`
 }
 
-// EffectivePermissionsForPrincipal expands a principal's live assignments
-// into (assignment, permission) rows through the role closure. principalKind
-// is "user" or "api_key".
 func (s *Store) EffectivePermissionsForPrincipal(ctx context.Context, principalKind string, principalID int64) ([]EffectivePermissionRow, error) {
 	if s == nil {
 		return nil, ErrNoCredential
@@ -339,24 +303,10 @@ ORDER BY a.id, p.name`, roleClosureCTE), strconv.FormatInt(principalID, 10), pri
 	return out, rows.Err()
 }
 
-// --- Ownership transfer --------------------------------------------------------
-
-// TransferOwnership atomically promotes toUserID to Owner at the scope and
-// demotes fromUserID to Admin. fromUserID must currently hold Owner there.
-// Platform ownership is not transferable through this API (the
-// SYSTEM_ADMIN_EMAIL seed is the canonical platform-owner path).
 func (s *Store) TransferOwnership(ctx context.Context, scopeKind string, scopeID, fromUserID, toUserID, grantedBy int64) error {
 	return s.TransferOwnershipInOrg(ctx, scopeKind, scopeID, 0, fromUserID, toUserID, grantedBy)
 }
 
-// TransferOwnershipInOrg is TransferOwnership with the scope's organization
-// as core knows it (orgID; 0 when the caller does not say). At org scope the
-// organization is the scope itself. At team scope core's id is authoritative
-// (auth has no team table); without it the incumbent owner grant's
-// organization_id is used, and a team whose organization cannot be resolved
-// is refused (rbac.ErrInvalidScopeID): the transfer must lock the recipient's
-// membership there, and a grant without the id would escape the disable owner
-// floor and the disabled-membership RBAC filter.
 func (s *Store) TransferOwnershipInOrg(ctx context.Context, scopeKind string, scopeID, orgID, fromUserID, toUserID, grantedBy int64) error {
 	if s == nil {
 		return ErrNoCredential
@@ -393,8 +343,6 @@ func (s *Store) TransferOwnershipInOrg(ctx context.Context, scopeKind string, sc
 	if err := setMemberSyncLockTimeout(ctx, tx); err != nil {
 		return err
 	}
-	// The owning organization. Read before any lock (it only selects which
-	// membership rows to lock); org scope is the org itself.
 	if scopeKind == "org" {
 		orgID = scopeID
 	} else if orgID <= 0 {
@@ -413,14 +361,6 @@ LIMIT 1`, fromPrincipal, scopeKind, scopeID, ownerRoleID).Scan(&fromGrantOrg); e
 		orgID = fromGrantOrg.Int64
 	}
 
-	// Lock both membership rows in the owning organization FIRST, in user-id
-	// order (lockMembershipsTx — the order SyncMembershipState and
-	// SyncOrgMemberRemoval take a membership row before any owner row), at
-	// org AND team scope. A concurrent disable of the recipient either commits
-	// before this read (and the transfer is refused) or waits for the
-	// transfer to commit (and then its owner floor counts the new owner). A
-	// disabled membership is no membership: it can neither receive ownership
-	// nor be written back to 'active' below.
 	locked, err := lockMembershipsTx(ctx, tx, orgID, fromUserID, toUserID)
 	if err != nil {
 		return err
@@ -429,9 +369,6 @@ LIMIT 1`, fromPrincipal, scopeKind, scopeID, ownerRoleID).Scan(&fromGrantOrg); e
 		return ErrTransferToDisabledMember
 	}
 
-	// The incumbent's owner grant. Both replacement grants carry orgID, the
-	// organization the disable owner floor and notUnderDisabledMembership
-	// read.
 	var fromIsOwner bool
 	if err := tx.QueryRowContext(ctx, `
 SELECT true FROM rbac_assignments
@@ -444,8 +381,6 @@ LIMIT 1`, fromPrincipal, scopeKind, scopeID, ownerRoleID).Scan(&fromIsOwner); er
 	if !fromIsOwner {
 		return rbac.ErrAssignmentNotFound
 	}
-	// organization_id references auth's organization mirror: an org core has
-	// not mirrored yet is written as NULL rather than failing the transfer.
 	var grantOrgRef any = orgID
 	var mirrored bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM organizations WHERE id = $1)`, orgID).Scan(&mirrored); err != nil {
@@ -463,8 +398,8 @@ LIMIT 1`, fromPrincipal, scopeKind, scopeID, ownerRoleID).Scan(&fromIsOwner); er
 		principal string
 		roleID    int64
 	}{
-		{toPrincipal, ownerRoleID},   // promote first: the floor never dips
-		{fromPrincipal, adminRoleID}, // demote second
+		{toPrincipal, ownerRoleID},
+		{fromPrincipal, adminRoleID},
 	}
 	for _, step := range steps {
 		if _, err := tx.ExecContext(ctx, `
@@ -480,31 +415,6 @@ VALUES ($1, 'user', $2, $3, $4, $5, $6, $7)`,
 			return fmt.Errorf("insert transfer assignment: %w", err)
 		}
 	}
-	// Move the membership rows with the grants, in the SAME transaction —
-	// but ONLY at org scope.
-	//
-	// A grant without a membership is not a usable ownership: membership is
-	// what PUT /v1/me/active-organization checks (IsOrgMember), so a new owner
-	// who has an owner assignment but no membership row can never switch into
-	// the organization they own — and impersonate-owner, which resolves its
-	// target from that ownership, lands the operator in whatever org the owner
-	// was already in. Observed against a live stack: transferring org 5 to a
-	// non-member moved the RBAC rows correctly, then the new owner's switch
-	// into org 5 answered 403 and they kept administering org 1.
-	//
-	// Core deliberately mirrors nothing on this path (its async outbox lands
-	// after the transfer and overwrites it), so this transaction is the only
-	// place both halves can move together.
-	//
-	// The scope guard is not a nicety. `memberships.organization_id` is bound
-	// from scopeID, which is only an organization id when scopeKind is "org".
-	// At team scope scopeID is the TEAM id, so this block used to write a
-	// membership row for whatever organization happened to share that number:
-	// transferring team 2 granted its new owner OWNER membership of
-	// organization 2 — an unrelated org — and where no such org existed it
-	// failed the foreign key and 500ed the whole transfer instead. Teams have
-	// no membership mirror in auth (their roster lives in core, their grants
-	// in rbac_assignments), so there is nothing to move here for them.
 	if scopeKind != "org" {
 		return s.finishOwnershipTransfer(ctx, tx, scopeKind, scopeID, fromUserID, toUserID, grantedBy)
 	}
@@ -531,13 +441,6 @@ ON CONFLICT (organization_id, user_id) DO UPDATE SET
 	return s.finishOwnershipTransfer(ctx, tx, scopeKind, scopeID, fromUserID, toUserID, grantedBy)
 }
 
-// finishOwnershipTransfer bumps the snapshot version, commits, and audits.
-// Shared by the org path (which syncs memberships first) and every other
-// scope (which has no membership mirror to sync).
-//
-// The caller's deferred rollback stays armed. On failure it rolls the whole
-// transfer back; after a successful Commit it is a no-op (Rollback on a
-// committed transaction returns ErrTxDone, which the caller discards).
 func (s *Store) finishOwnershipTransfer(ctx context.Context, tx *sql.Tx, scopeKind string, scopeID, fromUserID, toUserID, grantedBy int64) error {
 	if _, err := tx.ExecContext(ctx, `
 UPDATE rbac_meta SET schema_version = schema_version + 1, updated_at = now() WHERE id = 1`); err != nil {
@@ -553,9 +456,6 @@ UPDATE rbac_meta SET schema_version = schema_version + 1, updated_at = now() WHE
 	return nil
 }
 
-// ReplaceRoleGrants replaces a custom role's direct permission grants with
-// exactly permissionIDs. System roles are immutable — their grants are the
-// seeded catalog. Unknown permission ids fail the whole write.
 func (s *Store) ReplaceRoleGrants(ctx context.Context, roleID int64, permissionIDs []int64) error {
 	if s == nil {
 		return ErrNoCredential
@@ -581,10 +481,6 @@ SELECT is_system FROM rbac_role_definitions WHERE id = $1`, roleID).Scan(&isSyst
 			_ = tx.Rollback()
 		}
 	}()
-	// Whether the deployment had ANY usable platform admin before this write.
-	// Without it a pre-bootstrap deployment (zero platform admins by
-	// definition) could not edit any role's grants at all, because "none
-	// remain" is true there for reasons unrelated to the write.
 	hadPlatformAdmins := false
 	if n, err := countUsablePlatformAdminsExcludingRole(ctx, tx, 0); err != nil {
 		return err
@@ -608,23 +504,6 @@ ON CONFLICT DO NOTHING`, roleID, permissionID)
 			return fmt.Errorf("%w: permission %d not in catalog", rbac.ErrInvalidRole, permissionID)
 		}
 	}
-	// Q16 from the other direction.
-	//
-	// Assign refuses to give an EXPIRY to a role that holds a recovery floor.
-	// That closes the order "make it a floor role, then assign it expiring",
-	// and leaves the reverse open: assign a harmless custom role with an
-	// expiry, then grant it admin.workspace.manage here. The role becomes a
-	// floor holder with a live assignment that will silently lapse — exactly
-	// the state Assign exists to prevent, reached by reordering two legal
-	// writes.
-	//
-	// Evaluated AFTER the new grants are inserted and inside the same
-	// transaction, so it sees the grant set this call is actually creating,
-	// and refusing rolls the whole replace back.
-	//
-	// Matched the way the floor matches, not by role name — same predicate as
-	// Assign's guard, with the platform-scope arm applied to the ASSIGNMENT's
-	// scope.
 	var wouldLapse bool
 	if err := tx.QueryRowContext(ctx, `
 SELECT EXISTS (
@@ -648,23 +527,6 @@ SELECT EXISTS (
 		return rbac.ErrRecoveryRoleCannotExpire
 	}
 
-	// The platform floor, from the grant side.
-	//
-	// DeleteRole checks this because deleting a role cascades its assignments.
-	// Replacing its GRANTS is the same thing by a quieter route: the
-	// assignments survive, and simply stop conferring administration. Revoke
-	// the system Owner, then replace the last floor-holding custom role's
-	// grants with an empty list, and the deployment has no usable platform
-	// admin — every step allowed, and no row deleted anywhere.
-	//
-	// Evaluated AFTER the new grants are in, so it sees the role as this call
-	// leaves it: a replace that KEEPS a floor permission is fine, and one that
-	// drops the last of them is refused. Excluding roleID from the count would
-	// be wrong here for exactly that reason — pass 0 and let the fresh grants
-	// speak.
-	//
-	// Locked, like DeleteRole's, so two concurrent strips cannot each read the
-	// other as remaining.
 	remainingAdmins, err := countUsablePlatformAdminsExcludingRole(ctx, tx, 0)
 	if err != nil {
 		return err
@@ -686,10 +548,6 @@ UPDATE rbac_meta SET schema_version = schema_version + 1, updated_at = now() WHE
 	return nil
 }
 
-// ReassignPrincipalGrants moves every live assignment from one user
-// principal to another — the grant-carrying half of an admin "merge users"
-// operation. Collisions (the target already holds the same role at the same
-// scope) are dropped rather than duplicated. Returns rows moved.
 func (s *Store) ReassignPrincipalGrants(ctx context.Context, fromUserID, toUserID int64) (int64, error) {
 	if s == nil {
 		return 0, ErrNoCredential
@@ -741,8 +599,6 @@ UPDATE rbac_meta SET schema_version = schema_version + 1, updated_at = now() WHE
 	return moved, nil
 }
 
-// --- Audit log ------------------------------------------------------------------
-
 type auditEntry struct {
 	ActorID    *int64
 	Action     string
@@ -753,10 +609,6 @@ type auditEntry struct {
 	Reason     string
 }
 
-// recordAudit appends one audit row. Best-effort by design: the mutation it
-// describes has already committed, and a missing audit row must not fail the
-// caller — but the gap is logged so operators can see audit coverage erode
-// instead of discovering it during an investigation.
 func (s *Store) recordAudit(ctx context.Context, entry auditEntry) {
 	if err := insertAudit(ctx, s.db, entry); err != nil {
 		log.Warn().Err(err).Str("action", entry.Action).Str("target_kind", entry.TargetKind).
@@ -764,14 +616,10 @@ func (s *Store) recordAudit(ctx context.Context, entry auditEntry) {
 	}
 }
 
-// auditExecer is a pool or a transaction.
 type auditExecer interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
-// insertAudit writes one audit row through exec: the pool for recordAudit's
-// best-effort trail, or the mutation's own transaction (AssignTx), where the
-// row commits or rolls back with the change it describes.
 func insertAudit(ctx context.Context, exec auditExecer, entry auditEntry) error {
 	actorKind := "system"
 	if entry.ActorID != nil && *entry.ActorID > 0 {
@@ -787,7 +635,6 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''))`,
 	return err
 }
 
-// AuditLogQuery filters the audit list.
 type AuditLogQuery struct {
 	ActorKind  string
 	ActorID    *int64
@@ -800,7 +647,6 @@ type AuditLogQuery struct {
 	PageSize   int
 }
 
-// AuditLogEntry is one append-only audit row.
 type AuditLogEntry struct {
 	ID         int64           `json:"id"`
 	OccurredAt time.Time       `json:"occurred_at"`
@@ -814,7 +660,6 @@ type AuditLogEntry struct {
 	Reason     *string         `json:"reason,omitempty"`
 }
 
-// AuditLogPage is one page of audit rows plus pagination metadata.
 type AuditLogPage struct {
 	Rows     []AuditLogEntry `json:"rows"`
 	Page     int             `json:"page"`
@@ -822,7 +667,6 @@ type AuditLogPage struct {
 	Total    int64           `json:"total"`
 }
 
-// ListAuditLog returns a filtered page of audit rows, newest first.
 func (s *Store) ListAuditLog(ctx context.Context, query AuditLogQuery) (AuditLogPage, error) {
 	page := AuditLogPage{Rows: []AuditLogEntry{}, Page: query.Page, PageSize: query.PageSize}
 	if s == nil {
@@ -902,8 +746,6 @@ LIMIT $%d OFFSET $%d`, where.String(), len(args)-1, len(args)), args...)
 	}
 	return page, rows.Err()
 }
-
-// --- small helpers ---------------------------------------------------------------
 
 func (s *Store) roleRefs(ctx context.Context, query string, args ...any) ([]RoleHierarchyRef, error) {
 	rows, err := s.db.QueryContext(ctx, query, args...)

@@ -10,26 +10,18 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// rateSweepInterval is how often idle, fully-refilled buckets are evicted. It
-// also doubles as the idle threshold: a bucket untouched for at least this long
-// and refilled to the burst limit is dropped, since the map is otherwise
-// unbounded and grows one entry per distinct key (principal or IP) forever.
 const rateSweepInterval = 5 * time.Minute
 
-// simple token bucket per key (principal or IP).
 type rateBucket struct {
 	tokens     float64
 	lastRefill time.Time
 }
 
-// rateLimiter is a per-key token-bucket limiter. Buckets are created lazily on
-// first use and reclaimed by sweep once idle, so the backing map cannot grow
-// without bound under key churn (e.g. random client IPs).
 type rateLimiter struct {
 	mu      sync.Mutex
 	buckets map[string]*rateBucket
-	limit   float64 // burst / bucket capacity
-	rate    float64 // tokens refilled per second
+	limit   float64
+	rate    float64
 }
 
 func newRateLimiter(limitPerMinute float64) *rateLimiter {
@@ -40,8 +32,6 @@ func newRateLimiter(limitPerMinute float64) *rateLimiter {
 	}
 }
 
-// take refills the bucket for key and consumes one token. It answers zero when
-// the request is permitted, otherwise how long until one is.
 func (rl *rateLimiter) take(key string, now time.Time) time.Duration {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
@@ -52,7 +42,6 @@ func (rl *rateLimiter) take(key string, now time.Time) time.Duration {
 		rl.buckets[key] = bucket
 	}
 
-	// Refill tokens
 	elapsed := now.Sub(bucket.lastRefill).Seconds()
 	bucket.tokens = min(rl.limit, bucket.tokens+elapsed*rl.rate)
 	bucket.lastRefill = now
@@ -64,9 +53,6 @@ func (rl *rateLimiter) take(key string, now time.Time) time.Duration {
 	return 0
 }
 
-// sweep evicts buckets that have been idle for at least idle AND have refilled
-// to the burst limit. Dropping such a bucket is observably identical to keeping
-// it: the next request for that key lazily recreates it in the same full state.
 func (rl *rateLimiter) sweep(now time.Time, idle time.Duration) {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
@@ -82,10 +68,6 @@ func (rl *rateLimiter) sweep(now time.Time, idle time.Duration) {
 	}
 }
 
-// startSweeper runs sweep on a ticker for the lifetime of the process. One
-// goroutine per limiter — limiters are constructed once at route wire-up
-// (RegisterRouter), never per request, so the goroutine count is bounded by the
-// number of rate-limited route groups.
 func (rl *rateLimiter) startSweeper(interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	go func() {
@@ -95,8 +77,6 @@ func (rl *rateLimiter) startSweeper(interval time.Duration) {
 	}()
 }
 
-// RateLimitMiddleware limits requests per key within a rolling window. The key
-// is the caller's principal id when authenticated, otherwise the client IP.
 func RateLimitMiddleware(limitPerMinute float64) gin.HandlerFunc {
 	rl := newRateLimiter(limitPerMinute)
 	rl.startSweeper(rateSweepInterval)
@@ -132,7 +112,6 @@ func rateKey(c *gin.Context) string {
 	return "anonymous"
 }
 
-// Normalize IPv6-mapped IPv4 etc.
 func clientIP(raw string) string {
 	if raw == "" {
 		return ""

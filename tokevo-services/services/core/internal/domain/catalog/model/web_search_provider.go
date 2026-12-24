@@ -11,12 +11,6 @@ import (
 	"tokevo/contract/utils/platformerrors"
 )
 
-// Web search providers serve POST /v1/web_search and POST /v1/web_fetch
-// (handlers/inference/websearch). They are ordinary provider rows in the
-// ProviderCategoryWebSearch category: base URL and API key are stored as for
-// any provider, and everything else an operator sets in the console lives in
-// the provider's metadata under the keys below. Nothing about them is read
-// from the environment.
 const (
 	ProviderCategoryWebSearch ProviderCategory = "web_search"
 
@@ -25,8 +19,6 @@ const (
 	ProviderDeepSeekSearch ProviderKind = "deepseek_search"
 )
 
-// Metadata keys of a web search provider. Every value is a string, as for all
-// provider metadata.
 const (
 	MetadataWebSearchSupportsSearch   = "web_search_supports_search"
 	MetadataWebSearchSupportsFetch    = "web_search_supports_fetch"
@@ -39,7 +31,6 @@ const (
 	MetadataWebSearchMaxFetchChars    = "web_search_max_fetch_characters"
 )
 
-// Bounds of the per-provider limits.
 const (
 	WebSearchMaxResultsLimit   = 50
 	WebSearchDefaultMaxResults = 10
@@ -48,25 +39,19 @@ const (
 	WebFetchDefaultCharacters  = 100000
 )
 
-// ExaSearchModes are the Exa search types an operator may pick. The mode is
-// part of the provider, not of the request, because it sets the price.
 var ExaSearchModes = []string{"auto", "lite", "deep-lite", "deep"}
 
-// WebSearchKinds are the provider kinds that serve web search, each with the
-// base URL the console prefills.
 var WebSearchKinds = map[ProviderKind]string{
 	ProviderSerper:         "https://google.serper.dev",
 	ProviderExa:            "https://api.exa.ai",
 	ProviderDeepSeekSearch: "https://api.deepseek.com",
 }
 
-// IsWebSearchKind reports whether kind is served by a web search adapter.
 func IsWebSearchKind(kind ProviderKind) bool {
 	_, ok := WebSearchKinds[kind]
 	return ok
 }
 
-// WebCapability is one of the two things a web search provider can do.
 type WebCapability string
 
 const (
@@ -74,14 +59,10 @@ const (
 	WebCapabilityFetch  WebCapability = "fetch"
 )
 
-// WebSearchSettings is a web search provider's metadata, parsed and checked.
 type WebSearchSettings struct {
 	SupportsSearch bool
 	SupportsFetch  bool
-	// Mode is the Exa search type; empty for the other kinds.
-	Mode string
-	// PricePerSearch and PricePerFetch are the price of ONE successful call in
-	// micro-USD. Nil means the capability is not priced (it is not supported).
+	Mode           string
 	PricePerSearch *MicroUSD
 	PricePerFetch  *MicroUSD
 	DefaultSearch  bool
@@ -90,7 +71,6 @@ type WebSearchSettings struct {
 	MaxFetchChars  int
 }
 
-// Supports reports whether the provider offers capability.
 func (s WebSearchSettings) Supports(capability WebCapability) bool {
 	if capability == WebCapabilityFetch {
 		return s.SupportsFetch
@@ -98,8 +78,6 @@ func (s WebSearchSettings) Supports(capability WebCapability) bool {
 	return s.SupportsSearch
 }
 
-// IsDefault reports whether the provider answers capability calls that name
-// no provider.
 func (s WebSearchSettings) IsDefault(capability WebCapability) bool {
 	if capability == WebCapabilityFetch {
 		return s.DefaultFetch
@@ -107,9 +85,6 @@ func (s WebSearchSettings) IsDefault(capability WebCapability) bool {
 	return s.DefaultSearch
 }
 
-// PriceLines is the catalog the credit gate prices one call of capability
-// against: per_web_search for a search, per_request for a fetch. Nil when the
-// capability carries no price.
 func (s WebSearchSettings) PriceLines(capability WebCapability) []PriceLine {
 	if capability == WebCapabilityFetch {
 		if s.PricePerFetch == nil {
@@ -123,9 +98,6 @@ func (s WebSearchSettings) PriceLines(capability WebCapability) []PriceLine {
 	return []PriceLine{{Unit: PerWebSearch, Amount: *s.PricePerSearch, Currency: "USD"}}
 }
 
-// ParseWebSearchSettings reads and validates a web search provider's
-// metadata. The error names the offending key and never echoes a value that
-// could be a secret (none of these can be, but the habit is cheap).
 func ParseWebSearchSettings(kind ProviderKind, metadata map[string]string) (WebSearchSettings, error) {
 	get := func(key string) string { return strings.TrimSpace(metadata[key]) }
 	s := WebSearchSettings{MaxResults: WebSearchDefaultMaxResults, MaxFetchChars: WebFetchDefaultCharacters}
@@ -134,8 +106,6 @@ func ParseWebSearchSettings(kind ProviderKind, metadata map[string]string) (WebS
 	if s.SupportsSearch, err = parseFlag(get(MetadataWebSearchSupportsSearch), true); err != nil {
 		return s, fmt.Errorf("%s must be true or false", MetadataWebSearchSupportsSearch)
 	}
-	// Serper's page fetch has no public reference; it is off until an
-	// operator turns it on.
 	if s.SupportsFetch, err = parseFlag(get(MetadataWebSearchSupportsFetch), kind != ProviderSerper); err != nil {
 		return s, fmt.Errorf("%s must be true or false", MetadataWebSearchSupportsFetch)
 	}
@@ -190,9 +160,6 @@ func ParseWebSearchSettings(kind ProviderKind, metadata map[string]string) (WebS
 		}
 		s.MaxResults = n
 	}
-	// Exa bills every result above ten on top of the search price, which the
-	// single per-search price cannot express; above ten the price would be a
-	// guess.
 	if kind == ProviderExa && s.MaxResults > 10 {
 		return s, fmt.Errorf("%s must be at most 10 for Exa, which bills extra above ten results", MetadataWebSearchMaxResults)
 	}
@@ -213,13 +180,8 @@ func parseFlag(v string, def bool) (bool, error) {
 	return strconv.ParseBool(v)
 }
 
-// microPerUnitPer1K is how many micro-USD one call costs per USD of the
-// per-thousand price: $1 per 1,000 calls is $0.001 a call, 1,000 micro-USD.
 var microPerUnitPer1K = decimal.NewFromInt(1000)
 
-// parsePricePer1K turns a USD-per-1,000-calls decimal into the micro-USD price
-// of one call. It must be exact: a price that is not a whole number of
-// micro-USD per call is refused rather than rounded.
 func parsePricePer1K(v string) (MicroUSD, error) {
 	if v == "" {
 		return 0, fmt.Errorf("a price per 1,000 calls is required (0 for free)")
@@ -241,9 +203,6 @@ func parsePricePer1K(v string) (MicroUSD, error) {
 	return MicroUSD(micro.IntPart()), nil
 }
 
-// validateWebSearchProvider holds a provider's kind, category and metadata to
-// the web search rules: a web search kind is always in the web search
-// category, and a web search provider's settings must parse.
 func validateWebSearchProvider(ctx context.Context, p *Provider) error {
 	webKind := IsWebSearchKind(p.Kind)
 	webCategory := p.Category == ProviderCategoryWebSearch
@@ -261,10 +220,6 @@ func validateWebSearchProvider(ctx context.Context, p *Provider) error {
 	return nil
 }
 
-// clearOtherWebSearchDefaults keeps each default flag on one provider: when p
-// was saved as the default for a capability, every other web search provider
-// loses that flag. Two defaults would make an unnamed call's provider (and so
-// its price) depend on row order.
 func (s *ProviderService) clearOtherWebSearchDefaults(ctx context.Context, p *Provider) error {
 	if p.Category != ProviderCategoryWebSearch {
 		return nil

@@ -13,8 +13,6 @@ import (
 	"tokevo/core/internal/domain/people/organization"
 )
 
-// inviteDirFake is a contract.OrgInviteDirectory that records what it was
-// asked to do, so a test can assert an invitation was NOT consumed.
 type inviteDirFake struct {
 	created      bool
 	acceptCalled bool
@@ -45,9 +43,6 @@ func inviteHandler(t *testing.T) (*OrgInviteHandler, *orgStoreFake, *inviteDirFa
 	return NewOrgInviteHandler(dir, orgSvc, nil, nil), store, dir
 }
 
-// An archived organization is decommissioned, and ListUserOrganizations filters
-// archived orgs out — so an invitation into one produces a membership its own
-// holder cannot see. Verified live before the guard: the invite was accepted.
 func TestCreateOrgInvite_RefusesAnArchivedOrganization(t *testing.T) {
 	h, store, dir := inviteHandler(t)
 	archived := time.Now()
@@ -82,16 +77,11 @@ func TestCreateOrgInvite_AllowsALiveOrganization(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	// The token is shown once, on create, because there is no mail sender —
-	// so a create response without it leaves the admin nothing to share.
 	if resp.Data.InviteToken == "" || resp.Data.AcceptURL == "" {
 		t.Fatalf("create must return the token and a ready-made link, got %+v", resp.Data)
 	}
 }
 
-// The org may be archived between issue and acceptance. Rejecting must not
-// burn the token: unarchiving has to leave the invitation usable, or archiving
-// briefly would silently void every outstanding invitation.
 func TestAcceptInvite_RefusesAnArchivedOrgWithoutConsumingTheToken(t *testing.T) {
 	h, store, dir := inviteHandler(t)
 	archived := time.Now()
@@ -113,15 +103,13 @@ func TestAcceptInvite_RefusesAnArchivedOrgWithoutConsumingTheToken(t *testing.T)
 	}
 }
 
-// A caller with no resolvable email cannot be matched against an invitation,
-// and must not be admitted on the strength of the token alone.
 func TestAcceptInvite_RequiresACallerEmail(t *testing.T) {
 	h, _, dir := inviteHandler(t)
 	dir.lookup = contract.OrgInvite{ID: "inv_1", Email: "a@b.com", Role: "member", OrganizationID: 7}
 
 	c, rec := orgCtx(0, http.MethodPost, "", gin.Params{{Key: "token", Value: "tok"}})
 	contract.SetAuthorizedRequest(c, contract.AuthorizedRequest{
-		Principal: contract.Principal{ID: 42}, // no email
+		Principal: contract.Principal{ID: 42},
 	})
 	c.Params = gin.Params{{Key: "token", Value: "tok"}}
 	h.AcceptInvite(c)
@@ -134,14 +122,6 @@ func TestAcceptInvite_RequiresACallerEmail(t *testing.T) {
 	}
 }
 
-// Somebody already in the organization does not need an invitation, and
-// issuing one would let an admin re-role an existing member through a path
-// that skips the roster's own rules.
-//
-// The lookup is two indexed queries — address to user id, then membership —
-// rather than walking the roster and fetching each member's account, which was
-// O(roster) sequential round trips on a path hit every time an admin invites
-// somebody.
 func TestCreateOrgInvite_RefusesSomebodyAlreadyInTheOrganization(t *testing.T) {
 	h, store, dir := inviteHandler(t)
 	store.usersByEmail["already@example.com"] = 42
@@ -160,8 +140,6 @@ func TestCreateOrgInvite_RefusesSomebodyAlreadyInTheOrganization(t *testing.T) {
 	}
 }
 
-// An address that belongs to a known user who is NOT in this organization is
-// invitable — the membership check must be scoped to the org, not global.
 func TestCreateOrgInvite_AllowsAKnownUserFromAnotherOrganization(t *testing.T) {
 	h, store, dir := inviteHandler(t)
 	store.usersByEmail["elsewhere@example.com"] = 43

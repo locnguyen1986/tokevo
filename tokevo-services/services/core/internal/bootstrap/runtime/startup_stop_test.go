@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-// A startup step cancelled by the shutdown signal is a clean stop; the same
-// error without the signal, or any other error, is still a failure.
 func TestStoppedDuringStartup(t *testing.T) {
 	stopped, stop := context.WithCancel(context.Background())
 	stop()
@@ -33,7 +31,6 @@ func TestStoppedDuringStartup(t *testing.T) {
 	}
 }
 
-// The profiler must not keep the process alive after the shutdown signal.
 func TestPprofStopsWithTheProcess(t *testing.T) {
 	ctx, stop := context.WithCancel(context.Background())
 	done := make(chan error, 1)

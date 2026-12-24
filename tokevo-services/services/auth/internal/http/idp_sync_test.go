@@ -30,7 +30,6 @@ func TestIdPSyncRoutesNeedAServiceTokenAndAreDispatched(t *testing.T) {
 		if w := do(wrongProxy, http.MethodGet, path, "", "st_good"); w.Code != http.StatusForbidden {
 			t.Fatalf("%s with another audience: %d", path, w.Code)
 		}
-		// Authorized, but this replica has no database.
 		if w := do(proxy, http.MethodGet, path, "", "st_good"); w.Code != http.StatusServiceUnavailable {
 			t.Fatalf("%s without a store: %d %s", path, w.Code, w.Body.String())
 		}
@@ -44,7 +43,6 @@ func TestIdPSyncRoutesNeedAServiceTokenAndAreDispatched(t *testing.T) {
 			t.Fatalf("%s while disabled: %d %s", path, w.Code, w.Body.String())
 		}
 	}
-	// Wrong methods are not claimed and fall through to the 404.
 	if w := do(proxy, http.MethodGet, "/api/auth/internal/idp-sync/run", "", "st_good"); w.Code != http.StatusNotFound {
 		t.Fatalf("GET run: %d", w.Code)
 	}

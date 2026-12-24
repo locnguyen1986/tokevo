@@ -43,7 +43,6 @@ func TestAuthConfigAdvertisesProviderButtons(t *testing.T) {
 		t.Fatalf("configured buttons keep their order: %v", body)
 	}
 
-	// "none" is how an admin hides every provider button.
 	body = getAuthConfig(t, &config.Config{PreviewAuthMode: "oauth", LoginMethods: []string{"none"}})
 	if !reflect.DeepEqual(body["login_methods"], []any{}) {
 		t.Fatalf("none means no buttons, not the default: %v", body["login_methods"])

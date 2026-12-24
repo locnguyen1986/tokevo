@@ -11,12 +11,6 @@ import {
   resolveWindow,
 } from "@tokevo/analytics";
 
-// PeriodBar is the shared date control of People and Agents: Today, This
-// week, the rolling presets, and a validated custom window. Every value is
-// a whole UTC day and the bar says so; future, reversed, empty and over-long
-// ranges are refused before they reach the URL. Current snapshots (roster
-// membership, linked keys) do not change with the period — only usage does.
-
 interface PeriodState {
   range: RangePreset;
   start?: string;

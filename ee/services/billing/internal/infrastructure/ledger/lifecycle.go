@@ -14,9 +14,6 @@ import (
 
 func newUUID() string { return uuid.NewString() }
 
-// mustJSON marshals a provenance map. It cannot fail for a map[string]any of
-// scalars, and a panic here would be a programming error in a literal rather
-// than a runtime condition.
 func mustJSON(v map[string]any) []byte {
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -25,19 +22,6 @@ func mustJSON(v map[string]any) []byte {
 	return b
 }
 
-// ApplyLifecycleEvent consumes one BS-16 fact.
-//
-// Three things happen in one transaction, and all three matter:
-//
-//  1. the event is recorded under its (kind, subject, event_id) key, so a
-//     redelivery is a duplicate rather than a second application;
-//  2. the BS-11 decision is taken with the RECORDED subject_version in hand, so
-//     a delayed org.created or org.unarchived cannot resurrect a deleted or
-//     merged-away projection — at-least-once delivery makes that redelivery a
-//     certainty rather than a risk;
-//  3. a REFUSAL is written down. BS-11 requires it: a silently-dropped
-//     lifecycle event is indistinguishable from one that never arrived, and the
-//     two need different operator responses.
 func (s *Store) ApplyLifecycleEvent(ctx context.Context, ev billing.LifecycleEvent) (billing.LifecycleDecision, error) {
 	if ev.EventID == "" {
 		return billing.LifecycleDecision{}, billing.ErrInvalidRequest("a lifecycle event must carry an event_id (BS-16)")
@@ -53,8 +37,6 @@ func (s *Store) ApplyLifecycleEvent(ctx context.Context, ev billing.LifecycleEve
 		}
 	}()
 
-	// Serialise per subject so two events for one org cannot interleave their
-	// read-decide-write.
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`,
 		"tokevo_billing:subject", ev.SubjectID); err != nil {
 		return billing.LifecycleDecision{}, billing.ErrInternal("take subject advisory lock", err)
@@ -110,7 +92,6 @@ ON CONFLICT (event_kind, billing_subject_id, event_id) DO NOTHING`,
 	return decision, nil
 }
 
-// applySubjectState writes the projection and the wallet-side consequences.
 func (s *Store) applySubjectState(ctx context.Context, tx pgx.Tx, ev billing.LifecycleEvent, d billing.LifecycleDecision) error {
 	tombstoned := d.NextState.IsTerminal()
 	var mergedInto any
@@ -145,11 +126,6 @@ ON CONFLICT (billing_subject_id) DO UPDATE SET
 
 	switch ev.Kind {
 	case billing.EventOrgCreated:
-		// BS-16: provision the wallet in activation state DISABLED. PP-7: a
-		// wallet MAY exist for a failed provisioning intent provided the core
-		// org row exists — it sits DISABLED with a zero balance, which is the
-		// same state every unenrolled org's wallet is in, so it is neither an
-		// orphan nor a liability.
 		if _, err := tx.Exec(ctx, `
 INSERT INTO wallets (wallet_id, org_public_id, activation_state)
 VALUES ($1, $2, 'DISABLED')
@@ -157,14 +133,6 @@ ON CONFLICT (org_public_id) DO NOTHING`, newUUID(), ev.SubjectID); err != nil {
 			return translateCommitError(err)
 		}
 	case billing.EventOrgDeleted, billing.EventOrgMerged:
-		// BS-8: the wallet is FROZEN and TOMBSTONED, never deleted and never
-		// cascade-deleted. Deleting an org resolves to freeze + block new
-		// admissions + route any residual balance through an audited manual
-		// transfer or write-off — which is why the residual is left in place
-		// here rather than zeroed.
-		//
-		// The wallet may legitimately not exist (BS-11b's delete-before-create
-		// tombstone), so this is an UPDATE with no row count assertion.
 		if _, err := tx.Exec(ctx, `
 UPDATE wallets SET
   frozen_at = coalesce(frozen_at, now()),
@@ -178,17 +146,6 @@ UPDATE wallets SET
 WHERE org_public_id = $1`, ev.SubjectID, string(ev.Kind), ev.Actor); err != nil {
 			return translateCommitError(err)
 		}
-		// The LIFECYCLE HOLD, in the same transaction as the freeze it explains.
-		//
-		// Without it this freeze would be one no hold accounts for, and the first
-		// dispute to close on that wallet would find an empty hold set and thaw a
-		// DELETED org. A won chargeback does not un-delete an organisation, and the
-		// only thing that stops it is the hold being there to be counted.
-		//
-		// INSERT ... SELECT from `wallets` rather than a bare INSERT, because the
-		// wallet may legitimately not exist (BS-11b) and the composite FK would
-		// refuse. The key is the subject id, so a delete followed by a merge does
-		// not accumulate two holds for one lifecycle.
 		if _, err := tx.Exec(ctx, `
 INSERT INTO wallet_freeze_holds
   (wallet_id, org_public_id, hold_kind, hold_key, reason, actor, placed_at)
@@ -200,11 +157,6 @@ ON CONFLICT (hold_kind, hold_key) WHERE released_at IS NULL DO NOTHING`,
 			return translateCommitError(err)
 		}
 		if ev.Kind == billing.EventOrgMerged {
-			// BS-9/BS-12: the merge records an ALIAS, it never rewrites a
-			// financial row's billing_subject_id. The residual value and debt
-			// move as explicit audited effects under one merge_id (LG-28),
-			// which is B4a/D-phase work; the alias is what makes the losing
-			// subject resolvable afterwards.
 			if err := s.recordAliasTx(ctx, tx, billing.RecordAliasCommand{
 				Kind:      billing.AliasMergedFromSubject,
 				Value:     ev.SubjectID,
@@ -217,24 +169,10 @@ ON CONFLICT (hold_kind, hold_key) WHERE released_at IS NULL DO NOTHING`,
 		}
 	case billing.EventOrgArchived, billing.EventOrgUnarchived, billing.EventOrgDeleteRequested,
 		billing.EventOrgDeleteCancelled, billing.EventOrgRenamed:
-		// recorded in the event log above; no wallet change
 	}
 	return nil
 }
 
-// SetFreeze is LG-20 op 12: the MANUAL freeze verb. It writes no ledger effect
-// and bumps freeze_epoch (AZ-34).
-//
-// It operates on one hold — `manual:operator` — rather than on `frozen_at`
-// directly, and that is the B4a change with a consequence worth stating: an
-// unfreeze here releases the OPERATOR's hold and leaves a wallet frozen if a
-// dispute is still holding it. That is the intended answer. The alternative —
-// letting a manual unfreeze clear a chargeback's freeze as a side effect — is
-// the over-clearing this PR exists to close, and it would be reachable by an
-// operator who only meant to undo their own action.
-//
-// An operator who genuinely needs to clear somebody else's hold uses
-// `Force`, which is audited and names every hold it released.
 func (s *Store) SetFreeze(ctx context.Context, cmd billing.FreezeCommand) (billing.Wallet, error) {
 	if err := billing.ValidateSubjectID(cmd.SubjectID); err != nil {
 		return billing.Wallet{}, err
@@ -265,7 +203,6 @@ func (s *Store) SetFreeze(ctx context.Context, cmd billing.FreezeCommand) (billi
 	return res.Wallet, err
 }
 
-// ResolveAlias implements BS-12c's three-valued resolver.
 func (s *Store) ResolveAlias(ctx context.Context, kind billing.AliasKind, value string) (string, billing.AliasResolution, error) {
 	var subject string
 	var retired bool
@@ -276,24 +213,16 @@ WHERE alias_kind = $1 AND alias_value = $2 AND superseded_at IS NULL`,
 		string(kind), value).Scan(&subject, &retired)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		// Never expected under BS-12b (the supersede and the insert share a
-		// transaction, so there is always exactly one active row). Reported as
-		// UNKNOWN, which the caller must treat as a P1 rather than as
-		// "provision a new subject".
 		return "", billing.AliasUnknown, nil
 	case err != nil:
 		return "", billing.AliasUnknown, billing.ErrInternal("resolve alias", err)
 	case retired:
-		// Deliberately NOT UNKNOWN. An unknown reference is what triggers a
-		// provisioning or new-subject path, so falling through would let a
-		// deprecated external id acquire a second wallet.
 		return subject, billing.AliasGone, nil
 	default:
 		return subject, billing.AliasResolved, nil
 	}
 }
 
-// RecordAlias inserts a new alias version.
 func (s *Store) RecordAlias(ctx context.Context, cmd billing.RecordAliasCommand) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -315,16 +244,6 @@ func (s *Store) RecordAlias(ctx context.Context, cmd billing.RecordAliasCommand)
 	return nil
 }
 
-// recordAliasTx is BS-12b: the supersede and the insert occur in ONE
-// transaction, and the transaction re-asserts EXACTLY one active row before
-// commit.
-//
-// The partial unique index gives AT MOST one active row, which is not the same
-// guarantee — it permits ZERO. Superseding the old row and inserting the new one
-// as two statements leaves a window in which the alias resolves to nothing, and
-// a crash between them makes that window permanent: a silently unresolvable
-// alias, which for an inbound Stripe or external reference means a payment that
-// cannot be attributed to any subject.
 func (s *Store) recordAliasTx(ctx context.Context, tx pgx.Tx, cmd billing.RecordAliasCommand) error {
 	if cmd.Value == "" {
 		return billing.ErrInvalidRequest("an alias needs a value")
@@ -332,9 +251,6 @@ func (s *Store) recordAliasTx(ctx context.Context, tx pgx.Tx, cmd billing.Record
 	if err := billing.ValidateSubjectID(cmd.SubjectID); err != nil {
 		return err
 	}
-	// BS-15: an alias MUST NOT be created from a value that is already the
-	// canonical id of a DIFFERENT live subject — otherwise a merge alias could
-	// shadow a live wallet.
 	var shadowed bool
 	if err := tx.QueryRow(ctx, `
 SELECT EXISTS (SELECT 1 FROM billing_subjects
@@ -358,8 +274,6 @@ FOR UPDATE`, string(cmd.Kind), cmd.Value).Scan(&priorID, &priorVersion)
 		return billing.ErrInternal("read active alias", err)
 	}
 	if priorVersion > 0 && (cmd.Actor == "" || cmd.Reason == "") {
-		// BS-12a: re-pointing an alias changes which customer a future inbound
-		// reference resolves to, so it is permitted but never silent.
 		return billing.ErrInvalidRequest("superseding an alias requires an actor and a reason (BS-12a)")
 	}
 
@@ -374,7 +288,6 @@ RETURNING id`,
 		return translateCommitError(err)
 	}
 	if priorID != nil {
-		// The only in-place write BS-14 permits on an alias row, and only once.
 		if _, err := tx.Exec(ctx, `
 UPDATE billing_subject_aliases SET superseded_at = now(), superseded_by = $2 WHERE id = $1`,
 			*priorID, newID); err != nil {

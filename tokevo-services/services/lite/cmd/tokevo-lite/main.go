@@ -1,14 +1,3 @@
-// Command tokevo-lite runs Tokevo Lite: one container with the gateway,
-// core and auth services, the customer app on TOKEVO_LITE_WEB_PORT and the
-// platform console on TOKEVO_LITE_ADMIN_PORT, against one PostgreSQL.
-//
-//	tokevo-lite                       run everything (the container default)
-//	tokevo-lite local --home DIR      run everything without Docker, from a release bundle
-//	tokevo-lite user set-password --email a@b.c [--name N] [--create] [--platform-owner]
-//
-// The user command sets a local password (read from stdin, or from
-// TOKEVO_LOCAL_USER_PASSWORD) for an existing or new account. Run it inside
-// the running container: docker compose -f compose.yml exec -T tokevo-lite tokevo-lite user ...
 package main
 
 import (
@@ -52,8 +41,6 @@ func main() {
 	}
 }
 
-// local runs everything on this machine from a release bundle, with the
-// bundled PostgreSQL. `tokevo up` starts it.
 func local(logger *log.Logger, args []string) error {
 	fs := flag.NewFlagSet("local", flag.ContinueOnError)
 	home := fs.String("home", "", "directory for the database and generated secrets")
@@ -84,16 +71,11 @@ func local(logger *log.Logger, args []string) error {
 	return run(logger, l.Getenv, l.Exited(), l.Started)
 }
 
-// Shutdown budget. Everything fits in shutdownBudget, which is below the
-// Compose stop_grace_period (60s): HTTP draining may use at most httpDrain,
-// and the children get whatever remains (at least 15 seconds).
 const (
 	shutdownBudget = 40 * time.Second
 	httpDrain      = 25 * time.Second
 )
 
-// loadForUser reads the configuration and the already-initialized secrets
-// for the user command, which never generates secrets.
 func loadForUser() (launcher.Config, launcher.Secrets, error) {
 	cfg, err := launcher.LoadConfig(launcher.Getenv)
 	if err != nil {
@@ -103,7 +85,6 @@ func loadForUser() (launcher.Config, launcher.Secrets, error) {
 	return cfg, sec, err
 }
 
-// user forwards to auth local-user with the auth database settings.
 func user(args []string) error {
 	if len(args) == 0 || args[0] != "set-password" {
 		return errors.New("usage: tokevo-lite user set-password --email EMAIL [--name NAME] [--create] [--platform-owner]")
@@ -117,9 +98,6 @@ func user(args []string) error {
 	return launcher.RunUserCommand(ctx, cfg, sec, args, os.Getenv("TOKEVO_LOCAL_USER_PASSWORD"), os.Stdin, os.Stdout, os.Stderr)
 }
 
-// run starts everything and blocks until a signal or a failure. database, when
-// set, reports a database this process also owns stopping; started, when set, is
-// told of each service process.
 func run(logger *log.Logger, getenv func(string) string, database <-chan error, started func(path string, pid int)) error {
 	cfg, err := launcher.LoadConfig(getenv)
 	if err != nil {
@@ -131,9 +109,6 @@ func run(logger *log.Logger, getenv func(string) string, database <-chan error, 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	// Keys are generated only for a database that is confirmed new: a lost
-	// lite.env in front of an existing database must not get fresh keys.
-	// LoadSecrets asks under its lock, only when it would generate.
 	sec, err := launcher.LoadSecrets(cfg.SecretsPath(), getenv, func() error {
 		return launcher.RequireFreshInstall(ctx, cfg, logger)
 	})
@@ -141,7 +116,6 @@ func run(logger *log.Logger, getenv func(string) string, database <-chan error, 
 		return err
 	}
 
-	// Served directories must not expose the data directory.
 	if err := launcher.CheckStaticRoots(cfg, os.Environ()); err != nil {
 		return err
 	}
@@ -151,8 +125,6 @@ func run(logger *log.Logger, getenv func(string) string, database <-chan error, 
 		return err
 	}
 
-	// The front doors start before the services so a probe gets a clear
-	// "starting" answer rather than a refused connection.
 	api := launcher.NewGatewayProxy(fmt.Sprintf("http://127.0.0.1:%d", launcher.GatewayPort), cfg.TrustedProxies)
 	web, err := launcher.WebSite(cfg.WebRoot, cfg.DocsRoot).Handler(api)
 	if err != nil {
@@ -179,8 +151,6 @@ func run(logger *log.Logger, getenv func(string) string, database <-chan error, 
 		deadline := time.Now().Add(shutdownBudget)
 		drain, cancel := context.WithDeadline(context.Background(), time.Now().Add(httpDrain))
 		defer cancel()
-		// Both listeners drain together, and the children stop only after
-		// both are done (or the drain budget ran out).
 		launcher.ShutdownServers(drain, servers)
 		sup.Stop(deadline)
 		logger.Printf("stopped")

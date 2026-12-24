@@ -1,17 +1,5 @@
 package ledger
 
-// Deposit reads, monotone transitions, the settlement effect, the reconcile
-// sweep's queries and the manual close.
-//
-// billing.DepositStore is implemented across four files in this package —
-// feeschedules.go, customers.go, purchases.go and this one — and it lives in the
-// `ledger` package rather than beside it for one reason: [Store.SettleDeposit]
-// has to credit the ledger and stamp the deposit row in ONE transaction, so it
-// needs `withWallet` and `txn`. A second package would have meant either
-// exporting the wallet-lock primitive — inviting exactly the ad-hoc SQL path
-// LG-20 forbids — or accepting two transactions and a window where the money is
-// credited and the deposit denies it.
-
 import (
 	"context"
 	"errors"
@@ -28,12 +16,6 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Deposit reads and transitions
-// ─────────────────────────────────────────────────────────────────────────────
-
-// depositColumns is the projection every deposit read uses, in one place so a
-// new column cannot be added to one scan and forgotten in another.
 const depositColumns = `deposit_id::text, wallet_id::text, org_public_id,
 	payment_status, payment_status_at,
 	coalesce(payment_failure_code,''), coalesce(payment_failure_message,''),
@@ -93,9 +75,6 @@ func scanDeposit(row pgx.Row) (billing.Deposit, error) {
 		return billing.Deposit{}, err
 	}
 	d.Quote.MinorUnitScale = int(minorScale)
-	// The provider is READ, never guessed (MP-4). A name this binary does not know
-	// is a schema newer than the code, and routing it anywhere would ask the
-	// wrong company about the object.
 	pname, ok := billing.ParseProviderName(provider)
 	if !ok {
 		return billing.Deposit{}, billing.ErrInternal(
@@ -104,24 +83,14 @@ func scanDeposit(row pgx.Row) (billing.Deposit, error) {
 	d.Provider = pname
 	d.Kind = billing.DepositKind(kind)
 	if !d.Kind.Valid() {
-		// Same reasoning as an unknown status: a kind this binary does not know is
-		// a schema newer than the code, and guessing which provider object anchors
-		// the deposit is how the wrong one gets re-read.
 		return billing.Deposit{}, billing.ErrInternal(
 			"deposit "+d.DepositID+" carries unknown kind "+kind, nil)
 	}
 	d.PaymentStatus = billing.PaymentStatus(status)
 	if !d.PaymentStatus.Valid() {
-		// A status this binary does not know is a schema newer than the code, and
-		// there is no safe reading of it: treating it as nonterminal sweeps it
-		// forever, treating it as terminal abandons a payment. Refuse.
 		return billing.Deposit{}, billing.ErrInternal(
 			"deposit "+d.DepositID+" carries unknown payment status "+status, nil)
 	}
-	// Money columns are cast to text in SQL and parsed exactly, never scanned
-	// into a float. `principal_amount` is the ledger's view of the quote and is
-	// what the settlement command credits, so a lossy scan here would be a
-	// wrong credit.
 	for _, f := range []struct {
 		dst *money.Amount
 		src string
@@ -145,7 +114,6 @@ func scanDeposit(row pgx.Row) (billing.Deposit, error) {
 	return d, nil
 }
 
-// ReadDeposit returns one deposit, or CodeDepositNotFound.
 func (s *Store) ReadDeposit(ctx context.Context, depositID string) (billing.Deposit, error) {
 	if strings.TrimSpace(depositID) == "" {
 		return billing.Deposit{}, billing.ErrInvalidRequest("a deposit id is required")
@@ -157,9 +125,6 @@ func (s *Store) ReadDeposit(ctx context.Context, depositID string) (billing.Depo
 	}
 	if err != nil {
 		if isInvalidUUID(err) {
-			// A malformed id is a client error, not a 500. Answering 404 also
-			// avoids telling a caller that its id was syntactically wrong versus
-			// merely unknown.
 			return billing.Deposit{}, billing.ErrDepositNotFound(depositID)
 		}
 		return billing.Deposit{}, billing.ErrInternal("read deposit", err)
@@ -167,13 +132,6 @@ func (s *Store) ReadDeposit(ctx context.Context, depositID string) (billing.Depo
 	return d, nil
 }
 
-// ReadDepositByCheckoutSession resolves a deposit through the UNIQUE session id.
-//
-// This is the AUTHORITATIVE resolution the settlement command uses. The
-// metadata on a Stripe object is only ever a cross-check: metadata is
-// caller-writable and, in the donor's case, was the identity index — which
-// forced query escaping and a case-sensitivity re-check to defend. Resolving
-// through our own unique column has neither problem.
 func (s *Store) ReadDepositByCheckoutSession(ctx context.Context, provider billing.ProviderName, sessionID string) (billing.Deposit, error) {
 	if strings.TrimSpace(sessionID) == "" {
 		return billing.Deposit{}, billing.ErrInvalidRequest("a checkout session id is required")
@@ -181,7 +139,6 @@ func (s *Store) ReadDepositByCheckoutSession(ctx context.Context, provider billi
 	if !provider.Valid() {
 		return billing.Deposit{}, billing.ErrInvalidRequest("a provider is required to look a session up (MP-2)")
 	}
-	// (provider, id), never id alone (MP-2).
 	d, err := scanDeposit(s.pool.QueryRow(ctx,
 		`SELECT `+depositColumns+` FROM deposits WHERE provider = $1 AND stripe_checkout_session_id = $2`,
 		string(provider), sessionID))
@@ -194,8 +151,6 @@ func (s *Store) ReadDepositByCheckoutSession(ctx context.Context, provider billi
 	return d, nil
 }
 
-// ReadDepositByPaymentIntent resolves a deposit through the UNIQUE payment
-// intent id. Needed because a `payment_intent.*` event carries no session.
 func (s *Store) ReadDepositByPaymentIntent(ctx context.Context, provider billing.ProviderName, intentID string) (billing.Deposit, error) {
 	if !provider.Valid() {
 		return billing.Deposit{}, billing.ErrInvalidRequest("a provider is required to look an intent up (MP-2)")
@@ -215,28 +170,11 @@ func (s *Store) ReadDepositByPaymentIntent(ctx context.Context, provider billing
 	return d, nil
 }
 
-// AdvanceDeposit applies a monotone transition and stamps provider ids.
-//
-// The monotone predicate lives in the WHERE clause as well as in the trigger,
-// and the duplication is the design. The trigger RAISEs, which aborts the
-// transaction — correct for a bug, wrong for the ordinary case of a stale
-// webhook arriving after a newer one, which is not an error and happens
-// constantly. The predicate makes that case a zero-row update the caller reads
-// as "already past this", while the trigger stays as the guarantee no code path
-// can bypass.
 func (s *Store) AdvanceDeposit(ctx context.Context, cmd billing.AdvanceDepositCommand) (billing.Deposit, error) {
 	if !cmd.To.Valid() {
 		return billing.Deposit{}, billing.ErrInvalidRequest("unknown target payment status " + string(cmd.To))
 	}
 	if cmd.To == billing.PaymentSucceeded {
-		// SUCCEEDED is reachable ONLY through the settlement command, because
-		// the schema's `deposits_succeeded_iff_credited` makes "the provider
-		// paid and no wallet was credited" unrepresentable — that pair is money
-		// Stripe holds that nobody has.
-		//
-		// Refused HERE rather than left to the CHECK, because a CHECK violation
-		// aborts the whole transaction and surfaces as a driver error a caller has
-		// to interpret. This names the rule and the alternative.
 		return billing.Deposit{}, billing.ErrInternal(
 			"deposit "+cmd.DepositID+" cannot be advanced to SUCCEEDED by a status write: a settled "+
 				"payment is recorded by the settlement command, which credits the ledger in the same "+
@@ -295,19 +233,11 @@ RETURNING `+depositColumns,
 		cmd.ProviderCustomerID, cmd.ProviderSessionID, cmd.ProviderPaymentID,
 		now, string(cmd.From), cmd.ClearPark, cmd.PaymentIDMustAgree))
 	if errors.Is(err, pgx.ErrNoRows) {
-		// Zero rows means either "no such deposit" or "the transition was
-		// refused". They are distinguished by reading the row, so the caller gets
-		// the truthful state rather than a bare conflict — the same choice the
-		// authorization protocol makes for a terminal mismatch (AZ-14).
 		current, rerr := s.ReadDeposit(ctx, cmd.DepositID)
 		if rerr != nil {
 			return billing.Deposit{}, rerr
 		}
 		if cmd.PaymentIDMustAgree && current.ProviderPaymentID != "" && current.ProviderPaymentID != cmd.ProviderPaymentID {
-			// Bound elsewhere: nothing was written. Two verified intents for one
-			// deposit may be two payments, and the one this row does not carry has
-			// to be found and refunded by hand, never silently forgotten
-			// (B3-provenance, the same rule the session path applies).
 			return current, &billing.ProtocolError{
 				Code: billing.CodeVerificationFailed, Status: http.StatusConflict,
 				Message: "payment intent " + cmd.ProviderPaymentID + " verified as deposit " + cmd.DepositID + "'s, but the deposit is bound to " +
@@ -325,30 +255,10 @@ RETURNING `+depositColumns,
 	return d, nil
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// The settlement effect
-// ─────────────────────────────────────────────────────────────────────────────
-
-// SettleDeposit is the settlement command's effect: credit the ledger and stamp
-// the deposit, in ONE transaction.
-//
-// Everything it credits comes from the deposit ROW, read under the wallet lock —
-// the principal from the immutable quote, the lot terms from the snapshot taken
-// at CREATED. Nothing comes from the caller's evidence, which is recorded and
-// compared but never used as an amount. That is AT-37f's reasoning applied here:
-// a caller that can supply the credited figure can supply a different one, and
-// verifying against the quote is pointless if the credit then uses the caller's
-// number.
-//
-// The lot terms specifically must come from the snapshot rather than from `now`:
-// a webhook redelivered three days later must mint a lot with the 24h refund
-// window the customer was quoted, not one measured from the redelivery.
 func (s *Store) SettleDeposit(ctx context.Context, cmd billing.SettleDepositCommand) (billing.SettleDepositResult, error) {
 	if strings.TrimSpace(cmd.DepositID) == "" {
 		return billing.SettleDepositResult{}, billing.ErrInvalidRequest("a deposit id is required")
 	}
-	// Read outside the lock only to learn WHICH wallet to lock. Everything the
-	// arithmetic depends on is re-read inside it.
 	head, err := s.ReadDeposit(ctx, cmd.DepositID)
 	if err != nil {
 		return billing.SettleDepositResult{}, err
@@ -362,32 +272,10 @@ func (s *Store) SettleDeposit(ctx context.Context, cmd billing.SettleDepositComm
 			return billing.ErrInternal("lock deposit", derr)
 		}
 		if dep.WalletID != t.wallet.WalletID {
-			// Unreachable through the composite FK, asserted because the
-			// consequence would be crediting one subject for another's payment.
 			return billing.ErrInvariant("BS-8",
 				"deposit "+dep.DepositID+" names a different wallet than the locked one")
 		}
 
-		// PROVENANCE, re-checked against the row we just locked.
-		//
-		// Every caller compares the same thing before getting here, and every one
-		// of those comparisons is against a view of the deposit read BEFORE the
-		// lock. That is exactly one race wide, and the race is reachable by two
-		// operators recovering the same parked deposit at once: both read it
-		// unbound, both verify their own paid session's product binding, the first
-		// settles and binds its session, and the second arrives here holding a view
-		// in which nothing was bound. Its credit is then a duplicate, and the
-		// duplicate branch used to validate the quote and the debt split — neither
-		// of which mentions provider objects — and report success.
-		//
-		// The result was the worst possible answer to the second operator: a
-		// "recovered" verdict for a session that was never bound and whose money
-		// was never accounted for. Two real payments existed and the system claimed
-		// one of them twice. This is the whole class of defect the PR exists to
-		// close, so the last comparison has to happen where nothing can pass it:
-		// under the lock, before the credit, before the stamp, and before the
-		// late-id fill that would otherwise write the loser's charge onto the
-		// winner's deposit.
 		if perr := dep.ProvenanceConflict(cmd.Verified); perr != nil {
 			return perr
 		}
@@ -406,20 +294,6 @@ func (s *Store) SettleDeposit(ctx context.Context, cmd billing.SettleDepositComm
 		out.DebtRepaid, out.Spendable = credit.DebtRepaid, credit.Spendable
 		out.GrantID, out.Duplicate = credit.GrantID, credit.Duplicate
 
-		// LG-11's split must ACCOUNT FOR THE WHOLE PRINCIPAL, asserted before
-		// anything is stamped.
-		//
-		// The two halves are what the customer's money became: debt repaid plus
-		// spendable credit. If they do not add up to the quoted principal, some
-		// part of a payment went nowhere — and every downstream check would still
-		// pass, because each half is individually bounded and the deposit row is
-		// about to record a figure that agrees with the quote regardless. That is
-		// the shape of a discrepancy nobody finds: the wallet balances, the deposit
-		// balances, and the customer is short.
-		//
-		// Checked here rather than trusted from `applyDepositCredit` because this
-		// is the transaction that commits both, and an assertion inside the
-		// operation it is checking is an assertion about itself.
 		split, serr := money.Add(credit.DebtRepaid, credit.Spendable)
 		if serr != nil {
 			return billing.ErrInternal("deposit "+dep.DepositID+" credit split overflowed", serr)
@@ -431,14 +305,6 @@ func (s *Store) SettleDeposit(ctx context.Context, cmd billing.SettleDepositComm
 					", which is not the quoted principal "+dep.Quote.PrincipalAmount.String())
 		}
 
-		// The row stamp. Conditional on `credited_principal = 0` so a replay
-		// writes nothing here either — the trigger would RAISE on a second
-		// stamp, and a RAISE would abort a transaction that is otherwise a
-		// correct no-op.
-		//
-		// This is the crash-between-claim-and-effect story in one statement: the
-		// credit and the stamp share this transaction, so there is no window in
-		// which the ledger holds money the deposit denies.
 		var grantArg any
 		if credit.GrantID != "" {
 			grantArg = credit.GrantID
@@ -489,16 +355,9 @@ WHERE deposit_id = $1::uuid AND credited_principal = 0`,
 			return translateCommitError(uerr)
 		}
 		if tag.RowsAffected() == 0 && !credit.Duplicate {
-			// The ledger says this deposit was NOT credited before, and the row
-			// says it was. That is the one combination the shared transaction
-			// makes impossible, so it means the invariant is already broken.
 			return billing.ErrInvariant("LG-9",
 				"deposit "+dep.DepositID+" is marked credited but has no ledger effect")
 		}
-		// A replay still needs to stamp any provider id that arrived late (the
-		// balance-transaction id typically does — it exists only once the charge
-		// settles). The columns are write-once in the trigger, so this fills gaps
-		// and never overwrites.
 		if tag.RowsAffected() == 0 {
 			if _, ferr := t.tx.Exec(ctx, `
 UPDATE deposits SET
@@ -519,30 +378,6 @@ WHERE deposit_id = $1::uuid`,
 		if ferr != nil {
 			return billing.ErrInternal("re-read settled deposit", ferr)
 		}
-		// A DUPLICATE is a success only if the stored figures are the ones this
-		// call would have written.
-		//
-		// The zero-row branch above is the exactly-once guarantee surfacing, and
-		// until now it was taken on trust: the row said "already credited" and the
-		// call returned success without ever looking at WHAT was credited. So a row
-		// carrying a principal that disagreed with its own quote, or a debt split
-		// that disagreed with the ledger's, would be reported as a clean replay
-		// forever — which is precisely how a discrepancy survives every subsequent
-		// retry, every dashboard and every invariant checker that looks at one side
-		// only.
-		//
-		// Both comparisons matter and they catch different things. Against the
-		// QUOTE: the row's credited principal must be the amount the customer was
-		// quoted (the schema now pins this too, but a CHECK cannot say which
-		// direction was wrong when it fires). Against the LEDGER's split: the
-		// stored `debt_repaid_amount` is LG-23's authoritative snapshot that B4b's
-		// refund eligibility reads, so a stored value that disagrees with what the
-		// ledger actually repaid would silently change whether a refund is allowed.
-		//
-		// It fails the transaction rather than logging. A settlement that cannot
-		// confirm its own prior effect must not report success: the caller's next
-		// move is either a retry (harmless, the effect is unique) or an operator
-		// looking at a paged alert, and both are better than a false 200.
 		if tag.RowsAffected() == 0 {
 			if final.CreditedPrincipal != final.Quote.PrincipalAmount {
 				return billing.ErrInvariant("LG-9",
@@ -568,34 +403,11 @@ WHERE deposit_id = $1::uuid`,
 	return out, nil
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// The reconcile sweep's queries
-// ─────────────────────────────────────────────────────────────────────────────
-
-// ListNonterminalDeposits is both sweeps in one query.
-//
-// `DueBefore` zero is the FULL sweep — every nonterminal deposit regardless of
-// its backoff — and a non-zero value is the short, responsive scan. Plan §5 B3
-// asks for both, and the reason to keep them one query is that a bug in the
-// eligibility predicate would otherwise have to be found twice.
-//
-// The name is now half a lie: with `NegativeTerminalSince` set it also returns
-// deposits that ARE terminal, inside the late-settlement grace window. It keeps
-// the name because it keeps the job — "what does the sweep still have to ask the
-// provider about" — and splitting it into two queries would put the eligibility
-// rule in two places, which is the thing the paragraph above refuses.
 func (s *Store) ListNonterminalDeposits(ctx context.Context, q billing.DepositSweepQuery) ([]billing.Deposit, error) {
 	limit := q.Limit
 	if limit <= 0 || limit > 1000 {
 		limit = 200
 	}
-	// The ordering is chosen by the caller because the two callers want opposite
-	// things, and a per-deposit exponential backoff makes them opposed rather
-	// than merely different: the oldest deposit has failed the most times, so it
-	// has the LARGEST next_reconcile_at and sorts LAST in sweep order.
-	//
-	// Both branches are constant strings selected by a boolean — no caller-
-	// supplied SQL reaches the ORDER BY.
 	order := `ORDER BY next_reconcile_at ASC, created_at ASC`
 	if q.OldestFirst {
 		order = `ORDER BY created_at ASC, deposit_id ASC`
@@ -658,26 +470,9 @@ LIMIT $4`, nullTime(q.DueBefore), nullTime(q.CreatedAfter), nullTime(q.CreatedBe
 	return out, rows.Err()
 }
 
-// ListDepositsBySubject is the caller-facing purchase history.
-//
-// Every predicate here is the subject's. There is no state filter, no age
-// filter and no ordering choice: a customer's history is all of it, newest
-// first, and the one thing a caller may vary is how much of it arrives at a
-// time. That is not a smaller version of the ops query — the ops query selects
-// on what the SWEEP still owes the provider, which is the complement of a
-// completed purchase.
-//
-// The subject goes in as a bound parameter and is the FIRST predicate, so
-// idx_deposits_org (org_public_id, created_at DESC) serves the scan and no plan
-// exists in which a page is assembled from rows another org owns and then
-// filtered. `deposit_id` breaks ties inside a timestamp because created_at is
-// not unique, and a keyset whose tail is ambiguous repeats or skips a row.
 func (s *Store) ListDepositsBySubject(ctx context.Context, q billing.DepositHistoryQuery) ([]billing.Deposit, error) {
 	subject := strings.TrimSpace(q.SubjectID)
 	if subject == "" {
-		// Not a 500 and not an empty list: an unscoped history query is a caller
-		// bug that must never be answered, because the answer would be every
-		// org's purchases.
 		return nil, billing.ErrInvalidRequest("a subject is required to list deposits")
 	}
 	limit := q.PageSize()
@@ -699,9 +494,6 @@ ORDER BY created_at DESC, deposit_id DESC
 LIMIT $4`, subject, cursorAt, cursorID, limit)
 	if err != nil {
 		if isInvalidUUID(err) {
-			// A malformed cursor is the caller's, and rejecting it beats silently
-			// restarting the page from the newest row — which reads as "your
-			// history repeated itself".
 			return nil, billing.ErrInvalidRequest("the deposit history cursor is not a deposit id")
 		}
 		return nil, billing.ErrInternal("list deposits by subject", err)
@@ -719,10 +511,6 @@ LIMIT $4`, subject, cursorAt, cursorID, limit)
 	return out, rows.Err()
 }
 
-// RecordReconcileOutcome advances the per-deposit backoff.
-//
-// It writes `last_error` even on success (as NULL), so a deposit that recovered
-// does not keep displaying the failure that is no longer happening.
 func (s *Store) RecordReconcileOutcome(ctx context.Context, depositID string, attempts int, nextAt time.Time, lastErr string) error {
 	if _, err := s.pool.Exec(ctx, `
 UPDATE deposits SET
@@ -736,15 +524,6 @@ WHERE deposit_id = $1::uuid`, depositID, attempts, nextAt, lastErr); err != nil 
 	return nil
 }
 
-// CloseDepositManually is the audited operator verdict.
-//
-// It refuses a CREDITED deposit. A credited deposit is already resolved, and
-// letting an operator "close" one would put a human note on a settled payment
-// and stop a sweep that had nothing left to do — the confusing outcome, not the
-// dangerous one, but there is no reason to permit it.
-//
-// It does NOT touch `payment_status`: the status keeps recording the provider's
-// last word.
 func (s *Store) CloseDepositManually(ctx context.Context, cmd billing.CloseDepositCommand) (billing.Deposit, error) {
 	if strings.TrimSpace(cmd.Actor) == "" || strings.TrimSpace(cmd.Reason) == "" {
 		return billing.Deposit{}, billing.ErrInvalidRequest("a manual close requires an actor and a reason")
@@ -802,14 +581,6 @@ VALUES ('deposit_manual_close', $1, $2, $3, $4::jsonb, $5)`,
 	return d, nil
 }
 
-// ParkDeposit takes a deposit out of every automatic path.
-//
-// The `parked_at IS NULL` predicate makes the write happen ONCE: the caller
-// learns whether THIS call parked it, so the page fires when the state is
-// entered rather than on every sweep that rediscovers it. That distinction is
-// the whole point of parking being a state — the previous behaviour (refuse,
-// log, leave it in the queue) alerted every fifteen minutes about a condition
-// only a human could change, which is how an alert stops being read.
 func (s *Store) ParkDeposit(ctx context.Context, cmd billing.ParkDepositCommand) (billing.Deposit, bool, error) {
 	if strings.TrimSpace(cmd.Reason) == "" {
 		return billing.Deposit{}, false, billing.ErrInvalidRequest("a park requires a reason")
@@ -830,8 +601,6 @@ RETURNING `+depositColumns, cmd.DepositID, cmd.Now, truncateError(cmd.Reason)))
 		if rerr != nil {
 			return billing.Deposit{}, false, rerr
 		}
-		// Already parked, or credited in the meantime. Neither is an error: the
-		// first is the ordinary second visit, the second is the happy ending.
 		return current, false, nil
 	}
 	if err != nil {
@@ -840,24 +609,6 @@ RETURNING `+depositColumns, cmd.DepositID, cmd.Now, truncateError(cmd.Reason)))
 	return d, true, nil
 }
 
-// RecordOperatorReconcile audits the operator's re-read REQUEST.
-//
-// It writes the audit row and nothing else. It deliberately does NOT un-park,
-// because every automatic park
-// happens to a deposit with no recorded checkout session, so un-parking to
-// attempt a read would refuse for exactly the reason the deposit was parked and
-// then hand the row back to a sweep that re-parks and re-pages it — an operator
-// action that changes nothing except the alert count.
-//
-// The park is left in place until the EVIDENCE changes. The only thing that can
-// change it is a verified provider session, and the settlement binds that
-// session, clears the park and credits the ledger in one transaction — so the
-// deposit either leaves the parked state with its money accounted for, or does
-// not leave it at all.
-//
-// The audit is written BEFORE the provider is asked, so a failed attempt — a
-// mistyped session id, somebody else's payment offered by mistake — is on record
-// too. On this verb the failures are the interesting half.
 func (s *Store) RecordOperatorReconcile(ctx context.Context, cmd billing.OperatorReconcileCommand) (billing.Deposit, error) {
 	if strings.TrimSpace(cmd.Actor) == "" || strings.TrimSpace(cmd.Reason) == "" {
 		return billing.Deposit{}, billing.ErrInvalidRequest(
@@ -924,8 +675,6 @@ func nullTime(t time.Time) any {
 	return t
 }
 
-// isInvalidUUID reports whether a pgx error is Postgres's malformed-uuid
-// complaint (SQLSTATE 22P02, invalid_text_representation).
 func isInvalidUUID(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "22P02"

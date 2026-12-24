@@ -6,7 +6,6 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// we can reuse these utility functions in both model_catalog and provider_model
 func extractDefaultParameters(value any) map[string]*decimal.Decimal {
 	result := map[string]*decimal.Decimal{}
 	params, ok := value.(map[string]any)
@@ -35,7 +34,6 @@ func extractDefaultParameters(value any) map[string]*decimal.Decimal {
 			d := decimal.NewFromFloat32(v)
 			result[key] = &d
 		default:
-			// ignore unsupported types
 		}
 	}
 	return result
@@ -130,7 +128,6 @@ func normalizeURL(baseURL string) string {
 	return normalized
 }
 
-// catalogPublicID builds a public ID for a model catalog
 func catalogPublicID(kind ProviderKind, modelID, canonicalSlug string) string {
 	rawModelKey := canonicalSlug
 	if rawModelKey == "" {
@@ -139,28 +136,23 @@ func catalogPublicID(kind ProviderKind, modelID, canonicalSlug string) string {
 	return NormalizeModelKey(kind, rawModelKey)
 }
 
-// detectEmbeddingSupport checks multiple sources to determine if model supports embeddings
 func detectEmbeddingSupport(modelID string, raw map[string]any) bool {
-	// Check model ID
 	lowerID := strings.ToLower(modelID)
 	if strings.Contains(lowerID, "embed") {
 		return true
 	}
 
-	// Check architecture output modalities
 	outputModalities := extractStringSliceFromMap(raw, "architecture", "output_modalities")
 	if containsString(outputModalities, "embedding") {
 		return true
 	}
 
-	// Check model type/category in raw metadata
 	if modelType, ok := getString(raw, "type"); ok {
 		if strings.Contains(strings.ToLower(modelType), "embed") {
 			return true
 		}
 	}
 
-	// Check category field
 	if category, ok := getString(raw, "category"); ok {
 		if strings.Contains(strings.ToLower(category), "embed") {
 			return true
@@ -170,11 +162,9 @@ func detectEmbeddingSupport(modelID string, raw map[string]any) bool {
 	return false
 }
 
-// extractFamily attempts to identify model family from model ID
 func extractFamily(modelID string) string {
 	lowerID := strings.ToLower(modelID)
 
-	// Ordered: a more specific family comes before one whose pattern it contains.
 	families := []struct {
 		name     string
 		patterns []string
@@ -200,7 +190,6 @@ func extractFamily(modelID string) string {
 		}
 	}
 
-	// Fallback to delimiter-based extraction
 	if idx := strings.Index(modelID, "/"); idx > 0 {
 		return strings.TrimSpace(modelID[:idx])
 	}

@@ -13,7 +13,6 @@ import (
 	"tokevo/core/internal/domain/people/rbac"
 )
 
-// fakeAccess answers PermissionSnapshot with one owner map, or an error.
 type fakeAccess struct {
 	perms map[string]map[string]bool
 	err   error
@@ -53,9 +52,6 @@ func ownerPerms() map[string]map[string]bool {
 	}
 }
 
-// TestAttachSnapshot_BoundAPIKeyCarriesItsOrganization is the /v1/me/permissions
-// half of the dev finding: a key bound to organization 1 whose owner may view
-// billing there must say so, because the API already lets it.
 func TestAttachSnapshot_BoundAPIKeyCarriesItsOrganization(t *testing.T) {
 	access := &fakeAccess{perms: ownerPerms()}
 	c := apiKeyCtx(t, 1)

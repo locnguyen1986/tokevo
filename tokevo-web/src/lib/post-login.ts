@@ -5,17 +5,11 @@ declare const TOKEVO_API_BASE_URL: string;
 let completedToken: string | null = null;
 let completedWarning: string | null = null;
 let completedExcluded = false;
-// True when the completed state above was adopted from memory rather than run.
 let completedRestored = false;
 
 interface BootstrapResult {
   activeOrganizationChanged: boolean;
   warning?: string;
-  /**
-   * Only for a caller that passed knownOrganizations: the memberships as the
-   * bootstrap left them, when it changed no selection, so the caller can keep
-   * them instead of reading the list again. Absent means "read it again".
-   */
   organizations?: UserOrganization[];
 }
 
@@ -23,10 +17,6 @@ interface BootstrapOptions {
   returnTo?: string;
   signal?: AbortSignal;
   previousOrganizationId?: number | null;
-  /**
-   * The caller's memberships as just read from GET /v1/me/organizations, when
-   * the caller already holds them; saves re-reading the same list first.
-   */
   knownOrganizations?: UserOrganization[];
   workspaceOnly?: boolean;
 }
@@ -43,16 +33,6 @@ export function isExcludedBootstrap(accessToken: string): boolean {
   return completedToken === accessToken && completedExcluded;
 }
 
-// Completed bootstraps are remembered per identity for a short window so a
-// reload, a second tab or a token refresh does not replay the whole post-login
-// sequence (an organization read, POST /v1/me/bootstrap and two more reads).
-// The window matches core's login-history de-duplication window
-// (persondirectory.DedupeWindow, 30 minutes): a bootstrap skipped inside it
-// would have been folded into the previous login anyway, and the periodic
-// re-run keeps domain enrollment and the personal-organization check current.
-// Only a clean outcome, or the stable "not eligible" answer, is remembered; a
-// recovery warning keeps retrying on the next load as before. The record holds
-// no token and no organization data.
 const BOOTSTRAP_MEMORY_KEY = "tokevo-bootstrap-completed";
 export const BOOTSTRAP_MEMORY_TTL_MS = 30 * 60 * 1000;
 
@@ -73,23 +53,15 @@ function readBootstrapMemory(): BootstrapMemory | null {
   }
 }
 
-/**
- * Records that `accessToken`'s bootstrap finished for `identity`, when its
- * outcome is worth keeping. A no-op for an outcome adopted from memory, so the
- * window is measured from the last bootstrap that actually ran and does not
- * slide forward on every reload.
- */
 export function rememberBootstrap(identity: string, accessToken: string, now = Date.now()): void {
   if (!identity || completedToken !== accessToken || completedRestored) return;
   if (completedWarning !== null && !completedExcluded) return;
   try {
     localStorage.setItem(BOOTSTRAP_MEMORY_KEY, JSON.stringify({ identity, at: now, warning: completedWarning, excluded: completedExcluded }));
   } catch {
-    // Storage unavailable: the next load bootstraps again, as it always did.
   }
 }
 
-/** The bootstrap `identity` finished within the memory window, if any. */
 export function recallBootstrap(identity: string, now = Date.now()): { warning: string | null; excluded: boolean } | null {
   const memory = readBootstrapMemory();
   if (!identity || !memory || memory.identity !== identity) return null;
@@ -97,10 +69,6 @@ export function recallBootstrap(identity: string, now = Date.now()): { warning: 
   return { warning: memory.warning, excluded: memory.excluded };
 }
 
-/**
- * Adopts a recalled outcome as `accessToken`'s, so hasCompletedBootstrap,
- * bootstrapWarning and isExcludedBootstrap answer as if it had just run.
- */
 export function adoptBootstrap(accessToken: string, recalled: { warning: string | null; excluded: boolean }): void {
   completedToken = accessToken;
   completedWarning = recalled.warning;
@@ -108,12 +76,10 @@ export function adoptBootstrap(accessToken: string, recalled: { warning: string 
   completedRestored = true;
 }
 
-/** Forgets any remembered bootstrap: every sign-in, sign-out and impersonation switch. */
 export function forgetBootstrap(): void {
   try {
     localStorage.removeItem(BOOTSTRAP_MEMORY_KEY);
   } catch {
-    // Nothing to forget when storage is unavailable.
   }
 }
 
@@ -208,8 +174,6 @@ export async function bootstrapLogin(accessToken: string, options: BootstrapOpti
     if (beforeResponse.ok) {
       before = await readMemberships(beforeResponse);
     } else if (beforeResponse.status === 403) {
-      // A restricted account is a 403 the setup below explains; a single
-      // sign-on refusal is final and says why.
       await throwIfSSORefused(beforeResponse);
     } else {
       throw new SetupError(`Your organizations could not be verified (${beforeResponse.status}). Please try again.`);
@@ -246,7 +210,6 @@ export async function bootstrapLogin(accessToken: string, options: BootstrapOpti
       if (workspaceOnly) {
         const organizations = await memberships();
         if (organizations.length || isSafeInviteDestination(options.returnTo)) return finish(organizations);
-        // Domain enrollment can become visible asynchronously in auth's mirror.
         if (onboardingExcluded || attempt === 6) {
           throw new SetupError("Your account needs an active workspace membership. Contact your administrator or retry account setup.");
         }
@@ -272,10 +235,6 @@ export async function bootstrapLogin(accessToken: string, options: BootstrapOpti
       }
       if (personal.state === "active" && personal.organization_id) {
         const personalOrganizationId = personal.organization_id;
-        // A caller-supplied list that already holds the personal organization
-        // is still the server's state when the very first bootstrap answer is
-        // "active": an enrollment made by this call would have answered
-        // "pending" instead, and no selection was written above.
         const known = attempt === 0 && !beforeSelected ? options.knownOrganizations : undefined;
         const organizations = known?.some((organization) => organization.id === personalOrganizationId && organization.is_personal)
           ? known
@@ -311,12 +270,6 @@ function waitForPoll(delay: number, signal?: AbortSignal): Promise<void> {
 
 class SetupError extends Error {}
 
-/**
- * The account's organization single sign-on refused this sign-in: either the
- * domain requires the organization's provider and another method was used, or
- * the organization's provider asserted an address outside its verified
- * domains. The message is fixed text, safe to show.
- */
 async function throwIfSSORefused(response: Response): Promise<void> {
   if (response.status !== 403) return;
   const code = await response.clone().json().then((body: { code?: string }) => body?.code).catch(() => undefined);

@@ -6,8 +6,6 @@ import (
 	"time"
 )
 
-// The literal edge bounds only narrow the scan: rounded outward to
-// microseconds, they must contain the caller's exact half-open window.
 func TestEdgeRollupLiteralBoundsContainWindow(t *testing.T) {
 	start := time.Date(2026, 10, 1, 12, 3, 7, 123456789, time.UTC)
 	end := time.Date(2026, 10, 8, 9, 58, 1, 987654321, time.UTC)

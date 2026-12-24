@@ -1,11 +1,3 @@
-// Package localpassword holds the rules for passwords Tokevo verifies itself
-// (TOKEVO_AUTH_PASSWORD_DIRECTORY=local, config key PASSWORD_DIRECTORY: the
-// Tokevo Lite sign-in): how a password is
-// hashed and checked, and when an account is locked after failed attempts.
-//
-// Keycloak deployments never use it: there the realm holds the hash. This
-// package imports no HTTP or database package (R1); the repository stores the
-// PHC string it produces and the application service applies the lockout.
 package localpassword
 
 import (
@@ -21,24 +13,16 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
-// Issuer and Provider key the users row of an account created for a local
-// password. They never collide with a Keycloak issuer URL.
 const (
 	Issuer   = "tokevo-local"
 	Provider = "local"
 )
 
-// Lockout policy: after MaxFailedAttempts consecutive wrong passwords the
-// account refuses every attempt, right or wrong, for LockDuration. The refusal
-// looks exactly like a wrong password so it reveals nothing.
 const (
 	MaxFailedAttempts = 10
 	LockDuration      = 15 * time.Minute
 )
 
-// argon2id parameters: OWASP's minimum recommendation (19 MiB, 2 passes,
-// 1 lane). Stored in each hash, so they can be raised later and old hashes
-// still verify.
 const (
 	argonMemoryKiB = 19 * 1024
 	argonTime      = 2
@@ -47,31 +31,22 @@ const (
 	argonSaltLen   = 16
 )
 
-// Bounds on parameters read back from a stored hash, so a corrupted or
-// hostile row cannot make one verification allocate gigabytes.
 const (
 	maxMemoryKiB = 256 * 1024
 	maxTime      = 10
 	maxThreads   = 16
 
-	minSaltLen = 8
-	maxSaltLen = 64
-	minKeyLen  = 16
-	maxKeyLen  = 64
-	// maxEncodedHash bounds the whole PHC string before it is parsed.
+	minSaltLen     = 8
+	maxSaltLen     = 64
+	minKeyLen      = 16
+	maxKeyLen      = 64
 	maxEncodedHash = 512
 )
 
-// ErrMalformedHash reports a stored value that is not an argon2id PHC string
-// this package can verify.
 var ErrMalformedHash = errors.New("malformed password hash")
 
-// ErrAmbiguousEmail reports that more than one live person carries an
-// address. Such an address identifies no one: it gets no password and signs
-// no one in.
 var ErrAmbiguousEmail = errors.New("more than one account uses this email address")
 
-// Credential is one account's stored password state.
 type Credential struct {
 	UserID         int64
 	Hash           string
@@ -80,12 +55,10 @@ type Credential struct {
 	Disabled       bool
 }
 
-// Locked reports whether the account refuses attempts at now.
 func (c Credential) Locked(now time.Time) bool {
 	return c.LockedUntil != nil && now.Before(*c.LockedUntil)
 }
 
-// Hash returns the argon2id PHC string for password, with a fresh salt.
 func Hash(password string) (string, error) {
 	salt := make([]byte, argonSaltLen)
 	if _, err := rand.Read(salt); err != nil {
@@ -101,29 +74,19 @@ func encode(memory, iterations uint32, threads uint8, salt, key []byte) string {
 		argon2.Version, memory, iterations, threads, b64.EncodeToString(salt), b64.EncodeToString(key))
 }
 
-// PHC is a parsed argon2id PHC string.
 type PHC struct {
-	Memory     uint32 // KiB
+	Memory     uint32
 	Iterations uint32
 	Threads    uint8
 	Salt       []byte
 	Key        []byte
 }
 
-// ParseHash parses and validates an argon2id PHC string exactly as Verify
-// reads it: the version, bounded parameters, salt and key lengths, and the
-// canonical encoding (the string must re-encode to itself, so no trailing or
-// non-canonical text is accepted). Anything else is ErrMalformedHash. Call it
-// before storing a hash: a string that only starts with "$argon2id$" would be
-// stored and then refuse every sign-in.
 func ParseHash(stored string) (PHC, error) {
-	// Bound the work before splitting or decoding anything: a canonical hash
-	// with the largest salt and key below is well under this.
 	if len(stored) > maxEncodedHash {
 		return PHC{}, ErrMalformedHash
 	}
 	parts := strings.Split(stored, "$")
-	// "", "argon2id", "v=19", "m=..,t=..,p=..", salt, key
 	if len(parts) != 6 || parts[0] != "" || parts[1] != "argon2id" {
 		return PHC{}, ErrMalformedHash
 	}
@@ -155,8 +118,6 @@ func ParseHash(stored string) (PHC, error) {
 	return h, nil
 }
 
-// Verify reports whether password matches the stored PHC string. The
-// comparison is constant-time; a malformed hash returns ErrMalformedHash.
 func Verify(stored, password string) (bool, error) {
 	h, err := ParseHash(stored)
 	if err != nil {
@@ -166,10 +127,6 @@ func Verify(stored, password string) (bool, error) {
 	return subtle.ConstantTimeCompare(got, h.Key) == 1, nil
 }
 
-// dummyHash is verified against when an address has no credential, so an
-// unknown account costs the same time as a wrong password. It is computed on
-// first use, not at package initialisation, so a process that imports this
-// package but never verifies a local password does no argon2 work for it.
 var (
 	dummyOnce sync.Once
 	dummyHash string
@@ -186,8 +143,6 @@ func dummy() string {
 	return dummyHash
 }
 
-// BurnTime spends one verification's worth of work. Call it on the paths
-// that would otherwise answer faster than a real check.
 func BurnTime(password string) {
 	_, _ = Verify(dummy(), password)
 }

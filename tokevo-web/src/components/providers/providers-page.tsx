@@ -18,13 +18,6 @@ import { RoutingCard } from "./routing-card";
 
 const DESCRIPTION = "Route requests through your own provider accounts. Your contract, your rate limits, your invoice.";
 
-/**
- * Providers (BYOK): the organization's own provider keys. Holders of
- * org.providers.manage (owners and admins) manage keys, mappings and routing;
- * org.models.manage edits internal prices; every other member sees which
- * models the organization's keys serve. Nothing renders until the `byok`
- * feature resolves ON for the active organization.
- */
 export function ProvidersPage({ tab, onTab }: { tab: ProvidersTab; onTab: (tab: ProvidersTab) => void }) {
   const access = useByokAccess();
   if (access.rbacError) {

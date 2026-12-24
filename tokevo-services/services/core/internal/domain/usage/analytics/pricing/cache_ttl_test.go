@@ -10,9 +10,6 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// TestPriceOf_OneHourCacheWriteLine: a per_1k_cache_creation_1h_tokens
-// line reaches the estimate rate, and its absence leaves the rate nil so 1h
-// writes are estimated at the cache-creation rate.
 func TestPriceOf_OneHourCacheWriteLine(t *testing.T) {
 	base := []domainmodel.PriceLine{
 		{Unit: domainmodel.Per1KPromptTokens, Amount: 3000},
@@ -34,11 +31,6 @@ func TestPriceOf_OneHourCacheWriteLine(t *testing.T) {
 	}
 }
 
-// TestDBSource_OneHourRateReachesTheAnalyticsEstimate: the 1h rate survives
-// LookupWithBasis, the path tokenusage.ResolvePriceWithBasis prices the usage
-// row's estimate through, and EstimateCost, the path the
-// not-billed response estimate takes. Before, LookupWithBasis dropped it and
-// every 1h write was estimated at the 5m rate even with a 1h line.
 func TestDBSource_OneHourRateReachesTheAnalyticsEstimate(t *testing.T) {
 	stub := &stubLookup{rows: map[string][]*domainmodel.ProviderModel{
 		"anthropic/ttl": {activeRow("anthropic/ttl",
@@ -57,8 +49,6 @@ func TestDBSource_OneHourRateReachesTheAnalyticsEstimate(t *testing.T) {
 	if basis != "catalog_estimate" || rate.CacheCreation1hPrice == nil {
 		t.Fatalf("ResolvePriceWithBasis = %+v (%s), want the 1h rate from the catalog", rate, basis)
 	}
-	// 1000 in, 500 out, 8000 writes of which 5000 are 1h, 2000 reads:
-	// 0.003 + 0.0075 + 3000x0.00000375 + 5000x0.000006 + 0.0006
 	want := decimal.RequireFromString("0.05235")
 	if got := rate.Cost(tokenusage.Tokens{Prompt: 1000, Completion: 500, CacheCreation: 8000, CacheCreation1h: 5000, CacheRead: 2000}); !got.Equal(want) {
 		t.Fatalf("row estimate = %s, want %s", got, want)

@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Mock the SERVICE, not fetch — the store's job is org scoping, the setup
-// intent's operation key, and the local last-card rule.
 const getConfig = vi.fn();
 const listPaymentMethods = vi.fn();
 const createSetupIntent = vi.fn();
@@ -91,7 +89,6 @@ describe("config", () => {
 
     actAs(ORG_B);
     await useBillingAccountStore.getState().loadCards(ORG_B);
-    // The org-keyed slice moved; the config did not.
     expect(useBillingAccountStore.getState().config?.card_entry).toBe("elements");
   });
 
@@ -143,7 +140,6 @@ describe("cards", () => {
       useBillingAccountStore.getState().removeCard(ORG_A, "bpm_1"),
     ).rejects.toBeInstanceOf(LastCardWithAutoTopup);
     expect(removePaymentMethod).not.toHaveBeenCalled();
-    // The same presenter that explains the backend's 409 explains this.
     const explained = explainCardRemoval(useBillingAccountStore.getState().cardActionError, true);
     expect(explained?.code).toBe("last_card_auto_topup");
   });
@@ -183,10 +179,8 @@ describe("cards", () => {
       "op-1",
       "op-1",
     ]);
-    // Once created, asking again returns the SAME intent without a request.
     expect(await useBillingAccountStore.getState().beginSetup(ORG_A)).toBe(created);
     expect(createSetupIntent).toHaveBeenCalledTimes(2);
-    // Abandoning starts fresh.
     useBillingAccountStore.getState().abandonSetup(ORG_A);
     createSetupIntent.mockResolvedValueOnce({ setup_intent_id: "seti_2", client_secret: "s" });
     await useBillingAccountStore.getState().beginSetup(ORG_A);
@@ -209,7 +203,6 @@ describe("auto top-up", () => {
     const s = useBillingAccountStore.getState();
     expect(s.autoTopupSaveError).toBe(refusal);
     expect(s.autoTopupSaving).toBe(false);
-    // The rule held is unchanged: nothing was enabled.
     expect(s.autoTopup?.enabled).toBe(false);
     const explained = explainAutoTopupRefusal(s.autoTopupSaveError, true);
     expect(explained?.action).toBe("add_card");
@@ -234,9 +227,6 @@ describe("auto top-up", () => {
       useBillingAccountStore.getState().saveAutoTopup(ORG_A, { enabled: true, threshold: "1", amount: "5" }),
     ).rejects.toThrow(/active organization changed/);
     expect(putAutoTopup).not.toHaveBeenCalled();
-    // AND SAYS SO WHERE THE SCREEN LOOKS. The card's catch keeps nothing of its
-    // own, so a refusal that bypassed autoTopupSaveError discarded the customer's
-    // typed figures with no banner at all.
     const err = useBillingAccountStore.getState().autoTopupSaveError;
     expect(err).toBeInstanceOf(Error);
     expect((err as Error).message).toMatch(/active organization changed/);
@@ -246,19 +236,16 @@ describe("auto top-up", () => {
     getAutoTopup.mockResolvedValue(rule());
     await useBillingAccountStore.getState().loadAutoTopup(ORG_A);
 
-    // A trailing GET (the kind removing or promoting a card fires) is in the air…
     let releaseStaleRead: (r: BillingAutoTopup) => void = () => {};
     getAutoTopup.mockImplementationOnce(
       () => new Promise<BillingAutoTopup>((resolve) => (releaseStaleRead = resolve)),
     );
     const stale = useBillingAccountStore.getState().loadAutoTopup(ORG_A, true);
 
-    // …while the customer saves a new rule, and the PUT resolves first.
     putAutoTopup.mockResolvedValueOnce(rule({ enabled: true, threshold: "25.00", amount: "80.00" }));
     await useBillingAccountStore.getState().saveAutoTopup(ORG_A, { enabled: true, threshold: "25", amount: "80" });
     expect(useBillingAccountStore.getState().autoTopup?.threshold).toBe("25.00");
 
-    // The old read lands afterwards with the pre-save rule.
     releaseStaleRead(rule({ enabled: false, threshold: "10", amount: "50" }));
     await stale;
 

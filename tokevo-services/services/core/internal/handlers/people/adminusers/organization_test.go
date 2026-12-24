@@ -15,16 +15,12 @@ import (
 	"tokevo/core/internal/domain/people/organization"
 )
 
-// orgStoreFake is a minimal in-memory organization.Store for exercising the
-// AdminOrganizationHandler active-org endpoints. Only the methods the active-org
-// handlers touch carry real behavior; the rest are interface stubs.
 type orgStoreFake struct {
 	orgs         map[uint]*organization.Organization
-	members      map[string]*organization.Member // key: "orgID:userID"
+	members      map[string]*organization.Member
 	users        []organization.UserEmail
 	usersByEmail map[string]uint
-	// memberTeams is what ListMemberTeams returns (include=teams).
-	memberTeams map[uint][]organization.MemberTeam
+	memberTeams  map[uint][]organization.MemberTeam
 }
 
 func mkey(orgID, userID uint) string {
@@ -149,7 +145,6 @@ func (f *orgStoreFake) ListUsersByEmailDomains(context.Context, []string) ([]org
 	return f.users, nil
 }
 
-// --- interface stubs (unused by the active-org handlers) ---
 func (f *orgStoreFake) ListOrganizationsByEmailDomain(context.Context, string) ([]organization.Organization, error) {
 	return nil, nil
 }
@@ -170,23 +165,17 @@ func (f *orgStoreFake) SetOrganizationOwner(_ context.Context, orgID, ownerUserI
 	return nil
 }
 
-// GetUserIDByEmail resolves any address in usersByEmail. Org creation now
-// requires an owner_email, so the fake has to be able to find one.
 func (f *orgStoreFake) GetUserIDByEmail(_ context.Context, email string) (uint, bool, error) {
 	id, ok := f.usersByEmail[email]
 	return id, ok, nil
 }
 
-// newHandler builds an AdminOrganizationHandler over the fake store. userService
-// is nil — the active-org member list tolerates that (skips name/email enrichment).
 func newHandler() (*AdminOrganizationHandler, *orgStoreFake) {
 	store := newOrgStoreFake()
 	svc := organization.NewService(store)
 	return NewAdminOrganizationHandler(svc, nil, nil, nil, nil), store
 }
 
-// orgCtx builds a gin context whose AuthorizedRequest pins the active org, with
-// optional path params and JSON body.
 func orgCtx(orgID int64, method, body string, params gin.Params) (*gin.Context, *httptest.ResponseRecorder) {
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)
@@ -199,11 +188,8 @@ func orgCtx(orgID int64, method, body string, params gin.Params) (*gin.Context, 
 	}
 	c.Request = r
 	contract.SetAuthorizedRequest(c, contract.AuthorizedRequest{
-		// The default caller is user 1, the owner of org 7 (see
-		// newOrgStoreFake); callerCtx picks another.
 		Principal: contract.Principal{OrgID: orgID, ID: 1},
 	})
-	// SetAuthorizedRequest replaced c.Request with a context-augmented copy.
 	c.Params = params
 	return c, rec
 }
@@ -229,9 +215,6 @@ func TestListActiveOrgMembers(t *testing.T) {
 	}
 }
 
-// The active-organization route changes members. It never adds one: an
-// organization administrator could otherwise walk numeric ids and read each
-// person's email off the roster.
 func TestUpsertActiveOrgMemberRefusesANonMember(t *testing.T) {
 	h, store := newHandler()
 
@@ -260,8 +243,6 @@ func TestUpsertAndRemoveActiveOrgMember(t *testing.T) {
 
 	c, _ = orgCtx(7, http.MethodDelete, "", gin.Params{{Key: "user_id", Value: "42"}})
 	h.RemoveActiveOrgMember(c)
-	// gin defers WriteHeader when there's no body, so assert on the writer's
-	// recorded status rather than the recorder code.
 	if c.Writer.Status() != http.StatusNoContent {
 		t.Fatalf("remove status = %d, want 204", c.Writer.Status())
 	}
@@ -282,14 +263,12 @@ func TestUpsertActiveOrgMemberInvalidID(t *testing.T) {
 func TestActiveOrgSettingsRoundTrip(t *testing.T) {
 	h, store := newHandler()
 
-	// GET returns the active org's domains.
 	c, rec := orgCtx(7, http.MethodGet, "", nil)
 	h.GetActiveOrgSettings(c)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("get settings status = %d; body=%s", rec.Code, rec.Body.String())
 	}
 
-	// PUT with no recognised field must not clobber the domains.
 	c, rec = orgCtx(7, http.MethodPut, `{}`, nil)
 	h.UpdateActiveOrgSettings(c)
 	if rec.Code != http.StatusOK {
@@ -303,7 +282,6 @@ func TestActiveOrgSettingsRoundTrip(t *testing.T) {
 func TestOrganizationFeaturesRoundTrip(t *testing.T) {
 	h, store := newHandler()
 
-	// GET resolves every known key to its default for an untouched org.
 	c, rec := orgCtx(0, http.MethodGet, "", gin.Params{{Key: "id", Value: "7"}})
 	h.GetOrganizationFeatures(c)
 	if rec.Code != http.StatusOK {
@@ -322,7 +300,6 @@ func TestOrganizationFeaturesRoundTrip(t *testing.T) {
 		t.Fatalf("features = %v, want the surface keys on and the opt-ins off by default", got.Data.Features)
 	}
 
-	// PATCH a partial map: only the named key flips.
 	c, rec = orgCtx(0, http.MethodPatch, `{"features":{"analytics":false}}`, gin.Params{{Key: "id", Value: "7"}})
 	h.UpdateOrganizationFeatures(c)
 	if rec.Code != http.StatusOK {
@@ -335,14 +312,12 @@ func TestOrganizationFeaturesRoundTrip(t *testing.T) {
 		t.Fatal("member usage transparency must stay enabled after a partial patch")
 	}
 
-	// Unknown keys are rejected.
 	c, rec = orgCtx(0, http.MethodPatch, `{"features":{"bogus":true}}`, gin.Params{{Key: "id", Value: "7"}})
 	h.UpdateOrganizationFeatures(c)
 	if rec.Code == http.StatusOK {
 		t.Fatalf("expected validation failure for unknown key, got %d", rec.Code)
 	}
 
-	// Empty body is rejected.
 	c, rec = orgCtx(0, http.MethodPatch, `{}`, gin.Params{{Key: "id", Value: "7"}})
 	h.UpdateOrganizationFeatures(c)
 	if rec.Code == http.StatusOK {
@@ -381,7 +356,6 @@ func TestCreateOrganizationWithTemplate(t *testing.T) {
 func TestCreateOrganizationSelfServe(t *testing.T) {
 	h, store := newHandler()
 
-	// No authenticated user on the context -> unauthorized, nothing created.
 	c, rec := orgCtx(0, http.MethodPost, `{"name":"Ghost Org"}`, nil)
 	h.CreateOrganizationSelfServe(c)
 	if rec.Code == http.StatusCreated {
@@ -408,14 +382,12 @@ func TestCreateOrganizationSelfServe(t *testing.T) {
 func TestListOrganizationsSelfServe(t *testing.T) {
 	h, store := newHandler()
 
-	// No authenticated user on the context -> unauthorized.
 	c, rec := orgCtx(0, http.MethodGet, "", nil)
 	h.ListOrganizationsSelfServe(c)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want 401 with no authenticated user; body=%s", rec.Code, rec.Body.String())
 	}
 
-	// Member of org 7 only (org 1 belongs to someone else) -> sees only org 7.
 	store.members[mkey(7, 42)] = &organization.Member{OrganizationID: 7, UserID: 42, Role: organization.RoleMember}
 	store.members[mkey(1, 99)] = &organization.Member{OrganizationID: 1, UserID: 99, Role: organization.RoleAdmin}
 
@@ -453,9 +425,6 @@ func TestBackfillActiveOrgMembers(t *testing.T) {
 	}
 }
 
-// An organization with no owner is one nobody can administer once platform
-// standing stops satisfying org-scoped checks, and impersonate-owner has no
-// target to become. The platform create endpoint therefore refuses to mint one.
 func TestCreateOrganizationRequiresAnOwnerEmail(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	h, _ := newHandler()

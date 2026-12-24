@@ -15,10 +15,8 @@ func init() {
 
 type ModelCatalog struct {
 	BaseModel
-	// OrganizationID is nullable — NULL means platform-wide, inherited from
-	// the parent Provider (see dbschema/provider.go's OrganizationID doc).
 	OrganizationID      *uint          `gorm:"column:organization_id;index"`
-	PublicID            string         `gorm:"size:64;not null;uniqueIndex:model_catalogs_public_id_unique"` // globally unique — organization_id is vestigial (platform-wide), see migration 000052
+	PublicID            string         `gorm:"size:64;not null;uniqueIndex:model_catalogs_public_id_unique"`
 	ModelDisplayName    string         `gorm:"size:255;not null;default:''"`
 	Description         *string        `gorm:"type:text"`
 	SupportedParameters datatypes.JSON `gorm:"type:jsonb;not null"`
@@ -31,21 +29,16 @@ type ModelCatalog struct {
 	Status              string         `gorm:"size:32;not null;default:'init';index;index:idx_model_catalog_status_active,priority:1"`
 	Extras              datatypes.JSON `gorm:"type:jsonb"`
 	Experimental        *bool          `gorm:"not null;default:false;index"`
-	// Capabilities (moved from provider_model)
-	SupportsImages     *bool  `gorm:"not null;default:false;index"`
-	SupportsEmbeddings *bool  `gorm:"not null;default:false;index"`
-	SupportsReasoning  *bool  `gorm:"not null;default:false;index"`
-	SupportsInstruct   *bool  `gorm:"not null;default:false;index"` // Model can use an instruct backup
-	SupportsAudio      *bool  `gorm:"not null;default:false;index"`
-	SupportsVideo      *bool  `gorm:"not null;default:false;index"`
-	SupportsTools      *bool  `gorm:"not null;default:true;index"`
-	SupportsBrowser    *bool  `gorm:"not null;default:false;index"` // Model supports browser/web browsing
-	Family             string `gorm:"size:128;index"`
-	// Lifecycle: NewSchemaModelCatalog leaves it empty, so a struct Updates
-	// skips it. ModelCatalogRepository.Create sets it only from an explicit
-	// domain value (otherwise the column default, draft, applies), and
-	// SetLifecycle changes it afterwards.
-	Lifecycle string `gorm:"column:lifecycle;size:16;not null;default:'draft'"`
+	SupportsImages      *bool          `gorm:"not null;default:false;index"`
+	SupportsEmbeddings  *bool          `gorm:"not null;default:false;index"`
+	SupportsReasoning   *bool          `gorm:"not null;default:false;index"`
+	SupportsInstruct    *bool          `gorm:"not null;default:false;index"`
+	SupportsAudio       *bool          `gorm:"not null;default:false;index"`
+	SupportsVideo       *bool          `gorm:"not null;default:false;index"`
+	SupportsTools       *bool          `gorm:"not null;default:true;index"`
+	SupportsBrowser     *bool          `gorm:"not null;default:false;index"`
+	Family              string         `gorm:"size:128;index"`
+	Lifecycle           string         `gorm:"column:lifecycle;size:16;not null;default:'draft'"`
 }
 
 func NewSchemaModelCatalog(m *domainmodel.ModelCatalog) (*ModelCatalog, error) {

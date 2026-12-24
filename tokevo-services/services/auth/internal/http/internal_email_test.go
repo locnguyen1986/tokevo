@@ -5,14 +5,9 @@ import (
 	"testing"
 )
 
-// TestPopulateAdminFlags_InternalEmailGrantsAccessWithoutAdmin is the
-// regression guard for the leaderboard lockout: a non-admin caller with an
-// internal-domain email must get has_internal_access=true (is_admin stays
-// false). Previously HasInternalAccess was assigned = isAdmin, so internal
-// non-admins were wrongly denied /v1/usage (the usage leaderboard).
 func TestPopulateAdminFlags_InternalEmailGrantsAccessWithoutAdmin(t *testing.T) {
 	t.Setenv("INTERNAL_EMAIL", "acme.test,corp.test")
-	a := newAuthorizer("", false, nil) // empty admin allowlist, no store
+	a := newAuthorizer("", false, nil)
 
 	cases := []struct {
 		name               string
@@ -31,7 +26,7 @@ func TestPopulateAdminFlags_InternalEmailGrantsAccessWithoutAdmin(t *testing.T) 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			out := a.populateAdminFlags(context.Background(), identityResponse{
-				ID:    "0", // no DB lookup (store is nil)
+				ID:    "0",
 				Email: tc.email, EmailVerified: true,
 			})
 			if out.IsAdmin != tc.wantAdmin {
@@ -45,8 +40,6 @@ func TestPopulateAdminFlags_InternalEmailGrantsAccessWithoutAdmin(t *testing.T) 
 	}
 }
 
-// Anyone can type an address of an internal domain, so one nobody verified
-// opens nothing.
 func TestPopulateAdminFlags_UnverifiedInternalEmailGrantsNothing(t *testing.T) {
 	t.Setenv("INTERNAL_EMAIL", "corp.test")
 	out := newAuthorizer("", false, nil).populateAdminFlags(context.Background(), identityResponse{ID: "0", Email: "alice@corp.test"})
@@ -66,8 +59,8 @@ func TestEmailInDomains(t *testing.T) {
 		{"A@CORP.TEST", true},
 		{"  a@corp.test  ", true},
 		{"a@example.com", false},
-		{"a@sub.corp.test", false}, // suffix is "@corp.test", not "corp.test" anywhere
-		{"corp.test", false},       // no "@"
+		{"a@sub.corp.test", false},
+		{"corp.test", false},
 		{"", false},
 	}
 	for _, tc := range cases {
@@ -90,8 +83,6 @@ func TestSplitDomainsNormalizesAndDropsBlanks(t *testing.T) {
 	}
 }
 
-// TestInternalEmailDomainsDefault confirms there is no built-in internal
-// domain: with INTERNAL_EMAIL unset nobody is internal.
 func TestInternalEmailDomainsDefault(t *testing.T) {
 	t.Setenv("INTERNAL_EMAIL", "")
 	for _, email := range []string{"x@corp.test", "x@acme.test", "x@example.com"} {
@@ -101,8 +92,6 @@ func TestInternalEmailDomainsDefault(t *testing.T) {
 	}
 }
 
-// TestInternalEmailDomainsEnvOverride confirms INTERNAL_EMAIL overrides the
-// default list so ops can adjust the allowed domains for both auth and core.
 func TestInternalEmailDomainsEnvOverride(t *testing.T) {
 	t.Setenv("INTERNAL_EMAIL", "acme.test")
 	if !isInternalEmail("x@acme.test") {

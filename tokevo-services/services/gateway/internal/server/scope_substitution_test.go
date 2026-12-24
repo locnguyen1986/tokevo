@@ -11,20 +11,7 @@ import (
 	pkgdelegation "tokevo/contract/authz/delegation"
 )
 
-// The gateway resolves "which scope is this request acting on" and hands the
-// answer to Auth, which decides whether the caller may act there. Core then
-// resolves the target independently (from the URL path, or from the caller's
-// active org via orgscope). If the two can disagree, the permission check
-// happens at a scope the caller controls while the write lands somewhere else.
-//
-// These tests pin the two rules that keep them in agreement:
-//  1. The URL path outranks the body, which outranks the query string.
-//  2. ScopeStatic routes carry NO request-derived scope at all, so Auth binds
-//     to the caller's active organization.
-
 func TestResolveRequestScopePathBeatsQuery(t *testing.T) {
-	// `?organization_id=42` used to tie with the path on rank and win by
-	// arriving first, so Auth authorized org 42 while Core acted on org 3.
 	req := httptest.NewRequest(http.MethodGet, "/v1/admin/organizations/3/features?organization_id=42", http.NoBody)
 
 	scope := resolveRequestScope(req)
@@ -35,8 +22,6 @@ func TestResolveRequestScopePathBeatsQuery(t *testing.T) {
 }
 
 func TestResolveRequestScopeBodyBeatsQuery(t *testing.T) {
-	// Body-carried scope must not be re-pointed by a query param: equal rank
-	// previously left the query value in place.
 	req := httptest.NewRequest(http.MethodPost, "/v1/admin/rbac/assignments?organization_id=999",
 		strings.NewReader(`{"organization_id":7}`))
 	req.Header.Set("Content-Type", "application/json")
@@ -48,8 +33,6 @@ func TestResolveRequestScopeBodyBeatsQuery(t *testing.T) {
 	}
 }
 
-// Path beats BODY, not just query — pinned directly rather than left to fall
-// out of mergeAuthoritative's fill-only-if-zero ordering.
 func TestResolveRequestScopePathBeatsBody(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/v1/admin/organizations/3/features",
 		strings.NewReader(`{"organization_id":42}`))
@@ -63,7 +46,6 @@ func TestResolveRequestScopePathBeatsBody(t *testing.T) {
 }
 
 func TestResolveRequestScopeStillReadsQueryWhenPathAndBodyAreSilent(t *testing.T) {
-	// Routes that legitimately carry the scope in the query keep working.
 	req := httptest.NewRequest(http.MethodGet, "/v1/usage?organization_id=12", http.NoBody)
 
 	scope := resolveRequestScope(req)
@@ -74,9 +56,6 @@ func TestResolveRequestScopeStillReadsQueryWhenPathAndBodyAreSilent(t *testing.T
 }
 
 func TestResolveRequestScopePathSettlesOnMostSpecific(t *testing.T) {
-	// Within a single source the highest-ranked kind still wins, and the org
-	// stays available as context. (Pure path-parsing mechanism: no such route
-	// is registered today, but scopeFromPath is route-agnostic.)
 	req := httptest.NewRequest(http.MethodGet, "/v1/organization/3/teams/7", http.NoBody)
 
 	scope := resolveRequestScope(req)
@@ -90,10 +69,6 @@ func TestResolveRequestScopePathSettlesOnMostSpecific(t *testing.T) {
 }
 
 func TestStaticScopePolicyStripsRequestSuppliedOrganization(t *testing.T) {
-	// /v1/admin/active-org/* is ScopeStatic at org scope: the target is the
-	// caller's active org, which only Auth's identity lookup knows. A
-	// request-supplied organization_id must not reach the check — with it, an
-	// admin of org B passed the gate for org A's member management.
 	scope := resolveRequestScope(httptest.NewRequest(http.MethodPut,
 		"/v1/admin/active-org/members/1001?organization_id=42", http.NoBody))
 	if scope.OrganizationID != 42 {
@@ -124,7 +99,6 @@ func TestStaticScopePolicyStripsRequestSuppliedOrganization(t *testing.T) {
 }
 
 func TestStaticScopePolicyStripsOrganizationOnRBACAdmin(t *testing.T) {
-	// Same for /v1/admin/rbac — the surface that can grant arbitrary roles.
 	scope := resolveRequestScope(httptest.NewRequest(http.MethodPost,
 		"/v1/admin/rbac/assignments?organization_id=42", http.NoBody))
 
@@ -140,9 +114,6 @@ func TestStaticScopePolicyStripsOrganizationOnRBACAdmin(t *testing.T) {
 }
 
 func TestUnmatchedRouteDropsTheCallersScope(t *testing.T) {
-	// Paths with no policy entry are forwarded authenticated-only: Auth is not
-	// asked about the scope, so it must not be signed as if it had been. The
-	// upstream still receives the query itself and applies its own checks.
 	req := httptest.NewRequest(http.MethodGet, "/v1/conversations?organization_id=7", http.NoBody)
 	scope := resolveRequestScope(req)
 
@@ -156,14 +127,7 @@ func TestUnmatchedRouteDropsTheCallersScope(t *testing.T) {
 	}
 }
 
-// The ScopeStatic strip has to survive into the MINTED TOKEN, not just the
-// authorization check. mintCoreToken used to re-resolve the raw request, which
-// put the caller's chosen organization straight back — and on an auth-only
-// route (no permission, so auth is never consulted) nothing else stood in the
-// way of ?organization_id=<victim> reaching Core's orgscope filter.
 func TestStaticScopeStripSurvivesIntoTheMintedScope(t *testing.T) {
-	// GET /v1/models is org-scoped, ScopeStatic, and carries NO permission —
-	// the exact shape that skips the authorize call.
 	req := httptest.NewRequest(http.MethodGet, "/v1/models?organization_id=42", http.NoBody)
 	scope := resolveRequestScope(req)
 	if scope.OrganizationID != 42 {
@@ -179,8 +143,6 @@ func TestStaticScopeStripSurvivesIntoTheMintedScope(t *testing.T) {
 		t.Fatalf("the request-supplied org must be stripped, got %d", authzReq.OrganizationID)
 	}
 
-	// The minted scope is built from authzReq, so it inherits the strip. A
-	// caller with no identity org gets no org attribution at all.
 	minted := requestScope{
 		Kind:           authzReq.Scope.Kind,
 		ID:             authzReq.Scope.ID,
@@ -192,9 +154,6 @@ func TestStaticScopeStripSurvivesIntoTheMintedScope(t *testing.T) {
 	}
 }
 
-// Exercise extraction, auth-only admission and actual signed delegation. Merely
-// testing mediaScope with an injected principal cannot catch scope laundering in
-// the gateway, where orgless identities used to inherit the submitted org.
 func TestMediaScopeUsesOnlyAuthenticatedOrganization(t *testing.T) {
 	for _, identity := range []struct {
 		name, payload string

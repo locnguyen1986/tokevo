@@ -21,16 +21,9 @@ export const PlatformPermissions = {
   AdminWorkspace: "admin.workspace.manage",
   AdminModels: "admin.models.manage",
   AdminSettings: "admin.settings.manage",
-  // Org-scoped management permissions. An organization's own
-  // admins hold these for their org; the admin surfaces accept either the
-  // platform admin.* permission or the matching org.* permission.
   OrgModels: "org.models.manage",
-  // Bring your own key: the org's provider keys, mappings and routing
-  // (owner and admin).
   OrgProviders: "org.providers.manage",
-  // Agents on service accounts; kept in step with tokevo-web.
   OrgAgentsManage: "org.agents.manage",
-  // Usage-limit delegation.
   OrgUsageLimits: "org.usage_limits.manage",
 } as const;
 
@@ -52,9 +45,6 @@ const CACHE_TTL_MS = 60_000;
 let accessGeneration = 0;
 let pendingAccess: Promise<void> | null = null;
 
-// Role names the RBAC engine assigns at platform/org scope, ranked so the
-// strongest one the caller holds wins. "owner" collapses onto "admin": the
-// admin surfaces only distinguish admin and member.
 const ROLE_RANK: Record<string, number> = {
   owner: 3,
   admin: 3,
@@ -77,9 +67,6 @@ function roleFromSnapshot(snapshot: RBACSnapshot): PlatformRole | null {
   return best;
 }
 
-// Flatten every granted permission across all scope buckets into one set.
-// The admin section nav gates on permission names only (never on the scope
-// they were granted at), and the backend re-authorizes each call per scope.
 function permissionsFromSnapshot(snapshot: RBACSnapshot): Set<string> {
   const out = new Set<string>();
   for (const bucket of Object.values(snapshot.permissions ?? {})) {
@@ -149,8 +136,6 @@ export const usePlatformRbacStore = create<PlatformRbacState>((set, get) => ({
 
 export type SettingsAccess = "loading" | "error" | "denied" | "allowed";
 
-// A failed or still-pending permission load is not a refusal: only a loaded
-// set that lacks the permission says "permission is required".
 export function settingsAccess(state: {
   permissions: Set<string>;
   lastCheckedAt: number | null;
@@ -161,8 +146,6 @@ export function settingsAccess(state: {
   return state.permissions.has(PlatformPermissions.AdminSettings) ? "allowed" : "denied";
 }
 
-// The Models area needs admin.models.manage, as the gateway does for
-// /v1/admin/models/manage. Same states as settingsAccess.
 export function modelsAccess(state: {
   permissions: Set<string>;
   lastCheckedAt: number | null;

@@ -52,7 +52,6 @@ function Invitation({ token }: { token: string }) {
     try {
       const { activeOrganizationId, switchOrganization } = useOrganizationStore.getState();
       if (activeOrganizationId === preview.organization_id) window.location.assign("/setup");
-      // A membership accepted a moment ago takes a few seconds to arrive everywhere.
       else await switchOrganization(preview.organization_id, { retryOnPendingMembership: true, returnTo: "/setup" });
     } catch (error) {
       if (alive.current) setError(`Could not switch organizations. New memberships may take a few seconds to become available. Retry Open organization. ${error instanceof Error ? error.message : ""}`);

@@ -1,6 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
 
-// Synthetic responses only: no provider, key or invitation is created.
 type Person = 'administrator' | 'member' | 'newcomer';
 
 const usd = (input: number, output: number) => ({ lines: [
@@ -70,7 +69,6 @@ test('an administrator adds priced models and sees the first request arrive', as
   await expect(models.getByLabel('Provider, recognised from the key')).toHaveValue('openrouter');
   await models.getByRole('button', { name: 'Find models' }).click();
 
-  // A model without a price cannot be saved: its use would be counted as free.
   await expect(models.getByRole('button', { name: 'Use 2 models' })).toBeDisabled();
   await models.getByRole('checkbox', { name: /unpriced/ }).click();
   await models.getByRole('button', { name: 'Use 1 model' }).click();

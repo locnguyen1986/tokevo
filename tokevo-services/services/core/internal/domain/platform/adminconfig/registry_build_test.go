@@ -6,12 +6,6 @@ import (
 	"tokevo/contract/configenv"
 )
 
-// TestCoreCatalogClassificationIsPinned pins the platform-settings class of
-// every exposable core catalog key. When a new key is added to the configenv
-// catalog this test FAILS until the key is consciously triaged: extend the
-// rules or name lists in registry_overlay.go, then add the key here with the
-// class the rules now produce. Never make this test pass by deleting entries
-// you have not reasoned about — the classes are the security review.
 func TestCoreCatalogClassificationIsPinned(t *testing.T) {
 	golden := map[string]string{
 		"TOKEVO_MCP_ALLOWED_ORIGINS":                          "hidden",
@@ -190,14 +184,6 @@ func TestCoreCatalogClassificationIsPinned(t *testing.T) {
 	}
 }
 
-// TestPeerEditableIsPinned pins the peer allowlist from both directions: every
-// promoted key must still exist in its service's catalog (a rename or removal
-// otherwise leaves a dead entry the delivery endpoint would never fill), and
-// the promoted set itself is enumerated here so widening it is a reviewed
-// change rather than a one-line edit in registry_peer.go.
-//
-// Unlike the core golden table this does NOT pin every peer catalog key: peer
-// keys default to read-only, so a new one is inert until someone promotes it.
 func TestPeerEditableIsPinned(t *testing.T) {
 	golden := map[string]string{
 		"TOKEVO_GATEWAY_RATELIMIT_MODE":          "gateway",
@@ -233,8 +219,6 @@ func TestPeerEditableIsPinned(t *testing.T) {
 		} else if want != svc {
 			t.Errorf("peer key %s moved from service %q to %q", runtime, want, svc)
 		}
-		// A hot label promises the owning binary re-reads the value per use.
-		// Nothing in core can check that, so the pin is the review record.
 		if entry.Reload != ReloadHot && entry.Reload != ReloadRestart {
 			t.Errorf("peer key %s has no reload class", runtime)
 		}
@@ -246,8 +230,6 @@ func TestPeerEditableIsPinned(t *testing.T) {
 	}
 }
 
-// TestPeerEditableEntriesAreEditableAndHot asserts the build wires the peer
-// allowlist into the editable registry rather than the read-only one.
 func TestPeerEditableEntriesAreEditableAndHot(t *testing.T) {
 	found := 0
 	for _, r := range Registry {
@@ -276,8 +258,6 @@ func TestPeerEditableEntriesAreEditableAndHot(t *testing.T) {
 	}
 }
 
-// TestOverlayReferencesExistingKeys keeps every hand-maintained name in the
-// overlay anchored to a real, exposable catalog key.
 func TestOverlayReferencesExistingKeys(t *testing.T) {
 	coreKeys := map[string]bool{}
 	for _, e := range configenv.ReadCatalog().Entries {
@@ -305,8 +285,6 @@ func TestOverlayReferencesExistingKeys(t *testing.T) {
 	}
 }
 
-// TestRegistryExposesNoForbiddenOrSensitiveKey asserts the built registries
-// never leak an excluded key, in either the editable or the read-only list.
 func TestRegistryExposesNoForbiddenOrSensitiveKey(t *testing.T) {
 	cat := configenv.ReadCatalog()
 	sensitive := map[string]bool{}
@@ -328,8 +306,6 @@ func TestRegistryExposesNoForbiddenOrSensitiveKey(t *testing.T) {
 
 	check := func(list []RegistryEntry, name string) {
 		for _, r := range list {
-			// non-core rows carry the runtime name in ConfigKey; recover the
-			// catalog key for the lookups
 			key := r.ConfigKey
 			if r.Service != "core" {
 				key = ""
@@ -372,11 +348,6 @@ func TestRegistryExposesNoForbiddenOrSensitiveKey(t *testing.T) {
 	}
 }
 
-// The three live stream settings refuse values that would take effect at once
-// and hurt: a keep-alive in a tight loop, an idle timeout that cuts every
-// non-streaming answer, an early-commit window so short that ordinary errors
-// lose their real status (or so long the edge cuts first). Zero (off) is
-// always accepted.
 func TestStreamSettingsAreBounded(t *testing.T) {
 	for key, cases := range map[string]map[string]bool{
 		"STREAM_KEEPALIVE_INTERVAL": {"0": true, "0s": true, "1s": true, "15s": true, "5m": true, "1ms": false, "10m": false, "-1s": false, "soon": false},

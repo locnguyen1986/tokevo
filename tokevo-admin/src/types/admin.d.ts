@@ -1,6 +1,3 @@
-// Admin Types for User, Provider, Model, and Tool Management
-
-// User Management Types
 interface UserProfile {
   id: string;
   email?: string;
@@ -30,13 +27,10 @@ interface Group {
   updated_at?: string;
 }
 
-// Provider Types
 interface Provider {
   id: string;
   name: string;
   vendor: string;
-  // Provider kind resolved by the backend from vendor (e.g. "openai",
-  // "serper", "exa", "deepseek_search").
   kind?: string;
   base_url?: string;
   endpoints?: Endpoint[];
@@ -45,7 +39,6 @@ interface Provider {
   model_count?: number;
   model_active_count?: number;
   metadata?: Record<string, unknown>;
-  // Extra headers sent with the provider's own key upstream (canonical names).
   upstream_headers?: Record<string, string>;
   created_at?: string;
   updated_at?: string;
@@ -58,9 +51,6 @@ interface Endpoint {
   healthy?: boolean;
 }
 
-// Single line in the canonical Pricing shape returned by the backend.
-// `amount_micro_usd` is the rate per 1K tokens in micro-USD
-// ($1 = 1_000_000 µUSD), so $15/1M tokens = $0.015/1K = 15000 µUSD/1K.
 interface PriceLine {
   unit:
     | "per_1k_prompt_tokens"
@@ -82,23 +72,16 @@ interface PriceLine {
   currency: string;
 }
 
-// One client-visible second name for a model. /v1/models lists the alias in
-// place of the model's id; requests naming either resolve to the model and
-// usage is recorded on the id. One alias per model, one model per alias.
 interface ModelAlias {
   model_public_id: string;
   alias: string;
   created_at: string;
   updated_at: string;
-  // A synced model now uses this alias as its own id, so requests naming it
-  // reach that model and /v1/models lists this model under its id instead.
   shadowed?: boolean;
 }
 
-// Provider Model Types
 interface ProviderModel {
   id: string;
-  // The numeric id the Models area's offering routes take.
   offering_id?: number;
   provider_id: string;
   provider_vendor: string;
@@ -109,14 +92,9 @@ interface ProviderModel {
   category: string;
   category_order_number?: number;
   model_order_number?: number;
-  // Canonical pricing shape from the backend: a flexible Lines[] list where
-  // each line carries a per-1K-tokens rate in micro-USD ($1 = 1_000_000 µUSD).
-  // The admin UI flattens these to per-million-token rates for editing via
-  // flattenPricing() in model-pricing.tsx.
   pricing: {
     lines?: PriceLine[];
   };
-  // "manual" once an admin has set the price: native sync then leaves it alone.
   pricing_source?: "synced" | "manual";
   token_limits?: {
     context_length?: number;
@@ -159,7 +137,6 @@ interface ProviderModelPreview {
   provider_model_public_id?: string;
 }
 
-// Model Catalog Types
 interface ModelCatalog {
   id: string;
   public_id: string;
@@ -197,7 +174,6 @@ interface ModelCatalog {
   updated_at?: number;
 }
 
-// API Response Types
 interface ListResponse<T> {
   data: T[];
   total?: number;
@@ -211,13 +187,7 @@ interface OrganizationMember {
   organization_id: number;
   user_id: number;
   role: "admin" | "member";
-  // Marks the org's single owner. The roster row still carries role "admin" —
-  // ownership lives on the organization (owner_id) and in the RBAC owner
-  // grant, so it is reported separately. Ownership is transferred from the
-  // platform Organizations page, never by editing this row.
   is_owner?: boolean;
-  // Populated by the active-org members endpoint (server-side users join) so
-  // the org Members page can show people by name/email.
   email?: string;
   name?: string;
   joined_at: string;
@@ -252,7 +222,6 @@ interface AdminUsageSummary {
   client_name?: string;
 }
 
-// Admin Usage Types
 interface UserDailyUsageDetail {
   date: string;
   total_tokens: number;
@@ -269,7 +238,6 @@ interface UserUsageDetail {
   user_id: string;
   email?: string;
   username?: string;
-  /** Display name: a person's, or the agent's when principal_kind is "agent" (agents have no email). */
   name?: string;
   principal_kind?: "agent";
   total_prompt_tokens: number;
@@ -308,7 +276,6 @@ interface UserUsage {
   estimated_cost_usd?: string;
 }
 
-// Daily Trends Types
 interface PlatformDailyTrend {
   date: string;
   total_prompt_tokens: number;
@@ -319,11 +286,6 @@ interface PlatformDailyTrend {
   estimated_cost_usd: string;
 }
 
-// Usage Limit Types
-
-// Platform settings (admin config). Editable rows are core-owned settings
-// persisted as admin_config overrides; read-only rows (editable=false) carry
-// catalog metadata only — peer-service rows never claim live values.
 interface AdminConfigEntry {
   id: number;
   config_key: string;
@@ -348,17 +310,9 @@ interface AdminConfigEntry {
   pending_restart: boolean;
 }
 
-// ============================================================================
-// Catalog admin: models, provider offerings and versioned prices.
-// The API is /v1/admin/models/manage. Ids are numeric. Prices are the Pricing
-// shape in micro-USD (per 1K for the per_1k_* units, per occurrence for the
-// flat ones); preview totals are USD decimal strings.
-// ============================================================================
-
 type CatalogLifecycle = "draft" | "live" | "retired";
 
 interface CatalogPricing {
-  // null when the backend has no lines at all.
   lines: PriceLine[] | null;
 }
 
@@ -426,12 +380,9 @@ interface CatalogOffering {
   provider_id: number;
   provider_name: string;
   provider_active: boolean;
-  // What is sent upstream (provider_original_model_id).
   upstream_model_id: string;
   active: boolean;
-  // Active, not paused, on an active provider.
   eligible: boolean;
-  // Lowest serves first; null sorts last.
   route_position: number | null;
   paused_at: string | null;
   paused_reason: "admin" | "missed_syncs" | null;
@@ -443,11 +394,9 @@ interface CatalogOffering {
 
 interface CatalogModelDetail {
   model: CatalogModel;
-  // Route order: first to serve first.
   offerings: CatalogOffering[];
 }
 
-// The editable attributes of a model. An absent field is left unchanged.
 interface CatalogModelAttributes {
   display_name?: string;
   family?: string;
@@ -462,7 +411,6 @@ interface CatalogModelAttributes {
   supports_video?: boolean;
   supports_tools?: boolean;
   supports_browser?: boolean;
-  // "" clears it.
 }
 
 interface CreateCatalogModelRequest extends CatalogModelAttributes {
@@ -473,7 +421,6 @@ interface CreateCatalogModelRequest extends CatalogModelAttributes {
 }
 
 interface UpdateCatalogModelRequest extends CatalogModelAttributes {
-  // Changeable only while the model is a draft.
   public_id?: string;
   reason: string;
 }
@@ -487,8 +434,6 @@ interface UpdateCatalogOfferingRequest {
   active?: boolean;
   paused?: boolean;
   token_limits?: CatalogTokenLimits;
-  // The upstream id the confirmation was made for; the server refuses the
-  // write with 409 once the offering forwards to another one.
   expected_upstream_model_id?: string;
   reason: string;
 }
@@ -507,7 +452,6 @@ interface CatalogReorderResult {
 interface CatalogSellPriceVersion {
   id: number;
   model_id: number;
-  // null for the model default.
   offering_id: number | null;
   price: CatalogPricing;
   effective_from: string;
@@ -538,40 +482,22 @@ interface CatalogPricePreview {
   since: string;
   offering_ids: number[];
   requests: number;
-  // USD decimal strings.
-  // Settled customer charges of the settled_requests that carry one.
   charged_usd: string;
   settled_requests: number;
-  // Recorded estimated_cost_usd of the other requests: an analytics estimate,
-  // never a charge (billing bypassed or off, shadow/free, not settled yet).
   unsettled_estimate_usd: string;
   current_usd: string;
   proposed_usd: string;
   difference_usd: string;
   organizations: number;
-  // Share of requests matched by model and provider name (no routing decision).
   fallback_share: number;
-  // Requests with no routing decision whose provider serves several of the
-  // offerings at different prices. Left out of requests and every total.
   ambiguous_fallback_rows: number;
-  // Realtime turns and speech requests: their token counts are not split by
-  // class, so they cannot be re-rated. Left out of requests and every total.
   voice_rows: number;
-  // Requests whose stored token counts the rater refuses (for example more
-  // 1-hour cache writes than cache writes). Left out of requests and every total.
   unrateable_rows: number;
-  // Requests recorded without reported usage (an upstream failure): settlement
-  // charged nothing. Left out of requests and every total.
   unreported_rows: number;
-  // Requests whose recorded source names no billing dialect, so which counts
-  // settlement charged is unknown. Left out of requests and every total.
   unknown_dialect_rows: number;
-  // Priced units the stored usage cannot reconstruct; the totals leave them out.
   unrated_units: PriceLine["unit"][];
 }
 
-// The cost versions an inbox row showed when the admin decided; null when it
-// showed none. The server refuses the decision (409) if either has changed.
 interface SeenCostVersions {
   seen_synced_cost_id: number | null;
   seen_effective_cost_id: number | null;
@@ -596,7 +522,6 @@ interface CatalogDiscoveredModel {
   last_seen_at: string;
   ignored_at: string | null;
   acknowledged_cost_version_id: number | null;
-  // Set on list rows only (mapped rows).
   missed_syncs?: number;
   paused_at?: string | null;
   effective_cost?: CatalogCostVersion | null;

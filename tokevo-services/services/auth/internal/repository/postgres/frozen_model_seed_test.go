@@ -8,23 +8,6 @@ import (
 	"tokevo/auth/internal/domain/rbac"
 )
 
-// Phase 2 froze four write paths: custom-role creation, role inheritance and
-// scope-role attachment involving system roles, and direct Owner assignment at
-// org or team scope.
-//
-// Several existing tests used those paths to *construct* a state, not to test
-// them — a second live team owner, a custom role to hang inheritance off, a
-// scope-role grant to resolve through. Those states are still reachable (a
-// transfer holds two owners between its promote and demote, and any row seeded
-// before the freeze survives until Phase 7 drops the tables), so the behaviour
-// they cover still needs testing. The helpers below seed such rows directly,
-// which keeps those tests honest about *resolution* while the API refuses the
-// *write*.
-//
-// Seeding directly in a test is deliberate and narrow. Production code must go
-// through the store: R8 exists because raw writes bypass the floor, the audit
-// log and the version bump.
-
 func seedOwnerAssignmentDirect(t *testing.T, store *Store, userID int64, scopeKind string, scopeID int64) {
 	t.Helper()
 	roleID, err := store.systemRoleID(ctx(), scopeKind, "owner")
@@ -63,9 +46,6 @@ VALUES ($1, $2, $3, $4, 'test seed')`,
 	return publicID
 }
 
-// TestRoleModelIsFrozen pins all four closed write paths. Each was a way to
-// change what a principal may do without going through the per-principal
-// assignment the owner floor and the audit log watch.
 func TestRoleModelIsFrozen(t *testing.T) {
 	store := openTestStore(t)
 	c := ctx()
@@ -88,8 +68,6 @@ func TestRoleModelIsFrozen(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Re-parenting `member` onto `admin` would silently widen what every
-		// member holds — a role edit by another name.
 		if _, err := store.AddRoleInheritance(c, memberID, adminID); !errors.Is(err, rbac.ErrRoleModelFrozen) {
 			t.Fatalf("AddRoleInheritance err = %v, want ErrRoleModelFrozen", err)
 		}
@@ -101,8 +79,6 @@ func TestRoleModelIsFrozen(t *testing.T) {
 			t.Fatal(err)
 		}
 		scopeID := int64(4242)
-		// Attaching a role to a scope grants it to every current and future
-		// member at once, bypassing the per-principal path.
 		if _, err := store.AttachScopeRole(c, AttachScopeRoleInput{
 			ScopeKind: "team", ScopeID: &scopeID, RoleID: adminID, Reason: "should be refused",
 		}); !errors.Is(err, rbac.ErrRoleModelFrozen) {
@@ -132,15 +108,6 @@ func TestRoleModelIsFrozen(t *testing.T) {
 	})
 
 	t.Run("platform assignment still works", func(t *testing.T) {
-		// The guard is scoped to org and team. Platform assignment is how
-		// admin seeding and first-user bootstrap grant standing, and both must
-		// keep working.
-		//
-		// Asserted with OWNER, not member. The carve-out being pinned is
-		// specifically "owner is still assignable AT PLATFORM SCOPE" — member
-		// was never a candidate for ErrOwnerNotAssignable, so a member
-		// assignment succeeds whether the carve-out holds or not and the
-		// subtest would keep passing while the thing it names breaks.
 		user := mustUser(t, store, "frozen-platform", "frozen-platform@example.com")
 		for _, role := range []string{"owner", "member"} {
 			roleID, err := store.systemRoleID(c, "platform", role)

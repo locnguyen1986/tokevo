@@ -7,11 +7,6 @@ import { SessionDetail } from "./session-detail";
 import { clientLabel, sessionDisplayName } from "./sessions-table";
 import type { InsightsSession, InsightsSessionSummary, InsightsTimeline } from "./types";
 
-/**
- * A session's details in the side panel. `sessions` is the list the reader
- * opened it from (newest first); the panel steps through it with the
- * Newer/Older buttons or `k` / `j`, the way a mail client steps messages.
- */
 export function SessionSheet({ sessionId, sessions, timeline, loading, error, summary, summaryError, summaryLoading, depth, hideMember, onSelect }: {
   sessionId: string | undefined;
   sessions: InsightsSession[];
@@ -22,15 +17,12 @@ export function SessionSheet({ sessionId, sessions, timeline, loading, error, su
   summaryError?: unknown;
   summaryLoading?: boolean;
   depth: "simple" | "advanced";
-  /** One person's page: the title names the client, not the person. */
   hideMember?: boolean;
-  /** Opens another session, or closes the panel with undefined. */
   onSelect: (id: string | undefined) => void;
 }) {
   const index = sessions.findIndex((s) => s.id === sessionId);
   const newer = index > 0 ? sessions[index - 1] : undefined;
   const older = index >= 0 && index < sessions.length - 1 ? sessions[index + 1] : undefined;
-  // The row the reader clicked names the panel before the timeline arrives.
   const known = sessions[index] ?? (timeline?.session.id === sessionId ? timeline?.session : undefined);
   const title = known ? (hideMember ? clientLabel(known.client) : sessionDisplayName(known)) : "Session";
   const description = known ? [hideMember ? null : clientLabel(known.client), known.repository || null, formatDateTime(known.started_at)].filter(Boolean).join(" · ") : undefined;

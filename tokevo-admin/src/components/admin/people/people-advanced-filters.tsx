@@ -1,10 +1,3 @@
-// people-advanced-filters.tsx — the People directory's "Advanced" filter row:
-// Organization, Team, Org role, Platform role, Clear all.
-//
-// Every picker writes through `onChange` into the route's search params; this
-// file holds only transient UI state (an open popover, a draft selection, the
-// org search box). The backend applies every filter in SQL before paginating,
-// so nothing here filters rows itself.
 import { useEffect, useMemo, useState, type ButtonHTMLAttributes } from "react";
 import { Check, ChevronDown, Loader2, X } from "lucide-react";
 import {
@@ -72,8 +65,6 @@ function FilterButton({
   );
 }
 
-// ── Organization ─────────────────────────────────────────────────────
-
 function OrganizationFilter({ search, onChange }: Props) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -81,7 +72,6 @@ function OrganizationFilter({ search, onChange }: Props) {
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<OrgOption | null>(null);
 
-  // The URL carries the org's public id; resolve its name for the button.
   useEffect(() => {
     if (!search.org) return;
     if (selected && (selected.public_id === search.org || String(selected.id) === search.org)) return;
@@ -99,7 +89,6 @@ function OrganizationFilter({ search, onChange }: Props) {
     };
   }, [search.org, selected]);
 
-  // Debounced so typing a name does not fire a request per keystroke.
   useEffect(() => {
     if (!open) return;
     let alive = true;
@@ -189,12 +178,8 @@ function OrganizationFilter({ search, onChange }: Props) {
   );
 }
 
-// ── Team ─────────────────────────────────────────────────────────────
-
 function TeamFilter({ search, onChange }: Props) {
   const [open, setOpen] = useState(false);
-  // Keyed by the organization they belong to, so a stale list is never
-  // shown for a newly chosen organization while its own list loads.
   const [loaded, setLoaded] = useState<{ org: string; teams: OrgTeamOption[] | null; failed: boolean } | null>(null);
 
   useEffect(() => {
@@ -297,8 +282,6 @@ function TeamFilter({ search, onChange }: Props) {
   );
 }
 
-// ── Multi-select (org role, platform role) ───────────────────────────
-
 function MultiSelectFilter({
   label,
   options,
@@ -372,7 +355,6 @@ function MultiSelectFilter({
           <Button
             size="sm"
             onClick={() => {
-              // Keep the options' order so the URL is stable for one choice.
               onApply(options.map((o) => o.value).filter((v) => draft.includes(v)));
               setOpen(false);
             }}
@@ -385,13 +367,9 @@ function MultiSelectFilter({
   );
 }
 
-// ── The row ──────────────────────────────────────────────────────────
-
 export function PeopleAdvancedFilters({ search, onChange }: Props) {
   const [platformRoles, setPlatformRoles] = useState<string[] | null>(null);
 
-  // The Platform role choices come from auth's catalog, not a list compiled
-  // into the console, so a role added there shows up here.
   useEffect(() => {
     let alive = true;
     peopleService
@@ -413,8 +391,6 @@ export function PeopleAdvancedFilters({ search, onChange }: Props) {
   );
   const platformRoleOptions = useMemo(() => {
     const names = platformRoles ?? [];
-    // Keep a role that is in the URL selectable even if the catalog read
-    // failed, so the operator can still see and clear it.
     const extra = splitList(search.platform_role).filter(
       (r) => r !== PLATFORM_ROLE_NONE && !names.includes(r),
     );

@@ -33,10 +33,6 @@ import { useGuardrailStore } from "@/stores/guardrail-store";
 import { ACTIONS, ACTION_CLASS, ACTION_LABEL } from "./guardrail-model";
 import { ActionBadge, DailyBars, RuleChipList } from "./guardrail-ui";
 
-// Guardrails → Policies: one card per named policy (rules as chips, 7-day
-// matches, which keys it applies to), the org-wide 7-day picture and the
-// presets to start from. Editing opens the policy's own page.
-
 export function PoliciesTab({ orgId, overview, meta, onTest, onNew }: {
   orgId: number;
   overview: GuardrailOverview;
@@ -217,7 +213,6 @@ function PolicyCard({ policy: p, busy, onTest, onDefault, onDelete }: {
   );
 }
 
-/** "New guardrail": the presets the server offers, or a blank policy. */
 export function PresetDialog({ open, onOpenChange, meta, metaError, onRetry }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;

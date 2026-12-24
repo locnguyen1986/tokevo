@@ -1,14 +1,3 @@
-// person-page.tsx — everything the platform knows about one person.
-//
-// Five tabs over one identity header. The activity timeline is the centre of
-// it: five independent sources (logins, requests, Insights sessions, admin
-// actions, memberships) merged server-side into one descending list, because
-// an investigation is a question about time, not about tables.
-//
-// Two honesty rules the UI enforces:
-//   * Usage is labelled metered. It is core's own token_usage, the billing
-//     authority, and is never blended with client-reported Insights figures.
-//   * A fact auth could not answer renders as a dash, never as zero.
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
@@ -90,8 +79,6 @@ export function PersonPage({ userId }: { userId: string }) {
   const [keys, setKeys] = useState<PersonApiKey[] | null>(null);
   const [keysUnavailable, setKeysUnavailable] = useState(false);
 
-  // As in the directory: the effect only lowers `loading`. The window
-  // selector raises it, which is where the change originates.
   const load = useCallback(async () => {
     try {
       setDetail(await peopleService.detail(userId, windowKey));
@@ -147,8 +134,6 @@ export function PersonPage({ userId }: { userId: string }) {
         }
       })
       .catch(() => {
-        // The keys tab has no core-owned half to fall back on, so an
-        // unreachable auth is stated rather than shown as "no keys".
         if (alive) {
           setKeys(null);
           setKeysUnavailable(true);

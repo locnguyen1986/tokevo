@@ -7,8 +7,6 @@ const base = {
   failed: false,
   teamRequestCounts: [0, 0, 0],
   unattributedRequests: 3504,
-  // The breakdown answered completely: three team rows plus the unattributed
-  // bucket, nothing left behind the page limit.
   breakdownRows: 4,
   breakdownTotal: 4,
 };
@@ -23,7 +21,6 @@ describe("noUsageAttributedToAnyTeam", () => {
   });
 
   it("is false when there is no traffic to attribute", () => {
-    // A quiet period is not a misconfiguration.
     expect(noUsageAttributedToAnyTeam({ ...base, unattributedRequests: 0 })).toBe(false);
   });
 
@@ -41,11 +38,7 @@ describe("noUsageAttributedToAnyTeam", () => {
   });
 
   it("will not make an absolute claim from a truncated breakdown", () => {
-    // The page is sorted by cost and capped, so a team ranked outside it reads
-    // as zero here. An organization with more teams than the page holds could
-    // have one with requests and no cost; the banner must not say otherwise.
     expect(noUsageAttributedToAnyTeam({ ...base, breakdownRows: 200, breakdownTotal: 260 })).toBe(false);
-    // Exactly full is still complete: total equals what came back.
     expect(noUsageAttributedToAnyTeam({ ...base, breakdownRows: 200, breakdownTotal: 200 })).toBe(true);
   });
 });

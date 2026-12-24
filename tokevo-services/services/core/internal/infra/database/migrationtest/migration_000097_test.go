@@ -29,10 +29,6 @@ func Test000097SettlementEvidenceSurvivesFailureAndFinalizerReplaysOnce(t *testi
 		Observed: e2eObserved("0.197193750000"), ServingProvider: "openai",
 		Now: s.clock.Now().Add(952 * time.Nanosecond),
 	}
-	// PostgreSQL refuses ALTER TYPE while an UPDATE OF trigger references the
-	// column. Recreate every such trigger (the run link, the late-cost
-	// promotion invalidation, and whatever a later migration adds) around this
-	// fixture-only historical schema simulation.
 	alterCostType := func(typ string) {
 		var names, definitions []string
 		func() {
@@ -57,7 +53,6 @@ func Test000097SettlementEvidenceSurvivesFailureAndFinalizerReplaysOnce(t *testi
 			s.h.Exec(t, definition)
 		}
 	}
-	// Reproduce staging's six-decimal usage column after evidence storage exists.
 	alterCostType("numeric(24,6)")
 	saved, err := settler.Remember(ctx, req)
 	require.NoError(t, err)
@@ -67,7 +62,6 @@ func Test000097SettlementEvidenceSurvivesFailureAndFinalizerReplaysOnce(t *testi
 	resolution, err := s.settle.Get(ctx, a.ExecutionID)
 	require.NoError(t, err)
 	require.Nil(t, resolution, "the whole accounting transaction must roll back")
-	// A retry cannot overwrite the original observation with a different amount.
 	req.Observed = e2eObserved("0.9")
 	saved, err = settler.Remember(ctx, req)
 	require.NoError(t, err)
@@ -76,7 +70,6 @@ func Test000097SettlementEvidenceSurvivesFailureAndFinalizerReplaysOnce(t *testi
 		_, err := settler.Remember(tx, req)
 		return err
 	}), "an ambient rollback must never erase recovery evidence")
-	// Apply the forward fix, then let the ordinary fenced recovery worker finish.
 	alterCostType("numeric(24,12)")
 	s.clock.at = s.clock.at.Add(12 * time.Minute)
 	finalizer := billingsettle.NewFinalizer(settler, s.attempts, s.attempts, nil, s.clock,

@@ -38,20 +38,6 @@ func (h *ModelCatalogHandler) GetCatalog(ctx context.Context, publicID string) (
 	return &response, nil
 }
 
-// GetCatalogForClient is GetCatalog for the client-facing catalog route.
-//
-// It answers only for a catalog /v1/models would list: the catalog is active
-// and at least one active model row under an active provider serves it. Any
-// other catalog is 404, so an inactive, deleted or unserved model is not
-// described to clients here either.
-//
-// A catalog row with no context window of its own answers with the window of
-// those serving rows. A provider whose /v1/models lists ids only (Model Router's
-// carries no limits) leaves every synced catalog without one while its model
-// rows carry the real window, and clients read this endpoint first —
-// tokevo-cli did, and pinned its 200k built-in for 1M models. The admin route
-// keeps GetCatalog, so the console shows and edits what is actually stored,
-// inactive catalogs included.
 func (h *ModelCatalogHandler) GetCatalogForClient(ctx context.Context, publicID string) (*modelresponses.ModelCatalogResponse, error) {
 	catalog, err := h.findCatalog(ctx, publicID)
 	if err != nil {
@@ -92,11 +78,6 @@ func (h *ModelCatalogHandler) findCatalog(ctx context.Context, publicID string) 
 	return catalog, nil
 }
 
-// servingRows are the catalog's model rows /v1/models lists: active, and under
-// a provider that is itself active and not deleted.
-//
-// A failed lookup is an error, not an empty answer: it decides whether the
-// catalog may be shown at all, so guessing either way is wrong.
 func (h *ModelCatalogHandler) servingRows(ctx context.Context, catalogID uint) ([]*domainmodel.ProviderModel, error) {
 	if h.providerModelService == nil || h.providerService == nil {
 		return nil, platformerrors.NewError(ctx, platformerrors.LayerHandler, platformerrors.ErrorTypeInternal,
@@ -126,10 +107,6 @@ func (h *ModelCatalogHandler) servingRows(ctx context.Context, catalogID uint) (
 	return filterServableProviderModels(rows, providers), nil
 }
 
-// smallestContextLength is the smallest context window the rows declare, 0
-// when none does. The smallest, because a client told the larger of two
-// windows would overflow the provider with the smaller one; the auto-model
-// listing takes the same minimum.
 func smallestContextLength(rows []*domainmodel.ProviderModel) int {
 	window := 0
 	for _, pm := range rows {
@@ -156,15 +133,10 @@ func (h *ModelCatalogHandler) UpdateCatalog(
 	if err != nil {
 		return nil, platformerrors.AsError(ctx, platformerrors.LayerHandler, err, "failed to get model catalog")
 	}
-	// Activation goes through the Models area's lifecycle; an active
-	// value equal to the model's is accepted and ignored.
 	if req.Active != nil && *req.Active != (catalog.Active == nil || *catalog.Active) {
 		return nil, errUseModelsArea(ctx, "a model's activation", "6d2032f5-0284-4287-b78d-0f600a8be8a9")
 	}
 
-	// Only the columns this endpoint may still change are written, so the
-	// active flag of the read above never undoes a lifecycle change that
-	// lands in between.
 	var columns []string
 	if req.SupportedParameters != nil {
 		catalog.SupportedParameters = *req.SupportedParameters
@@ -237,7 +209,6 @@ func (h *ModelCatalogHandler) UpdateCatalog(
 	if req.ModelDisplayName != nil {
 		catalog.ModelDisplayName = *req.ModelDisplayName
 		columns = append(columns, domainmodel.ModelCatalogColumnDisplayName)
-		// Update model_display_name in all provider_models that reference this catalog
 		if catalog.ID != 0 {
 			filter := domainmodel.ProviderModelFilter{
 				ModelCatalogID: &catalog.ID,
@@ -254,14 +225,12 @@ func (h *ModelCatalogHandler) UpdateCatalog(
 		columns = append(columns, domainmodel.ModelCatalogColumnContextLength)
 	}
 
-	// Mark as updated by admin (prevents auto-sync from overwriting)
 	catalog.Status = domainmodel.ModelCatalogStatusUpdated
 	columns = append(columns, domainmodel.ModelCatalogColumnStatus)
 
 	if err := h.modelCatalogService.UpdateEditableColumns(ctx, catalog, columns); err != nil {
 		return nil, platformerrors.AsError(ctx, platformerrors.LayerHandler, err, "failed to update model catalog")
 	}
-	// The response shows the model as stored, including any concurrent write.
 	updatedCatalog, err := h.modelCatalogService.FindByID(ctx, catalog.ID)
 	if err != nil {
 		return nil, platformerrors.AsError(ctx, platformerrors.LayerHandler, err, "failed to get model catalog")
@@ -341,9 +310,6 @@ func (h *ModelCatalogHandler) ListCatalogs(
 	return result, total, nil
 }
 
-// BulkToggleCatalogs no longer changes activation: that goes through the
-// Models area, which audits it. A request that would change no catalog
-// and no offering is a no-op; one that would change any is refused with 409.
 func (h *ModelCatalogHandler) BulkToggleCatalogs(ctx context.Context, req requestmodels.BulkToggleCatalogsRequest) (*modelresponses.BulkOperationResponse, error) {
 	if req.Enable == nil {
 		return nil, platformerrors.NewError(ctx, platformerrors.LayerHandler, platformerrors.ErrorTypeValidation, "enable field is required", nil, "6080cd28-097d-4ba1-b740-9e50a1345461")

@@ -12,8 +12,6 @@ import (
 	"tokevo/core/internal/domain/billing/billingsettle"
 )
 
-// The final report replaces what was kept while the answer was running, and
-// nothing that arrives late replaces the final report.
 func TestSettlementProgressIsReplacedByTheFinalReportOnly(t *testing.T) {
 	s := newSettlementStack(t)
 	ctx := context.Background()

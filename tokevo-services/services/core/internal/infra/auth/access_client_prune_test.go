@@ -8,14 +8,10 @@ import (
 	"tokevo/core/internal/domain/people/authz"
 )
 
-// TestAccessClientCacheBounds pins the eviction policy: the caches never
-// exceed their caps, idle entries past 4×TTL are dropped first, and the
-// freshest entries survive.
 func TestAccessClientCacheBounds(t *testing.T) {
 	c := NewAccessClient(nil)
 	now := time.Now()
 
-	// Overfill the access cache: half ancient, half fresh.
 	for i := 0; i < maxAccessEntries+100; i++ {
 		fetchedAt := now
 		if i < maxAccessEntries/2 {
@@ -34,8 +30,6 @@ func TestAccessClientCacheBounds(t *testing.T) {
 		t.Fatalf("ancient access entry must be evicted")
 	}
 
-	// Overfill the snapshot cache with entries all fresh: the oldest-fetched
-	// eviction path must still enforce the cap.
 	for i := 0; i < maxSnapshotEntries+10; i++ {
 		c.snapshots[uint(i+1)] = cachedSnapshot{
 			snapshot:  authz.PermissionSnapshot{UserID: uint(i + 1), Version: 1},

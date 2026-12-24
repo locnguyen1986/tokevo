@@ -85,8 +85,6 @@ func TestBudgetSevenDayOpusTeamAcceptance(t *testing.T) {
 	}
 	repository := budgetalertrepo.NewRepository(transaction.NewDatabase(database))
 	alerts := budgetalerts.NewService(repository, mailer, "http://127.0.0.1:3127", zerolog.Nop())
-	// Postgres sets the outbox timestamp on its clock, while the dispatcher
-	// checks its own clock. Make this fixture due even when those clocks differ.
 	fixture.h.Exec(t, `
 		UPDATE notification_outbox SET next_attempt_at = $2
 		WHERE budget_event_id IN (SELECT id FROM budget_events WHERE policy_id = $1)`,

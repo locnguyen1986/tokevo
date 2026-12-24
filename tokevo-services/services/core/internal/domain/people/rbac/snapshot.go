@@ -1,8 +1,5 @@
 package rbac
 
-// Can reports whether the snapshot grants the given permission at the
-// given scope. Pure map lookup — safe to call thousands of times per
-// request.
 func (s *Snapshot) Can(scope Scope, permission string) bool {
 	if s == nil {
 		return false
@@ -14,8 +11,6 @@ func (s *Snapshot) Can(scope Scope, permission string) bool {
 	return bucket[permission]
 }
 
-// CanAny reports whether the snapshot grants any of the listed
-// permissions at the given scope. Useful for "read OR admin" checks.
 func (s *Snapshot) CanAny(scope Scope, permissions ...string) bool {
 	if s == nil || len(permissions) == 0 {
 		return false
@@ -32,10 +27,6 @@ func (s *Snapshot) CanAny(scope Scope, permissions ...string) bool {
 	return false
 }
 
-// Resolve returns the user's highest-ranked role at the given scope.
-// Returns the zero RoleName ("") when the user has no assignment there.
-// Highest-wins among system roles; custom roles (rank 0) only win if no
-// system role assignment exists at the scope.
 func (s *Snapshot) Resolve(scope Scope) RoleName {
 	if s == nil {
 		return ""
@@ -57,9 +48,6 @@ func (s *Snapshot) Resolve(scope Scope) RoleName {
 	return best
 }
 
-// HasMinimumRole returns true when the resolved role at the scope is at
-// least min in rank. Custom roles never satisfy a minimum check (they
-// have rank 0); use Can() for permission-level gates instead.
 func (s *Snapshot) HasMinimumRole(scope Scope, min RoleName) bool {
 	if !min.IsSystem() {
 		return false
@@ -67,8 +55,6 @@ func (s *Snapshot) HasMinimumRole(scope Scope, min RoleName) bool {
 	return s.Resolve(scope).Rank() >= min.Rank()
 }
 
-// AssignmentsAt returns all assignments matching the given scope. Used
-// by the admin UI to render "who has access here?" tables.
 func (s *Snapshot) AssignmentsAt(scope Scope) []Assignment {
 	if s == nil {
 		return nil
@@ -86,8 +72,6 @@ func (s *Snapshot) AssignmentsAt(scope Scope) []Assignment {
 	return out
 }
 
-// Scopes returns the distinct (kind, id) tuples the user has any role
-// at. Useful for "list teams I belong to" without a separate query.
 func (s *Snapshot) Scopes() []Scope {
 	if s == nil {
 		return nil
@@ -106,8 +90,6 @@ func (s *Snapshot) Scopes() []Scope {
 	return out
 }
 
-// scopeIDMatches handles the (NULL == NULL) case that normal pointer
-// equality gets wrong.
 func scopeIDMatches(a, b *uint) bool {
 	if a == nil && b == nil {
 		return true

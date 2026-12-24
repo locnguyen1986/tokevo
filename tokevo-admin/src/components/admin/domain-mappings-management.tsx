@@ -85,7 +85,6 @@ export function DomainMappingsManagement() {
         </p>
       </div>
 
-      {/* Add new mapping */}
       <div className="rounded-lg border bg-card p-6 shadow-sm mb-6">
         <h3 className="text-base font-semibold mb-3">Add Domain Mapping</h3>
         <div className="flex gap-3 items-end flex-wrap">
@@ -122,7 +121,6 @@ export function DomainMappingsManagement() {
         )}
       </div>
 
-      {/* Existing mappings */}
       <div className="rounded-lg border bg-card shadow-sm">
         <div className="p-4 border-b">
           <h3 className="text-base font-semibold">Current Mappings</h3>

@@ -18,16 +18,10 @@ import (
 	"tokevo/contract/dbutil"
 )
 
-// testDBEnv is the DSN a DB-backed test needs. Unset skips, so `go test ./...`
-// needs no infrastructure — the same contract auth's migration tests use.
 const testDBEnv = "TOKEVO_BILLING_TEST_DB_DSN"
 
-// fixedNow pins the clock. Money code that reads time.Now() directly cannot be
-// tested for a replay horizon at all, so the store takes an injected clock and
-// every test uses this instant.
 var fixedNow = time.Date(2026, 8, 23, 12, 0, 0, 0, time.UTC)
 
-// harness is one throwaway schema plus a store pointed at it.
 type harness struct {
 	store  *Store
 	schema string
@@ -77,8 +71,6 @@ func newHarness(t *testing.T) *harness {
 	return h
 }
 
-// subject provisions a wallet and returns its billing subject id. Each harness
-// gets a distinct id per call so one test can hold several wallets.
 func (h *harness) subject(t *testing.T, n int) string {
 	t.Helper()
 	id := fmt.Sprintf("org_%016x", n)
@@ -88,7 +80,6 @@ func (h *harness) subject(t *testing.T, n int) string {
 	return id
 }
 
-// deposit credits a principal, which is how every test gets spendable money.
 func (h *harness) deposit(t *testing.T, subject, depositID, principal string, refundableUntil *time.Time) CreditDepositResult {
 	t.Helper()
 	res, err := h.store.CreditDeposit(context.Background(), CreditDepositCommand{
@@ -113,9 +104,6 @@ func (h *harness) wallet(t *testing.T, subject string) billing.Wallet {
 	return w
 }
 
-// assertInvariants runs the re-derived-from-rows check. It is called after every
-// interesting transition in these tests, because LG-1 holding at the END of a
-// sequence is much weaker than it holding after each step.
 func (h *harness) assertInvariants(t *testing.T, subject string) {
 	t.Helper()
 	failures, err := h.store.CheckWalletInvariants(context.Background(), subject)
@@ -127,8 +115,6 @@ func (h *harness) assertInvariants(t *testing.T, subject string) {
 	}
 }
 
-// assertBalances asserts the four figures the credits surface exposes, so a
-// worked example can be transcribed straight from the ADR's table.
 func (h *harness) assertBalances(t *testing.T, subject, ledger, grants, debt, reservedAuth string) {
 	t.Helper()
 	w := h.wallet(t, subject)
@@ -159,7 +145,6 @@ func (h *harness) grantByKind(t *testing.T, subject string, kind billing.GrantKi
 	return out
 }
 
-// authorize issues a hold.
 func (h *harness) authorize(t *testing.T, subject, chargeEventID, maxAmount string) billing.OperationResult {
 	t.Helper()
 	res, err := h.store.Authorize(context.Background(), billing.AuthorizeCommand{
@@ -178,9 +163,6 @@ func (h *harness) authorize(t *testing.T, subject, chargeEventID, maxAmount stri
 	return res
 }
 
-// capture builds a well-formed CAPTURE envelope for `charge` against `ceiling`,
-// with the rated cost equal to the charge — i.e. the ordinary under-ceiling
-// settlement, where AT-28d requires customer_charge == min(rated, ceiling).
 func captureEnvelope(executionID, charge, ceiling string, fence int64) billing.Resolution {
 	return billing.Resolution{
 		Kind:                    billingcontract.ResolutionCapture,
@@ -194,15 +176,10 @@ func captureEnvelope(executionID, charge, ceiling string, fence int64) billing.R
 		AuthorizedAmount:        money.MustParse(ceiling),
 		LossKind:                billingcontract.LossNone,
 		FenceToken:              fence,
-		// AT-19c: the envelope carries its own timestamp, and AT-19a makes it
-		// immutable, so billing cannot substitute a receipt-time one.
-		OccurredAt: fixedNow,
+		OccurredAt:              fixedNow,
 	}
 }
 
-// releaseEnvelope builds the audited evidence-free RELEASE of AZ-25:
-// loss_kind EXPOSURE_ONLY with exposure_bound equal to the ceiling, and the
-// bound explicitly NOT recorded as realized loss.
 func releaseEnvelope(executionID, ceiling string, fence int64) billing.Resolution {
 	return billing.Resolution{
 		Kind:                    billingcontract.ResolutionRelease,
@@ -267,8 +244,6 @@ func (h *harness) strand(t *testing.T, chargeEventID string) billing.OperationRe
 	return out
 }
 
-// rawPool opens a second pool for the assertions that have to read rows the
-// store deliberately does not expose (effect counts, allocation rows).
 func (h *harness) rawPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	bound, berr := dbutil.WithSearchPath(h.dsn, h.schema)

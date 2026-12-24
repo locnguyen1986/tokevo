@@ -11,14 +11,6 @@ import (
 	"tokevo/core/internal/domain/platform/jobmetrics"
 )
 
-// InsightsLinkJob runs the Insights reconciler on a short cadence: new metered rows
-// are joined to client sessions (backfill-bounded per tick), weak links inside
-// the lookback are re-evaluated, and links older than the telemetry retention
-// are swept. Always constructed; a deployment without Insights organizations
-// finds nothing to link and the tick is a few cheap queries. Every core
-// replica runs this job; the service makes each tick single-owner (a
-// non-blocking advisory lock), so a replica that finds another mid-tick
-// skips its own.
 type InsightsLinkJob struct {
 	service  *insightlink.Service
 	interval time.Duration
@@ -72,13 +64,9 @@ func (j *InsightsLinkJob) run(ctx context.Context) {
 }
 
 func (j *InsightsLinkJob) tick(ctx context.Context) {
-	// A tick may run the whole backfill budget; give it up to five intervals
-	// so a large first pass does not get cut off half-applied.
 	ctx, cancel := context.WithTimeout(ctx, 5*j.interval)
 	defer cancel()
 	start := time.Now()
-	// The service turns a panic inside the tick into its error; this guard
-	// covers the rest of RunOnce, so the loop (and the process) survives.
 	defer func() {
 		if p := recover(); p != nil {
 			j.log.Error().Interface("panic", p).Msg("insights link tick panicked")

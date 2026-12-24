@@ -1,6 +1,3 @@
-# The multi-container stack: every service, started by profile (infra, api, demo, web, admin,
-# docs, monitoring, full). `make ee-start` runs it; compose.dev.yml adds local
-# stand-ins for payment, provider and mail services.
 volumes:
   api-db-data:
   redis-data:
@@ -8,28 +5,17 @@ volumes:
 
 networks:
   default:
-    # Pinned so a stack started with a different project name still shares one
-    # network. Set TOKEVO_NETWORK_NAME to run a second, isolated stack: two
-    # projects on one network hijack each other's `api-db` alias.
     name: ${TOKEVO_NETWORK_NAME:-tokevo_default}
 
 services:
-  # PostgreSQL database for Tokevo gateway/core
   api-db:
     image: postgres:18
     restart: unless-stopped
-    # Resolve the same explicit inputs used by service DSN interpolation.
-    # Backend credentials are never injected into the database container.
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-tokevo}
       POSTGRES_DB: ${POSTGRES_DB:-tokevo}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tokevo}
-    # Loopback only: host tools keep localhost:5432, other machines cannot
-    # reach the database. Widen POSTGRES_BIND_ADDR only on an isolated network
-    # and never with the local default credentials.
     ports:
-      # POSTGRES_HOST_PORT moves only the published side. POSTGRES_PORT is also
-      # the port inside the service DSNs, so changing it breaks auth and core.
       - "${POSTGRES_BIND_ADDR:-127.0.0.1}:${POSTGRES_HOST_PORT:-${POSTGRES_PORT:-5432}}:5432"
     volumes:
       - api-db-data:/var/lib/postgresql
@@ -40,41 +26,23 @@ services:
       retries: 5
     profiles: ["infra", "api", "full"]
 
-  # Redis for core's shared caches. Core uses it when REDIS_URL, or a cache's own
-  # *_REDIS_URL, is set.
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    # REDIS_PASSWORD, when set, is required by the server (requirepass) and is
-    # the same variable core's Redis client reads. Redis rewrites its process
-    # title, so the argument is not visible in host process listings. The
-    # wrapper hands off to the image entrypoint with redis-server first, so its
-    # /data ownership fix, umask and drop to the redis user still run.
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
     command: ["sh", "-c", 'exec /usr/local/bin/docker-entrypoint.sh redis-server --appendonly yes --save 60 1000 $${REDIS_PASSWORD:+--requirepass "$$REDIS_PASSWORD"}']
-    # Loopback only, as for api-db; widen REDIS_BIND_ADDR only with a password
-    # on an isolated network.
     ports:
       - "${REDIS_BIND_ADDR:-127.0.0.1}:${REDIS_PORT:-6379}:6379"
     volumes:
       - redis-data:/data
     healthcheck:
-      # The password reaches redis-cli through REDISCLI_AUTH, never argv.
       test: ["CMD-SHELL", 'if [ -n "$$REDIS_PASSWORD" ]; then export REDISCLI_AUTH="$$REDIS_PASSWORD"; fi; redis-cli ping | grep -q PONG']
       interval: 10s
       timeout: 3s
       retries: 5
     profiles: ["infra", "api", "full"]
 
-  # Tokevo Core service.
-  #
-  # Cluster-private business-logic service behind tokevo-gateway. Owns the llm_api
-  # schema and runs its migrations on boot when AUTO_MIGRATE=true.
-  #
-  # Port 8090 is the internal listener. There is no host port mapping —
-  # only gateway pods reach it (NetworkPolicy in K8s; docker network in
-  # compose).
   tokevo-core:
     build:
       context: ../../../
@@ -87,7 +55,6 @@ services:
       TOKEVO_CORE_OIDC_REALM: ${TOKEVO_CORE_OIDC_REALM:-${KEYCLOAK_REALM:-}}
       TOKEVO_CORE_OIDC_CLIENT_ID: ${TOKEVO_CORE_OIDC_CLIENT_ID:-${KEYCLOAK_CLIENT_ID:-}}
       TOKEVO_CORE_ADMIN_IMPERSONATION_ENABLED: ${TOKEVO_CORE_ADMIN_IMPERSONATION_ENABLED:-${ADMIN_IMPERSONATION_ENABLED:-false}}
-      # Only for impersonation; must equal auth's JWT_SIGNING_SECRET, or every impersonated session answers 401.
       TOKEVO_CORE_IMPERSONATION_SIGNING_SECRET: ${TOKEVO_CORE_IMPERSONATION_SIGNING_SECRET:-}
       TOKEVO_CORE_MODEL_PROVIDER_SECRET_PREVIOUS: ${TOKEVO_CORE_MODEL_PROVIDER_SECRET_PREVIOUS:-}
       TOKEVO_CORE_CLAUDE_POOL_ENABLED: ${TOKEVO_CORE_CLAUDE_POOL_ENABLED:-${TOKEVO_CLAUDE_POOL_ENABLED:-false}}
@@ -105,8 +72,6 @@ services:
       TOKEVO_CORE_DB_DSN: ${TOKEVO_CORE_DB_DSN:-${TOKEVO_CORE_DB_DSN:-postgres://${POSTGRES_USER:-tokevo}:${POSTGRES_PASSWORD:-tokevo}@${POSTGRES_HOST:-api-db}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-tokevo}?sslmode=disable}}
       TOKEVO_CORE_DB_POSTGRESQL_READ1_DSN: ${TOKEVO_CORE_DB_POSTGRESQL_READ1_DSN:-${DB_POSTGRESQL_READ1_DSN:-}}
 
-      # Redis stays off unless TOKEVO_CORE_REDIS_URL is set (redis:6379 for
-      # the Compose service); the password is the one the server requires.
       TOKEVO_CORE_REDIS_URL: ${TOKEVO_CORE_REDIS_URL:-}
       TOKEVO_CORE_REDIS_PASSWORD: ${TOKEVO_CORE_REDIS_PASSWORD:-${REDIS_PASSWORD:-}}
 
@@ -123,23 +88,15 @@ services:
 
       TOKEVO_CORE_MODEL_SYNC_ENABLED: ${TOKEVO_CORE_MODEL_SYNC_ENABLED:-${MODEL_SYNC_ENABLED:-true}}
       TOKEVO_CORE_MODEL_SYNC_INTERVAL_MINUTES: ${TOKEVO_CORE_MODEL_SYNC_INTERVAL_MINUTES:-${MODEL_SYNC_INTERVAL_MINUTES:-60}}
-      # What provider sync writes: legacy or inbox; read at startup.
       TOKEVO_CORE_CATALOG_SYNC_MODE: ${TOKEVO_CORE_CATALOG_SYNC_MODE:-${CATALOG_SYNC_MODE:-legacy}}
-      # Where inference reads a price from: legacy, shadow or offerings; read at startup.
       TOKEVO_CORE_PRICE_SOURCE: ${TOKEVO_CORE_PRICE_SOURCE:-${PRICE_SOURCE:-legacy}}
 
       TOKEVO_CORE_LOG_LEVEL: ${TOKEVO_CORE_LOG_LEVEL:-${LOG_LEVEL:-debug}}
       TOKEVO_CORE_LOG_FORMAT: ${TOKEVO_CORE_LOG_FORMAT:-${LOG_FORMAT:-json}}
 
       TOKEVO_CORE_AUTO_MIGRATE: ${TOKEVO_CORE_AUTO_MIGRATE:-${AUTO_MIGRATE:-true}}
-      # Same switch the auth service reads (tokevo-auth below): with PREVIEW_AUTH_MODE=local in .env both
-      # report preview login, so the web app signs in without an identity provider.
       TOKEVO_CORE_PREVIEW_AUTH_MODE: ${TOKEVO_CORE_PREVIEW_AUTH_MODE:-${PREVIEW_AUTH_MODE:-oauth}}
-      # Email domains treated as internal (INTERNAL_EMAIL in .env, tokevo.local by default): without it the
-      # preview account is refused on /v1 routes with "internal and invited users only".
       TOKEVO_CORE_INTERNAL_EMAIL: ${TOKEVO_CORE_INTERNAL_EMAIL:-${INTERNAL_EMAIL:-}}
-      # Durable usage intake: db (shared usage_journal_entries, migration
-      # the schema; the usage-journal volume is only its outage fallback) or file.
       TOKEVO_CORE_USAGE_JOURNAL_MODE: ${TOKEVO_CORE_USAGE_JOURNAL_MODE:-${USAGE_JOURNAL_MODE:-db}}
 
       TOKEVO_CORE_OTEL_ENABLED: ${TOKEVO_CORE_OTEL_ENABLED:-${OTEL_ENABLED:-false}}
@@ -157,13 +114,10 @@ services:
       TOKEVO_CORE_AUTH_URL: ${TOKEVO_CORE_AUTH_URL:-${TOKEVO_AUTH_URL:-http://tokevo-auth:8092}}
       TOKEVO_CORE_AUTH_SERVICE_TOKEN: ${TOKEVO_CORE_AUTH_SERVICE_TOKEN:-${TOKEVO_AUTH_SERVICE_TOKEN:-}}
 
-      # Insights prompt summaries: off unless base URL, key and
-      # model are all set. See config/env.dev.example.
       TOKEVO_CORE_INSIGHTS_SUMMARY_BASE_URL: ${TOKEVO_CORE_INSIGHTS_SUMMARY_BASE_URL:-${TOKEVO_INSIGHTS_SUMMARY_BASE_URL:-}}
       TOKEVO_CORE_INSIGHTS_SUMMARY_API_KEY: ${TOKEVO_CORE_INSIGHTS_SUMMARY_API_KEY:-${TOKEVO_INSIGHTS_SUMMARY_API_KEY:-}}
       TOKEVO_CORE_INSIGHTS_SUMMARY_MODEL: ${TOKEVO_CORE_INSIGHTS_SUMMARY_MODEL:-${TOKEVO_INSIGHTS_SUMMARY_MODEL:-}}
       TOKEVO_CORE_INSIGHTS_SUMMARY_CAPTURE_RETENTION: ${TOKEVO_CORE_INSIGHTS_SUMMARY_CAPTURE_RETENTION:-${TOKEVO_INSIGHTS_SUMMARY_CAPTURE_RETENTION:-72h}}
-      # Budget alert email. No host = alerts recorded, deliveries logged as skipped.
       TOKEVO_CORE_NOTIFICATION_SMTP_HOST: ${TOKEVO_CORE_NOTIFICATION_SMTP_HOST:-${TOKEVO_NOTIFICATION_SMTP_HOST:-}}
       TOKEVO_CORE_NOTIFICATION_SMTP_PORT: ${TOKEVO_CORE_NOTIFICATION_SMTP_PORT:-${TOKEVO_NOTIFICATION_SMTP_PORT:-587}}
       TOKEVO_CORE_NOTIFICATION_SMTP_USERNAME: ${TOKEVO_CORE_NOTIFICATION_SMTP_USERNAME:-${TOKEVO_NOTIFICATION_SMTP_USERNAME:-}}
@@ -174,24 +128,18 @@ services:
 
       TOKEVO_CORE_BILLING_URL: ${TOKEVO_CORE_BILLING_URL:-${TOKEVO_BILLING_URL:-}}
       TOKEVO_CORE_BILLING_SERVICE_TOKEN: ${TOKEVO_CORE_BILLING_SERVICE_TOKEN:-${TOKEVO_BILLING_SERVICE_TOKEN:-}}
-      # The platform console's Billing area reaches billing's operator routes with this token, which must be one of
-      # billing's TOKEVO_BILLING_OPS_TOKENS. `make ee-setup` generates a single token, so that list doubles as the
-      # fallback; with several tokens set TOKEVO_BILLING_OPS_TOKEN to one of them.
       TOKEVO_CORE_BILLING_OPS_TOKEN: ${TOKEVO_CORE_BILLING_OPS_TOKEN:-${TOKEVO_BILLING_OPS_TOKEN:-${TOKEVO_BILLING_OPS_TOKENS:-}}}
       TOKEVO_CORE_BILLING_MODE: ${TOKEVO_CORE_BILLING_MODE:-${TOKEVO_BILLING_MODE:-DISABLED}}
       TOKEVO_CORE_BILLING_MAX_REQUEST_DURATION: ${TOKEVO_CORE_BILLING_MAX_REQUEST_DURATION:-${TOKEVO_BILLING_MAX_REQUEST_DURATION:-1h}}
       TOKEVO_CORE_BILLING_MAX_IN_FLIGHT_PER_SUBJECT: ${TOKEVO_CORE_BILLING_MAX_IN_FLIGHT_PER_SUBJECT:-${TOKEVO_BILLING_MAX_IN_FLIGHT_PER_SUBJECT:-64}}
       TOKEVO_CORE_BILLING_MAX_EXPOSURE_PER_SUBJECT: ${TOKEVO_CORE_BILLING_MAX_EXPOSURE_PER_SUBJECT:-${TOKEVO_BILLING_MAX_EXPOSURE_PER_SUBJECT:-250}}
       TOKEVO_CORE_BILLING_MAX_IMAGES_PER_REQUEST: ${TOKEVO_CORE_BILLING_MAX_IMAGES_PER_REQUEST:-${TOKEVO_BILLING_MAX_IMAGES_PER_REQUEST:-10}}
-      # OpenAI Realtime and transcription (handlers/inference/realtime, handlers/inference/audio).
       TOKEVO_CORE_REALTIME_ENABLED: ${TOKEVO_CORE_REALTIME_ENABLED:-true}
       TOKEVO_CORE_REALTIME_MAX_SESSION_SECONDS: ${TOKEVO_CORE_REALTIME_MAX_SESSION_SECONDS:-900}
       TOKEVO_CORE_REALTIME_IDLE_TIMEOUT_SECONDS: ${TOKEVO_CORE_REALTIME_IDLE_TIMEOUT_SECONDS:-300}
       TOKEVO_CORE_REALTIME_OUTPUT_CAP: ${TOKEVO_CORE_REALTIME_OUTPUT_CAP:-4096}
       TOKEVO_CORE_REALTIME_MAX_SESSIONS_PER_ORG: ${TOKEVO_CORE_REALTIME_MAX_SESSIONS_PER_ORG:-20}
       TOKEVO_CORE_REALTIME_TRANSCRIPTION_MODEL: ${TOKEVO_CORE_REALTIME_TRANSCRIPTION_MODEL:-}
-      # Speech (POST /v1/audio/speech), read by a Realtime model; all hot,
-      # editable on the console's Audio page.
       TOKEVO_CORE_SPEECH_ENABLED: ${TOKEVO_CORE_SPEECH_ENABLED:-true}
       TOKEVO_CORE_SPEECH_MODEL: ${TOKEVO_CORE_SPEECH_MODEL:-openai/gpt-realtime-2.1-mini}
       TOKEVO_CORE_SPEECH_FALLBACK_MODEL: ${TOKEVO_CORE_SPEECH_FALLBACK_MODEL:-}
@@ -211,16 +159,10 @@ services:
       TOKEVO_CORE_MEDIA_S3_SECRET_ACCESS_KEY: ${TOKEVO_CORE_MEDIA_S3_SECRET_ACCESS_KEY:-${MEDIA_S3_SECRET_ACCESS_KEY:-}}
       TOKEVO_CORE_MEDIA_S3_USE_PATH_STYLE: ${TOKEVO_CORE_MEDIA_S3_USE_PATH_STYLE:-${MEDIA_S3_USE_PATH_STYLE:-true}}
       TOKEVO_CORE_MEDIA_S3_URL_ENABLED: ${TOKEVO_CORE_MEDIA_S3_URL_ENABLED:-${MEDIA_S3_URL_ENABLED:-false}}
-      # Data capture (docs/reference/data-capture.md). The platform capture
-      # bucket reuses ARCHIVE_S3_*; `--profile capture` runs a local MinIO
-      # (compose.dev.yml) that these defaults point at.
       TOKEVO_CORE_CAPTURE_ENABLED: ${TOKEVO_CORE_CAPTURE_ENABLED:-${CAPTURE_ENABLED:-true}}
       TOKEVO_CORE_CAPTURE_S3_KEY_PREFIX: ${TOKEVO_CORE_CAPTURE_S3_KEY_PREFIX:-${CAPTURE_S3_KEY_PREFIX:-captures}}
       TOKEVO_CORE_CAPTURE_DB_DSN: ${TOKEVO_CORE_CAPTURE_DB_DSN:-${CAPTURE_DB_DSN:-}}
       TOKEVO_CORE_CAPTURE_MAX_RESPONSE_BYTES: ${TOKEVO_CORE_CAPTURE_MAX_RESPONSE_BYTES:-${CAPTURE_MAX_RESPONSE_BYTES:-8388608}}
-      # Organization buckets must be https on a public host unless this is
-      # true (a local org bucket on capture-minio). Never set it in a shared
-      # environment: it turns the destination SSRF guard off.
       TOKEVO_CORE_CAPTURE_DESTINATION_ALLOW_PRIVATE_ENDPOINTS: ${TOKEVO_CORE_CAPTURE_DESTINATION_ALLOW_PRIVATE_ENDPOINTS:-${CAPTURE_DESTINATION_ALLOW_PRIVATE_ENDPOINTS:-false}}
       TOKEVO_CORE_ARCHIVE_S3_BUCKET: ${TOKEVO_CORE_ARCHIVE_S3_BUCKET:-${ARCHIVE_S3_BUCKET:-}}
       TOKEVO_CORE_ARCHIVE_S3_REGION: ${TOKEVO_CORE_ARCHIVE_S3_REGION:-${ARCHIVE_S3_REGION:-us-east-1}}
@@ -281,18 +223,14 @@ services:
       TOKEVO_AUTH_KEYCLOAK_JWKS_URL: ${TOKEVO_AUTH_KEYCLOAK_JWKS_URL:-${KEYCLOAK_JWKS_URL:-}}
       TOKEVO_AUTH_KEYCLOAK_ISSUER: ${TOKEVO_AUTH_KEYCLOAK_ISSUER:-${KEYCLOAK_ISSUER:-}}
       TOKEVO_AUTH_KEYCLOAK_CLIENT_ID: ${TOKEVO_AUTH_KEYCLOAK_CLIENT_ID:-${KEYCLOAK_CLIENT_ID:-}}
-      # Directory lifecycle sync: Keycloak disabled/deleted => Tokevo suspension. Off by default;
-      # compose.keycloak.yml turns it on locally.
       TOKEVO_AUTH_IDP_SYNC_ENABLED: ${TOKEVO_AUTH_IDP_SYNC_ENABLED:-false}
       TOKEVO_AUTH_IDP_SYNC_INTERVAL: ${TOKEVO_AUTH_IDP_SYNC_INTERVAL:-5m}
       TOKEVO_AUTH_IDP_SYNC_REQUESTS_PER_SECOND: ${TOKEVO_AUTH_IDP_SYNC_REQUESTS_PER_SECOND:-20}
       TOKEVO_AUTH_IDP_SYNC_MAX_SUSPENSIONS_PER_RUN: ${TOKEVO_AUTH_IDP_SYNC_MAX_SUSPENSIONS_PER_RUN:-25}
       TOKEVO_AUTH_IDP_SYNC_MAX_SUSPENSION_PERCENT: ${TOKEVO_AUTH_IDP_SYNC_MAX_SUSPENSION_PERCENT:-10}
       TOKEVO_AUTH_IDP_SYNC_RUN_TIMEOUT: ${TOKEVO_AUTH_IDP_SYNC_RUN_TIMEOUT:-2h}
-      # Connected applications (example-app): id=realm_client[=name], comma-separated. Empty: none.
       TOKEVO_AUTH_APPLICATIONS: ${TOKEVO_AUTH_APPLICATIONS:-}
       TOKEVO_AUTH_IDENTITY_EVENT_RETENTION: ${TOKEVO_AUTH_IDENTITY_EVENT_RETENTION:-720h}
-      # Issuers an account may be re-keyed away from by verified email; unset keeps the built-in list.
       TOKEVO_AUTH_REBIND_FROM_ISSUERS: ${TOKEVO_AUTH_REBIND_FROM_ISSUERS:-}
       TOKEVO_AUTH_SSO_ALLOWED_PRIVATE_HOSTS: ${TOKEVO_AUTH_SSO_ALLOWED_PRIVATE_HOSTS:-}
 
@@ -324,19 +262,6 @@ services:
       retries: 20
     profiles: ["api", "full"]
 
-  # Tokevo Billing service.
-  #
-  # Cluster-private (expose, not ports). Owns the tokevo_billing schema,
-  # prepaid credit grants, credit authorizations and Stripe effects.
-  #
-  # The gateway is billing's only PUBLIC/user-facing caller: it forwards
-  # /v1/billing/* under a delegation JWT with audience tokevo-billing /
-  # purpose billing-access, and that mount is gated on TOKEVO_BILLING_URL
-  # (see tokevo-gateway). Core calls the scoped /internal/v1/* surface
-  # directly on the inference admission path, with a service token.
-  #
-  # Every setting the service reads is passed through; an empty value means the
-  # service default. scripts/configuration/test_catalog.py fails on a missing one.
   tokevo-billing:
     build:
       context: ../../../
@@ -405,12 +330,6 @@ services:
       retries: 20
     profiles: ["api", "full"]
 
-  # Tokevo Gateway service.
-  #
-  # Public-facing API surface. Owns routing, service fan-out, delegation
-  # JWKS publication, metrics, tracing, and Pyroscope bootstrap. It no
-  # longer imports or builds Core code; domain behavior is reached over
-  # service HTTP boundaries.
   tokevo-gateway:
     build:
       context: ../../../
@@ -438,41 +357,17 @@ services:
       TOKEVO_GATEWAY_BILLING_URL: ${TOKEVO_GATEWAY_BILLING_URL:-${TOKEVO_BILLING_URL:-http://tokevo-billing:8093}}
       TOKEVO_GATEWAY_AUTHZ_DELEGATION_PRIVATE_KEY: ${TOKEVO_GATEWAY_AUTHZ_DELEGATION_PRIVATE_KEY:-${AUTHZ_DELEGATION_PRIVATE_KEY:-}}
       TOKEVO_GATEWAY_AUTHZ_DELEGATION_KEY_ID: ${TOKEVO_GATEWAY_AUTHZ_DELEGATION_KEY_ID:-${AUTHZ_DELEGATION_KEY_ID:-}}
-      # Unset signing key generates a per-process ephemeral one, which is
-      # single-replica ONLY: verifiers resolve a kid through the published
-      # JWKS, so two replicas with two ephemeral kids make verification
-      # depend on which one answered the fetch. Set REQUIRE_PERSISTENT_KEY
-      # in any multi-replica deployment and the gateway refuses to boot
-      # without a real key.
       TOKEVO_GATEWAY_REQUIRE_PERSISTENT_KEY: ${TOKEVO_GATEWAY_REQUIRE_PERSISTENT_KEY:-false}
-      # Rotation: publish the incoming kid alongside the primary, wait for
-      # every verifier's JWKS cache to refresh, then promote. Signing always
-      # uses the primary.
       TOKEVO_GATEWAY_AUTHZ_DELEGATION_NEXT_PRIVATE_KEY: ${TOKEVO_GATEWAY_AUTHZ_DELEGATION_NEXT_PRIVATE_KEY:-}
       TOKEVO_GATEWAY_AUTHZ_DELEGATION_NEXT_KEY_ID: ${TOKEVO_GATEWAY_AUTHZ_DELEGATION_NEXT_KEY_ID:-}
 
-      # ── Listener ───────────────────────────────────────────────────────
-      # Read/write/idle deadlines and the header ceiling are constants, not
-      # settings: a non-zero write deadline silently truncates SSE streams,
-      # and the rest are implementation details with no deployment decision
-      # behind them. Slow bodies are bounded by size (MAX_BODY_*) instead.
       TOKEVO_GATEWAY_SHUTDOWN_GRACE: ${TOKEVO_GATEWAY_SHUTDOWN_GRACE:-300s}
 
-      # ── Auth hop ───────────────────────────────────────────────────────
-
-      # ── Body limits ────────────────────────────────────────────────────
       TOKEVO_GATEWAY_MAX_BODY_INFERENCE: ${TOKEVO_GATEWAY_MAX_BODY_INFERENCE:-32MiB}
       TOKEVO_GATEWAY_MAX_BODY_UPLOAD: ${TOKEVO_GATEWAY_MAX_BODY_UPLOAD:-256MiB}
 
-      # ── Readiness ──────────────────────────────────────────────────────
-      # Billing is excluded on purpose: its outage must degrade one route
-      # family, not remove the gateway from the load balancer.
       TOKEVO_GATEWAY_READYZ_PEERS: ${TOKEVO_GATEWAY_READYZ_PEERS:-core,auth}
 
-      # ── Rate limiting ──────────────────────────────────────────────────
-      # off | observe | enforce. Run "observe" in production first and size
-      # the limits from tokevo_gateway_ratelimit_events_total before
-      # switching to "enforce".
       TOKEVO_GATEWAY_RATELIMIT_MODE: ${TOKEVO_GATEWAY_RATELIMIT_MODE:-off}
       TOKEVO_GATEWAY_RATELIMIT_FAIL_MODE: ${TOKEVO_GATEWAY_RATELIMIT_FAIL_MODE:-open}
       TOKEVO_GATEWAY_RL_ANON_IP_RPM: ${TOKEVO_GATEWAY_RL_ANON_IP_RPM:-60}
@@ -484,27 +379,14 @@ services:
       TOKEVO_GATEWAY_RL_BILLING_MUTATION_RPM: ${TOKEVO_GATEWAY_RL_BILLING_MUTATION_RPM:-20}
       TOKEVO_GATEWAY_RL_INGEST_KEY_RPM: ${TOKEVO_GATEWAY_RL_INGEST_KEY_RPM:-1200}
       TOKEVO_GATEWAY_RL_AUTHFAIL_IP_RPM: ${TOKEVO_GATEWAY_RL_AUTHFAIL_IP_RPM:-20}
-      # Per-key budget for inference 404s: observe counts would_block, never refuses.
       TOKEVO_GATEWAY_NOTFOUND_LIMIT_MODE: ${TOKEVO_GATEWAY_NOTFOUND_LIMIT_MODE:-observe}
       TOKEVO_GATEWAY_RL_KEY_NOTFOUND_RPM: ${TOKEVO_GATEWAY_RL_KEY_NOTFOUND_RPM:-120}
       TOKEVO_GATEWAY_MAX_INFLIGHT: ${TOKEVO_GATEWAY_MAX_INFLIGHT:-2000}
       TOKEVO_GATEWAY_MAX_INFLIGHT_INFERENCE: ${TOKEVO_GATEWAY_MAX_INFLIGHT_INFERENCE:-500}
 
-      # ── Resilience ─────────────────────────────────────────────────────
-      # Falls through to the legacy RESPONSE_HEADER_TIMEOUT before the
-      # literal. Injecting a bare 5m here would defeat LoadConfig's
-      # fallback: the variable would always be SET, so an operator who
-      # had tuned RESPONSE_HEADER_TIMEOUT to 10m would silently get 5m
-      # and frozen inference endpoints would start timing out.
       TOKEVO_GATEWAY_TIMEOUT_INFERENCE: ${TOKEVO_GATEWAY_TIMEOUT_INFERENCE:-${TOKEVO_GATEWAY_RESPONSE_HEADER_TIMEOUT:-${GATEWAY_RESPONSE_HEADER_TIMEOUT:-5m}}}
 
-      # ── Edge security ──────────────────────────────────────────────────
-      # Without TRUSTED_PROXIES the gateway ignores X-Forwarded-For entirely
-      # and keys on the peer address — the correct fail-closed default.
       TOKEVO_GATEWAY_TRUSTED_PROXIES: ${TOKEVO_GATEWAY_TRUSTED_PROXIES:-}
-      # The allowlist must reach the container, or strict mode denies every
-      # real browser origin: LoadConfig sees nothing and falls back to the
-      # localhost dev defaults.
       TOKEVO_GATEWAY_CORS_ALLOWED_ORIGINS: ${TOKEVO_GATEWAY_CORS_ALLOWED_ORIGINS:-${CORS_ALLOWED_ORIGINS:-}}
       TOKEVO_GATEWAY_CORS_STRICT: ${TOKEVO_GATEWAY_CORS_STRICT:-false}
       TOKEVO_GATEWAY_SECURITY_HEADERS: ${TOKEVO_GATEWAY_SECURITY_HEADERS:-true}
@@ -512,28 +394,8 @@ services:
       TOKEVO_GATEWAY_IP_ALLOW: ${TOKEVO_GATEWAY_IP_ALLOW:-}
       TOKEVO_GATEWAY_IP_DENY: ${TOKEVO_GATEWAY_IP_DENY:-}
 
-      # ── Policy ─────────────────────────────────────────────────────────
-      # authenticated (fail-open, historical) | warn | deny. Flip to deny
-      # only once CI proves core's route manifest is a subset of the
-      # gateway policy table.
       TOKEVO_GATEWAY_POLICY_UNMATCHED: ${TOKEVO_GATEWAY_POLICY_UNMATCHED:-authenticated}
 
-    # Docker's default stop grace is 10s. The gateway asks for a 5s drain
-    # plus a 300s shutdown window so an in-flight generation can finish, so
-    # without this the container is SIGKILLed ~295s early and the graceful
-    # drain does nothing at all on every `compose stop` and redeploy — the
-    # feature would be present in the binary and absent in the deployment.
-    #
-    # INVARIANT: keep this above SHUTDOWN_DRAIN_DELAY + SHUTDOWN_GRACE. It is
-    # a separate knob because Compose cannot add the two, and it has to move
-    # whenever they do: pinned at 320s, raising SHUTDOWN_GRACE past ~315s
-    # silently did nothing — Docker still killed the container first, so the
-    # longer window an operator configured for long generations truncated
-    # exactly the requests it was meant to protect.
-    #
-    # This name never enters the container's environment (it is a Compose
-    # field, not a runtime setting), which is why it carries no TOKEVO_
-    # scope and appears in no configuration catalog.
     stop_grace_period: ${GATEWAY_STOP_GRACE_PERIOD:-320s}
     ports:
       - "${TOKEVO_PUBLISH_PREFIX:-}${TOKEVO_GATEWAY_HTTP_PORT:-${GATEWAY_HTTP_PORT:-8080}}:${TOKEVO_GATEWAY_HTTP_PORT:-${GATEWAY_HTTP_PORT:-8080}}"
@@ -550,17 +412,6 @@ services:
       retries: 10
     profiles: ["api", "full"]
 
-  # Demo upstream for `make ee-onboard` (preset `demo`): the repository's
-  # deterministic OpenAI-shaped stub (tokevo-services/tests/cmd/usagestub), so a
-  # first request can be routed, metered and priced with no external account.
-  # Replies are SYNTHETIC (fixed 13 prompt / 7 completion tokens), not a model.
-  #
-  # Opt-in through the `demo` profile (`make ee-start` adds it to
-  # COMPOSE_PROFILES). It lives in the base project, not in an overlay, so a later
-  # `up --remove-orphans` or `down` treats it like any other service instead of
-  # orphaning it. No published port: core reaches it on the compose network at
-  # http://usagestub:9876/v1. compose.dev.yml extends this service (it adds
-  # a published port and the `api`/`full` profiles); the two merge by service name.
   usagestub:
     build:
       context: ../../../
@@ -580,16 +431,11 @@ services:
       dockerfile: ee/infra/docker/apps-web.Dockerfile
       args:
         TOKEVO_API_BASE_URL: ${API_PUBLIC_URL:-http://localhost:8080/}
-        # Card-entry adapter (decision D2). Unset means the real Stripe.js
-        # adapter; compose.dev.yml overrides these three to point the
-        # stub at fakestripe. A production image never sets the first one.
         TOKEVO_STRIPE_ADAPTER: ${TOKEVO_STRIPE_ADAPTER:-}
         TOKEVO_FAKESTRIPE_URL: ${TOKEVO_FAKESTRIPE_URL:-}
         TOKEVO_CHECKOUT_ORIGINS: ${TOKEVO_CHECKOUT_ORIGINS:-}
     restart: unless-stopped
     environment:
-      # These are runtime configs (not used by the built static files)
-      # The actual values are baked into the JS bundle at build time
       NGINX_PORT: 3001
     ports:
       - "${TOKEVO_PUBLISH_PREFIX:-}${WEB_PORT:-3001}:3001"
@@ -606,22 +452,11 @@ services:
       context: ../../../
       dockerfile: ee/infra/docker/apps-admin.Dockerfile
       args:
-        # Relative by design. nginx proxies /v1/ and /auth/ to the gateway from
-        # this same origin, which is what lets the console's CSP keep
-        # connect-src 'self' and lets the gateway skip a CORS allowance for
-        # the admin origin. An absolute cross-origin URL here is blocked by the
-        # console's own CSP — verified in a browser.
         TOKEVO_API_BASE_URL: ${ADMIN_API_PUBLIC_URL:-/}
     restart: unless-stopped
     environment:
       NGINX_PORT: 3003
-      # Same-origin API proxy target. The Dockerfile already defaults to this;
-      # named here so the knob is visible next to the build arg above.
       TOKEVO_BACKEND: ${ADMIN_BACKEND_URL:-http://tokevo-gateway:8080}
-    # nginx resolves the proxy target once, at startup. Without this ordering the
-    # console races the gateway on a cold `up` and exits with "host not found in
-    # upstream" (seen as an unhealthy admin container). `required: false` keeps
-    # the console startable alone, when the gateway's profile is not active.
     depends_on:
       tokevo-gateway:
         condition: service_started
@@ -634,12 +469,8 @@ services:
       timeout: 10s
       retries: 3
       start_period: 60s
-    # Its own profile: the console is not part of a normal `web` bring-up.
-    # An operator asks for it explicitly.
     profiles: ["admin", "full"]
 
-  # Documentation Site Service
-  # Next.js + Fumadocs documentation served at /docs.
   docs:
     build:
       context: ../../../
@@ -659,8 +490,6 @@ services:
       start_period: 10s
     profiles: ["docs", "web", "full"]
 
-  # Host ports are loopback only: Grafana ships with admin/admin and the others have
-  # no sign-in. Widen OBSERVABILITY_BIND_ADDR only on an isolated network.
   prometheus:
     image: prom/prometheus:v3.13.2
     restart: unless-stopped

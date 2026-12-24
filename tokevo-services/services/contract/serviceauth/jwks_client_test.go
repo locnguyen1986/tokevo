@@ -23,8 +23,6 @@ import (
 
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 
-// validJWKSDocument produces a JWKS document with one Ed25519 key and
-// returns it as both the bytes and the parsed kid/pub.
 func validJWKSDocument(t *testing.T) (string, string, ed25519.PublicKey) {
 	t.Helper()
 	pub, _, err := ed25519.GenerateKey(rand.Reader)
@@ -79,7 +77,6 @@ func TestJWKSClient_PublicKey_SurfacesRefreshError(t *testing.T) {
 }
 
 func TestJWKSClient_Refresh_RejectsOversizeBody(t *testing.T) {
-	// Serve >1 MiB of garbage to trigger the LimitReader cap.
 	huge := strings.Repeat("x", (1<<20)+16)
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(huge))
@@ -100,7 +97,7 @@ func TestJWKSClient_ConcurrentRefreshCoalesces(t *testing.T) {
 	var hits int32
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		atomic.AddInt32(&hits, 1)
-		time.Sleep(20 * time.Millisecond) // slow enough to overlap callers
+		time.Sleep(20 * time.Millisecond)
 		_, _ = w.Write([]byte(doc))
 	}))
 	defer ts.Close()
@@ -121,10 +118,6 @@ func TestJWKSClient_ConcurrentRefreshCoalesces(t *testing.T) {
 	}
 	wg.Wait()
 
-	// Without coalescing each goroutine would hit the server; with the
-	// refreshMu serialization the first call populates the cache and the
-	// rest short-circuit. We accept up to 2 hits to be robust against
-	// scheduler races at the boundary of the time window.
 	if got := atomic.LoadInt32(&hits); got > 2 {
 		t.Fatalf("expected concurrent refreshes to coalesce (≤2 hits), got %d", got)
 	}
@@ -145,7 +138,6 @@ func TestJWKSClient_RejectsEmptyKeySet(t *testing.T) {
 	}
 }
 
-// rotatingGateway answers with the current kid's key and counts the requests.
 type rotatingGateway struct {
 	doc  string
 	fail bool
@@ -198,7 +190,6 @@ func TestJWKSClient_UnknownKidsCannotFloodTheGateway(t *testing.T) {
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
-		// Ten seconds of junk: at most one fetch a second, plus the first.
 		if g.hits < 2 || g.hits > 12 {
 			t.Fatalf("fetches = %d", g.hits)
 		}
@@ -229,8 +220,6 @@ func TestJWKSClient_ServesAKnownKeyThroughAGatewayOutage(t *testing.T) {
 	})
 }
 
-// A service can start before the gateway. Its first fetch fails, and the first
-// request, moments later, must still be accepted.
 func TestJWKSClient_AcceptsTheFirstRequestAfterAFailedStart(t *testing.T) {
 	pub, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {

@@ -1,17 +1,3 @@
-// Package rbacadmin exposes the admin REST surface for the
-// centralized RBAC engine. Auth is the single RBAC store: every method
-// forwards through the RBACAdmin port (implemented by the HTTP client in
-// internal/infra/auth) to auth's service-token-gated internal API, so
-// core no longer reads or writes its own rbac tables on the admin path.
-// The frontend "Admin → RBAC" tabs and the per-team admin pages call
-// these endpoints to list/CRUD roles, view the permission catalog, and
-// manage role assignments at any scope — the public URL shapes and JSON
-// envelopes are unchanged by the forwarding.
-//
-// All methods require an Owner or Admin assignment at the relevant
-// scope; the route layer enforces that with permission middlewares.
-// This handler trusts the request has cleared those
-// gates and only adds payload validation + client plumbing on top.
 package rbacadmin
 
 import (
@@ -30,14 +16,7 @@ import (
 	"tokevo/core/internal/responses"
 )
 
-// RBACAdmin is the consumer-side port this handler package depends on.
-// Auth is the single RBAC store; the production implementation is the
-// HTTP forwarding client in internal/infra/auth (RBACAdminClient), which
-// translates these calls onto auth's service-token-gated internal API.
-// Method signatures intentionally mirror the legacy rbac.Service so the
-// handler bodies (and their JSON response shapes) stay unchanged.
 type RBACAdmin interface {
-	// Roles
 	ListRoles(ctx context.Context, scopeKind rbac.ScopeKind, organizationID *uint) ([]rbac.Role, error)
 	ListRoleDetails(ctx context.Context, scopeKind rbac.ScopeKind, organizationID *uint) ([]rbac.RoleDetail, error)
 	GetRoleDetail(ctx context.Context, id uint) (*rbac.RoleDetail, error)
@@ -47,12 +26,10 @@ type RBACAdmin interface {
 	AddRoleInheritance(ctx context.Context, roleID, inheritsFromRoleID uint) (*rbac.RoleHierarchyEdge, error)
 	DeleteRoleInheritance(ctx context.Context, roleID, inheritsFromRoleID uint) error
 
-	// Permissions
 	ListPermissions(ctx context.Context) ([]rbac.Permission, error)
 	RolesForPermission(ctx context.Context, permissionID uint) ([]rbac.PermissionRoleGrant, error)
 	InheritedRolesForPermission(ctx context.Context, permissionID uint) ([]rbac.PermissionInheritedRoleGrant, error)
 
-	// Assignments + principals
 	ListAssignmentsByPrincipal(ctx context.Context, principalKind rbac.PrincipalKind, principalID uint) ([]rbac.Assignment, error)
 	EffectivePermissionsForPrincipal(ctx context.Context, principalKind rbac.PrincipalKind, principalID uint) ([]rbac.EffectivePermission, error)
 	ListAssignmentsByScope(ctx context.Context, scope rbac.Scope) ([]rbac.Assignment, error)
@@ -60,29 +37,21 @@ type RBACAdmin interface {
 	Revoke(ctx context.Context, id uint, principalKind rbac.PrincipalKind, principalID uint) error
 	TransferOwnership(ctx context.Context, scope rbac.Scope, fromUserID, toUserID, grantedBy uint) error
 
-	// Scope role grants
 	ListScopeRoleGrants(ctx context.Context, scope rbac.Scope) ([]rbac.ScopeRoleGrant, error)
 	AttachScopeRole(ctx context.Context, scope rbac.Scope, roleID uint, grantedByUserID uint, expiresAt *time.Time, reason string) (*rbac.ScopeRoleGrant, error)
 	DetachScopeRole(ctx context.Context, id uint) error
 
-	// Audit
 	ListAuditLog(ctx context.Context, query rbac.AuditLogQuery) (*rbac.AuditLogPage, error)
 }
 
-// Handler bundles the admin endpoint methods. It is constructed by Wire
-// against the auth-backed RBAC admin client.
 type Handler struct {
 	svc RBACAdmin
 }
 
-// NewHandler wires the admin handler against the RBAC admin port.
 func NewHandler(svc RBACAdmin) *Handler {
 	return &Handler{svc: svc}
 }
 
-// requireSvc emits a 500 and returns false when the RBAC admin client
-// wasn't wired. Used by every handler method as a constructor-time
-// sanity guard.
 func (h *Handler) requireSvc(c *gin.Context) bool {
 	if h.svc != nil {
 		return true
@@ -93,8 +62,6 @@ func (h *Handler) requireSvc(c *gin.Context) bool {
 	return false
 }
 
-// AuditContextMiddleware attaches RBAC audit metadata to the request context
-// for write handlers that eventually open audited database transactions.
 func AuditContextMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Request = c.Request.WithContext(auditContext(c))
@@ -126,31 +93,18 @@ func auditContext(c *gin.Context) context.Context {
 	})
 }
 
-// ── Roles ────────────────────────────────────────────────────────────
-
-// listRolesQuery is the optional filter accepted by GET /admin/rbac/roles.
-// detail=true returns the same shape as GET /admin/rbac/roles/:id for
-// every row, saving the admin UI an N+1 fan-out.
 type listRolesQuery struct {
 	ScopeKind      string `form:"scope_kind"`
 	OrganizationID *uint  `form:"organization_id"`
 	Detail         bool   `form:"detail"`
 }
 
-// ListRoles returns all role definitions matching the optional
-// scope_kind / organization_id filter. System roles are always included
-// in the result. When detail=true, each row is returned as a
-// rbac.RoleDetail (with hierarchy + permission_ids).
 func (h *Handler) ListRoles(c *gin.Context) {
 	if !h.requireSvc(c) {
 		return
 	}
 	var q listRolesQuery
 	_ = c.ShouldBindQuery(&q)
-	// Reads leak as surely as writes: the route gate proves org.admin at SOME
-	// org, so an unchecked organization_id would hand one tenant another
-	// tenant's custom roles. Refuse a filter the caller cannot see, then filter
-	// what comes back — a caller who names no org must not receive everyone's.
 	visibility := callerScopeVisibility(c)
 	if q.OrganizationID != nil && !visibility.canSeeScope(rbac.ScopeOrg, q.OrganizationID) {
 		denyScope(c, "rbac: org access denied for target scope",
@@ -186,7 +140,6 @@ func (h *Handler) ListRoles(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": filtered})
 }
 
-// GetRole returns one role definition with hierarchy and permission metadata.
 func (h *Handler) GetRole(c *gin.Context) {
 	if !h.requireSvc(c) {
 		return
@@ -202,12 +155,6 @@ func (h *Handler) GetRole(c *gin.Context) {
 		responses.HandleError(c, err, "failed to get role")
 		return
 	}
-	// Same visibility rule the listings apply — otherwise this endpoint is a
-	// way to walk role ids and read another organization's custom roles, their
-	// permission sets and their inheritance edges, one id at a time. The read
-	// predicate is canSeeRole rather than the write-authority check, so the
-	// shared catalog (system roles, no organization_id) stays readable: an org
-	// admin has to see those to assign them.
 	if role != nil && !callerScopeVisibility(c).canSeeRole(role.Role) {
 		responses.HandleNewError(c, platformerrors.ErrorTypeNotFound, "role not found",
 			"7e0b4c93-8a51-4d26-b039-4f6a2c8e1d75")
@@ -245,11 +192,6 @@ func (h *Handler) AddRoleInheritance(c *gin.Context) {
 			"59cd3018-f5f0-404b-ae33-030f0db15730")
 		return
 	}
-	// Both ends of the edge: the role receiving it, and the role being
-	// inherited FROM — inheriting a platform role into an org role would pull
-	// platform permissions across the wall. Auth's store rejects a scope
-	// mismatch too, but core owns this check rather than relying on a
-	// downstream service as its only backstop.
 	if !h.authorizeRoleTarget(c, uint(id)) || !h.authorizeRoleTarget(c, body.InheritsFromRoleID) {
 		return
 	}
@@ -295,9 +237,6 @@ func (h *Handler) DeleteRoleInheritance(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// createRolePayload is the body for POST /admin/rbac/roles. CRUD on
-// custom roles may omit `organization_id`; the handler defaults it from
-// the caller's authenticated organization context when possible.
 type createRolePayload struct {
 	Name           string `json:"name" binding:"required,min=2,max=64"`
 	DisplayName    string `json:"display_name" binding:"required,min=1,max=120"`
@@ -307,7 +246,6 @@ type createRolePayload struct {
 	PermissionIDs  []uint `json:"permission_ids"`
 }
 
-// CreateRole authors a new custom role + grants in one call.
 func (h *Handler) CreateRole(c *gin.Context) {
 	if !h.requireSvc(c) {
 		return
@@ -328,9 +266,6 @@ func (h *Handler) CreateRole(c *gin.Context) {
 		}
 		body.OrganizationID = &orgID
 	}
-	// A platform-scope role owned by an organization is incoherent, and it
-	// would authorize as an ORG target (roleScope keys off organization_id)
-	// while granting at platform scope. Refuse the combination outright.
 	if scopeKind == rbac.ScopePlatform && body.OrganizationID != nil && *body.OrganizationID != 0 {
 		responses.HandleNewError(c, platformerrors.ErrorTypeValidation,
 			"a platform-scope role cannot belong to an organization",
@@ -354,15 +289,6 @@ func (h *Handler) CreateRole(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"data": role})
 }
 
-// callerOrganizationID returns the caller's org id when it's unambiguous —
-// either supplied via the resolved org middleware, or the caller holds
-// standing at exactly one org. Returns (0, false) when ambiguous so
-// the handler refuses to write to a non-deterministic org.
-//
-// Org standing is read off the snapshot's org-scope permission buckets:
-// auth-built snapshots carry effective permissions only (no assignment
-// rows), and the engine denormalized one bucket per assignment scope, so
-// the org-scope keys are the same org set the assignment walk produced.
 func callerOrganizationID(c *gin.Context) (uint, bool) {
 	if raw, ok := c.Get("organization_id"); ok {
 		if id, ok := uintFromContextValue(raw); ok {
@@ -388,8 +314,6 @@ func callerOrganizationID(c *gin.Context) (uint, bool) {
 	return 0, false
 }
 
-// orgIDFromScopeKey parses a Scope.Key()-format map key ("org:5") back to
-// the org id. Returns false for non-org scopes.
 func orgIDFromScopeKey(key string) (uint, bool) {
 	orgPrefix := string(rbac.ScopeOrg) + ":"
 	if !strings.HasPrefix(key, orgPrefix) {
@@ -427,15 +351,12 @@ func uintFromContextValue(raw any) (uint, bool) {
 	}
 }
 
-// updateRolePayload mirrors createRolePayload minus the immutable fields.
 type updateRolePayload struct {
 	DisplayName   string  `json:"display_name" binding:"required,min=1,max=120"`
 	Description   *string `json:"description"`
 	PermissionIDs []uint  `json:"permission_ids"`
 }
 
-// UpdateRole rewrites a custom role's display fields and grants.
-// System roles return 403 from the engine.
 func (h *Handler) UpdateRole(c *gin.Context) {
 	if !h.requireSvc(c) {
 		return
@@ -462,7 +383,6 @@ func (h *Handler) UpdateRole(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": gin.H{"id": id}})
 }
 
-// DeleteRole removes a custom role; system rows return 403.
 func (h *Handler) DeleteRole(c *gin.Context) {
 	if !h.requireSvc(c) {
 		return
@@ -483,10 +403,6 @@ func (h *Handler) DeleteRole(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// ── Permissions ──────────────────────────────────────────────────────
-
-// ListPermissions returns the entire permission catalog. Used by the
-// admin UI to render the role-permission matrix.
 func (h *Handler) ListPermissions(c *gin.Context) {
 	if !h.requireSvc(c) {
 		return
@@ -528,11 +444,6 @@ func (h *Handler) ListPermissionRoles(c *gin.Context) {
 		responses.HandleError(c, err, "failed to list inherited permission roles")
 		return
 	}
-	// NOTE: these rows carry role id, name and scope KIND but no owning
-	// organization, so there is nothing here to filter a custom role by. The
-	// exposure is role names across organizations — no assignments, no
-	// principals. Closing it properly means adding organization_id to the
-	// grant DTO auth returns; tracked as follow-up rather than faked here.
 	c.JSON(http.StatusOK, gin.H{"data": gin.H{"direct": direct, "inherited": inherited}})
 }
 
@@ -602,25 +513,11 @@ func (h *Handler) ListPrincipalEffectivePermissions(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": filtered})
 }
 
-// scopeVisibility represents the set of scopes a caller is authorized
-// to inspect via the principal-first endpoints. Org admins see only
-// assignments at orgs they administer, and platform admins (any platform-scope
-// assignment) only platform-scope ones. Team-scope rows are shown to neither.
 type scopeVisibility struct {
 	platformAdmin bool
 	orgIDs        map[uint]struct{}
 }
 
-// canSeeScope answers who may READ rows at a scope, and it deliberately mirrors
-// authorizeTargetScope's write rule rather than being laxer.
-//
-// Platform standing is a pass at PLATFORM scope only. It is not a pass into an
-// organization: an org's role assignments name its principals and are exactly
-// the access-control data the wall protects, and this surface is the one
-// org-scoped prefix a platform admin can reach at all. Letting the read side
-// through would hand them every organization's roster with none of the
-// attribution the impersonate-owner door records — reopening for reads the
-// leak the write side refuses.
 func (v scopeVisibility) canSeeScope(kind rbac.ScopeKind, id *uint) bool {
 	switch kind {
 	case rbac.ScopePlatform:
@@ -632,19 +529,12 @@ func (v scopeVisibility) canSeeScope(kind rbac.ScopeKind, id *uint) bool {
 		_, ok := v.orgIDs[*id]
 		return ok
 	case rbac.ScopeTeam:
-		// Team→org mapping isn't resolved here; refusing to show team rows
-		// prevents cross-org leaks at the cost of hiding intra-org team rows. The team-scope endpoints
-		// (which run ResolveTeamRef) remain the right surface for that.
 		return false
 	default:
 		return false
 	}
 }
 
-// canSeeRole reports whether a role definition may be shown. Roles with no
-// organization_id are the shared catalog (the seeded system roles an org admin
-// must see in order to assign them); a role owned by an organization is
-// visible only to someone who can see that organization.
 func (v scopeVisibility) canSeeRole(role rbac.Role) bool {
 	if role.OrganizationID == nil || *role.OrganizationID == 0 {
 		return true
@@ -652,14 +542,6 @@ func (v scopeVisibility) canSeeRole(role rbac.Role) bool {
 	return v.canSeeScope(rbac.ScopeOrg, role.OrganizationID)
 }
 
-// callerScopeVisibility derives the caller's visibility from the request
-// snapshot's permission buckets. Auth-built snapshots carry no assignment rows,
-// so platform standing is resolved via the admin-tier permission check (the
-// same invariant IsCentralPlatformAdmin enforces across the handler layer).
-//
-// An org is visible only where the caller holds org.admin there — the same bar
-// the write path applies. Being a plain member of an org does not make its
-// role assignments readable.
 func callerScopeVisibility(c *gin.Context) scopeVisibility {
 	v := scopeVisibility{orgIDs: map[uint]struct{}{}}
 	snap, ok := middlewares.SnapshotFromContext(c)
@@ -695,14 +577,11 @@ func parsePrincipalParams(c *gin.Context) (rbac.PrincipalKind, uint, bool) {
 	return kind, uint(id), true
 }
 
-// ── Assignments ──────────────────────────────────────────────────────
-
 type listAssignmentsQuery struct {
 	ScopeKind string `form:"scope_kind" binding:"required,oneof=platform org"`
 	ScopeID   *uint  `form:"scope_id"`
 }
 
-// ListAssignments returns every active role assignment at a scope.
 func (h *Handler) ListAssignments(c *gin.Context) {
 	if !h.requireSvc(c) {
 		return
@@ -713,9 +592,6 @@ func (h *Handler) ListAssignments(c *gin.Context) {
 			"f52e45d1-3f15-45c2-884a-c8cae0c8acfb")
 		return
 	}
-	// The scope is caller-supplied, so it needs the same visibility check the
-	// per-principal listings already run — otherwise an admin of one org reads
-	// another org's assignment rows, principal ids included.
 	if !callerScopeVisibility(c).canSeeScope(rbac.ScopeKind(q.ScopeKind), q.ScopeID) {
 		denyScope(c, "rbac: access denied for the requested scope",
 			"4a7b2c69-3d05-4e18-9f26-0c3d5b8e4a72")
@@ -745,16 +621,10 @@ type listAuditQuery struct {
 	PageSize   int    `form:"page_size"`
 }
 
-// ListAudit returns paginated append-only RBAC audit rows.
 func (h *Handler) ListAudit(c *gin.Context) {
 	if !h.requireSvc(c) {
 		return
 	}
-	// The audit stream is platform-wide and its rows carry no scope, so there
-	// is nothing to filter an organization's slice by: served to an org admin
-	// it hands over every grant, revoke and role change on the deployment,
-	// other organizations' included. Platform-only until the rows record the
-	// scope they happened at, at which point this can become a filter.
 	if !middlewares.HasPlatformAdminSignal(c) {
 		denyScope(c, "rbac: the audit log is platform-scoped",
 			"1c7e4b90-3d62-4f85-a147-6b09d2e5c831")
@@ -803,7 +673,6 @@ func (h *Handler) ListAudit(c *gin.Context) {
 	})
 }
 
-// assignPayload is the body for POST /admin/rbac/assignments.
 type assignPayload struct {
 	PrincipalKind string     `json:"principal_kind" binding:"required,oneof=user api_key"`
 	PrincipalID   uint       `json:"principal_id" binding:"required"`
@@ -843,9 +712,6 @@ func parseAuditActor(actor, actorKind string, actorID *uint) (string, *uint, boo
 	return actorKind, actorID, true
 }
 
-// parseAuditTimeParam accepts RFC3339 (with offset) or a YYYY-MM-DD date.
-// Bare dates are interpreted as UTC; clients in other zones should send
-// RFC3339 to avoid the boundary shift.
 func parseAuditTimeParam(value string, endOfDay bool) (*time.Time, bool) {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -864,7 +730,6 @@ func parseAuditTimeParam(value string, endOfDay bool) (*time.Time, bool) {
 	return &date, true
 }
 
-// Assign grants a role to a principal at a scope.
 func (h *Handler) Assign(c *gin.Context) {
 	if !h.requireSvc(c) {
 		return
@@ -900,9 +765,6 @@ func (h *Handler) Assign(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"data": a})
 }
 
-// Revoke deletes a single assignment by id. The principal_kind +
-// principal_id query params let the engine invalidate the caller's
-// snapshot cache; without them the cache stays stale until TTL expiry.
 func (h *Handler) Revoke(c *gin.Context) {
 	if !h.requireSvc(c) {
 		return
@@ -944,18 +806,6 @@ func (h *Handler) Revoke(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// ── Ownership transfer ───────────────────────────────────────────────
-
-// ── Caller's own permissions ────────────────────────────────────────
-
-// MyPermissions returns the snapshot for the calling user. The frontend
-// uses this to gate UI affordances (hide buttons the user can't click)
-// without requesting a separate permission per gate.
-//
-// The snapshot is the one LoadAccessIntoContext already resolved from the
-// auth service for this request — no engine reload happens here. When the
-// middleware produced no snapshot (auth unreachable, misconfigured chain)
-// an empty snapshot is served so the response shape stays stable.
 func (h *Handler) MyPermissions(c *gin.Context) {
 	u, ok := contract.AppUserFromContext(c)
 	if !ok || u == nil {

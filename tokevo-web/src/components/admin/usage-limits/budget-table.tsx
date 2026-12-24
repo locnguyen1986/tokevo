@@ -6,11 +6,6 @@ import { periodRatio, periodRemainingUSD, periodsFor } from "./budget-math";
 import type { BudgetSplit } from "@/services/byok-service";
 import { formatPeriod, formatInZone, limitLabel, modelSetLabel, policyScope, type ScopeLabelMap } from "./shared";
 
-// Settings › Budgets as one table grouped by owner: period, limit,
-// used this period, remaining, models, what happens at the limit. The period
-// figures come from the workspace's server-summed `periods`, so a rolling
-// budget shows its whole trailing range, not today's bucket.
-
 const groups: { kind: UsageLimitScopeKind; title: string }[] = [
   { kind: "organization", title: "Organization" },
   { kind: "team", title: "Teams" },

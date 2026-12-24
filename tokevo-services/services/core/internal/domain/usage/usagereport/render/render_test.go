@@ -83,12 +83,12 @@ func renderHTML(t *testing.T, s *usagereport.Snapshot) string {
 func TestHTMLReport(t *testing.T) {
 	out := renderHTML(t, sample(false, true))
 	for _, want := range []string{
-		"Acme &lt;Labs&gt; · September 2026", // names are escaped
+		"Acme &lt;Labs&gt; · September 2026",
 		"$48,120.55", "▼ 13.2%", "[▼ 10.3%/day]", "270,500", "55.49 B", "88.7% are cache reads",
-		"Not recorded in August 2026",              // August carried no keys / latency
-		"peak 17 Sep", "<svg", "<title>Thu 17 Sep", // chart with native tooltips
+		"Not recorded in August 2026",
+		"peak 17 Sep", "<svg", "<title>Thu 17 Sep",
 		"Sigma &amp; Infra", "keys not bound to a team", "53.4%",
-		"gpt-6-astra", "Alex Moor", "0.0%", "new", // Kit's August was under $1
+		"gpt-6-astra", "Alex Moor", "0.0%", "new",
 		"x@example.com", "No team", "13 other members", "4 members active in August 2026",
 		"Errors: client cancelled 1,195", "2,333 (0.8%)", "fast / frontier", "$2.43",
 		"07</span>Coding sessions", "1,106 · 207", "$25,401",
@@ -146,9 +146,6 @@ func TestNiceCeil(t *testing.T) {
 	require.Equal(t, 1.0, niceCeil(0))
 }
 
-// An organization's agent is listed with its usage but never reads as a
-// person: the HTML marks it, the member count says how many agents ran, and
-// members.csv carries a kind column.
 func TestAgentMembersAreMarked(t *testing.T) {
 	s := sample(false, false)
 	agent := usagereport.MemberRow{UserID: "194274", Name: "invoice-reader", CostUSD: d("2"), Agent: true}

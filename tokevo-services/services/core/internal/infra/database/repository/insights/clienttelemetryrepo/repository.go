@@ -19,13 +19,6 @@ type Repository struct{ db *gorm.DB }
 
 func NewRepository(db *gorm.DB) clienttelemetry.Repository { return &Repository{db: db} }
 
-// Store persists a batch of sanitized events and folds the ACCEPTED ones into
-// the client_sessions projection, in one transaction so a session
-// row never runs ahead of the events it summarises.
-//
-// Acceptance is decided by the event insert: ON CONFLICT DO NOTHING RETURNING
-// id yields exactly the rows this call stored, so a replayed export (same
-// fingerprints) folds nothing and the counters cannot double count.
 func (r *Repository) Store(ctx context.Context, events []clienttelemetry.Event) error {
 	if len(events) == 0 {
 		return nil
@@ -51,8 +44,6 @@ func (r *Repository) Store(ctx context.Context, events []clienttelemetry.Event) 
 		byID[e.ID] = i
 	}
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// One PostgreSQL statement is atomic, including constraint failures. The
-		// service's 2,000-record cap keeps parameters below PostgreSQL's 65,535 limit.
 		var accepted []string
 		if err := tx.Raw(`INSERT INTO client_telemetry_events
  (id,organization_id,user_id,team_id,api_key_id,signal,client_name,name,operation,model,occurred_at,duration_ms,failed,data,session_id,attrs,kind,launch_id,prompt_id,request_ref)
@@ -86,10 +77,6 @@ func nullable(s string) interface{} {
 	return s
 }
 
-// upsertSessions applies one batch's deltas: counters add, the window widens,
-// a blank attribute fills and a set one is kept, models union. A row the
-// reconciler built from requests alone (source 'api') that now receives
-// telemetry under the same session id becomes 'mixed': both sides met.
 func upsertSessions(tx *gorm.DB, deltas []clientsessions.Delta) error {
 	for _, d := range deltas {
 		models := pq.Array(d.Models)
@@ -149,21 +136,8 @@ func upsertSessions(tx *gorm.DB, deltas []clientsessions.Delta) error {
 	return nil
 }
 
-// promptCaptureChunk bounds one capture INSERT. Six parameters per row keeps a
-// full 2,000-record export far below PostgreSQL's 65,535-parameter limit.
 const promptCaptureChunk = 500
 
-// capturePrompts stores the prompt text of ACCEPTED user_prompt events whose
-// organization opted into summaries (the service already blanked the text
-// otherwise) in client_prompt_captures, keyed by the event so a
-// replay writes nothing. It runs after upsertSessions so the session row the
-// capture references exists in this transaction. A session that already has a
-// summary is marked as having pending prompts so the summariser revisits it.
-//
-// Captures are inserted in bounded multi-row statements; RETURNING yields the
-// session of each row actually stored, so conflicts still count nothing.
-// Pending counters are bumped in sorted session order so concurrent ingests
-// lock summary rows in one order.
 func capturePrompts(tx *gorm.DB, scope clienttelemetry.Scope, events []clienttelemetry.Event) error {
 	if scope.OrganizationID == nil || scope.UserID == 0 {
 		return nil
@@ -215,14 +189,8 @@ func capturePrompts(tx *gorm.DB, scope clienttelemetry.Scope, events []clienttel
 	return nil
 }
 
-// MaxSamplesPerClientSignal bounds telemetry_vocabulary_samples per client and
-// signal: enough to list a client's whole vocabulary, small enough that a
-// misconfigured exporter cannot fill the table with random names.
 const MaxSamplesPerClientSignal = 64
 
-// RecordSamples implements clienttelemetry.SampleRecorder: a name seen again
-// bumps its count; a new name is admitted only under the per-client bound.
-// Best-effort by contract — the caller ignores the error.
 func (r *Repository) RecordSamples(ctx context.Context, samples []clienttelemetry.Sample) error {
 	if len(samples) == 0 {
 		return nil

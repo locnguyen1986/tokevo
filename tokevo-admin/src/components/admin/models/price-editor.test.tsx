@@ -98,7 +98,6 @@ describe("price preview follows settlement's rules", () => {
   });
 });
 
-// An error as fetchJsonWithAuth throws it (ApiError's status and code).
 function apiError(status: number, code: string, message = "refused"): Error {
   return Object.assign(new Error(message), { status, code });
 }
@@ -132,12 +131,9 @@ describe("a sell-price save is conditional on the version the editor opened", ()
     await expect(saveSellPrice(failing(apiError(409, STALE_SELL_VERSION_CODE)), 7, draft)).resolves.toEqual({
       kind: "stale",
     });
-    // A concurrent writer of the key won past the optimistic check: the
-    // repository's ErrPriceVersionConflict is the same reload case.
     for (const code of PRICE_VERSION_CONFLICT_CODES) {
       await expect(saveSellPrice(failing(apiError(409, code)), 7, draft)).resolves.toEqual({ kind: "stale" });
     }
-    // Another 409 of the same write (routing left unbillable) is not stale.
     await expect(saveSellPrice(failing(apiError(409, "other", "would route unbillable")), 7, draft)).resolves.toEqual({
       kind: "error",
       message: "would route unbillable",
@@ -182,8 +178,6 @@ describe("every sell-price write path is conditional on the version its caller r
   it("pins the default editor's draft and expected version to one read of the history", () => {
     const opened = defaultPriceTarget({ default: [version(41, 100, true), version(40, 90, false)] });
     expect(opened).toEqual({ current: price(100), openVersionId: 41 });
-    // A refresh that lands while the editor is open yields a new target; the
-    // one the editor opened on is unchanged, draft and version together.
     const refreshed = defaultPriceTarget({ default: [version(42, 120, true), version(41, 100, false)] });
     expect(refreshed).toEqual({ current: price(120), openVersionId: 42 });
     expect(opened).toEqual({ current: price(100), openVersionId: 41 });

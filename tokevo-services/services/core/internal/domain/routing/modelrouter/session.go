@@ -12,25 +12,12 @@ import (
 const (
 	sessionMemorySize   = 16384
 	sessionMemoryPerOrg = 1024
-	// sessionMemoryTTL outlasts a pause in a working session. What it feeds —
-	// the previous turn's model for a correction, and the model whose prompt
-	// cache a long conversation keeps — is worth nothing after the
-	// provider's own cache (5 minutes to an hour) has gone cold anyway.
-	sessionMemoryTTL = 2 * time.Hour
-	// correctionThreshold is the Noul probability from which a follow-up is a
-	// correction. The labelled follow-ups split cleanly around it.
+	sessionMemoryTTL    = 2 * time.Hour
 	correctionThreshold = 0.5
-	// minFirstTurnRunes is the shortest first human turn that names a
-	// conversation on its own. "hi" or "continue" opens many conversations of
-	// one caller; keyed on it, one conversation's previous route would steer
-	// another's escalation and stickiness.
-	minFirstTurnRunes = 24
+	minFirstTurnRunes   = 24
 )
 
-// sessionTurn is how one human turn of a session was routed.
 type sessionTurn struct {
-	// turn fingerprints the human turns the route was for; the requests of
-	// one agent turn (its tool loop) share it.
 	turn          string
 	model         string
 	tier          string
@@ -39,15 +26,11 @@ type sessionTurn struct {
 	policyVersion int
 }
 
-// sessionEntry keeps a session's latest routed turn and the one before it: a
-// tool-loop request of the latest turn asks for the turn before, not for its
-// own turn's first request.
 type sessionEntry struct {
 	last   sessionTurn
 	before *sessionTurn
 }
 
-// sessionRef locates one request in the session memory.
 type sessionRef struct {
 	key   string
 	turn  string
@@ -59,11 +42,6 @@ type sessionKey struct {
 	key   string
 }
 
-// sessionMemory is the per-session memory of routes: what served the previous
-// human turn of a conversation. It is per process, like the classification
-// cache; a session whose requests land on another replica simply has no
-// previous turn there, which costs the correction escalation and the
-// stickiness for that turn and nothing else.
 type sessionMemory struct {
 	entries *ttlCache[sessionKey, sessionEntry]
 }
@@ -72,14 +50,6 @@ func newSessionMemory(now func() time.Time) *sessionMemory {
 	return &sessionMemory{entries: newGroupedTTLCache[sessionKey, sessionEntry](sessionMemorySize, sessionMemoryPerOrg, sessionMemoryTTL, now, func(key sessionKey) string { return key.group })}
 }
 
-// refOf identifies a request's session and turn. The session is the client's
-// own id when it sent one, else the conversation's first human turn — Chat
-// Completions and Messages clients resend the whole conversation, so that
-// turn names it for as long as the conversation lasts. Either is scoped to
-// the caller, so two people who both start with "hi" never share a session.
-// A first turn shorter than minFirstTurnRunes names no conversation, so
-// without a client id it gets the zero ref, as does a body with no human
-// text: no memory.
 func refOf(s Subject, session string, turns []string) sessionRef {
 	if session == "" && (len(turns) == 0 || utf8.RuneCountInString(strings.TrimSpace(turns[0])) < minFirstTurnRunes) {
 		return sessionRef{}
@@ -103,7 +73,6 @@ func refOf(s Subject, session string, turns []string) sessionRef {
 	return ref
 }
 
-// previous returns the route of the turn before ref's, or nil.
 func (m *sessionMemory) previous(ref sessionRef) *sessionTurn {
 	if m == nil || ref.key == "" {
 		return nil
@@ -119,10 +88,6 @@ func (m *sessionMemory) previous(ref sessionRef) *sessionTurn {
 	return &last
 }
 
-// record stores how ref's turn was routed. The read and the write are not one
-// step: two concurrent requests of a session may race and the later write
-// wins. The memory steers a later turn's start and stickiness; it is never
-// what makes a route permitted or servable.
 func (m *sessionMemory) record(ref sessionRef, t sessionTurn) {
 	if m == nil || ref.key == "" {
 		return

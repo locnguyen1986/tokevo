@@ -6,9 +6,6 @@ import (
 	"strings"
 )
 
-// publicProviders are consumer mailbox domains. Nobody can prove control of
-// them, and claiming one would sweep strangers into an organization, so they
-// are refused before any DNS check.
 var publicProviders = map[string]struct{}{}
 
 func init() {
@@ -24,17 +21,11 @@ func init() {
 	}
 }
 
-// IsPublicProvider reports whether domain is a consumer mailbox provider.
 func IsPublicProvider(domain string) bool {
 	_, ok := publicProviders[domain]
 	return ok
 }
 
-// Normalize lower-cases and validates a domain the way it is stored: no
-// scheme, no '@', no trailing dot, at least two labels, LDH labels of at most
-// 63 characters, at most 253 in total, and not an IP address. An address such
-// as "ops@acme.com" is accepted and reduced to its domain, because that is
-// what people paste.
 func Normalize(raw string) (string, error) {
 	d := strings.ToLower(strings.TrimSpace(raw))
 	if at := strings.LastIndex(d, "@"); at >= 0 {

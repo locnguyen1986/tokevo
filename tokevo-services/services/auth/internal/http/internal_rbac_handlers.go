@@ -15,21 +15,6 @@ import (
 	authpostgres "tokevo/auth/internal/repository/postgres"
 )
 
-// handleInternalRBACRoutes serves the service-token-gated RBAC surface peer
-// services consume. Core's /v1/admin/rbac/* handlers forward here after
-// enforcing the caller's own authorization (gateway permission + delegation
-// JWT), so auth stays the single RBAC writer while public URL shapes are
-// preserved:
-//
-//	GET    /api/auth/internal/principals/{userId}/permission-snapshot
-//	GET    /api/auth/internal/rbac/roles?scope_kind=&organization_id=
-//	GET    /api/auth/internal/rbac/permissions
-//	GET    /api/auth/internal/rbac/assignments?principal_kind=&principal_id=&scope_kind=&scope_id=
-//	POST   /api/auth/internal/rbac/assignments
-//	DELETE /api/auth/internal/rbac/assignments/{publicId}
-//	GET    /api/auth/internal/rbac/scope-role-grants?scope_kind=&scope_id=
-//	POST   /api/auth/internal/rbac/scope-role-grants
-//	DELETE /api/auth/internal/rbac/scope-role-grants/{publicId}
 func handleInternalRBACRoutes(c *gin.Context, store *authpostgres.Store, serviceTokenSvc *application.ServiceTokenService) bool {
 	path := c.Request.URL.Path
 	var rest string
@@ -97,10 +82,6 @@ func handleInternalRBACRoutes(c *gin.Context, store *authpostgres.Store, service
 	return true
 }
 
-// optionalInt64Query parses an optional integer query parameter. Absent
-// means 0 ("no filter"). A present but malformed value responds 400 and
-// returns ok=false: a typo'd filter must not silently widen the result set
-// to the unfiltered list.
 func optionalInt64Query(c *gin.Context, name string) (int64, bool) {
 	raw := strings.TrimSpace(c.Query(name))
 	if raw == "" {
@@ -302,8 +283,6 @@ func handleInternalAuditLog(c *gin.Context, store *authpostgres.Store) {
 		Action:     c.Query("action"),
 		TargetKind: c.Query("target_kind"),
 	}
-	// A filter that does not parse is refused, never dropped: dropping it
-	// would answer with a wider list than the caller asked for.
 	for name, target := range map[string]**int64{"actor_id": &query.ActorID, "target_id": &query.TargetID} {
 		v, ok := optionalInt64Query(c, name)
 		if !ok {
@@ -340,8 +319,6 @@ type internalReassignGrantsRequest struct {
 	ToUserID   int64 `json:"to_user_id"`
 }
 
-// handleInternalReassignGrants moves a user's grants onto another user —
-// the RBAC half of an admin user merge in core.
 func handleInternalReassignGrants(c *gin.Context, store *authpostgres.Store) {
 	var req internalReassignGrantsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -357,14 +334,12 @@ func handleInternalReassignGrants(c *gin.Context, store *authpostgres.Store) {
 }
 
 type internalTransferOwnershipRequest struct {
-	ScopeKind  string `json:"scope_kind"`
-	ScopeID    int64  `json:"scope_id"`
-	FromUserID int64  `json:"from_user_id"`
-	ToUserID   int64  `json:"to_user_id"`
-	GrantedBy  int64  `json:"granted_by"`
-	// OrganizationID is the team's organization as core knows it (team
-	// scope; ignored at org scope). Optional for an older core.
-	OrganizationID int64 `json:"organization_id"`
+	ScopeKind      string `json:"scope_kind"`
+	ScopeID        int64  `json:"scope_id"`
+	FromUserID     int64  `json:"from_user_id"`
+	ToUserID       int64  `json:"to_user_id"`
+	GrantedBy      int64  `json:"granted_by"`
+	OrganizationID int64  `json:"organization_id"`
 }
 
 func handleInternalTransferOwnership(c *gin.Context, store *authpostgres.Store) {
@@ -389,9 +364,6 @@ func handleInternalTransferOwnership(c *gin.Context, store *authpostgres.Store) 
 	c.Status(http.StatusNoContent)
 }
 
-// handlePermissionSnapshotRoute serves the full permission snapshot peer
-// services build their authorization context from. Callers cache it keyed
-// by (principal, rbac_version) — the version rides in every delegation JWT.
 func handlePermissionSnapshotRoute(c *gin.Context, store *authpostgres.Store, serviceTokenSvc *application.ServiceTokenService) bool {
 	path := c.Request.URL.Path
 	var rest string
@@ -452,10 +424,6 @@ type registerPrincipalRequest struct {
 	Name         string `json:"name"`
 }
 
-// handleRegisterPrincipal mints (or resolves) a principal identity for a
-// peer service. Auth owns ALL principal ids — core's synthetic agent users
-// register here first so the agent's id is an auth id and credentials
-// minted for it (API keys) validate without any identity copying.
 func handleRegisterPrincipal(c *gin.Context, store *authpostgres.Store, serviceTokenSvc *application.ServiceTokenService) {
 	if _, ok := requireServiceToken(c, serviceTokenSvc, "tokevo-auth"); !ok {
 		return
@@ -579,8 +547,6 @@ func handleInternalListScopeGrants(c *gin.Context, store *authpostgres.Store) {
 	if !ok {
 		return
 	}
-	// id narrows to one grant — the numeric-id → public_id resolution path
-	// core's admin forwarding uses for detach.
 	grantID, ok := optionalInt64Query(c, "id")
 	if !ok {
 		return
@@ -631,8 +597,6 @@ func handleInternalDetachScopeGrant(c *gin.Context, store *authpostgres.Store, p
 	c.Status(http.StatusNoContent)
 }
 
-// respondInternalRBACError maps RBAC domain errors onto the statuses core's
-// forwarding handlers translate back to the caller.
 func respondInternalRBACError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, rbac.ErrAssignmentNotFound):

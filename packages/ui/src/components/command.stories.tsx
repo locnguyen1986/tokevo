@@ -24,14 +24,6 @@ const meta: Meta<typeof Command> = {
   parameters: {
     layout: "centered",
     a11y: {
-      // cmdk renders CommandList as <div role="listbox"> and CommandGroup as
-      // <div cmdk-group role="presentation"> wrapping <div cmdk-group-items
-      // role="group"> which contains the role="option" items. Per WAI-ARIA 1.2
-      // listbox MAY contain groups that contain options, so this structure is
-      // valid. axe's `aria-required-children` rule looks only at direct
-      // children and flags it as a violation. Tracking upstream cmdk issue
-      // separately; for now disable just this rule for Command stories so
-      // the genuine a11y of the rest of the surface still gets enforced.
       config: {
         rules: [{ id: "aria-required-children", enabled: false }],
       },

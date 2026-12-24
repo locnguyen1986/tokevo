@@ -56,9 +56,6 @@ func TestRawSessionOrder(t *testing.T) {
 	}
 }
 
-// The derivation runs once; the body session it parsed is the one usage
-// metadata reuses (ClientSessionKey), and a launch id never becomes a usage
-// client_session_id.
 func TestRawIsMemoizedAndDoesNotMoveUsageAttribution(t *testing.T) {
 	c := newContext(t, `{"messages":[]}`, map[string]string{usagemeta.LaunchHeader: "launch-1"}, 9)
 	if Raw(c) != "launch-1" {
@@ -71,9 +68,6 @@ func TestRawIsMemoizedAndDoesNotMoveUsageAttribution(t *testing.T) {
 	if got := usagemeta.ClientSession(c); got != "" {
 		t.Fatalf("usage client_session_id = %q: a launch id must never become one", got)
 	}
-	// The body session it parsed is reused (BodySession), but the usage
-	// attribution order is untouched: reading the routing key early must not
-	// make a header-attributed request body-attributed.
 	c2 := newContext(t, claudeBody, map[string]string{"Session-Id": "header-session"}, 9)
 	Raw(c2)
 	if usagemeta.BodySession(c2, nil) != "body-session-1" {
@@ -135,8 +129,6 @@ func TestObserveRepeatCountsResends(t *testing.T) {
 	if ObserveRepeat(newContext(t, next, ua, 9), d) {
 		t.Fatal("a new turn in the session is not a repeat")
 	}
-	// The hint header, when present, is the prompt id: two different bodies
-	// under one prompt id are the same prompt (a resend with edits).
 	withHint := map[string]string{"User-Agent": ua["User-Agent"], PromptIDHeader: "prompt-7"}
 	ObserveRepeat(newContext(t, claudeBody, withHint, 9), d)
 	if !ObserveRepeat(newContext(t, next, withHint, 9), d) {
@@ -150,8 +142,6 @@ func TestObserveRepeatCountsResends(t *testing.T) {
 	}
 }
 
-// The counter is fed only the hashed key: its only label is the client, and
-// no raw session id reaches the exposition.
 func TestRepeatCounterCarriesNoSessionID(t *testing.T) {
 	d := sessionrouting.NewRepeatDetector(100, time.Minute)
 	for i := 0; i < 2; i++ {

@@ -1,12 +1,8 @@
 package guardrail
 
-// acMachine is an Aho–Corasick automaton over bytes with a fully computed
-// transition table, so a scan is one table lookup per input byte however many
-// keywords there are. It is the prefilter: one pass over the (ASCII-lowercased)
-// text finds which secret rules are worth running and where.
 type acMachine struct {
 	next [][256]int32
-	out  [][]int32 // node -> keyword indexes ending here
+	out  [][]int32
 	lens []int
 }
 
@@ -33,7 +29,6 @@ func newAC(keywords []string) *acMachine {
 		}
 		m.out[cur] = append(m.out[cur], int32(k))
 	}
-	// BFS: failure links folded into the transition table.
 	fail := make([]int32, len(m.next))
 	queue := make([]int32, 0, len(m.next))
 	for c := 0; c < 256; c++ {
@@ -62,7 +57,6 @@ func newAC(keywords []string) *acMachine {
 	return m
 }
 
-// scan calls fn(keywordIndex, endOffset) for every occurrence.
 func (m *acMachine) scan(text string, fn func(kw, end int)) {
 	if m == nil || len(m.lens) == 0 {
 		return

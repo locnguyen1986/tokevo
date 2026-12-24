@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
-# ──────────────────────────────────────────────────────────────────────
-# test-framework.sh — Lightweight bash test framework for Tokevo E2E
-# ──────────────────────────────────────────────────────────────────────
 set -euo pipefail
 
-# Colors
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
@@ -12,45 +8,24 @@ CYAN='\033[0;36m'
 BOLD='\033[1m'
 NC='\033[0m'
 
-# Counters
 _PASS=0
 _FAIL=0
 _SKIP=0
 _SUITE_NAME=""
 _FAILURES=()
 
-# ── Paths ────────────────────────────────────────────────────────────
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../.." && pwd)"
 CLI_DIR="$REPO_ROOT/tokevo-cli"
 
-# Isolated test config
-# Hermetic HOME — this must come before anything runs the binary.
-#
-# The CLI always reads $HOME/.tokevo, so pointing TOKEVO_E2E_CONFIG_DIR
-# somewhere else bought no isolation on its own: any test that ran a mutating
-# command (auth, config claude, the log toggles) wrote the developer's real
-# ~/.tokevo. And `--api-url` cannot make a run network-safe either, because
-# the URL resolver maps every loopback address to the local gateway and
-# everything else to dev/prod — so a "should be unreachable" endpoint happily
-# completes a real login against a local stack and overwrites real
-# credentials. Isolation has to come from HOME.
 if [[ -n "${TOKEVO_E2E_CONFIG_DIR:-}" ]]; then
   TOKEVO_E2E_HOME="$(dirname "$TOKEVO_E2E_CONFIG_DIR")"
 else
   TOKEVO_E2E_HOME="$(mktemp -d -t tokevo-e2e-home-XXXXXX)"
 fi
 mkdir -p "$TOKEVO_E2E_HOME"
-# Absolutise: a relative TOKEVO_E2E_CONFIG_DIR leaves dirname returning ".",
-# and a relative HOME would follow the cwd if a test ever changed directory.
 TOKEVO_E2E_HOME="$(cd "$TOKEVO_E2E_HOME" && pwd)"
 export TOKEVO_E2E_REAL_HOME="$HOME"
 
-# Refuse to sandbox onto the real home. The variable's previous documented
-# default was $HOME/.tokevo-test, so a caller following the old docs would
-# land TOKEVO_E2E_HOME exactly on $HOME, the export below would be a no-op,
-# and the mutating suites would write the developer's real ~/.tokevo — the
-# very thing this block exists to prevent. Fall back to a fresh temp dir and
-# say so, rather than failing a run that used to work.
 if [[ "$TOKEVO_E2E_HOME" == "$(cd "$TOKEVO_E2E_REAL_HOME" 2>/dev/null && pwd)" ]]; then
   TOKEVO_E2E_HOME="$(mktemp -d -t tokevo-e2e-home-XXXXXX)"
   echo "warning: TOKEVO_E2E_CONFIG_DIR sits directly in your home directory," >&2
@@ -60,25 +35,19 @@ export TOKEVO_E2E_HOME
 export HOME="$TOKEVO_E2E_HOME"
 export TOKEVO_E2E_CONFIG_DIR="$HOME/.tokevo"
 
-# Never let a test run mutate the machine: no transparent CLI self-update
-# before launches, and no Claude Code install reconciliation (launches use
-# whatever `claude` is already on PATH).
 export TOKEVO_DISABLE_AUTO_UPDATE=1
 export TOKEVO_SKIP_CLAUDE_PIN=1
 export TOKEVO_E2E_API_URL="${TOKEVO_E2E_API_URL:-https://api-dev.example.com}"
 export TOKEVO_E2E_SKIP_LIVE="${TOKEVO_E2E_SKIP_LIVE:-0}"
 
-# Detect platform once
 _UNAME_S="$(uname -s)"
 _UNAME_M="$(uname -m)"
 IS_MINGW=false
 if [[ "$_UNAME_S" == MINGW* ]] || [[ "$_UNAME_S" == MSYS* ]] || [[ "$_UNAME_S" == CYGWIN* ]]; then
   IS_MINGW=true
-  # Native Windows Rust reads USERPROFILE before HOME. Keep both isolated.
   export USERPROFILE="$(cygpath -w "$HOME")"
 fi
 
-# Binary path — auto-detect or override
 if [[ -n "${TOKEVO_E2E_BINARY:-}" ]]; then
   TOKEVO_BIN="$TOKEVO_E2E_BINARY"
 elif $IS_MINGW; then
@@ -97,17 +66,13 @@ else
   fi
 fi
 
-# Helper: get the .exe suffix on Windows
 binary_ext() {
   if $IS_MINGW; then echo ".exe"; else echo ""; fi
 }
 
-# Helper: run a command with timeout (MINGW-safe)
-# Usage: safe_timeout <seconds> <command> [args...]
 safe_timeout() {
   local secs="$1"; shift
   if $IS_MINGW; then
-    # timeout(1) sends POSIX signals that don't kill Windows .exe reliably
     "$@" &
     local pid=$!
     ( sleep "$secs" && kill $pid 2>/dev/null ) &
@@ -121,8 +86,6 @@ safe_timeout() {
     timeout "$secs" "$@"
   fi
 }
-
-# ── Framework Functions ──────────────────────────────────────────────
 
 suite() {
   _SUITE_NAME="$1"
@@ -153,7 +116,6 @@ skip() {
   echo -e "  ${YELLOW}○${NC} ${name} (${reason})"
 }
 
-# assert_eq <expected> <actual> <test_name>
 assert_eq() {
   local expected="$1" actual="$2" name="$3"
   if [[ "$expected" == "$actual" ]]; then
@@ -163,7 +125,6 @@ assert_eq() {
   fi
 }
 
-# assert_contains <haystack> <needle> <test_name>
 assert_contains() {
   local haystack="$1" needle="$2" name="$3"
   if [[ "$haystack" == *"$needle"* ]]; then
@@ -173,7 +134,6 @@ assert_contains() {
   fi
 }
 
-# assert_not_contains <haystack> <needle> <test_name>
 assert_not_contains() {
   local haystack="$1" needle="$2" name="$3"
   if [[ "$haystack" != *"$needle"* ]]; then
@@ -183,7 +143,6 @@ assert_not_contains() {
   fi
 }
 
-# assert_file_exists <path> <test_name>
 assert_file_exists() {
   local filepath="$1" name="$2"
   if [[ -f "$filepath" ]]; then
@@ -193,7 +152,6 @@ assert_file_exists() {
   fi
 }
 
-# assert_dir_exists <path> <test_name>
 assert_dir_exists() {
   local dirpath="$1" name="$2"
   if [[ -d "$dirpath" ]]; then
@@ -203,7 +161,6 @@ assert_dir_exists() {
   fi
 }
 
-# assert_exit_code <expected_code> <test_name> <command...>
 assert_exit_code() {
   local expected="$1" name="$2"
   shift 2
@@ -216,7 +173,6 @@ assert_exit_code() {
   fi
 }
 
-# assert_executable <path> <test_name>
 assert_executable() {
   local filepath="$1" name="$2"
   if [[ -x "$filepath" ]]; then
@@ -226,19 +182,16 @@ assert_executable() {
   fi
 }
 
-# run_tokevo <args...> — run binary and capture output
 run_tokevo() {
   "$TOKEVO_BIN" "$@" 2>&1 || true
 }
 
-# run_tokevo_rc <args...> — run binary and return exit code
 run_tokevo_rc() {
   local rc=0
   "$TOKEVO_BIN" "$@" >/dev/null 2>&1 || rc=$?
   echo "$rc"
 }
 
-# require_live — skip test if live API tests are disabled
 require_live() {
   if [[ "$TOKEVO_E2E_SKIP_LIVE" == "1" ]]; then
     return 1
@@ -246,7 +199,6 @@ require_live() {
   return 0
 }
 
-# require_binary — skip test if binary not found
 require_binary() {
   if [[ ! -f "$TOKEVO_BIN" ]]; then
     return 1
@@ -254,7 +206,6 @@ require_binary() {
   return 0
 }
 
-# setup_test_config — create isolated test config
 setup_test_config() {
   mkdir -p "$TOKEVO_E2E_CONFIG_DIR"
   cat > "$TOKEVO_E2E_CONFIG_DIR/config.json" << EOF
@@ -274,14 +225,9 @@ setup_test_config() {
 EOF
 }
 
-# cleanup_test_config — remove isolated test config
 cleanup_test_config() {
   rm -rf "$TOKEVO_E2E_CONFIG_DIR"
 }
-
-# ==================================================================
-# Mock API Server helpers
-# ==================================================================
 
 MOCK_SERVER_PID=""
 MOCK_API_PORT="${MOCK_API_PORT:-18932}"
@@ -290,7 +236,6 @@ MOCK_API_EMAIL="${MOCK_API_EMAIL:-e2e@test.example.com}"
 MOCK_API_TOKEN=""
 MOCK_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# start_mock_api_server [port]
 start_mock_api_server() {
   local port="${1:-$MOCK_API_PORT}"
   MOCK_API_PORT="$port"
@@ -301,12 +246,10 @@ start_mock_api_server() {
     return 1
   fi
 
-  # Start node mock server in background
   MOCK_PORT="$port" MOCK_API_KEY="$MOCK_API_KEY" MOCK_EMAIL="$MOCK_API_EMAIL" \
     node "$mock_script" "$port" > "/tmp/tokevo-mock-stdout.txt" 2> "/tmp/tokevo-mock-stderr.txt" &
   MOCK_SERVER_PID=$!
 
-  # Wait for server to be ready (up to 10 seconds)
   local ready=false
   for _ in $(seq 1 40); do
     sleep 0.25
@@ -314,7 +257,6 @@ start_mock_api_server() {
       ready=true
       break
     fi
-    # Check if process died
     if ! kill -0 "$MOCK_SERVER_PID" 2>/dev/null; then
       fail "mock API server startup" "process exited prematurely"
       cat "/tmp/tokevo-mock-stderr.txt" 2>/dev/null || true
@@ -328,7 +270,6 @@ start_mock_api_server() {
     return 1
   fi
 
-  # Read startup line for the mock token
   sleep 0.2
   local startup_line
   startup_line=$(cat "/tmp/tokevo-mock-stdout.txt" 2>/dev/null | head -1)
@@ -339,7 +280,6 @@ start_mock_api_server() {
   return 0
 }
 
-# stop_mock_api_server
 stop_mock_api_server() {
   if [[ -n "$MOCK_SERVER_PID" ]] && kill -0 "$MOCK_SERVER_PID" 2>/dev/null; then
     kill "$MOCK_SERVER_PID" 2>/dev/null || true
@@ -348,8 +288,6 @@ stop_mock_api_server() {
   MOCK_SERVER_PID=""
 }
 
-# setup_mock_auth_config [config_dir]
-# Creates a config.json pointing at the mock API server
 setup_mock_auth_config() {
   local config_dir="${1:-$TOKEVO_E2E_CONFIG_DIR}"
   mkdir -p "$config_dir"
@@ -371,8 +309,6 @@ EOF
   echo "$config_dir/config.json"
 }
 
-# run_tokevo_with_mock_auth <config_dir> <args...>
-# Runs the tokevo binary with HOME pointing to an isolated config
 run_tokevo_with_mock_auth() {
   local config_dir="$1"; shift
   local parent_dir
@@ -380,7 +316,6 @@ run_tokevo_with_mock_auth() {
   HOME="$parent_dir" "$TOKEVO_BIN" "$@" 2>&1 || true
 }
 
-# summary — print results and exit with appropriate code
 summary() {
   local total=$((_PASS + _FAIL + _SKIP))
   echo -e "\n${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"

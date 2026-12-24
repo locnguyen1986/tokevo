@@ -1,21 +1,3 @@
-// Package usage_test is the end-to-end suite for the analytics/usage
-// pipeline: it fires real inference through the gateway (and one OTLP
-// export, which must not become a usage row) with an API key and asserts the
-// rows surface — attributed to that key —
-// on the usage API v2 (/v1/usage/me/requests, /v1/generation,
-// /v1/usage/me/activity, /v1/usage/me/keys, /v1/usage/me/keys/:id).
-//
-// Requirements (skipped otherwise):
-//   - TEST_API_KEY: an sk_* key of the target stack (key attribution is the
-//     point of the suite, so a JWT is not a substitute).
-//   - TEST_USAGE_MODEL: a model served by a registered provider (default
-//     "tokevo-1-preview").
-//   - TEST_USAGE_FAIL_MODEL (optional): a model routed to an upstream that
-//     always fails (tests/cmd/usagestub serves "usagestub-error") — enables
-//     the failure-row test.
-//
-// Capture is asynchronous (bounded batch writer, every 500 ms
-// default 500), so every assertion polls.
 package usage_test
 
 import (
@@ -35,7 +17,6 @@ import (
 const pollTimeout = 30 * time.Second
 const pollEvery = 500 * time.Millisecond
 
-// generation mirrors the caller-facing fields this suite asserts on.
 type generation struct {
 	ID                 int64       `json:"id"`
 	RequestID          *string     `json:"request_id"`
@@ -93,7 +74,6 @@ func usageModel() string {
 	return "tokevo-1-preview"
 }
 
-// fireChat sends one chat completion and returns the raw response.
 func fireChat(t *testing.T, model string, stream bool) (*http.Response, []byte) {
 	t.Helper()
 	body := map[string]any{
@@ -105,15 +85,11 @@ func fireChat(t *testing.T, model string, stream bool) (*http.Response, []byte) 
 		"stream":     stream,
 	}
 	if stream {
-		// Ask for the final usage chunk (OpenAI stream contract); providers
-		// that ignore stream_options simply stream without usage.
 		body["stream_options"] = map[string]any{"include_usage": true}
 	}
 	return testclient.Post(t, "/v1/chat/completions", body)
 }
 
-// waitForGeneration polls /v1/usage/me/requests with the given query until a
-// row matching accept appears, and returns it.
 func waitForGeneration(t *testing.T, query string, accept func(generation) bool) generation {
 	t.Helper()
 	deadline := time.Now().Add(pollTimeout)
@@ -136,10 +112,6 @@ func waitForGeneration(t *testing.T, query string, accept func(generation) bool)
 	return generation{}
 }
 
-// TestChatCompletionRecordsUsageWithKeyAttribution fires a non-streaming
-// chat completion authenticated by API key and proves the row lands with
-// tokens, request-grade dimensions, and — the A5 claim — the key id, then
-// reads the same row back via /v1/generation.
 func TestChatCompletionRecordsUsageWithKeyAttribution(t *testing.T) {
 	skipUnlessAPIKey(t)
 	start := time.Now().Add(-5 * time.Second)
@@ -169,8 +141,6 @@ func TestChatCompletionRecordsUsageWithKeyAttribution(t *testing.T) {
 		t.Fatalf("execution_id missing — /v1/generation lookup impossible: %+v", row)
 	}
 
-	// /v1/generation is keyed by the execution id (the id the inference
-	// response carries in X-Tokevo-Execution-Id), not the request id.
 	genResp, genBody := testclient.Get(t, "/v1/generation?id="+*row.ExecutionID)
 	testclient.RequireStatus(t, genResp, http.StatusOK, genBody)
 	var envelope struct {
@@ -188,8 +158,6 @@ func TestChatCompletionRecordsUsageWithKeyAttribution(t *testing.T) {
 	}
 }
 
-// TestStreamingChatRecordsTTFT proves a streamed completion records
-// stream=true with a time-to-first-token measurement.
 func TestStreamingChatRecordsTTFT(t *testing.T) {
 	skipUnlessAPIKey(t)
 	start := time.Now().Add(-5 * time.Second)
@@ -216,10 +184,6 @@ func TestStreamingChatRecordsTTFT(t *testing.T) {
 	}
 }
 
-// TestUpstreamFailureRecordsErrorRow proves a failing upstream still writes
-// an analytics row carrying the error class (pre-A2, errored requests left
-// no row at all). Needs TEST_USAGE_FAIL_MODEL routed to an always-failing
-// upstream (tests/cmd/usagestub's "usagestub-error").
 func TestUpstreamFailureRecordsErrorRow(t *testing.T) {
 	skipUnlessAPIKey(t)
 	failModel := os.Getenv("TEST_USAGE_FAIL_MODEL")
@@ -228,9 +192,6 @@ func TestUpstreamFailureRecordsErrorRow(t *testing.T) {
 	}
 	start := time.Now().Add(-5 * time.Second)
 
-	// An upstream failure is forwarded as-is (status and body mirrored), so
-	// the caller sees the upstream's 5xx; the analytics row is where the
-	// attribution lives — that is the point.
 	resp, _ := fireChat(t, failModel, false)
 	if resp.StatusCode < 500 {
 		t.Fatalf("an always-failing upstream should surface as a 5xx, got %d", resp.StatusCode)
@@ -253,9 +214,6 @@ func TestUpstreamFailureRecordsErrorRow(t *testing.T) {
 	}
 }
 
-// TestActivityKeysAndDetailReflectTraffic fires one completion and walks the
-// aggregate surfaces: per-key summaries, the key-filtered hour-granularity
-// activity series, and the single-key drilldown.
 func TestActivityKeysAndDetailReflectTraffic(t *testing.T) {
 	skipUnlessAPIKey(t)
 	start := time.Now().Add(-5 * time.Second)
@@ -270,7 +228,6 @@ func TestActivityKeysAndDetailReflectTraffic(t *testing.T) {
 	}
 	keyID := *row.APIKeyID
 
-	// Per-key summaries include this key with real traffic.
 	deadline := time.Now().Add(pollTimeout)
 	var summaries []keySummary
 	for time.Now().Before(deadline) {
@@ -292,7 +249,6 @@ func TestActivityKeysAndDetailReflectTraffic(t *testing.T) {
 	day := time.Now().UTC().Format("2006-01-02")
 	yesterday := time.Now().UTC().Add(-24 * time.Hour).Format("2006-01-02")
 
-	// Hour-granularity activity filtered to this key has today's bucket.
 	aResp, aBody := testclient.Get(t,
 		fmt.Sprintf("/v1/usage/me/activity?granularity=hour&api_key_id=%s&start_date=%s&end_date=%s", keyID, yesterday, day))
 	testclient.RequireStatus(t, aResp, http.StatusOK, aBody)
@@ -302,7 +258,6 @@ func TestActivityKeysAndDetailReflectTraffic(t *testing.T) {
 		t.Errorf("key-filtered hour activity is empty for key %s", keyID)
 	}
 
-	// The single-key drilldown agrees.
 	dResp, dBody := testclient.Get(t,
 		fmt.Sprintf("/v1/usage/me/keys/%s?start_date=%s&end_date=%s", keyID, yesterday, day))
 	testclient.RequireStatus(t, dResp, http.StatusOK, dBody)
@@ -325,17 +280,9 @@ func TestActivityKeysAndDetailReflectTraffic(t *testing.T) {
 	}
 }
 
-// TestOTLPIngestAcknowledgesWithoutUsageRow posts a claude_code.api_request
-// OTLP log record authenticated by X-API-Key. The OTLP importer feeds the
-// client-telemetry store, never token_usage: legacy source=otlp usage events
-// are rejected (docs/reference/client-telemetry.md), so the export is
-// acknowledged with 200 and must NOT surface as a usage row. Every OTLP
-// failure path answers 200 {} by design, so the row check runs against the
-// usage API, never the ingest response.
 func TestOTLPIngestAcknowledgesWithoutUsageRow(t *testing.T) {
 	skipUnlessAPIKey(t)
 
-	// A unique lowercase model name is the correlation handle.
 	model := "e2e-otlp-" + strings.ToLower(strings.Trim(testclient.TestRunID, "_"))
 	payload := map[string]any{
 		"resourceLogs": []map[string]any{{
@@ -364,7 +311,6 @@ func TestOTLPIngestAcknowledgesWithoutUsageRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	// X-API-Key is the OTEL_EXPORTER_OTLP_HEADERS canonical channel.
 	req.Header.Set("X-API-Key", testclient.AccessToken)
 	resp, err := testclient.HTTPClient.Do(req)
 	if err != nil {
@@ -376,7 +322,6 @@ func TestOTLPIngestAcknowledgesWithoutUsageRow(t *testing.T) {
 		t.Fatalf("OTLP ingest answered %d (%s) — should always be 200", resp.StatusCode, string(respBody))
 	}
 
-	// Capture is asynchronous; give a (wrongly) written row time to surface.
 	time.Sleep(3 * time.Second)
 	resp, body := testclient.Get(t, "/v1/usage/me/requests?model="+model+"&limit=10")
 	testclient.RequireStatus(t, resp, http.StatusOK, body)

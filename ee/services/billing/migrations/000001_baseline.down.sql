@@ -1,10 +1,3 @@
--- Down migration for the billing baseline.
---
--- The runner is up-only (AGENTS.md R6); this file is the rehearsed rollback
--- and is exercised by migrate_down_test.go. It drops every object the
--- baseline creates. The schema and schema_migrations ledger are created by
--- the runner before any file runs, so they are deliberately left in place.
-
 DROP TABLE IF EXISTS {{SCHEMA}}.wallets CASCADE;
 DROP TABLE IF EXISTS {{SCHEMA}}.wallet_provider_customers CASCADE;
 DROP TABLE IF EXISTS {{SCHEMA}}.wallet_freeze_holds CASCADE;

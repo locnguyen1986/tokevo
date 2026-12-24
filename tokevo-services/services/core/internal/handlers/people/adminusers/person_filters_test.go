@@ -15,8 +15,6 @@ import (
 	"tokevo/core/internal/domain/people/persondirectory"
 )
 
-// ── stubRepo: the People reads ─────────────────────────────────────────
-
 func (s *stubRepo) ResolveOrganization(_ context.Context, ref string) (uint, error) {
 	return s.orgRefs[ref], nil
 }
@@ -30,7 +28,6 @@ func (s *stubRepo) TeamsForUsers(context.Context, uint, []uint) (map[uint][]pers
 	return s.userTeams, nil
 }
 
-// fakeRoleAuthDir is a fakeAuthDir that also answers the platform-role reads.
 type fakeRoleAuthDir struct {
 	fakeAuthDir
 	holders    map[uint][]string
@@ -139,7 +136,6 @@ func TestListUsersOrgRole(t *testing.T) {
 	}
 }
 
-// The Platform role filter must never degrade to an unfiltered page.
 func TestListUsersPlatformRoleAuthUnavailableIs502(t *testing.T) {
 	for name, authDir := range map[string]AuthDirectory{
 		"auth fails":          &fakeRoleAuthDir{holdersErr: errors.New("connection refused")},
@@ -214,7 +210,6 @@ func TestListUsersRowsCarryPlatformRolesAndOrgTeams(t *testing.T) {
 		t.Fatalf("org_teams = %v", row["org_teams"])
 	}
 
-	// A fresh stub: the service enriches the rows it is handed in place.
 	repo2 := filterRepo()
 	repo2.userTeams = repo.userTeams
 	h = newTestHandler(repo2, auth)
@@ -283,7 +278,6 @@ func TestFilterOrganizationsForThePicker(t *testing.T) {
 	for _, o := range got {
 		ids = append(ids, o.ID)
 	}
-	// Companies first (1, 4 by slug), the personal org last.
 	if !reflect.DeepEqual(ids, []uint{1, 4, 2}) {
 		t.Fatalf("search acme = %v", ids)
 	}
@@ -295,9 +289,6 @@ func TestFilterOrganizationsForThePicker(t *testing.T) {
 	}
 }
 
-// The by-id lookup ignores every list filter, so a filter whose read is
-// unavailable must not fail it: ids + platform_role with
-// auth's role read down is still a 200 with exactly the asked-for person.
 func TestListUsersByIDIgnoresFiltersEvenWhenTheirReadFails(t *testing.T) {
 	repo := filterRepo()
 	repo.person = &persondirectory.Person{ID: 7}
@@ -314,9 +305,6 @@ func TestListUsersByIDIgnoresFiltersEvenWhenTheirReadFails(t *testing.T) {
 	}
 }
 
-// Include_disabled reaches the query only with org_id
-// (default false: disabled members hidden), and a row's org state is on the
-// wire as org_disabled / org_disabled_at only when the repository set it.
 func TestListUsersIncludeDisabledAndOrgDisabledFlag(t *testing.T) {
 	for _, tc := range []struct {
 		query string
@@ -358,7 +346,6 @@ func TestListUsersIncludeDisabledAndOrgDisabledFlag(t *testing.T) {
 		t.Fatalf("active row carries org_disabled_at %v", second["org_disabled_at"])
 	}
 
-	// No org filter: no org state on the wire.
 	repo = filterRepo()
 	h = newTestHandler(repo, &fakeAuthDir{})
 	row := decode(t, doRequest(h.ListUsers, http.MethodGet, "/v1/admin/users", nil))["data"].([]any)[0].(map[string]any)

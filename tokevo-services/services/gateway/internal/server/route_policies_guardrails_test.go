@@ -7,10 +7,6 @@ import (
 	"tokevo/contract"
 )
 
-// TestGuardrailRoutesNeedOrgAdmin — an organization's guardrails decide what
-// screens its traffic, so they take org.admin and a management-class key: an
-// inference key cannot loosen the policy that applies to it. The platform side
-// (counts only and the enforcement switch) stays on admin.workspace.manage.
 func TestGuardrailRoutesNeedOrgAdmin(t *testing.T) {
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodGet, "/v1/admin/active-org/guardrails"},

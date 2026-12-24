@@ -63,15 +63,7 @@ interface Props {
   onCreated: () => void;
 }
 
-/**
- * Add provider key: provider and secret (with a live probe that writes no
- * usage), then which template models the key serves, then routing and the
- * starting internal price. The wizard's state — the pasted secret included —
- * lives inside the sheet's content and is dropped when the sheet closes.
- */
 export function AddKeySheet({ open, onOpenChange, ...rest }: Props) {
-  // The wizard mounts per opening, so a closed sheet holds no secret and the
-  // next opening starts at the first step.
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       {open && <Wizard {...rest} onCancel={() => onOpenChange(false)} />}
@@ -250,7 +242,6 @@ function Wizard({ initialKind, orgName, settings, templates, existing, canManage
             <UpstreamHeadersEditor
               rows={headerRows}
               onChange={(rows) => {
-                // The probe runs with the headers, so a change asks for a new test.
                 setHeaderRows(rows);
                 setDiscovery(null);
                 setDiscoverError(null);

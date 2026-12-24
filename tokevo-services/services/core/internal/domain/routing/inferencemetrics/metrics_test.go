@@ -7,9 +7,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 )
 
-// Every label is folded onto an allow-list, so a caller-controlled string (a
-// model name, a provider row's free-text kind, an unknown refusal code) can
-// never mint a series.
 func TestLabelsAreBounded(t *testing.T) {
 	if got := ProviderKindLabel("anthropic"); got != "anthropic" {
 		t.Fatalf("known provider kind folded to %q", got)
@@ -33,8 +30,6 @@ func TestLabelsAreBounded(t *testing.T) {
 	}
 }
 
-// Every code in the billing admission table is a credit-stage code, so a
-// refusal billing can return is never filed as "other".
 func TestEveryAdmissionRefusalIsACreditCode(t *testing.T) {
 	for _, code := range []string{"insufficient_credit", "billing_frozen", "billing_unavailable", "not_safely_billable", "principal_provisioning", CodeUsageLimitExceeded} {
 		if _, c := RejectCode(StageCredit, code); c != code {
@@ -43,8 +38,6 @@ func TestEveryAdmissionRefusalIsACreditCode(t *testing.T) {
 	}
 }
 
-// The series whose producers exist in this build are present at zero before
-// the first event, so "series present on stag" does not wait for traffic.
 func TestLiveSeriesArePreCreated(t *testing.T) {
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(PrometheusCollectors()...)
@@ -101,7 +94,7 @@ func TestObserversMoveTheirSeries(t *testing.T) {
 
 	n, sum := CooldownPark("groq")
 	ObserveCooldownPark("groq", 60*time.Second)
-	ObserveCooldownPark("groq", 0) // nothing was parked; not a sample
+	ObserveCooldownPark("groq", 0)
 	if n2, sum2 := CooldownPark("groq"); n2 != n+1 || sum2-sum != 60 {
 		t.Fatalf("cooldown park samples %d->%d, sum %v->%v", n, n2, sum, sum2)
 	}

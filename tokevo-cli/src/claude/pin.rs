@@ -1,22 +1,3 @@
-// Port of lib/claude-pin.ts — Claude Code version pinning.
-//
-// `tokevo launch claude` runs the standalone Claude Code CLI
-// (`@anthropic-ai/claude-code`). To keep launches on a single Tokevo-vetted
-// build — instead of whatever `latest` happens to be — we pin to an exact
-// version and, by default, hard-reconcile the global install to it on launch.
-//
-// The pinned version is resolved at runtime in priority order:
-//   1. explicit override (`--claude-version` flag / `TOKEVO_CLAUDE_VERSION`)
-//   2. server manifest field `claude_code_version` (lets the team roll the pin
-//      without shipping a new CLI build)
-//   3. baked-in `CLAUDE_CODE_PINNED_VERSION` constant (offline-safe fallback)
-//
-// The manifest is read from a copy on disk (see `cached_manifest`), so a warm
-// launch resolves the pin without a request; the copy is refreshed in the
-// background. The pin itself is enforced exactly as before on every launch:
-// an installed version that differs from the resolved one is reinstalled
-// before Claude Code starts.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -33,16 +14,9 @@ use crate::version::CLAUDE_CODE_PINNED_VERSION;
 pub const CLAUDE_CODE_PACKAGE: &str = "@anthropic-ai/claude-code";
 pub const CLAUDE_COMMAND: &str = "claude";
 
-// Best-effort manifest fetch must never block a launch for long; the constant
-// fallback covers a slow/absent network.
 const MANIFEST_FETCH_TIMEOUT_MS: u64 = 2_000;
-/// The background refresh is off the launch path and may take longer.
 const MANIFEST_REFRESH_TIMEOUT_MS: u64 = 10_000;
-/// A cached manifest younger than this is used with no request at all.
 const MANIFEST_FRESH_SECS: i64 = 10 * 60;
-/// Older than fresh but younger than this, the cached manifest is used at
-/// once and refreshed in the background, so a pin change reaches the next
-/// launch. Past this age the launch fetches it first, as with no cache.
 const MANIFEST_MAX_AGE_SECS: i64 = 7 * 24 * 60 * 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,8 +42,6 @@ pub struct ResolvedClaudePin {
     pub source: PinSource,
 }
 
-/// Extract a clean `x.y.z` from raw `claude --version` output, e.g.
-/// "2.1.153 (Claude Code)" → "2.1.153". None when no semver is present.
 pub fn parse_claude_version(output: Option<&str>) -> Option<String> {
     let output = output?;
     let bytes = output.as_bytes();
@@ -80,7 +52,6 @@ pub fn parse_claude_version(output: Option<&str>) -> Option<String> {
             if let Some(version) = match_semver_at(rest) {
                 return Some(version);
             }
-            // Skip past this digit run to avoid rematching inside it.
             while i < bytes.len() && bytes[i].is_ascii_digit() {
                 i += 1;
             }
@@ -91,7 +62,6 @@ pub fn parse_claude_version(output: Option<&str>) -> Option<String> {
     None
 }
 
-// \d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)? anchored at the start of `s`.
 fn match_semver_at(s: &str) -> Option<String> {
     let mut chars = s.char_indices().peekable();
     let mut segments = 0;
@@ -121,7 +91,6 @@ fn match_semver_at(s: &str) -> Option<String> {
             _ => return None,
         }
     }
-    // Optional suffix: [-+][0-9A-Za-z.-]+
     if let Some((i, c)) = chars.peek().copied() {
         if c == '-' || c == '+' {
             let mut suffix_end = i + 1;
@@ -144,7 +113,6 @@ fn match_semver_at(s: &str) -> Option<String> {
     Some(s[..end].to_string())
 }
 
-/// Read + parse the installed Claude Code version, or None when absent.
 pub fn read_installed_claude_version() -> Option<String> {
     parse_claude_version(get_installed_command_version(CLAUDE_COMMAND).as_deref())
 }
@@ -156,8 +124,6 @@ fn first_non_empty(value: Option<&str>) -> Option<String> {
         .map(str::to_string)
 }
 
-/// The pin rides in the release manifest, so it is read from the release
-/// source (`crate::release`), whatever API endpoint the CLI is logged in to.
 fn manifest_url() -> String {
     crate::release::manifest_url(&crate::release::releases_url())
 }
@@ -167,24 +133,18 @@ fn fetch_manifest_pin(fetch_manifest: &dyn Fn(&str) -> Option<Value>) -> Option<
     first_non_empty(manifest.get("claude_code_version").and_then(Value::as_str))
 }
 
-// ── The manifest copy on disk ────────────────────────────────────────
-
-/// What one conditional manifest request returned.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum ManifestFetch {
     Fetched {
         manifest: Value,
         etag: Option<String>,
     },
-    /// 304: the copy on disk is still current.
     NotModified,
     Failed,
 }
 
-/// `(url, etag of the copy on disk, deadline)` → outcome.
 pub(crate) type ManifestFetcher =
     Arc<dyn Fn(&str, Option<&str>, Duration) -> ManifestFetch + Send + Sync>;
-/// Runs a refresh off the launch path (a thread in production).
 pub(crate) type Background<'a> = &'a dyn Fn(Box<dyn FnOnce() + Send>);
 
 fn manifest_cache_path(config_dir: &Path, url: &str) -> PathBuf {
@@ -218,7 +178,6 @@ fn read_cached_manifest(path: &Path, url: &str) -> Option<CachedManifest> {
     })
 }
 
-/// Best effort: a copy that cannot be written only costs a request next time.
 fn write_cached_manifest(path: &Path, url: &str, cached: &CachedManifest) {
     let data = json!({
         "url": url,
@@ -231,7 +190,6 @@ fn write_cached_manifest(path: &Path, url: &str, cached: &CachedManifest) {
     }
 }
 
-/// Refresh the copy on disk from the server; returns the manifest now current.
 fn refresh_cached_manifest(
     path: &Path,
     url: &str,
@@ -267,14 +225,6 @@ fn refresh_cached_manifest(
     }
 }
 
-/// The manifest for `url`, read from the copy at `path` when there is one.
-///
-/// - A copy younger than [`MANIFEST_FRESH_SECS`]: used, no request.
-/// - Younger than [`MANIFEST_MAX_AGE_SECS`] (or dated in the future): used,
-///   and a conditional refresh (`If-None-Match`) is handed to `background`,
-///   so a changed pin reaches the next launch without delaying this one.
-/// - No copy, or an older one: fetched now with the usual 2 s deadline; if
-///   that fails, the old copy still beats nothing.
 pub(crate) fn cached_manifest(
     path: &Path,
     url: &str,
@@ -341,8 +291,6 @@ fn manifest_reads() -> &'static Memo<Option<Value>> {
     READS.get_or_init(Memo::default)
 }
 
-/// The manifest as this process sees it: resolved once (a prefetch and the
-/// pin share it), from the copy on disk when it is usable.
 fn default_manifest_fetch(url: &str) -> Option<Value> {
     let resolve = || {
         cached_manifest(
@@ -351,9 +299,6 @@ fn default_manifest_fetch(url: &str) -> Option<Value> {
             chrono::Utc::now().timestamp(),
             Arc::new(conditional_manifest_fetch),
             &|refresh| {
-                // The launch waits on Claude Code, so a refresh started here
-                // normally finishes during the session; one cut short by an
-                // early exit is simply retried by the next launch.
                 std::thread::spawn(refresh);
             },
         )
@@ -364,8 +309,6 @@ fn default_manifest_fetch(url: &str) -> Option<Value> {
     manifest_reads().get_or_init(url, resolve).as_ref().clone()
 }
 
-/// Start resolving the manifest the pin reads, so a request it needs runs
-/// alongside the launch's `/v1/models` request instead of after it.
 pub fn prefetch_manifest() {
     if cfg!(test) {
         return;
@@ -376,9 +319,6 @@ pub fn prefetch_manifest() {
     });
 }
 
-/// Resolve the Claude Code version to pin to. Best-effort: any failure to
-/// reach the manifest degrades to the baked-in constant so launches stay
-/// offline-safe.
 pub fn resolve_claude_pinned_version(override_version: Option<&str>) -> ResolvedClaudePin {
     resolve_claude_pinned_version_with(
         override_version,
@@ -414,11 +354,6 @@ pub fn resolve_claude_pinned_version_with(
     }
 }
 
-/// Whether the `claude` on PATH is a native install. The standalone installer
-/// writes ~/.local/bin/claude; older local installs live under ~/.claude/local.
-/// A native install shadows `npm install -g`, so when one is active the pin
-/// must be reconciled through the native installer to land on the binary that
-/// actually runs.
 pub fn is_native_claude_install_path(command_path: Option<&str>) -> bool {
     let Some(path) = command_path else {
         return false;
@@ -427,11 +362,6 @@ pub fn is_native_claude_install_path(command_path: Option<&str>) -> bool {
     normalized.contains("/.local/bin/claude") || normalized.contains("/.claude/local/")
 }
 
-/// Install/reconcile Claude Code to `version`, targeting whichever install is
-/// actually on PATH: the native installer when `claude` resolves to a native
-/// install, otherwise `npm install -g`. This is what makes the pin take
-/// effect — pinning via npm alone is silently shadowed by a native install at
-/// ~/.local/bin/claude, so the just-installed npm copy never runs.
 pub fn install_claude_pinned(version: &str) -> String {
     let command = install_claude_pinned_with(
         version,
@@ -478,13 +408,9 @@ pub fn install_claude_pinned_with(
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PinAction {
-    /// installed version already matches the pin
     Ok,
-    /// claude was absent, installed at the pin
     Installed,
-    /// installed version drifted, reinstalled at the pin
     Reconciled,
-    /// pin enforcement disabled, used whatever is installed
     Skipped,
 }
 
@@ -501,9 +427,6 @@ pub struct EnsurePinOpts {
     pub skip: bool,
 }
 
-/// Reconcile the global Claude Code install to the pinned version (hard
-/// enforcement). `skip` disables enforcement but still installs when nothing
-/// is present. Offline inspection is handled before the launch path.
 pub fn ensure_claude_at_pinned_version(opts: &EnsurePinOpts) -> ClaudePinStatus {
     ensure_claude_at_pinned_version_with(
         opts,
@@ -525,8 +448,6 @@ pub fn ensure_claude_at_pinned_version_with(
         action,
     };
 
-    // Enforcement disabled: use whatever is installed, but still bootstrap a
-    // missing install (a launch can't proceed with no claude at all).
     if opts.skip {
         if installed_version.is_none() {
             install(&opts.pinned_version);
@@ -625,11 +546,8 @@ mod tests {
         assert_eq!(resolved.source, PinSource::Default);
     }
 
-    // ── The manifest copy on disk ──
-
     const URL: &str = "https://tokevo.example.test/manifest.json";
 
-    /// A fetcher that records each call's etag and answers `outcome`.
     fn recording(
         outcome: ManifestFetch,
     ) -> (ManifestFetcher, Arc<std::sync::Mutex<Vec<Option<String>>>>) {
@@ -657,7 +575,6 @@ mod tests {
             .map(str::to_string)
     }
 
-    /// Runs the background refresh inline and counts it.
     fn inline(count: &std::cell::Cell<u32>) -> impl Fn(Box<dyn FnOnce() + Send>) + '_ {
         move |refresh| {
             count.set(count.get() + 1);
@@ -686,7 +603,6 @@ mod tests {
             let mode = std::fs::metadata(&path).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600);
         }
-        // Another URL (another band) never reads this copy.
         assert!(read_cached_manifest(&path, "https://other.test/manifest.json").is_none());
     }
 
@@ -716,8 +632,6 @@ mod tests {
         let (fetch, _) = recording(fetched("2.1.283"));
         cached_manifest(&path, URL, 1_000, fetch, &no_background);
 
-        // The server moved the pin: this launch still resolves the copy's
-        // version, and the background refresh stores the new one.
         let later = 1_000 + MANIFEST_FRESH_SECS + 5;
         let refreshes = std::cell::Cell::new(0);
         let (fetch, calls) = recording(fetched("2.1.290"));
@@ -779,7 +693,6 @@ mod tests {
         );
         assert_eq!(pin_of(manifest).as_deref(), Some("2.1.290"));
 
-        // Nothing on disk and no server: the caller falls back to the constant.
         let empty = manifest_cache_path(dir.path(), "https://absent.test/manifest.json");
         let (fetch, _) = recording(ManifestFetch::Failed);
         let fetch: ManifestFetcher = Arc::new(move |_, etag, timeout| fetch(URL, etag, timeout));
@@ -795,8 +708,6 @@ mod tests {
 
     #[test]
     fn the_cached_pin_is_still_enforced() {
-        // A copy resolves the pin with no request, and a drifted install is
-        // reinstalled before launch exactly as with a live manifest.
         let dir = tempfile::tempdir().unwrap();
         let path = manifest_cache_path(dir.path(), URL);
         let (fetch, _) = recording(fetched("2.1.283"));

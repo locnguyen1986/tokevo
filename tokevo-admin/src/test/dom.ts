@@ -1,5 +1,3 @@
-// Shared by the suites that render whole pages: what Radix needs from a browser
-// that jsdom lacks, and a fake backend that records the requests a page sends.
 import { vi } from "vitest";
 
 export function installDomShims() {
@@ -32,7 +30,6 @@ export function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-/** Replaces fetch with `answer` and returns the list of requests, in order. */
 export function fakeBackend(answer: (request: SentRequest) => unknown): SentRequest[] {
   const sent: SentRequest[] = [];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init: RequestInit = {}) => {

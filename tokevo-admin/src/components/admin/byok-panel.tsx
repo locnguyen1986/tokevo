@@ -33,17 +33,6 @@ import {
   type ByokSettingsPatch,
 } from "@/services/byok-admin-service";
 
-// Bring your own key, per organization, in the org side sheet. A platform
-// admin decides whether the org may use its own provider keys (the `byok`
-// feature flag, same switch as the Features tab), what the platform charges on
-// key-served requests, whether a failed key may fall back to platform capacity
-// at list price, and which provider kinds the org may add. The keys themselves
-// belong to the org's owner and admins in the customer app; this panel only
-// shows their metadata and health.
-//
-// Mirrors GET/PUT /v1/admin/organizations/:id/byok
-// (tokevo-services/docs/reference/byok.md § Platform console).
-
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
@@ -54,8 +43,6 @@ const STATUS_STYLE: Record<string, string> = {
   invalid: "border-destructive/40 bg-destructive/10 text-destructive",
 };
 
-// The list is read as the server reads it: exactly the kinds it names. The
-// server refuses an empty list; switching BYOK off is how to allow none.
 function allowedSet(settings: ByokSettings): Set<string> {
   return new Set(settings.allowed_kinds);
 }
@@ -73,7 +60,6 @@ export function ByokPanel({
   onToggleEnabled,
 }: {
   org: PlatformOrganization;
-  /** The resolved `byok` feature flag, as the Features tab reads it. */
   enabled: boolean;
   busy: boolean;
   onToggleEnabled: (enabled: boolean) => void;
@@ -95,7 +81,6 @@ export function ByokPanel({
     }
   };
 
-  // The key a platform admin is about to delete (confirmation open).
   const [deleting, setDeleting] = useState<ByokCredential | null>(null);
   const removeKey = async (cred: ByokCredential) => {
     setSaving(true);
@@ -213,8 +198,6 @@ export function ByokPanel({
                 {BYOK_PROVIDER_KINDS.map((kind) => {
                   const allowed = allowedSet(settings);
                   const on = allowed.has(kind);
-                  // Clearing the last kind would store an empty list, which
-                  // reads as "every kind" — so the last one cannot be turned off.
                   const last = on && allowed.size === 1;
                   return (
                     <Label key={kind} className="flex items-center justify-end gap-2 text-sm font-normal">

@@ -4,20 +4,11 @@ import type { CostToServe } from "../types";
 import { formatCurrency, formatInt, formatPercent } from "../lib/format";
 import { KpiGrid, KpiTile } from "./kpi-tiles";
 
-// Cost to serve beside the price charged, and the margin between them.
-//
-// The platform charges the model's catalog price; the provider charged it by
-// the serving provider model's price lines. This panel is the only place both
-// figures sit together, so it says plainly how much of the window it can price:
-// the margin is computed over PRICED requests only, and a low coverage means
-// "we do not know", not "we are making money on those".
-
 export interface CostToServePanelProps {
   data?: CostToServe;
   loading?: boolean;
   error?: boolean;
   onRetry?: () => void;
-  /** True when the window is too wide for the fact-table query (same rule as reliability). */
   unavailable?: boolean;
   unavailableHint?: string;
 }

@@ -10,15 +10,6 @@ import (
 	"time"
 )
 
-// The control surface for intents and the browser pages the Elements flow
-// lands on. The Stripe-shaped handlers themselves are in intents.go.
-
-// ── control surface ────────────────────────────────────────────────────────
-
-// controlConfirm is "the customer completed 3DS": it succeeds an intent
-// regardless of its card's script and delivers the webhook synchronously. A
-// succeeded intent is re-announced with the same charge, the redelivery the
-// receiver must dedupe. With only pm=, it clears that card's script.
 func (s *server) controlConfirm(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if q.Get("intent") == "" && q.Get("pm") != "" {
@@ -74,9 +65,6 @@ func (s *server) controlConfirm(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.deliverAll(events))
 }
 
-// controlDecline fails a payment intent with card_declined now (intent=), or
-// scripts a saved card so every LATER confirm declines (pm=) — the auto top-up
-// case, where the job creates the intent long after the test set the card up.
 func (s *server) controlDecline(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if q.Get("intent") == "" {
@@ -100,8 +88,6 @@ func (s *server) controlDecline(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.deliverAll(events))
 }
 
-// controlRequireAction parks a payment intent in requires_action (intent=), or
-// scripts a saved card to need 3DS on every later confirm (pm=).
 func (s *server) controlRequireAction(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if q.Get("intent") == "" {
@@ -139,13 +125,6 @@ func (s *server) scriptCard(w http.ResponseWriter, pmID, script string) {
 	writeJSON(w, out)
 }
 
-// ── browser pages ──────────────────────────────────────────────────────────
-
-// setupPage is the hosted leg of saving a card: GET renders a "Save card"
-// button; POST .../confirm mints a visa 4242, attaches it, succeeds the intent,
-// delivers setup_intent.succeeded FIRST (so the return leg races the inbox, as
-// with Stripe) and redirects to return_url — carrying setup_intent,
-// setup_intent_client_secret and redirect_status the way Stripe's redirect does.
 func (s *server) setupPage(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/setup/")
 	id, action, _ := strings.Cut(rest, "/")
@@ -209,7 +188,6 @@ button{font:inherit;padding:.6rem 1.2rem;border-radius:.4rem;border:1px solid #6
 <form method="post" action="%s"><button id="fakestripe-save-card">Save card</button></form>
 </body></html>`
 
-// receiptPage is what a charge's receipt_url points at.
 func (s *server) receiptPage(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	ch := s.charges[r.PathValue("id")]
@@ -240,12 +218,6 @@ dt{color:#666;font-size:.85rem;margin-top:.8rem}dd{margin:0}</style></head><body
 <dt>Paid with</dt><dd>%s ending %s</dd><dt>Date</dt><dd>%s</dd><dt>Description</dt><dd>%s</dd></dl>
 </body></html>`
 
-// safeReturnURL admits only the shape a browser redirect back to the web app
-// takes: an absolute http or https URL with a host. Anything else — a scheme
-// like javascript:, a bare path, an empty host — is refused. Stripe's own
-// return_url takes the same shape; the fake is dev-only and on loopback, and
-// still should not be the one place in the tree that redirects wherever it is
-// told.
 func safeReturnURL(raw string) (*url.URL, bool) {
 	u, err := url.Parse(raw)
 	if err != nil {

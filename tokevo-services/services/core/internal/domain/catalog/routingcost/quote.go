@@ -1,4 +1,3 @@
-// Package routingcost compares rates only after converting them to request costs.
 package routingcost
 
 import (
@@ -23,8 +22,6 @@ type Quote struct {
 	Missing      []model.PriceUnit `json:"missing_dimensions"`
 }
 
-// Calculate preserves unknown rates and explicit zero prices. The caller owns
-// unit estimates; output limits are ceilings and must not be passed as forecasts.
 func Calculate(pricing model.Pricing, units Units) Quote {
 	raw, _ := json.Marshal(pricing)
 	hash := sha256.Sum256(raw)

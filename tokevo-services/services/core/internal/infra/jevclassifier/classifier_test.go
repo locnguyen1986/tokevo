@@ -113,7 +113,6 @@ func TestClassify_Failures(t *testing.T) {
 	req.Timeout = 20 * time.Millisecond
 	_, err = New(fakeResolver{kind: domainmodel.ProviderJev}, &fakeForwarder{status: 200, answer: answer, delay: 200 * time.Millisecond}).Classify(ctx, req)
 	require.ErrorContains(t, err, "no answer within")
-	// The router counts it as a timeout, not an ordinary failure.
 	require.ErrorIs(t, err, modelrouter.ErrClassifierTimeout)
 }
 
@@ -157,7 +156,6 @@ func TestClassify_AsksTheExtraQuestionsInTheSameCall(t *testing.T) {
 	require.Contains(t, body.Questions["task"].Instructions, "not the subject they mention")
 	require.True(t, strings.HasPrefix(string(body.Questions["task"].Criteria), `{"chat":`), "the kinds keep their order: %s", body.Questions["task"].Criteria)
 
-	// An answer without the extra question still routes on the tier.
 	fwd.answer = answer
 	cls, err = New(fakeResolver{kind: domainmodel.ProviderJev}, fwd).Classify(context.Background(), req)
 	require.NoError(t, err)

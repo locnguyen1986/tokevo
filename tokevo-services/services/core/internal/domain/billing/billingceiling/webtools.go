@@ -9,12 +9,6 @@ import (
 	"tokevo/core/internal/domain/catalog/price"
 )
 
-// computeWebTools is Compute for DialectWebTools.
-//
-// A web search or fetch call is one call at a flat price: per_web_search for
-// each search the call may perform (Units.WebSearches, 1 for /v1/web_search,
-// 0 for /v1/web_fetch) plus per_request once. Nothing is estimated, so no
-// safety margin applies.
 func computeWebTools(in Input, lines map[domainmodel.PriceUnit]domainmodel.MicroUSD, q Quote) Quote {
 	if in.Units.WebSearches < 0 {
 		return unboundable(in, "a web call cannot perform a negative number of searches")

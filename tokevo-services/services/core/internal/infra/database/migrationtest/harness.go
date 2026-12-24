@@ -1,13 +1,3 @@
-// Package migrationtest provides a test harness that applies real migration
-// files from services/migrations against a live PostgreSQL database, so up
-// and down migrations are tested as regular Go tests in CI.
-//
-// Each test calls New(t) to get a Harness on its own clean schema, then drives
-// the migrator forward and back via MigrateTo / MigrateDown, asserting on the
-// resulting database state.
-//
-// Tests skip cleanly when TOKEVO_TEST_DATABASE_URL is unset, mirroring the
-// existing repository-level integration-test convention.
 package migrationtest
 
 import (
@@ -22,31 +12,19 @@ import (
 	"github.com/golang-migrate/migrate/v4"
 	"github.com/golang-migrate/migrate/v4/database/postgres"
 	iofs "github.com/golang-migrate/migrate/v4/source/iofs"
-	_ "github.com/lib/pq" // postgres driver
+	_ "github.com/lib/pq"
 
 	"tokevo/contract/dbutil"
 	"tokevo/core/internal/infra/database"
 	"tokevo/core/migrations"
 )
 
-// baselineVersion is the one and only migration version: 000001_baseline is
-// the squash of the former migration chain, so every test that wants "the
-// current schema" migrates to it.
 const baselineVersion uint = 1
 
-// DSNEnv is the environment variable that holds the test-database DSN.
-// It must point at an isolated database — the harness drops and recreates
-// the target schema on every New().
 const DSNEnv = "TOKEVO_TEST_DATABASE_URL"
 
-// SchemaEnv lets a test environment override the schema the harness
-// installs into. Defaults to the production schema name so existing tests
-// keep working without ceremony.
 const SchemaEnv = "TOKEVO_CORE_DB_SCHEMA"
 
-// SchemaName is the schema used by the application and managed by the
-// migrate driver's MigrationsTable. Sourced from $TOKEVO_CORE_DB_SCHEMA
-// when set so the same harness exercises a non-default schema in CI.
 var SchemaName = func() string {
 	v := strings.TrimSpace(os.Getenv(SchemaEnv))
 	if v == "" {
@@ -58,8 +36,6 @@ var SchemaName = func() string {
 	return v
 }()
 
-// SkipIfNoDSN skips the calling test when DSNEnv is unset and returns the
-// DSN otherwise.
 func SkipIfNoDSN(t *testing.T) string {
 	t.Helper()
 	dsn := strings.TrimSpace(os.Getenv(DSNEnv))
@@ -69,18 +45,6 @@ func SkipIfNoDSN(t *testing.T) string {
 	return dsn
 }
 
-// BoundDSN returns the test DSN with the harness's schema bound into its
-// search_path, skipping the test when no DSN is configured.
-//
-// Five repository suites open their OWN *gorm.DB against the same database, and
-// each has to bind the schema the same way New() does. The search_path travels
-// in the DSN rather than in a SET statement because gorm pools connections: a
-// SET on one of them does not bind the others, and an unqualified table name
-// then resolves differently depending on which connection served the query.
-//
-// It is a helper rather than five copies because WithSearchPath REFUSES a schema
-// name it cannot safely interpolate, and an error return handled five times is
-// four more places for the handling to differ.
 func BoundDSN(t *testing.T) string {
 	t.Helper()
 	bound, err := dbutil.WithSearchPath(SkipIfNoDSN(t), SchemaName)
@@ -90,22 +54,12 @@ func BoundDSN(t *testing.T) string {
 	return bound
 }
 
-// Harness owns the *sql.DB and *migrate.Migrate for a single test. The
-// schema is reset to empty on construction so tests start from a known
-// version=0 state.
 type Harness struct {
-	DB *sql.DB
-	M  *migrate.Migrate
-	// Conn is the ONE connection every migration runs on, handed to the
-	// migrate driver by New. It is exposed so a test can set a session GUC on
-	// the connection the migrator will use (a database-level ALTER DATABASE SET
-	// would not reach it, because it started before the setting existed).
+	DB   *sql.DB
+	M    *migrate.Migrate
 	Conn *sql.Conn
 }
 
-// New opens a connection to the test database, drops + recreates the
-// llm_api schema (so version=0), and returns a ready Harness. Cleanup
-// closes both the migrate driver and the underlying *sql.DB.
 func New(t *testing.T) *Harness {
 	t.Helper()
 	dsn := SkipIfNoDSN(t)
@@ -132,8 +86,6 @@ func New(t *testing.T) *Harness {
 		_ = db.Close()
 		t.Fatalf("conn: %v", err)
 	}
-	// Bind the migration connection to the target schema so unqualified
-	// table references inside migration SQL resolve to {{SCHEMA}}.
 	if _, err := conn.ExecContext(context.Background(),
 		fmt.Sprintf("SET search_path TO %s, public", SchemaName)); err != nil {
 		_ = conn.Close()
@@ -164,8 +116,6 @@ func New(t *testing.T) *Harness {
 
 	h := &Harness{DB: db, M: m, Conn: conn}
 	t.Cleanup(func() {
-		// migrate.Close() closes the underlying driver (and thus the
-		// dedicated conn) and the source.
 		srcErr, dbErr := m.Close()
 		if srcErr != nil {
 			t.Logf("close migrate source: %v", srcErr)
@@ -178,8 +128,6 @@ func New(t *testing.T) *Harness {
 	return h
 }
 
-// MigrateTo applies up migrations until the database is at the requested
-// version. ErrNoChange is treated as success.
 func (h *Harness) MigrateTo(t *testing.T, version uint) {
 	t.Helper()
 	if err := h.M.Migrate(version); err != nil && !errors.Is(err, migrate.ErrNoChange) {
@@ -187,7 +135,6 @@ func (h *Harness) MigrateTo(t *testing.T, version uint) {
 	}
 }
 
-// MigrateDown rolls back exactly one migration step.
 func (h *Harness) MigrateDown(t *testing.T) {
 	t.Helper()
 	if err := h.M.Steps(-1); err != nil {
@@ -195,8 +142,6 @@ func (h *Harness) MigrateDown(t *testing.T) {
 	}
 }
 
-// Version returns the current applied version, or 0 if no migrations have
-// been applied.
 func (h *Harness) Version(t *testing.T) uint {
 	t.Helper()
 	v, _, err := h.M.Version()
@@ -209,7 +154,6 @@ func (h *Harness) Version(t *testing.T) uint {
 	return v
 }
 
-// Exec runs a single SQL statement against the test database.
 func (h *Harness) Exec(t *testing.T, sql string, args ...any) {
 	t.Helper()
 	if _, err := h.DB.ExecContext(context.Background(), sql, args...); err != nil {
@@ -217,14 +161,6 @@ func (h *Harness) Exec(t *testing.T, sql string, args ...any) {
 	}
 }
 
-// ExecExpectError runs a statement that MUST fail, and asserts the failure names
-// `want`.
-//
-// It exists because the interesting half of a CHECK, a trigger or a unique index
-// is what it REFUSES, and a test that only inserts legal rows proves nothing about
-// it. Matching on a substring of the message rather than merely on "an error
-// happened" is what stops the test passing for the wrong reason — a typo in the
-// column list also produces an error.
 func (h *Harness) ExecExpectError(t *testing.T, sql, want string, args ...any) {
 	t.Helper()
 	_, err := h.DB.ExecContext(context.Background(), sql, args...)
@@ -236,28 +172,13 @@ func (h *Harness) ExecExpectError(t *testing.T, sql, want string, args ...any) {
 	}
 }
 
-// Stmt is one statement inside a multi-statement transaction. See ExecTx.
 type Stmt struct {
 	SQL  string
 	Args []any
 }
 
-// S builds a Stmt. Sugar, so a transaction reads as a list of statements rather
-// than as a list of struct literals.
 func S(sql string, args ...any) Stmt { return Stmt{SQL: sql, Args: args} }
 
-// ExecTx runs several statements inside ONE transaction and commits it.
-//
-// It exists because statement-at-a-time autocommit cannot express an invariant that
-// spans statements, and the schema adds one: a settlement resolution requires exactly one
-// SEALED token_usage row, enforced by a DEFERRABLE INITIALLY DEFERRED constraint
-// trigger. The real settle transaction writes the resolution FIRST and seals the usage
-// row after it, which is legal because the check runs at COMMIT. Run those same two
-// statements through Exec and each becomes its own transaction, so the check fires at
-// the end of the first one and correctly refuses a resolution nothing has settled.
-//
-// A test that seeds a settlement therefore has to seed it the way the system writes
-// it. That is not test ceremony — it is the test agreeing with the rule.
 func (h *Harness) ExecTx(t *testing.T, stmts ...Stmt) {
 	t.Helper()
 	if err := h.execTx(stmts); err != nil {
@@ -265,10 +186,6 @@ func (h *Harness) ExecTx(t *testing.T, stmts ...Stmt) {
 	}
 }
 
-// ExecTxExpectError runs a transaction that MUST fail, and asserts the failure names
-// `want`. The failure may come from a statement or from COMMIT — a DEFERRED constraint
-// speaks only at COMMIT, and a test that could not observe that would be blind to the
-// half of the guard that matters.
 func (h *Harness) ExecTxExpectError(t *testing.T, want string, stmts ...Stmt) {
 	t.Helper()
 	err := h.execTx(stmts)
@@ -298,8 +215,6 @@ func (h *Harness) execTx(stmts []Stmt) error {
 	return nil
 }
 
-// QueryInt runs a query that returns a single int column and returns its
-// value. Used by the seeded-down tests to count rows before/after.
 func (h *Harness) QueryInt(t *testing.T, sql string, args ...any) int64 {
 	t.Helper()
 	var n int64
@@ -309,13 +224,6 @@ func (h *Harness) QueryInt(t *testing.T, sql string, args ...any) int64 {
 	return n
 }
 
-// QueryStr runs a query that returns a single text column and returns its
-// value, or "(missing)" when the query matched no row.
-//
-// A distinguishable sentinel rather than a Fatalf: half the assertions that want
-// a rendered value ("which day did this bucket land on") are meaningful when
-// there is NO bucket, and t.Fatalf inside a helper reports the helper's line
-// rather than the missing bucket.
 func (h *Harness) QueryStr(t *testing.T, query string, args ...any) string {
 	t.Helper()
 	var s string
@@ -329,8 +237,6 @@ func (h *Harness) QueryStr(t *testing.T, query string, args ...any) string {
 	return s
 }
 
-// HasColumn reports whether the given column exists on the given table in
-// the llm_api schema.
 func (h *Harness) HasColumn(t *testing.T, table, column string) bool {
 	t.Helper()
 	return h.QueryInt(t, `
@@ -339,7 +245,6 @@ func (h *Harness) HasColumn(t *testing.T, table, column string) bool {
 		SchemaName, table, column) > 0
 }
 
-// HasTable reports whether the given table exists in the llm_api schema.
 func (h *Harness) HasTable(t *testing.T, table string) bool {
 	t.Helper()
 	return h.QueryInt(t, `
@@ -348,7 +253,6 @@ func (h *Harness) HasTable(t *testing.T, table string) bool {
 		SchemaName, table) > 0
 }
 
-// HasIndex reports whether the given index exists in the llm_api schema.
 func (h *Harness) HasIndex(t *testing.T, index string) bool {
 	t.Helper()
 	return h.QueryInt(t, `
@@ -357,12 +261,6 @@ func (h *Harness) HasIndex(t *testing.T, index string) bool {
 		SchemaName, index) > 0
 }
 
-// SchemaSnapshot returns a deterministic, line-oriented fingerprint of the
-// columns, indexes, constraints, and enum labels that live in the llm_api
-// schema. Used by up_down_up tests to assert the schema converges.
-//
-// The snapshot intentionally excludes oids and other volatile identifiers
-// so two runs against the same schema produce byte-identical output.
 func (h *Harness) SchemaSnapshot(t *testing.T) string {
 	t.Helper()
 	var b strings.Builder
@@ -427,37 +325,9 @@ func (h *Harness) SchemaSnapshot(t *testing.T) string {
 	return b.String()
 }
 
-// DeriveRollups builds the 5-minute and daily buckets for every token_usage row
-// that has none, the way CreateBatchWithRollups does in production.
-//
-// It exists because the schema RETIRED the AFTER INSERT rollup triggers. Before that,
-// a raw `INSERT INTO token_usage` in a test produced its buckets as a side effect,
-// and a great many tests in this package were written against that. After it, the
-// buckets are the Go batch writer's job — so a raw insert leaves a row with no
-// bucket, and every guard that requires one (the settlement cost-correction, most
-// of the schema seals) fails on a condition production never reaches.
-//
-// The alternative was to reshape every seed into the batch writer's exact
-// statement, which would couple these migration tests to a repository they are not
-// testing. This does what the retired triggers did, under the declaration the schema
-// requires, and leaves each test's seed readable as the row it means.
-//
-// IT GROUPS ON ALL EIGHT KEY COLUMNS, api_key_id included. Grouping on seven —
-// which it did until the schema widened uk_token_usage_5min — collapsed rows that the
-// real schema keeps apart, so a test seeding two api keys got ONE bucket and any
-// assertion about per-key behaviour was answered by a shape production never has.
-// A helper that derives a different key than the table it derives into is worse
-// than no helper.
 func (h *Harness) DeriveRollups(t *testing.T) {
 	t.Helper()
 
-	// THE HELPER FOLLOWS THE SCHEMA IT IS CALLED AGAINST. api_key_id joined the
-	// rollup key in the schema, and this is called by tests pinned both before and
-	// after that — so the column list is decided by asking the catalog rather than
-	// by assuming a version. Hard-coding it either way breaks half the callers:
-	// with the column, everything below the schema fails "column does not exist";
-	// without it, everything above collapses rows the real key keeps apart, which
-	// is the quieter and worse failure.
 	var keyed bool
 	if err := h.DB.QueryRowContext(context.Background(), `
 		SELECT EXISTS (

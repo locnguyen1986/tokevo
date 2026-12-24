@@ -65,8 +65,6 @@ func newRunner(s Store, writeOff bool) *Runner {
 	return New(s, openLease{}, writeOff, func() time.Time { return time.Unix(1_800_000_000, 0).UTC() })
 }
 
-// The write-off is irreversible, so with the setting off nothing may be expired
-// while the operator can still see how much has lapsed.
 func TestExpiryIsReportedButNotWrittenUnlessTurnedOn(t *testing.T) {
 	store := &fakeStore{lots: []billing.LapsedGrant{{SubjectID: "org_a", GrantID: "g1"}}}
 	r := newRunner(store, false)

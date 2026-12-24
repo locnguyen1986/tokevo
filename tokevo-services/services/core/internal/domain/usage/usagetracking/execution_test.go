@@ -31,9 +31,6 @@ func TestNewExecutionIDMintsDistinctUUIDs(t *testing.T) {
 	}
 }
 
-// TestExecutionIDColumnIsCanonicalText pins the text form written to the `uuid`
-// column. PostgreSQL round-trips only the lower-case form, so a caller comparing
-// its minted value against the stored one must find them identical.
 func TestExecutionIDColumnIsCanonicalText(t *testing.T) {
 	if got := executionIDColumn(nil); got != nil {
 		t.Fatalf("nil id must stay NULL, got %q", *got)
@@ -49,13 +46,6 @@ func TestExecutionIDColumnIsCanonicalText(t *testing.T) {
 	}
 }
 
-// TestExecutionIDColumnTreatsNilUUIDAsAbsent is the cross-request guard.
-//
-// A non-nil pointer to the zero UUID is what a zero-valued field or a forgotten
-// assignment produces, and it is the one bad value every such caller SHARES.
-// Written through it would land as all-zeros and hit uq_token_usage_execution_id
-// on the second such request, so one handler's bug would start refusing OTHER
-// requests' usage rows. Degrading it to NULL confines the damage.
 func TestExecutionIDColumnTreatsNilUUIDAsAbsent(t *testing.T) {
 	zero := uuid.Nil
 	if got := executionIDColumn(&zero); got != nil {
@@ -69,10 +59,6 @@ func TestExecutionIDColumnTreatsNilUUIDAsAbsent(t *testing.T) {
 	}
 }
 
-// TestRecordRepairsTheNilUUID pins the same rule through the funnel: uuid.Nil is
-// treated as absent, so it is REPLACED rather than written. Writing it would
-// collide across every request that made the same mistake, so one handler's bug
-// would start refusing other requests' usage rows.
 func TestRecordRepairsTheNilUUID(t *testing.T) {
 	tokenRepo := &recordingTokenRepo{}
 	svc := NewService(tokenusage.NewService(tokenRepo), nil, nil, zerolog.Nop())
@@ -98,8 +84,6 @@ func TestRecordRepairsTheNilUUID(t *testing.T) {
 	}
 }
 
-// A pooled credential still uses server-observed inference metering. Client
-// reports may enrich activity, but cannot become a second usage/quota event.
 func TestPoolServerUsageCannotBeDuplicatedByOTLP(t *testing.T) {
 	repo := &recordingTokenRepo{}
 	finalizer := &recordingFinalizer{}
@@ -136,9 +120,6 @@ func TestPoolServerUsageCannotBeDuplicatedByOTLP(t *testing.T) {
 	}
 }
 
-// TestRecordWritesExecutionIDToTokenUsage pins the join key A0 EX-3 depends on.
-// Without this mapping the column is always NULL and no settlement can be
-// matched to the usage row it settles.
 func TestRecordWritesExecutionIDToTokenUsage(t *testing.T) {
 	tokenRepo := &recordingTokenRepo{}
 	svc := NewService(tokenusage.NewService(tokenRepo), nil, nil, zerolog.Nop())
@@ -169,18 +150,6 @@ func TestRecordWritesExecutionIDToTokenUsage(t *testing.T) {
 	}
 }
 
-// TestRecordSynthesizesAMissingExecutionID is the double-count guard for a
-// funnel that forgot to mint.
-//
-// Writing such a row with execution_id = NULL looks conservative and is not:
-// chat, messages and passthrough leave request_id NULL too, so the row would be
-// covered by NO partial unique index and a retry after an ambiguous commit would
-// insert a SECOND one — double-counting cost in token_usage and both rollups. An
-// over-count is worse than a gap, because it is wrong data that looks right.
-//
-// So the row is still recorded (dropping it would lose real provider spend) but
-// with a synthetic id, minted ONCE before the retry loop so every attempt
-// carries the same value.
 func TestRecordSynthesizesAMissingExecutionID(t *testing.T) {
 	tokenRepo := &recordingTokenRepo{}
 	svc := NewService(tokenusage.NewService(tokenRepo), nil, nil, zerolog.Nop())
@@ -209,9 +178,6 @@ func TestRecordSynthesizesAMissingExecutionID(t *testing.T) {
 	}
 }
 
-// TestRecordReusesTheSyntheticIDAcrossRetries is the half that actually closes
-// the hole. A fresh id per attempt would defeat uq_token_usage_execution_id just
-// as thoroughly as NULL, so the mint must happen once per Record call.
 func TestRecordReusesTheSyntheticIDAcrossRetries(t *testing.T) {
 	repo := &idWitnessRepo{failures: 2}
 	svc := NewService(tokenusage.NewService(repo), nil, nil, zerolog.Nop())
@@ -242,18 +208,12 @@ func TestRecordReusesTheSyntheticIDAcrossRetries(t *testing.T) {
 	}
 }
 
-// idWitnessRepo records the execution_id of EVERY insert attempt, including the
-// failed ones — which is the only way to see whether the mint is per-call or
-// per-attempt.
 type idWitnessRepo struct {
 	recordingTokenRepo
 	failures int
 	seen     []string
 }
 
-// CreateBatchWithRollups is the write path RecordUsage actually takes since the
-// rollup triggers were retired. It delegates row-by-row so this
-// fake keeps witnessing every ATTEMPT, which is the property under test.
 func (r *idWitnessRepo) CreateBatchWithRollups(ctx context.Context, usages []*tokenusage.TokenUsage) (int64, error) {
 	for _, u := range usages {
 		if err := r.Create(ctx, u); err != nil {
@@ -286,10 +246,6 @@ func TestIsDuplicateTokenUsageKey(t *testing.T) {
 			`ERROR: duplicate key value violates unique constraint "uq_token_usage_execution_id"`), true},
 		{"upper-case driver text", errors.New(
 			`Duplicate key value violates unique constraint "UQ_TOKEN_USAGE_EXECUTION_ID"`), true},
-		// The responses funnel sets both request_id and execution_id, so a
-		// re-insert violates two indexes and PostgreSQL may name either. Both must
-		// classify the same way or the same event would be called "already
-		// recorded" or "lost" depending on which index the server picked.
 		{"otlp request_id index", errors.New(
 			`duplicate key value violates unique constraint "uq_token_usage_otlp_request_id"`), true},
 		{"proxy request_id index", errors.New(
@@ -298,8 +254,6 @@ func TestIsDuplicateTokenUsageKey(t *testing.T) {
 			`duplicate key value violates unique constraint "idx_token_usage_request_id"`), true},
 		{"unnamed constraint but a known column", errors.New(
 			"duplicate key value: execution_id already present"), true},
-		// Both halves are required. A name alone must not match text that merely
-		// quotes the failing statement.
 		{"an INSERT echoed in an unrelated error", errors.New(
 			`syntax error at or near ")" in INSERT INTO token_usage (execution_id, request_id)`), false},
 		{"a duplicate-key violation on some other index", errors.New(
@@ -314,17 +268,12 @@ func TestIsDuplicateTokenUsageKey(t *testing.T) {
 	}
 }
 
-// duplicateKeyRepo always reports the unique violation.
 type duplicateKeyRepo struct {
 	recordingTokenRepo
 	attempts int
 	index    string
 }
 
-// CreateBatchWithRollups reports the violation the same way, because the real
-// batch statement's ON CONFLICT DO NOTHING is turned back into this error by
-// tokenusage.RecordUsage when a SINGLE row inserted nothing — and the driver text
-// is what the classifier reads.
 func (r *duplicateKeyRepo) CreateBatchWithRollups(ctx context.Context, usages []*tokenusage.TokenUsage) (int64, error) {
 	for _, u := range usages {
 		if err := r.Create(ctx, u); err != nil {
@@ -344,18 +293,9 @@ func (r *duplicateKeyRepo) Create(context.Context, *tokenusage.TokenUsage) error
 		`ERROR: duplicate key value violates unique constraint %q`, idx)
 }
 
-// TestRecordReportsADuplicateWithoutGuessingOwnership is the money-safety guard.
-//
-// The tempting shortcut is to read a duplicate on a retry as "my own earlier
-// attempt committed" and report success. An attempt can fail before ever
-// reaching PostgreSQL, so that inference is unsound — and reporting success
-// would finalize this request's reservation while its usage was never recorded.
-// So a duplicate is a failure, it abandons the retry schedule immediately, and
-// the reservation is left to the caller's error branch.
 func TestRecordReportsADuplicateWithoutGuessingOwnership(t *testing.T) {
 	for _, idx := range []string{
 		"uq_token_usage_execution_id",
-		// The responses funnel can have PostgreSQL name this one instead.
 		"uq_token_usage_proxy_request_id",
 	} {
 		t.Run(idx, func(t *testing.T) {
@@ -385,7 +325,6 @@ func TestRecordReportsADuplicateWithoutGuessingOwnership(t *testing.T) {
 			if repo.attempts != 1 {
 				t.Errorf("expected the loop to abandon after 1 attempt, got %d", repo.attempts)
 			}
-			// Record must not finalize on a failed write; the caller does that.
 			if finalizer.calls != 0 {
 				t.Errorf("expected no finalize from Record on a failed write, got %d", finalizer.calls)
 			}
@@ -393,8 +332,6 @@ func TestRecordReportsADuplicateWithoutGuessingOwnership(t *testing.T) {
 	}
 }
 
-// TestWithRetryAbandonsANoRetryError keeps the sentinel's contract independent
-// of the one caller that currently raises it.
 func TestWithRetryAbandonsANoRetryError(t *testing.T) {
 	svc := NewService(nil, nil, nil, zerolog.Nop())
 
@@ -410,7 +347,6 @@ func TestWithRetryAbandonsANoRetryError(t *testing.T) {
 		t.Fatalf("expected exactly 1 attempt for a non-retryable error, got %d", calls)
 	}
 
-	// The converse: a plain error still exhausts the schedule.
 	calls = 0
 	err = svc.withRetry(context.Background(), "test", func() error {
 		calls++

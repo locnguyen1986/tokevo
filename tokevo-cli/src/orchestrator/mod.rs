@@ -1,18 +1,3 @@
-// The tokevo orchestrator: phase-based parallel execution of AI agents.
-//
-// Port of src/orchestrator/orchestrator.ts. The engine is 1:1 — planner →
-// phase planner → batched workers in git worktrees → merges with a conflict
-// resolver → shell-check/validator gates with fix tasks and fingerprint
-// bail-outs → checkpointed resume. What did NOT come across, and why:
-//
-// - The Ink/React TUI and readline REPL. The engine now talks through the
-//   line display (display.rs) whether interactive or piped. `--legacy-repl`
-//   is gone with them.
-// - Interactive plan chat. Without a plan the CLI says how to provide one
-//   (--plan, or PLAN.md in the session) instead of opening a chat TUI.
-// - Cloud dispatch. The server endpoints it called no longer exist; there is nothing
-//   left to call.
-
 pub mod checklist;
 pub mod config;
 pub mod context;
@@ -66,18 +51,14 @@ pub const NO_PLAN_ERROR: &str = "No plan found. Pass --plan <file>, or put a PLA
 
 const VALIDATOR_FEEDBACK_HEADER: &str = "## VALIDATOR FEEDBACK (FIX THESE FIRST)\n\n";
 const STOPPED: &str = "Stopped before the plan was finished";
-/// What a fix task for the final checks repairs.
 const FINAL_CHECKS: &str = "final";
 const SHELL_CHECK_TIMEOUT_SECONDS: u64 = 120;
-
-// ── Graceful stop (SIGINT) ───────────────────────────────────────────
 
 static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 #[cfg(unix)]
 extern "C" fn on_sigint(_sig: libc::c_int) {
     if STOP_REQUESTED.swap(true, Ordering::SeqCst) {
-        // Second Ctrl-C: stop waiting, exit like an uncaught SIGINT would.
         std::process::exit(130);
     }
 }
@@ -96,11 +77,6 @@ fn stop_requested() -> bool {
     STOP_REQUESTED.load(Ordering::SeqCst)
 }
 
-// ── Failure fingerprints ─────────────────────────────────────────────
-
-/// Normalized fingerprint of a failed gate, so a retry that reproduces the
-/// exact same failures bails out instead of burning more worker runs.
-/// Timestamps and commit hashes are scrubbed like the TS version.
 fn build_failure_fingerprint(
     shell_results: &[ShellCheckResult],
     validator_results: &[ValidatorRunOutcome],
@@ -125,7 +101,6 @@ fn scrub_volatile(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut chars = input.char_indices().peekable();
     while let Some((at, ch)) = chars.next() {
-        // Timestamps: 2026-01-02T03:04:05(.123Z)
         if ch.is_ascii_digit() && input[at..].len() >= 19 && looks_like_timestamp(&input[at..]) {
             let mut skip = 19;
             for c in input[at + 19..].chars() {
@@ -140,7 +115,6 @@ fn scrub_volatile(input: &str) -> String {
             }
             continue;
         }
-        // Hex hashes 7-40 chars on word boundaries.
         if ch.is_ascii_hexdigit() && ch.is_ascii_lowercase() || ch.is_ascii_digit() {
             let start_ok = at == 0
                 || !input[..at]
@@ -184,8 +158,6 @@ fn looks_like_timestamp(s: &str) -> bool {
         && b[17..19].iter().all(u8::is_ascii_digit)
 }
 
-// ── Plan IO ──────────────────────────────────────────────────────────
-
 pub fn plan_exists(config: &OrchestratorConfig) -> bool {
     if let Some(plan_path) = &config.plan_path {
         if Path::new(&config.work_dir).join(plan_path).exists() {
@@ -214,18 +186,14 @@ pub fn read_plan(config: &OrchestratorConfig) -> String {
     String::new()
 }
 
-// ── Cycle-config validation (tools exist, templates exist) ──────────
-
 pub fn extract_binary_from_command(command: &str) -> String {
     let mut cmd = command.trim();
-    // Strip leading `cd X && `
     while let Some(rest) = cmd.strip_prefix("cd ") {
         match rest.find("&&") {
             Some(at) => cmd = rest[at + 2..].trim_start(),
             None => break,
         }
     }
-    // Strip leading VAR=value assignments.
     while let Some(token_end) = cmd.find(char::is_whitespace) {
         let token = &cmd[..token_end];
         let is_assignment = token.split_once('=').map(|(name, _)| {
@@ -256,8 +224,6 @@ fn validate_cycle_config(cycle: &CycleConfig, work_dir: &Path) -> Vec<String> {
             continue;
         }
         let is_runner = ["npm", "npx", "pnpm", "yarn", "bun"].contains(&binary.as_str());
-        // resolve_command_path is `command -v` — existence, not `--version`,
-        // which plenty of legitimate check binaries (sh, test, go vet) fail.
         if !is_runner && crate::process::resolve_command_path(&binary).is_none() {
             errors.push(format!(
                 "Shell check '{label}': binary '{binary}' not found in PATH"
@@ -279,8 +245,6 @@ fn validate_cycle_config(cycle: &CycleConfig, work_dir: &Path) -> Vec<String> {
     errors
 }
 
-// ── Template-run specification ───────────────────────────────────────
-
 #[derive(Default)]
 struct RunExtras {
     override_work_dir: Option<String>,
@@ -298,11 +262,8 @@ struct RunExtras {
     defer_run_complete_hook: bool,
 }
 
-/// How the phase loop ended.
 enum PhaseLoopEnd {
-    /// Every phase was visited.
     Finished,
-    /// Ctrl-C or the time limit; the session resumes where it stopped.
     Interrupted(String),
 }
 
@@ -311,8 +272,6 @@ enum GateContext {
     PhaseEnd,
     Final,
 }
-
-// ── The engine ───────────────────────────────────────────────────────
 
 pub struct Orchestrator {
     config: OrchestratorConfig,
@@ -352,7 +311,6 @@ impl Orchestrator {
         self.preflight()?;
         self.start_time = Instant::now();
 
-        // Resume from checkpoint.
         if let Some(checkpoint) = self.load_checkpoint()? {
             self.run_counter
                 .store(checkpoint.run_counter, Ordering::SeqCst);
@@ -378,7 +336,6 @@ impl Orchestrator {
 
         let outcome = self.run_pipeline();
 
-        // Final summary + hook, success or not.
         let total_elapsed = self.prior_elapsed_seconds + self.start_time.elapsed().as_secs_f64();
         let (verified, total) = self
             .checklist
@@ -407,7 +364,6 @@ impl Orchestrator {
     }
 
     fn run_pipeline(&mut self) -> Result<(), String> {
-        // Phase 1: planner creates CHECKLIST.json (phase outlines + cycle_config).
         let checklist = self.run_planner_setup().map_err(|err| {
             fire_hooks(
                 &self.config,
@@ -424,23 +380,18 @@ impl Orchestrator {
         self.history_dir = self.create_history_dir(&checklist);
         self.checklist = Some(checklist);
 
-        // Phase 2: per-phase planning + batched execution.
         if let PhaseLoopEnd::Interrupted(reason) = self.run_phase_loop() {
             return Err(self.interrupted(&reason));
         }
 
-        // Phase 3: final validation with QA fix rounds.
         let final_passed = self.run_final_validation();
         if stop_requested() && !final_passed {
             return Err(self.interrupted(STOPPED));
         }
-        // Only a session with nothing left to do is complete; any other one
-        // resumes with its failed tasks.
         let result = self.session_result(final_passed);
         self.save_checklist();
         self.save_checkpoint(result.is_ok());
 
-        // Phase 4: optional cleanup steps.
         if !self.config.cleanup.is_empty() && !stop_requested() {
             fire_hooks(
                 &self.config,
@@ -467,7 +418,6 @@ impl Orchestrator {
         result
     }
 
-    /// Save the session so that it resumes, and say how.
     fn interrupted(&self, reason: &str) -> String {
         self.save_checklist();
         self.save_checkpoint(false);
@@ -481,7 +431,6 @@ impl Orchestrator {
         )
     }
 
-    /// Ok only when every phase is complete and the last check passed.
     fn session_result(&self, final_passed: bool) -> Result<(), String> {
         let phases = self
             .checklist
@@ -519,8 +468,6 @@ impl Orchestrator {
         ))
     }
 
-    // ── Preflight ─────────────────────────────────────────────────────
-
     fn preflight(&mut self) -> Result<(), String> {
         config::init_orchestrator()?;
 
@@ -548,7 +495,6 @@ impl Orchestrator {
         if !plan_exists(&self.config) {
             return Err(NO_PLAN_ERROR.to_string());
         }
-        // Copy the plan into the session so resume is self-contained.
         if let Some(session_dir) = &self.config.session_dir {
             let session_plan = Path::new(session_dir).join(PLAN_FILENAME);
             if !session_plan.exists() {
@@ -583,8 +529,6 @@ impl Orchestrator {
         );
         Ok(())
     }
-
-    // ── Planner setup ─────────────────────────────────────────────────
 
     fn checklist_path(&self) -> PathBuf {
         self.runs_dir.join(CHECKLIST_FILENAME)
@@ -698,7 +642,6 @@ impl Orchestrator {
                 }
             };
 
-            // Do the cycle-config tools actually exist here?
             let cycle_errors = validate_cycle_config(
                 &checklist.data.cycle_config,
                 Path::new(&self.config.work_dir),
@@ -722,7 +665,6 @@ impl Orchestrator {
                 self.display.warn(&format!("Cycle config: {error}"));
             }
 
-            // Planner writes phase outlines only — the phase planner owns tasks.
             let mut checklist = checklist;
             let mut stripped = 0;
             for phase in &mut checklist.data.phases {
@@ -757,8 +699,6 @@ impl Orchestrator {
 
         Err("Planner failed to create any usable CHECKLIST.json after 2 attempts".to_string())
     }
-
-    // ── Phase planner ─────────────────────────────────────────────────
 
     fn run_phase_planner(&mut self, phase_id: &str) {
         let (phase_overview, previous_summary, cycle_config_json, phase_name) = {
@@ -815,8 +755,6 @@ impl Orchestrator {
             );
         }
 
-        // The phase planner writes tasks into CHECKLIST.json on disk — reload
-        // and adopt them for this phase.
         let checklist_path = self.checklist_path();
         if let Ok(reloaded) = self.load_repaired_checklist(&checklist_path) {
             if let Some(updated) = reloaded.phase(phase_id) {
@@ -841,8 +779,6 @@ impl Orchestrator {
             "Phase planner did not create tasks for {phase_name}"
         ));
     }
-
-    // ── Phase loop ────────────────────────────────────────────────────
 
     fn run_phase_loop(&mut self) -> PhaseLoopEnd {
         let phase_ids: Vec<String> = self
@@ -871,7 +807,6 @@ impl Orchestrator {
                 return PhaseLoopEnd::Interrupted(reason);
             }
 
-            // Fill tasks via the phase planner (bounded attempts).
             if !self.config.no_planning
                 && !self
                     .checklist
@@ -890,7 +825,6 @@ impl Orchestrator {
                     .insert(phase_id.clone(), attempts + 1);
                 self.run_phase_planner(&phase_id);
             }
-            // A stopped planner may have written nothing, or only part.
             if stop_requested() {
                 return PhaseLoopEnd::Interrupted(STOPPED.to_string());
             }
@@ -919,7 +853,6 @@ impl Orchestrator {
                 .phase_header(&format!("Phase: {phase_name} ({phase_id})"));
             self.ensure_phase_history_file(&phase_id, &phase_name);
 
-            // Batches, in order.
             let batches = self.checklist.as_ref().unwrap().batches(&phase_id);
             let task_total: usize = batches.iter().map(Vec::len).sum();
             self.display.info(&format!(
@@ -959,8 +892,6 @@ impl Orchestrator {
                 self.save_checkpoint(false);
             }
 
-            // Phase-end validation. A stop leaves the phase open: its
-            // unfinished tasks run when the session resumes.
             if !stop_requested() {
                 self.run_phase_end_validation(&phase_id);
             }
@@ -1019,8 +950,6 @@ impl Orchestrator {
         PhaseLoopEnd::Finished
     }
 
-    /// Did the last check over the whole project pass? False without running
-    /// it when a phase is still open.
     fn run_final_validation(&mut self) -> bool {
         if !self
             .checklist
@@ -1108,8 +1037,6 @@ impl Orchestrator {
         final_passed
     }
 
-    // ── Phase-end validation with QA fix rounds ───────────────────────
-
     fn run_phase_end_validation(&mut self, phase_id: &str) {
         let verifiable: Vec<TaskItem> = self
             .checklist
@@ -1133,8 +1060,6 @@ impl Orchestrator {
             .filter(|t| t.status == TaskStatus::Implemented)
             .map(|t| t.id.clone())
             .collect();
-        // Tasks only this gate could verify. The ones that already passed
-        // their own checks stay verified; the final gate checks them again.
         let still_failing = |orchestrator: &mut Orchestrator| {
             let checklist = orchestrator.checklist.as_mut().unwrap();
             for id in &implemented {
@@ -1217,8 +1142,6 @@ impl Orchestrator {
         }
     }
 
-    // ── Batch execution ───────────────────────────────────────────────
-
     fn execute_batch(&mut self, tasks: &[TaskItem], phase_id: &str, batch_id: &str) {
         let work_dir = Path::new(&self.config.work_dir).to_path_buf();
         let dirty = tasks.len() > 1 && has_uncommitted_changes(&work_dir);
@@ -1288,10 +1211,6 @@ impl Orchestrator {
             }
         }
 
-        // Run workers from a queue, at most DEFAULT_MAX_PARALLEL at once. A
-        // worker that finishes takes the next task straight away, so one slow
-        // task no longer holds up the four that would have followed it in a
-        // fixed batch of five.
         let parallel = DEFAULT_MAX_PARALLEL.min(worktrees.len());
         self.display.info(&format!(
             "Running {} workers, {parallel} at a time...",
@@ -1311,7 +1230,6 @@ impl Orchestrator {
             })
             .collect();
         let this: &Orchestrator = self;
-        // None: a stop came before this task started.
         let results = run_queue(&jobs, parallel, |(task, wt_path)| {
             (!stop_requested()).then(|| this.run_worker_for_task(task, wt_path, phase_id, None))
         });
@@ -1320,13 +1238,11 @@ impl Orchestrator {
             results.iter().flatten().count()
         ));
 
-        // Merge sequentially, validating after each merge.
         self.display.info("Merging and validating:");
         let mut resolver_attempts = 0;
         for (wt, ((task, _), result)) in worktrees.iter().zip(jobs.iter().zip(results)) {
             match result {
                 None => self.checklist.as_mut().unwrap().reset_for_retry(&task.id),
-                // Merge only what a worker finished.
                 Some(result) => {
                     if self.settle_worker(task, &result) {
                         self.merge_task(task, wt, &result, phase_id, &mut resolver_attempts);
@@ -1341,8 +1257,6 @@ impl Orchestrator {
         Ok(())
     }
 
-    /// Merge one worker's branch and check the result. A merge that cannot be
-    /// completed runs the task again in the checkout itself.
     fn merge_task(
         &mut self,
         task: &TaskItem,
@@ -1378,7 +1292,6 @@ impl Orchestrator {
         if stop_requested() {
             return;
         }
-        // Serialize: rerun the task on the base branch.
         self.display.info(&format!(
             "Serializing task {} (its branch could not be merged)",
             task.id
@@ -1400,11 +1313,6 @@ impl Orchestrator {
         );
     }
 
-    // ── Worker execution ──────────────────────────────────────────────
-
-    /// One worker run in work_dir, with git bookkeeping: fallback commit if
-    /// the worker didn't commit, history append for main-dir runs, and the
-    /// files-changed capture. Thread-safe (&self; checklist untouched).
     fn run_worker_for_task(
         &self,
         task: &TaskItem,
@@ -1469,8 +1377,6 @@ impl Orchestrator {
             }
         }
 
-        // Sequential runs write history before the fallback commit so the
-        // commit picks the history file up; worktree runs append post-merge.
         if is_main_dir {
             self.append_phase_history(phase_id, task, &result.output, &result.files_changed);
         }
@@ -1498,9 +1404,6 @@ impl Orchestrator {
         result
     }
 
-    /// Record how a task's worker ended. True when it finished the task, which
-    /// is then implemented and ready for its checks. A worker cut short by a
-    /// stop leaves its task pending for the next session.
     fn settle_worker(&mut self, task: &TaskItem, result: &RunResult) -> bool {
         let checklist = self.checklist.as_mut().unwrap();
         let status = if result.status == RunStatus::Success {
@@ -1523,7 +1426,6 @@ impl Orchestrator {
         status == TaskStatus::Implemented
     }
 
-    /// Sequential path: worker → gate → fix sub-tasks.
     fn execute_task_with_validation(&mut self, task: &TaskItem, phase_id: &str) {
         self.checklist.as_mut().unwrap().mark_in_progress(&task.id);
         self.fire_task_update();
@@ -1537,9 +1439,6 @@ impl Orchestrator {
         }
     }
 
-    /// Gate a task; on failure spawn fix sub-tasks (1.1.1, 1.1.2 …) until it
-    /// passes, the failures repeat verbatim, or the retry budget runs out. A
-    /// stop leaves the task implemented; the next session checks it.
     fn validate_and_fix_task(&mut self, task: &TaskItem, phase_id: &str) {
         if stop_requested() {
             return;
@@ -1633,7 +1532,6 @@ impl Orchestrator {
             current_failed_names = failed_check_names(&recheck);
         }
 
-        // A check the stop itself interrupted says nothing about the task.
         if stop_requested() {
             return;
         }
@@ -1647,8 +1545,6 @@ impl Orchestrator {
             .mark_failed(&task.id, &format!("Checks failed: {current_failed_names}"));
         self.fire_task_update();
     }
-
-    // ── Validation gate ───────────────────────────────────────────────
 
     fn run_validation_gate(
         &self,
@@ -1667,7 +1563,6 @@ impl Orchestrator {
             GateContext::Final => true,
         };
 
-        // 1. Shell checks (sequential; each capped at 2 minutes).
         let mut shell_results = Vec::new();
         let matching_checks: Vec<_> = cycle
             .shell_checks
@@ -1685,7 +1580,6 @@ impl Orchestrator {
             shell_results.push(result);
         }
 
-        // 2. Claude validators.
         let mut validator_results = Vec::new();
         let matching_validators: Vec<_> = cycle
             .validators
@@ -1707,9 +1601,6 @@ impl Orchestrator {
                 .join("\n");
             let changed_files = recent_changed_files(Path::new(&self.config.work_dir));
 
-            // Validators only read the tree and each reports its own verdict,
-            // so they run side by side (same cap as workers); results are
-            // reported in configuration order.
             for v in &matching_validators {
                 self.display.info(&format!("  Validator: {}", v.template));
             }
@@ -1796,8 +1687,6 @@ impl Orchestrator {
         )
     }
 
-    // ── Conflict resolution ───────────────────────────────────────────
-
     fn resolve_conflicts(
         &self,
         work_dir: &Path,
@@ -1827,8 +1716,6 @@ impl Orchestrator {
         finish_or_abort_merge(work_dir, &worktree.branch, &worktree.task_id, conflicts)
     }
 
-    // ── Template execution ────────────────────────────────────────────
-
     fn run_template(
         &self,
         step: &StepConfig,
@@ -1843,7 +1730,6 @@ impl Orchestrator {
         };
         let cycle = extras.phase_id.as_deref().map(phase_cycle).unwrap_or(0);
 
-        // One Claude Code session per run, shared by its retries.
         let session_id = runner::new_session_id();
         fire_hooks(
             &self.config,
@@ -1858,7 +1744,6 @@ impl Orchestrator {
             }),
         );
 
-        // Previous-runs context, phase-scoped for workers when available.
         let previous_runs = if needs_previous_runs_context(&step.template) {
             let phase_ids = extras
                 .phase_id
@@ -2061,8 +1946,6 @@ impl Orchestrator {
         );
     }
 
-    // ── History ───────────────────────────────────────────────────────
-
     fn create_history_dir(&self, checklist: &Checklist) -> String {
         let history_root = Path::new(&self.config.work_dir)
             .join(".tokevo")
@@ -2136,8 +2019,6 @@ impl Orchestrator {
         if self.history_dir.is_empty() {
             return;
         }
-        // Repair sanitizes every id on load; sanitize again here so no other
-        // path into this function can turn an id into a traversal.
         let phase_id = checklist::sanitize_id(phase_id);
         let path = Path::new(&self.history_dir).join(format!("{phase_id}.md"));
         if !path.exists() {
@@ -2187,8 +2068,6 @@ impl Orchestrator {
         }
     }
 
-    // ── Checkpoint / bookkeeping ──────────────────────────────────────
-
     fn save_checklist(&self) {
         if let Some(checklist) = &self.checklist {
             let _ = checklist.save(&self.checklist_path());
@@ -2217,10 +2096,6 @@ impl Orchestrator {
         }
     }
 
-    /// Ok(None): no checkpoint (fresh session). Err: a checkpoint exists but
-    /// does not parse — resuming anyway would restart run_counter from 0 and
-    /// overwrite the session's run folders and history, so that is a hard
-    /// error the user has to look at, not a silent fresh start.
     fn load_checkpoint(&self) -> Result<Option<Checkpoint>, String> {
         let path = self.runs_dir.join(CHECKPOINT_FILENAME);
         let text = match std::fs::read_to_string(&path) {
@@ -2275,10 +2150,6 @@ impl Orchestrator {
     }
 }
 
-// ── Small shared helpers ─────────────────────────────────────────────
-
-/// Run `work` over `items` on at most `parallel` threads that take the next
-/// item as soon as they finish one, and return the results in item order.
 fn run_queue<T: Sync, R: Send>(
     items: &[T],
     parallel: usize,
@@ -2307,24 +2178,9 @@ fn run_queue<T: Sync, R: Send>(
         .collect()
 }
 
-/// Each stream keeps its last this-many bytes; the end of a failing check's
-/// output is where the error is, and it feeds a fix task's prompt.
 const SHELL_CHECK_OUTPUT_CAP: usize = 1024 * 1024;
-/// How long to keep reading after the check exits, for output still in the
-/// pipes. A background process the check started can hold them open; the
-/// check's result must not wait for it.
 const SHELL_CHECK_DRAIN_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// Run one shell check with a deadline, reading its stdout and stderr while
-/// it runs. Reading only after exit deadlocks as soon as the check writes
-/// more than a pipe buffer (64 KiB on Linux): the child blocks on the write,
-/// the parent waits for an exit that never comes, and the check sat there
-/// until the deadline killed it.
-///
-/// The check runs in its own process group so a timeout can kill everything
-/// it started. That group is not the terminal's foreground group, so Ctrl-C
-/// no longer reaches it directly: once `stop` reports a graceful stop, the
-/// check's group gets the SIGINT the terminal would have sent it.
 fn run_shell_check_in(
     work_dir: &Path,
     name: &str,
@@ -2346,7 +2202,6 @@ fn run_shell_check_in(
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
-    // Its own process group, so a timeout kills what the shell started too.
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -2357,7 +2212,6 @@ fn run_shell_check_in(
         return failed("failed to spawn".to_string());
     };
 
-    // (stream, chunk); None marks that stream's end.
     let (tx, rx) = channel::<(usize, Option<Vec<u8>>)>();
     let pipes: [Option<Box<dyn Read + Send>>; 2] = [
         child
@@ -2412,9 +2266,6 @@ fn run_shell_check_in(
         match rx.recv_timeout(std::time::Duration::from_millis(100)) {
             Ok(message) => receive(message, &mut open),
             Err(RecvTimeoutError::Timeout) => {}
-            // Both readers are done, so recv_timeout no longer waits: pace the
-            // poll here, or a check that closed its output but keeps running
-            // spins a core until it exits or hits the deadline.
             Err(RecvTimeoutError::Disconnected) => {
                 std::thread::sleep(std::time::Duration::from_millis(100))
             }
@@ -2426,8 +2277,6 @@ fn run_shell_check_in(
                 libc::kill(-(child.id() as i32), libc::SIGINT);
             }
         }
-        // Past the deadline, or when the check can no longer be polled, the
-        // whole process group goes: descendants must not outlive the check.
         let kill_group = |child: &mut std::process::Child| {
             #[cfg(unix)]
             unsafe {
@@ -2487,7 +2336,6 @@ fn run_shell_check_in(
     }
 }
 
-/// "phase-3" → 3; anything else → 0.
 fn phase_cycle(phase_id: &str) -> u32 {
     phase_id
         .strip_prefix("phase-")
@@ -2503,7 +2351,6 @@ fn truncate(s: &str, max_chars: usize) -> String {
     }
 }
 
-/// Best error message: stderr, else output head, else the exit code.
 fn best_error(result: &RunResult) -> String {
     let error = result.error.trim();
     if !error.is_empty() {
@@ -2519,8 +2366,6 @@ fn best_error(result: &RunResult) -> String {
     )
 }
 
-/// What every failed check said, shell checks and validators alike: the text a
-/// fix task works from.
 fn gate_failure_text(gate: &GateResult) -> String {
     let shell = gate
         .shell_results
@@ -2584,9 +2429,6 @@ fn failed_check_names(gate: &GateResult) -> String {
 mod tests {
     use super::*;
 
-    /// A checkpoint that exists but does not parse must stop the run loudly:
-    /// silently treating it as "no checkpoint" restarts run numbering and
-    /// overwrites the session's run folders.
     #[test]
     fn a_corrupt_checkpoint_is_a_hard_error_not_a_fresh_start() {
         let dir = tempfile::tempdir().unwrap();
@@ -2603,7 +2445,6 @@ mod tests {
         let err = result.expect_err("corrupt checkpoint must error");
         assert!(err.contains("does not parse"), "{err}");
 
-        // Absent checkpoint is a normal fresh session.
         std::fs::remove_file(runs.join(CHECKPOINT_FILENAME)).unwrap();
         assert!(orchestrator.load_checkpoint().unwrap().is_none());
     }
@@ -2689,14 +2530,8 @@ mod tests {
         assert_eq!(phase_cycle("final"), 0);
     }
 
-    // ── Worker queue ──
-
     #[test]
     fn a_slow_worker_does_not_hold_up_the_queue() {
-        // Item 0 waits for item 9 to finish. In fixed batches of five (the
-        // old chunks(5)) item 9 could only start after item 0 returned, so
-        // item 0 would time out; a queue lets the other four slots run
-        // items 1..9 meanwhile.
         use std::sync::atomic::AtomicUsize;
         use std::sync::mpsc::channel;
         let (done_tx, done_rx) = channel::<()>();
@@ -2725,7 +2560,6 @@ mod tests {
             (item, outcome)
         });
         assert_eq!(results.len(), 10);
-        // Results come back in item order, whatever order they finished in.
         assert!(results.iter().enumerate().all(|(i, (item, _))| i == *item));
         assert!(results[0].1, "item 0 never saw item 9 finish");
         assert!(peak.load(Ordering::SeqCst) <= 5);
@@ -2745,9 +2579,6 @@ mod tests {
 
     #[test]
     fn the_worker_prompt_puts_its_static_part_first() {
-        // Everything before the first per-task placeholder may only use
-        // placeholders that stay the same for a whole session, so upstreams
-        // with automatic prefix caching can reuse it across tasks.
         let template = include_str!("../../orchestrator/templates/worker/prompt.md");
         let per_task = [
             "{work_dir}",
@@ -2780,8 +2611,6 @@ mod tests {
         }
     }
 
-    // ── Shell checks (unix shells; the reader loop is platform-neutral) ──
-
     #[cfg(unix)]
     fn check(command: &str, timeout_secs: u64) -> (ShellCheckResult, std::time::Duration) {
         let dir = tempfile::tempdir().unwrap();
@@ -2796,7 +2625,6 @@ mod tests {
         (result, start.elapsed())
     }
 
-    /// This thread's CPU time: the check's poll loop runs on the caller.
     #[cfg(target_os = "linux")]
     fn thread_cpu() -> std::time::Duration {
         let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
@@ -2811,8 +2639,6 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_check_that_closes_its_output_but_keeps_running_does_not_spin() {
-        // Both readers finish at once, so the output channel is disconnected
-        // for the whole second the check still runs.
         let before = thread_cpu();
         let (result, elapsed) = check("exec >&- 2>&-; sleep 1", 10);
         let cpu = thread_cpu() - before;
@@ -2830,9 +2656,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_graceful_stop_interrupts_the_checks_process_group() {
-        // The check is outside the terminal's foreground group, so the
-        // orchestrator passes Ctrl-C on itself; the shell's foreground
-        // `sleep` gets it too, as it would from the terminal.
         let dir = tempfile::tempdir().unwrap();
         let calls = std::sync::atomic::AtomicUsize::new(0);
         let stop = || calls.fetch_add(1, Ordering::SeqCst) >= 3;
@@ -2853,8 +2676,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_check_that_writes_a_megabyte_to_each_stream_completes() {
-        // Far past a 64 KiB pipe buffer: the old read-after-exit hung here
-        // until the deadline killed the check.
         let (result, elapsed) = check(
             "head -c 1048576 /dev/zero | tr '\\0' o; head -c 1048576 /dev/zero | tr '\\0' e >&2",
             60,

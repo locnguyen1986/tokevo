@@ -1,7 +1,5 @@
-//! Client-owned execution with Tokevo-owned inference configuration.
 use crate::config::TokevoConfig;
 
-/// Tools launched through this module, in the order `tokevo launch` lists them.
 pub const SUPPORTED: [&str; 7] = [
     "copilot",
     "deepseek-harness",
@@ -20,7 +18,6 @@ pub struct PreparedLaunch {
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
     pub unset: Vec<String>,
-    // Retain private client settings until the child exits (including spawn failure).
     pub temporary: Vec<tempfile::TempDir>,
     pub droid_credentials: Option<(std::path::PathBuf, String)>,
 }
@@ -40,10 +37,6 @@ impl PreparedLaunch {
     }
 }
 
-/// Build the child process plan for a client-owned launch. `prompt_capture`
-/// is the organization's Insights prompt-summaries decision the caller fetched
-/// from the server; only Copilot reads it here (its GenAI content switch),
-/// the desktop apps take it through their own `launch`.
 pub fn prepare(
     tool: &str,
     config: &TokevoConfig,
@@ -117,9 +110,6 @@ pub fn prepare(
                 plan.set("COPILOT_OTEL_ENABLED", "true");
                 plan.set("OTEL_SERVICE_NAME", "copilot");
                 plan.set("COPILOT_OTEL_EXPORTER_TYPE", "otlp-http");
-                // GenAI semconv content capture puts the prompt text on the
-                // gen_ai events; on only when the organization asked for
-                // prompt summaries.
                 plan.set(
                     "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT",
                     if prompt_capture { "true" } else { "false" },
@@ -152,14 +142,11 @@ pub fn launch(
         super::exit_with("Select a model with --model <catalog-id>");
     }
     if tool == "jan-agent" {
-        // Env and argv only: nothing is written, so there is nothing to hold
-        // until the child exits.
         super::jan::launch(config, model, args, prompt_capture);
     }
     if tool == "deepseek-harness" {
         super::deepseek::validate_args(args).unwrap_or_else(|e| super::exit_with(&e));
     }
-    // Install before creating private configuration: installer exits skip Drop.
     let command = if tool == "oh-my-pi" {
         crate::process::resolve_command_path("omp")
             .unwrap_or_else(|| super::exit_with("Install oh-my-pi: https://omp.sh, then retry."))
@@ -296,7 +283,6 @@ mod tests {
             .unset
             .iter()
             .any(|k| k == "COPILOT_OTEL_FILE_EXPORTER_PATH"));
-        // Without an identity nothing exports, so there is nothing to capture into.
         assert!(!plan
             .env
             .iter()

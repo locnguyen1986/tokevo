@@ -123,7 +123,6 @@ func TestAcceptanceResumesPartialGrantsPreservingRolesAndNeverReplaysCompleted(t
 	if o.writes != 1 || tm.writes != 1 || d.completes != 0 || len(*events) != 2 || (*events)[0] != "org" {
 		t.Fatalf("grant ordering: %v", *events)
 	}
-	// An administrator changes roles while the recipient retries.
 	o.member.Role = organization.RoleAdmin
 	tm.members[10].Role = team.RoleOwner
 	tm.failID = 0

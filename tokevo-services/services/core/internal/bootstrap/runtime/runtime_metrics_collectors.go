@@ -11,10 +11,6 @@ import (
 	"tokevo/core/internal/infra/database"
 )
 
-// captureMetricsSnapshotSource is deliberately smaller than capture.Service so
-// the collector can be exercised with an in-memory snapshot. MetricsSnapshot
-// returns the service-owned atomics; collection loads them individually without
-// touching the database or starting any work.
 type captureMetricsSnapshotSource interface {
 	MetricsSnapshot() *capture.Metrics
 }
@@ -25,9 +21,6 @@ type captureMetricSeries struct {
 	value     func(*capture.Metrics) int64
 }
 
-// captureMetricSeriesList is a fixed enum. The labels are code-owned and never
-// derived from a request, organization, model, destination, error, or other
-// caller-controlled value. Keep one entry for each atomic in capture.Metrics.
 var captureMetricSeriesList = [...]captureMetricSeries{
 	{operation: "enqueue", outcome: "accepted", value: func(m *capture.Metrics) int64 { return m.Enqueued.Load() }},
 	{operation: "enqueue", outcome: "dropped_full", value: func(m *capture.Metrics) int64 { return m.DroppedFull.Load() }},
@@ -82,9 +75,6 @@ func (c *captureMetricsCollector) Collect(ch chan<- prometheus.Metric) {
 	}
 }
 
-// dbPoolStatsSource is implemented by *sql.DB. Keeping the source as the
-// one-method interface makes tests deterministic and makes it explicit that
-// collection is limited to the in-memory sql.DB.Stats call.
 type dbPoolStatsSource interface {
 	Stats() sql.DBStats
 }
@@ -215,9 +205,6 @@ var (
 	dbPoolMetricsRegistration  sync.Once
 )
 
-// wireRuntimeMetrics attaches only Core-owned runtime sources to the existing
-// per-process registry. It is called once after the Wire application is built;
-// no scrape-time SQL, polling goroutine, or tenant/request labels are added.
 func wireRuntimeMetrics(app *Application) {
 	if app != nil && app.CaptureService != nil {
 		captureService := app.CaptureService

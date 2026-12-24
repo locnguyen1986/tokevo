@@ -1,7 +1,3 @@
-// The setup file (tokevo.yaml): the providers, models, prices and monthly
-// limits an install should have. Applying it again changes only what differs,
-// and nothing that is missing from it is ever removed.
-
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -33,7 +29,6 @@ struct ProviderEntry {
     models: IndexMap<String, Option<ModelPrice>>,
 }
 
-/// USD per 1M tokens.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ModelPrice {
@@ -42,7 +37,6 @@ struct ModelPrice {
     cached_input: Option<Amount>,
 }
 
-/// USD per calendar month. A request that would pass one is refused.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Limits {
@@ -50,7 +44,6 @@ struct Limits {
     organization: Option<Amount>,
 }
 
-/// An amount as it was written, so 0.1 stays 0.1.
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
 enum Amount {
@@ -67,11 +60,9 @@ impl Amount {
     }
 }
 
-/// A checked setup file: every key and price it names is there.
 #[derive(Debug)]
 pub struct SetupFile {
     pub(super) providers: Vec<Plan>,
-    /// (allocation, USD per month)
     pub(super) limits: Vec<(&'static str, String)>,
 }
 
@@ -151,7 +142,6 @@ impl ModelPrice {
     }
 }
 
-/// A monthly amount in its shortest form: "50.00" and "50" are the same limit.
 pub(super) fn usd(text: &str) -> Result<String, Failure> {
     let (whole, cents) = text.split_once('.').unwrap_or((text, ""));
     let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());

@@ -1,8 +1,3 @@
-// Package captureadmin is the HTTP surface of data capture's controls: an
-// organization's admins read and change what is recorded and where it goes
-// (/v1/admin/active-org/capture-*), and platform admins see the same settings
-// and counts per organization (/v1/admin/organizations/:id/capture). Every
-// write is audit-logged; a destination secret goes in and never comes out.
 package captureadmin
 
 import (
@@ -21,16 +16,13 @@ import (
 	"tokevo/core/internal/domain/content/capture"
 )
 
-// Handler serves the capture control routes.
 type Handler struct {
 	svc     *capture.Service
 	audit   *audit.AdminAuditLogger
 	presign time.Duration
-	// observe, when set (tests), sees every audit entry the handler writes.
 	observe func(audit.AdminAuditEntry)
 }
 
-// NewHandler wires the handler; audit may be nil.
 func NewHandler(svc *capture.Service, auditLogger *audit.AdminAuditLogger, cfg *config.Config) *Handler {
 	h := &Handler{svc: svc, audit: auditLogger}
 	if cfg != nil {
@@ -39,7 +31,6 @@ func NewHandler(svc *capture.Service, auditLogger *audit.AdminAuditLogger, cfg *
 	return h
 }
 
-// Service exposes the capture service to sibling handlers.
 func (h *Handler) Service() *capture.Service { return h.svc }
 
 func activeOrg(c *gin.Context) uint {
@@ -86,18 +77,14 @@ func fail(c *gin.Context, err error) {
 	case errors.Is(err, capture.ErrExportInProgress):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "export_in_progress"})
 	case errors.Is(err, capture.ErrStorageIntegrity):
-		// The detail (sizes, names) stays server-side.
 		_ = c.Error(err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "the stored object is incomplete or damaged", "code": "storage_integrity"})
 	default:
-		// Database and object storage errors carry hosts, buckets and queries.
 		_ = c.Error(err)
 		log.Error().Err(err).Str("path", c.FullPath()).Msg("[capture] request failed")
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "data capture request failed"})
 	}
 }
-
-// ── DTOs ────────────────────────────────────────────────────────────────────
 
 type destinationDTO struct {
 	Bucket      string     `json:"bucket"`
@@ -158,10 +145,6 @@ func (h *Handler) overview(c *gin.Context, orgID uint) (overviewDTO, error) {
 	return out, nil
 }
 
-// ── active organization ─────────────────────────────────────────────────────
-
-// GetSettings returns the active organization's capture settings, destination
-// (without its secret) and counters.
 func (h *Handler) GetSettings(c *gin.Context) {
 	org := activeOrg(c)
 	if org == 0 {
@@ -243,7 +226,6 @@ func (h *Handler) updateSettings(c *gin.Context, org uint) {
 	c.JSON(http.StatusOK, gin.H{"data": saved})
 }
 
-// UpdateSettings changes the active organization's settings (partial).
 func (h *Handler) UpdateSettings(c *gin.Context) {
 	org := activeOrg(c)
 	if org == 0 {
@@ -263,7 +245,6 @@ type destinationRequest struct {
 	SecretAccessKey string `json:"secret_access_key"`
 }
 
-// SetDestination stores the active organization's own bucket and verifies it.
 func (h *Handler) SetDestination(c *gin.Context) {
 	org := activeOrg(c)
 	if org == 0 {
@@ -284,14 +265,12 @@ func (h *Handler) SetDestination(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	// Verify immediately so the page shows the outcome of the save.
 	if verified, verr := h.svc.VerifyDestination(c.Request.Context(), org); verr == nil || verified.Bucket != "" {
 		d = verified
 	}
 	c.JSON(http.StatusOK, gin.H{"data": toDestinationDTO(d)})
 }
 
-// DeleteDestination returns the organization to the platform bucket.
 func (h *Handler) DeleteDestination(c *gin.Context) {
 	org := activeOrg(c)
 	if org == 0 {
@@ -307,7 +286,6 @@ func (h *Handler) DeleteDestination(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// VerifyDestination runs the put/get/delete probe again.
 func (h *Handler) VerifyDestination(c *gin.Context) {
 	org := activeOrg(c)
 	if org == 0 {
@@ -320,15 +298,12 @@ func (h *Handler) VerifyDestination(c *gin.Context) {
 	case err == nil:
 		c.JSON(http.StatusOK, gin.H{"data": toDestinationDTO(d), "ok": true})
 	case errors.As(err, &probe):
-		// The probe error is generic by construction (no hosts, no bodies);
-		// the service logged the cause.
 		c.JSON(http.StatusOK, gin.H{"data": toDestinationDTO(d), "ok": false, "error": probe.Error(), "error_code": probe.Code})
 	default:
 		fail(c, err)
 	}
 }
 
-// RetryDeadLetters re-queues the organization's dead-lettered records.
 func (h *Handler) RetryDeadLetters(c *gin.Context) {
 	org := activeOrg(c)
 	if org == 0 {
@@ -345,17 +320,11 @@ func (h *Handler) RetryDeadLetters(c *gin.Context) {
 }
 
 type purgeRequest struct {
-	From time.Time `json:"from"`
-	To   time.Time `json:"to"`
-	// UserID narrows the purge to one principal's records: a person, or the
-	// backing principal of an agent (its principal_user_id). Empty = everyone.
-	UserID string `json:"user_id"`
+	From   time.Time `json:"from"`
+	To     time.Time `json:"to"`
+	UserID string    `json:"user_id"`
 }
 
-// Purge deletes captured records and their objects in a date range.
-// A record whose object could not be deleted keeps its index row; the
-// answer is then 502 with purge_incomplete and both counts, and repeating the
-// purge retries exactly those records.
 func (h *Handler) Purge(c *gin.Context) {
 	org := activeOrg(c)
 	if org == 0 {
@@ -393,8 +362,6 @@ func (h *Handler) Purge(c *gin.Context) {
 	}
 }
 
-// ── platform ────────────────────────────────────────────────────────────────
-
 func orgParam(c *gin.Context) (uint, bool) {
 	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
 	if err != nil || id == 0 {
@@ -404,8 +371,6 @@ func orgParam(c *gin.Context) (uint, bool) {
 	return uint(id), true
 }
 
-// PlatformGet is the console's view of one organization: settings, where the
-// data goes and counts. Never a record body.
 func (h *Handler) PlatformGet(c *gin.Context) {
 	org, ok := orgParam(c)
 	if !ok {
@@ -419,8 +384,6 @@ func (h *Handler) PlatformGet(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": out})
 }
 
-// PlatformUpdateSettings lets a platform admin set an organization's mode and
-// retention (the organization's admins can change them afterwards).
 func (h *Handler) PlatformUpdateSettings(c *gin.Context) {
 	org, ok := orgParam(c)
 	if !ok {

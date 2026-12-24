@@ -41,13 +41,11 @@ const reliability: Reliability = {
 describe("CostsPanel", () => {
   it("reports recorded cost, a descriptive unit cost and cache tokens, and labels the unmeasured", () => {
     render(<CostsPanel summary={summary} reliability={reliability} reliabilityAvailable depth="simple" />);
-    // The usage cost, and 12.50 / 1M tokens × 1M = $12.50 per 1M tokens.
     expect(screen.getAllByText("$12.50")).toHaveLength(2);
     expect(screen.getByText("Blended cost per 1M tokens")).toBeTruthy();
     expect(screen.getByText("120K")).toBeTruthy();
     expect(screen.getAllByText("Not established").length).toBeGreaterThanOrEqual(4);
     expect(screen.getByText(/not wallet debits/)).toBeTruthy();
-    // Simple has no previous-period rows.
     expect(screen.queryByText("Previous period")).toBeNull();
   });
   it("adds the previous-period comparison in Advanced and states the partial-window caveat", () => {

@@ -8,26 +8,6 @@ import (
 	"tokevo/core/internal/domain/limits/usagelimits"
 )
 
-// memberDisplayNameSQL labels a member for the budget/spending-target picker.
-//
-// The chain is real name, then the local part of whatever address we hold, then
-// the id. The EMAIL step is what matters: every account provisioned since June
-// 2026 arrives through the gateway delegation, whose claim set carries
-// tokevo.principal.email but no name and no preferred_username, so core's
-// self-heal writes a row with an email and nothing else. Without this step
-// those members render as "Member 193934" — a number no operator can act on —
-// and on this deployment that is the majority of the directory, not an edge
-// case.
-//
-// The local part rather than the whole address, and applied to username too:
-// username is in practice a copy of the email, so stripping the domain in one
-// branch and not the other would show "do" beside "minh@corp.test" in the same
-// list. split_part on a value with no "@" returns it unchanged, so a genuine
-// handle survives.
-//
-// The id fallback stays as a guard for a row with no address at all, which
-// nothing produces today.
-// serviceAccountProvider marks an agent's backing principal (user.ProvisionServicePrincipalByID).
 const serviceAccountProvider = "service_account"
 
 const memberDisplayNameSQL = `u.id, COALESCE(
@@ -76,10 +56,6 @@ func (r *Repository) BudgetWorkspace(ctx context.Context, orgID uint, now time.T
 	}
 	out.Periods = []usagelimits.PeriodStatus{}
 	if len(ids) > 0 {
-		// Rolling buckets that closed on an earlier day still count toward the
-		// trailing range, so for rolling budgets only the read reaches back
-		// MaxRollingDays; every other kind needs just the windows open now,
-		// which is also what Windows reports to older clients.
 		rolling := []int64{0}
 		for _, policy := range out.Policies {
 			if usagelimits.NormalizedWindowKind(policy.WindowKind) == usagelimits.WindowRolling {
@@ -100,10 +76,6 @@ func (r *Repository) BudgetWorkspace(ctx context.Context, orgID uint, now time.T
 			out.Periods = append(out.Periods, usagelimits.SummarizePeriods(policy, recent, now)...)
 		}
 	}
-	// Agents have no membership row. Label the agents this organization
-	// budgets directly, plus any agent principal holding a window on one of its
-	// budgets: a per-member budget also meters the organization's agents under
-	// user:<id>, and without a target they read as former members.
 	windowPrincipals := []uint{0}
 	for _, w := range out.Windows {
 		if id, ok := usagelimits.SubjectUserID(w.SubjectKey); ok {
@@ -133,8 +105,6 @@ func (r *Repository) BudgetWorkspace(ctx context.Context, orgID uint, now time.T
 	if len(zones) == 1 && zones[0] != "" {
 		out.BudgetTimeZone = zones[0]
 	}
-	// Platform policies are inherited read-only. Legacy global member policies
-	// are visible for explanation but never become tenant-managed rows.
 	if err = db.Where("enabled = true AND (scope_kind = ? OR (scope_kind = ? AND organization_id IS NULL AND scope_id IN (SELECT user_id FROM organization_members WHERE organization_id = ?)))", usagelimits.ScopePlatform, usagelimits.ScopeUser, orgID).Order("id").Find(&out.Inherited).Error; err != nil {
 		return nil, platformerrors.AsErrorWithUUID(ctx, platformerrors.LayerRepository, err, "failed to load inherited budgets", "55248aac-5831-48c6-8a8d-edd4ee31efc4")
 	}

@@ -11,9 +11,6 @@ import (
 
 func uptr(u uint) *uint { return &u }
 
-// TestProviderModel_RoundTrip_PreservesOrgAndFields round-trips a provider
-// model through NewSchemaProviderModel -> EtoD. Pricing is left zero-valued;
-// the mapper still marshals/unmarshals it, exercising the jsonb path.
 func TestProviderModel_RoundTrip_PreservesOrgAndFields(t *testing.T) {
 	ts := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	in := &domainmodel.ProviderModel{
@@ -57,9 +54,6 @@ func TestProviderModel_RoundTrip_PreservesOrgAndFields(t *testing.T) {
 	require.True(t, out.Active)
 }
 
-// TestProviderModel_RoundTrip_WithOptionalJSONFields populates the optional
-// jsonb fields (TokenLimits, ReasoningConfig, ProviderFlags) so both the
-// marshal (NewSchema) and unmarshal (EtoD) branches for each are exercised.
 func TestProviderModel_RoundTrip_WithOptionalJSONFields(t *testing.T) {
 	in := &domainmodel.ProviderModel{
 		OrganizationID: 42,
@@ -89,8 +83,6 @@ func TestProviderModel_RoundTrip_WithOptionalJSONFields(t *testing.T) {
 	require.Equal(t, true, out.ProviderFlags["beta"])
 }
 
-// TestProviderModel_EtoD_InvalidOptionalJSONErrors exercises the error returns
-// for each optional jsonb field independently.
 func TestProviderModel_EtoD_InvalidOptionalJSONErrors(t *testing.T) {
 	cases := map[string]*ProviderModel{
 		"token_limits":     {Pricing: []byte(`{}`), TokenLimits: []byte("{bad")},
@@ -105,8 +97,6 @@ func TestProviderModel_EtoD_InvalidOptionalJSONErrors(t *testing.T) {
 	}
 }
 
-// TestProviderModel_NewSchema_InvalidOptionalJSON: a value that cannot be
-// marshalled (a channel inside ProviderFlags) makes NewSchema return an error.
 func TestProviderModel_NewSchema_InvalidOptionalJSON(t *testing.T) {
 	in := &domainmodel.ProviderModel{
 		OrganizationID: 1,
@@ -117,8 +107,6 @@ func TestProviderModel_NewSchema_InvalidOptionalJSON(t *testing.T) {
 	require.Error(t, err)
 }
 
-// TestProviderModel_EtoD_NilBoolsDefaultFalse: nil capability pointers map to
-// false on the domain side.
 func TestProviderModel_EtoD_NilBoolsDefaultFalse(t *testing.T) {
 	schema := &ProviderModel{
 		OrganizationID: uptr(2),
@@ -133,8 +121,6 @@ func TestProviderModel_EtoD_NilBoolsDefaultFalse(t *testing.T) {
 	require.False(t, out.Active)
 }
 
-// TestProviderModel_EtoD_InvalidPricingErrors ensures malformed pricing jsonb
-// surfaces as an error.
 func TestProviderModel_EtoD_InvalidPricingErrors(t *testing.T) {
 	schema := &ProviderModel{OrganizationID: uptr(1), PublicID: "pm", Pricing: []byte("{bad")}
 	_, err := schema.EtoD()

@@ -31,14 +31,11 @@ func TestFoldGroupsBySessionAndCountsOnlyDeltas(t *testing.T) {
 		{Signal: "logs", Client: "claude-code", Name: "claude_code.api_request", OccurredAt: t0, SessionID: "s1", Model: "opus-5"},
 		{Signal: "logs", Client: "claude-code", Name: "claude_code.api_error", OccurredAt: t0.Add(time.Minute), SessionID: "s1", Model: "opus-5"},
 		{Signal: "metrics", Client: "claude-code", Name: "claude_code.lines_of_code.count", OccurredAt: t0.Add(3 * time.Minute), SessionID: "s1", Attrs: map[string]string{"type": "added"}, Numeric: f(120), Delta: true},
-		// Cumulative sums restate a running total; they must never add up.
 		{Signal: "metrics", Client: "claude-code", Name: "claude_code.commit.count", OccurredAt: t0.Add(4 * time.Minute), SessionID: "s1", Numeric: f(9), Delta: false},
 		{Signal: "metrics", Client: "claude-code", Name: "claude_code.commit.count", OccurredAt: t0.Add(4 * time.Minute), SessionID: "s1", Numeric: f(1), Delta: true},
 		{Signal: "metrics", Client: "claude-code", Name: "claude_code.cost.usage", OccurredAt: t0.Add(4 * time.Minute), SessionID: "s1", Numeric: f(0.25), Delta: true, Attrs: map[string]string{"start_type": "resume"}},
 		{Signal: "metrics", Client: "claude-code", Name: "claude_code.token.usage", OccurredAt: t0.Add(4 * time.Minute), SessionID: "s1", Numeric: f(1000), Delta: true, Attrs: map[string]string{"type": "cacheRead"}},
-		// No session id: contributes nothing.
 		{Signal: "logs", Client: "claude-code", Name: "claude_code.user_prompt", OccurredAt: t0},
-		// A second session of the same owner.
 		{Signal: "logs", Client: "codex-cli", Name: "codex.user_prompt", OccurredAt: t0.Add(time.Hour), SessionID: "s2"},
 	}
 	deltas := Fold(scope, events)
@@ -78,8 +75,6 @@ func kv(k, v string) *common.KeyValue {
 	return &common.KeyValue{Key: k, Value: &common.AnyValue{Value: &common.AnyValue_StringValue{StringValue: v}}}
 }
 
-// janRecord is a Jan Agent log record as its encoder writes it: the full name
-// as event_name, body and event.name, then session.id and prompt.id.
 func janRecord(at time.Time, name, session string, failed bool, extra ...*common.KeyValue) *logpb.LogRecord {
 	attrs := append([]*common.KeyValue{kv("event.name", name), kv("session.id", session), kv("prompt.id", "p-1")}, extra...)
 	severity := logpb.SeverityNumber_SEVERITY_NUMBER_INFO
@@ -109,8 +104,6 @@ func genAISpans(service, session string, at time.Time, ops ...string) *traces.Ex
 		ScopeSpans: []*tracepb.ScopeSpans{{Spans: spans}}}}}
 }
 
-// parsed runs exports through the ingest parser, as the OTLP handler does
-// before it stores and folds the accepted rows.
 func parsed(t *testing.T, now time.Time, exports map[string]proto.Message) []clienttelemetry.Event {
 	t.Helper()
 	var out []clienttelemetry.Event
@@ -132,14 +125,6 @@ func parsed(t *testing.T, now time.Time, exports map[string]proto.Message) []cli
 	return out
 }
 
-// TestJanAgentExportFoldsIntoOneSession: a Jan Agent export folds prompts,
-// inference calls, errors, tool results and tool decisions from its log
-// events and tokens, cost and active time from its delta metrics, all into the
-// session.id it reports. A subagent's records (agent.run_id) land in the
-// parent session, every metric point carries session.id so no launch:<id>
-// session appears beside it, and Jan's chat / execute_tool spans (a hand-run
-// Jan with traces on) add nothing, because its log events already counted
-// that work.
 func TestJanAgentExportFoldsIntoOneSession(t *testing.T) {
 	org := uint(7)
 	scope := clienttelemetry.Scope{UserID: 3, OrganizationID: &org}
@@ -153,7 +138,6 @@ func TestJanAgentExportFoldsIntoOneSession(t *testing.T) {
 		janRecord(now.Add(-45*time.Second), "jan_agent.api_request", session, false, kv("model", model), kv("provider", "tokevo")),
 		janRecord(now.Add(-40*time.Second), "jan_agent.tool_decision", session, false, kv("tool_name", "bash"), kv("decision", "accept")),
 		janRecord(now.Add(-40*time.Second), "jan_agent.tool_result", session, false, kv("tool_name", "bash"), kv("decision", "accept")),
-		// The subagent: its own run id, the parent's session id.
 		janRecord(now.Add(-30*time.Second), "jan_agent.api_request", session, false, append(child, kv("model", model))...),
 		janRecord(now.Add(-28*time.Second), "jan_agent.tool_result", session, true, append(child, kv("tool_name", "read"), kv("decision", "reject"))...),
 		janRecord(now.Add(-28*time.Second), "jan_agent.tool_decision", session, false, append(child, kv("tool_name", "read"), kv("decision", "reject"))...),
@@ -200,9 +184,6 @@ func TestJanAgentExportFoldsIntoOneSession(t *testing.T) {
 	}
 }
 
-// TestOpenCodeSpansStillCount is the regression guard for the span switch the
-// Jan adapter introduced: OpenCode exports traces only, so its chat and
-// execute_tool spans are its inference calls and tool runs.
 func TestOpenCodeSpansStillCount(t *testing.T) {
 	org := uint(7)
 	scope := clienttelemetry.Scope{UserID: 3, OrganizationID: &org}

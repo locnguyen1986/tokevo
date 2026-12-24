@@ -42,7 +42,6 @@ func TestInboxBacklogCountsPastAPage(t *testing.T) {
 	if err != nil || n != rows || !oldest.Equal(fixedNow.Add(-(rows-1)*time.Second)) {
 		t.Fatalf("backlog = %d since %v (%v), want %d", n, oldest, err, rows)
 	}
-	// The listing serves the page it was asked for, up to its bound.
 	for limit, want := range map[int]int{0: 100, 505: 505, 5000: rows + 1} {
 		got, err := h.store.ListInboxEvents(ctx, billing.InboxQuery{Now: fixedNow, Limit: limit})
 		if err != nil || len(got) != want {

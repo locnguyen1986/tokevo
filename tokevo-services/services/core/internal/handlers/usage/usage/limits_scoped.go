@@ -13,20 +13,6 @@ import (
 	"tokevo/core/internal/domain/limits/usagelimits"
 )
 
-// Delegated usage-limit policy administration.
-//
-// Org variants serve /v1/admin/active-org/usage-limits/* — the gateway gates
-// them on org.usage_limits.manage at org scope and forwards the caller's
-// active org in the principal. Team budgets are managed here by organization
-// budget administrators; teams have no separate wallet or management route.
-//
-// Every write re-checks scope containment here (not only at the gateway):
-// an org admin may only touch policies for their org, its teams, and its
-// members. Team roles alone do not grant budget management. Hierarchy clamping
-// from the usagelimits domain service applies to all variants.
-
-// activeOrgIDFromContext returns the caller's active organization id as
-// forwarded by the gateway (contract.Principal.OrgID); 0 when none is pinned.
 func activeOrgIDFromContext(c *gin.Context) uint {
 	if ar, ok := contract.AuthorizedRequestFromContext(c); ok && ar.Principal.OrgID > 0 {
 		return uint(ar.Principal.OrgID)
@@ -50,8 +36,6 @@ func requireActiveOrg(c *gin.Context) (uint, bool) {
 	return orgID, true
 }
 
-// policyInOrg reports whether a policy targets the org itself, one of its teams
-// or one of its members. Platform policies are never org-managed.
 func (h *UsageHandler) policyInOrg(ctx context.Context, policy usagelimits.Policy, orgID uint) (bool, error) {
 	if policy.ScopeID == nil || *policy.ScopeID == 0 {
 		return false, nil
@@ -79,8 +63,6 @@ func (h *UsageHandler) policyInOrg(ctx context.Context, policy usagelimits.Polic
 	}
 }
 
-// agentInOrg reports whether principalUserID backs a live agent of orgID.
-// Without a directory no agent can be verified, so none is in scope.
 func (h *UsageHandler) agentInOrg(ctx context.Context, principalUserID, orgID uint) (bool, error) {
 	if h.agentDirectory == nil {
 		return false, nil
@@ -123,8 +105,6 @@ func (h *UsageHandler) createScopedPolicy(c *gin.Context, contains policyContain
 		return
 	}
 	policy := req.toPolicy()
-	// Tenant-created member/team budgets are bound by server-asserted context;
-	// caller-supplied organization_id cannot broaden the target audience.
 	if policy.ScopeKind == usagelimits.ScopeUser || policy.ScopeKind == usagelimits.ScopeTeam || policy.ScopeKind == usagelimits.ScopeAgent {
 		orgID := activeOrgIDFromContext(c)
 		policy.OrganizationID = &orgID
@@ -165,9 +145,6 @@ func (h *UsageHandler) updateScopedPolicy(c *gin.Context, contains policyContain
 		c.JSON(http.StatusNotFound, gin.H{"error": "policy not found"})
 		return
 	}
-	// Both the current row and the patched result must stay inside the
-	// caller's scope — a patch may not adopt a foreign policy nor move
-	// one out of reach.
 	update := req.toUpdate()
 	merged := *existing
 	usagelimits.ApplyPatch(&merged, update)
@@ -221,8 +198,6 @@ func (h *UsageHandler) deleteScopedPolicy(c *gin.Context, contains policyContain
 	c.Status(http.StatusNoContent)
 }
 
-// scopedWindow loads the :windowId window and its policy, answering 404/403
-// itself when either is missing or the policy is outside the caller's scope.
 func (h *UsageHandler) scopedWindow(c *gin.Context, contains policyContainment) (*usagelimits.Window, *usagelimits.Policy, bool) {
 	id, ok := parseInt64Path(c, "windowId")
 	if !ok {
@@ -264,7 +239,6 @@ func (h *UsageHandler) resetScopedWindow(c *gin.Context, contains policyContainm
 	if !ok {
 		return
 	}
-	// The body is optional: older clients post nothing.
 	var body windowAdjustmentRequest
 	if !bindOptionalJSON(c, &body) {
 		return
@@ -282,8 +256,6 @@ func (h *UsageHandler) scopedEffectiveLimits(c *gin.Context, contains policyCont
 	if !ok {
 		return
 	}
-	// Containment reuses the policy check with a synthetic policy at the
-	// requested scope; platform-wide effective queries are platform-admin only.
 	orgID := activeOrgIDFromContext(c)
 	probe := usagelimits.Policy{ScopeKind: kind, ScopeID: scopeID, OrganizationID: &orgID}
 	inScope, err := contains(c.Request.Context(), probe)
@@ -329,8 +301,6 @@ type budgetSettingsRequest struct {
 	BudgetTimeZone string `json:"budget_time_zone"`
 }
 
-// UpdateOrgBudgetSettings sets the organization's default time zone for new
-// budgets. Existing budgets keep the zone they were written with.
 func (h *UsageHandler) UpdateOrgBudgetSettings(c *gin.Context) {
 	orgID, ok := requireActiveOrg(c)
 	if !ok {
@@ -353,8 +323,6 @@ func (h *UsageHandler) UpdateOrgBudgetSettings(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"budget_time_zone": zone})
 }
-
-// --- Org (active-org) variants -------------------------------------------
 
 func (h *UsageHandler) ListOrgUsageLimitPolicies(c *gin.Context) {
 	orgID, ok := requireActiveOrg(c)

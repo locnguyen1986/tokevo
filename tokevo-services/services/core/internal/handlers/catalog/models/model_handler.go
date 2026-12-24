@@ -95,7 +95,6 @@ func (modelHandler *ModelHandler) MergeModels(
 	}
 
 	sort.Slice(candidates, func(i, j int) bool {
-		// Jan models first
 		iIsJan := candidates[i].providerKind == domainmodel.ProviderJan
 		jIsJan := candidates[j].providerKind == domainmodel.ProviderJan
 		if iIsJan && !jIsJan {
@@ -104,21 +103,18 @@ func (modelHandler *ModelHandler) MergeModels(
 			return false
 		}
 
-		// Then by category order number (lower = higher priority)
 		iCatOrder := candidates[i].response.CategoryOrderNumber
 		jCatOrder := candidates[j].response.CategoryOrderNumber
 		if iCatOrder != jCatOrder {
 			return iCatOrder < jCatOrder
 		}
 
-		// Then by model order number within category (lower = higher priority)
 		iModelOrder := candidates[i].response.ModelOrderNumber
 		jModelOrder := candidates[j].response.ModelOrderNumber
 		if iModelOrder != jModelOrder {
 			return iModelOrder < jModelOrder
 		}
 
-		// Finally by ID as tiebreaker
 		return candidates[i].response.ID < candidates[j].response.ID
 	})
 
@@ -172,9 +168,6 @@ func shouldReplaceModel(existing, incoming modelAggregate) bool {
 	return incoming.response.ID < existing.response.ID
 }
 
-// textModels leaves out the voice-only models (domainmodel.IsVoiceModel): the
-// agent-facing list and the default chat model are drawn from what the text
-// APIs serve.
 func textModels(in []*domainmodel.ProviderModel) []*domainmodel.ProviderModel {
 	out := make([]*domainmodel.ProviderModel, 0, len(in))
 	for _, pm := range in {

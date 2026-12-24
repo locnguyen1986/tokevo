@@ -2,13 +2,6 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 import { exchangeCodeForTokens, refreshKeycloakToken } from "./oauth";
 
-// The token exchange must go to Tokevo's own origin, never straight to
-// Keycloak. Keycloak can resolve to a private network address while the SPA
-// is served from a public one, and Chrome refuses a public-origin fetch aimed
-// at a local-address subresource without a per-origin, per-profile permission
-// — so a direct call dies as net::ERR_FAILED and the authorization code
-// expires unredeemed. These tests pin the destination and the payload shape.
-
 const okJson = (body: unknown) =>
   ({
     ok: true,

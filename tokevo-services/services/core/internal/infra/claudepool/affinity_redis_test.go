@@ -12,9 +12,6 @@ import (
 	"tokevo/core/internal/domain/routing/sessionrouting"
 )
 
-// Against a real Redis (TOKEVO_CORE_TEST_REDIS_ADDR=host:port): two
-// replicas' stores share one affinity, keys carry only the hashed session,
-// and entries expire with the TTL.
 func TestRedisAffinityStoreSharesAcrossReplicas(t *testing.T) {
 	addr := os.Getenv("TOKEVO_CORE_TEST_REDIS_ADDR")
 	if addr == "" {
@@ -57,8 +54,6 @@ func TestRedisAffinityStoreSharesAcrossReplicas(t *testing.T) {
 	}
 }
 
-// Redis unreachable: reads fall back to this replica's copy, writes still
-// land locally, nothing errors.
 func TestRedisAffinityStoreFallsBackWhenRedisIsDown(t *testing.T) {
 	client := goredis.NewUniversalClient(&goredis.UniversalOptions{Addrs: []string{"127.0.0.1:1"}, MaxRetries: -1, DialTimeout: 20 * time.Millisecond})
 	defer client.Close()
@@ -80,8 +75,6 @@ func TestRedisAffinityStoreFallsBackWhenRedisIsDown(t *testing.T) {
 	}
 }
 
-// Redis answers "no such key" while this replica holds a fresh write (its
-// async Redis write is still in flight or was lost): the local copy answers.
 func TestRedisAffinityStoreMissFallsBackToLocalWrite(t *testing.T) {
 	addr := os.Getenv("TOKEVO_CORE_TEST_REDIS_ADDR")
 	if addr == "" {
@@ -92,7 +85,7 @@ func TestRedisAffinityStoreMissFallsBackToLocalWrite(t *testing.T) {
 	s := NewRedisAffinityStore(client)
 	ctx := context.Background()
 	key := sessionrouting.NewKeyer([]byte("t")).Affinity(7, 2, "claude-sonnet-4-5", "local-only").Hex()
-	s.local.Set(ctx, key, 9, time.Minute) // as if the Redis write never landed
+	s.local.Set(ctx, key, 9, time.Minute)
 	_ = client.Del(ctx, RedisAffinityPrefix+key).Err()
 	if id, ok := s.Get(ctx, key); !ok || id != 9 {
 		t.Fatalf("a Redis miss must fall back to this replica's own write: %v %v", id, ok)

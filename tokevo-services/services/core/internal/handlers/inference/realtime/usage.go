@@ -6,11 +6,6 @@ import (
 	"math"
 )
 
-// turnUsage is one response.done usage block, split into the disjoint classes
-// the price catalog charges separately. OpenAI reports cached tokens as a
-// SUBSET of input and reasoning as a subset of output text (verified live,
-// 2026-11-02), so the text input figure is the uncached remainder and
-// reasoning is not billed on top.
 type turnUsage struct {
 	TextInput      int64
 	TextCached     int64
@@ -47,10 +42,6 @@ type wireTurnUsage struct {
 	} `json:"output_token_details"`
 }
 
-// parseTurnUsage reads response.done's response.usage. ok is false when the
-// block is absent or contradicts itself; a contradicted block is not
-// evidence, so the turn settles with no rated figure rather than from numbers
-// that cannot all be true.
 func parseTurnUsage(raw json.RawMessage) (turnUsage, bool, error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return turnUsage{}, false, nil
@@ -69,12 +60,9 @@ func parseTurnUsage(raw json.RawMessage) (turnUsage, bool, error) {
 		if cd := d.CachedTokensDetails; cd != nil {
 			u.TextCached, u.AudioCached, u.ImageCached = cd.TextTokens, cd.AudioTokens, cd.ImageTokens
 		} else {
-			// A cached figure with no per-modality split is charged as cached
-			// text, the class whose rate the breakdown would most often take.
 			u.TextCached = d.CachedTokens
 		}
 	} else {
-		// No breakdown at all: the whole input is text.
 		u.TextInput = u.TotalInput
 	}
 	if d := w.OutputTokenDetails; d != nil {
@@ -94,15 +82,12 @@ func parseTurnUsage(raw json.RawMessage) (turnUsage, bool, error) {
 	if u.TextInput+u.AudioInput+u.ImageInput != u.TotalInput || u.TextOutput+u.AudioOutput != u.TotalOutput {
 		return turnUsage{}, false, fmt.Errorf("realtime: usage breakdown does not sum to its totals")
 	}
-	// Disjoint: the uncached remainder of each modality.
 	u.TextInput -= u.TextCached
 	u.AudioInput -= u.AudioCached
 	u.ImageInput -= u.ImageCached
 	return u, true, nil
 }
 
-// itemUsage is a transcription's usage: duration ({type: "duration",
-// seconds}) for the duration-billed models, the ones this build supports.
 type itemUsage struct {
 	Seconds int64
 	Tokens  bool

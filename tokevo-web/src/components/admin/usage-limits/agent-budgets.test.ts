@@ -25,13 +25,10 @@ describe("agent budgets by tag", () => {
     expect(payload.allocation).toBe("per_tag");
     expect(payload.tag_key).toBe("user");
     expect(payload.tag_match).toEqual(["app:drive", "tier:guest"]);
-    // A per-tag allowance never alerts, so it stores no thresholds.
     expect(payload.alert_thresholds).toEqual([]);
     expect(toPayload(agentForm()).alert_thresholds).toEqual([50, 80, 100]);
 
-    // A shared agent budget clears any key the form still holds.
     expect(toPayload(agentForm({ tag_key: "user" })).tag_key).toBeNull();
-    // Other scopes never send tag fields: tags stay labels there.
     const team = toPayload({ ...defaultFormValues, scope_kind: "team", scope_id: "3", limit_usd: "5", tag_match: "tier:guest" });
     expect(team).not.toHaveProperty("tag_match");
     expect(team).not.toHaveProperty("tag_key");

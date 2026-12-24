@@ -15,13 +15,10 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// SpendReader is the slice of the usage service the value view needs: the
-// window's metered spend, which outcomes are divided into.
 type SpendReader interface {
 	GetAnalyticsSummary(ctx context.Context, q tokenusage.AnalyticsQuery) (*tokenusage.AnalyticsSummary, error)
 }
 
-// Service records outcomes and answers the value view.
 type Service struct {
 	GitHub *GitHubService
 	repo   Repository
@@ -29,12 +26,10 @@ type Service struct {
 	now    func() time.Time
 }
 
-// NewService wires the service for production.
 func NewService(repo Repository, usage *tokenusage.Service) *Service {
 	return &Service{repo: repo, spend: usage, now: time.Now}
 }
 
-// NewServiceWith is the test constructor: any spend reader, any clock.
 func NewServiceWith(repo Repository, spend SpendReader, now func() time.Time) *Service {
 	if now == nil {
 		now = time.Now
@@ -48,8 +43,6 @@ type Recorded struct {
 	Created bool     `json:"created"`
 }
 
-// Record validates a report, attributes its spend from the fact table and
-// stores it — idempotently when it names an external id.
 func (s *Service) Record(ctx context.Context, actor Actor, r Report) (*Recorded, error) {
 	if actor.OrganizationID <= 0 {
 		return nil, platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeForbidden,
@@ -106,10 +99,7 @@ func (s *Service) Record(ctx context.Context, actor Actor, r Report) (*Recorded,
 	var err error
 	switch o.Attribution {
 	case AttributionRuns:
-		// outcomerepo.Upsert (evidence.go) preserves projected amounts until run reconciliation.
 	case AttributionExecutions:
-		// Bounded to the lookback before the outcome and a day after it, so the
-		// partitioned fact table is pruned rather than scanned.
 		attributed, err = s.repo.AttributeExecutions(ctx, actor.OrganizationID, r.ExecutionIDs,
 			o.OccurredAt.Add(-ExecutionLookback), o.OccurredAt.Add(24*time.Hour))
 	case AttributionWindow:
@@ -117,7 +107,6 @@ func (s *Service) Record(ctx context.Context, actor Actor, r Report) (*Recorded,
 		o.WindowStart, o.WindowEnd = &start, &end
 		attributed, err = s.repo.AttributeWindow(ctx, actor, start, end)
 	default:
-		// values not listed above need no handling here
 	}
 	if err != nil {
 		return nil, err
@@ -147,8 +136,6 @@ const (
 	DefaultListDays  = 30
 )
 
-// ListMine pages the reporter's own outcomes, newest first. The window
-// defaults to the last 30 days.
 func (s *Service) ListMine(ctx context.Context, actor Actor, q ListQuery) (*ListPage, error) {
 	if actor.OrganizationID <= 0 {
 		return nil, platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeForbidden,
@@ -216,11 +203,8 @@ type ValueReport struct {
 	Recent           []Outcome                  `json:"recent"`
 }
 
-// RecentLimit bounds the recent-outcomes list on the value view.
 const RecentLimit = 25
 
-// Value reads the scope's spend and outcomes for the window and its
-// predecessor, and derives the ratios.
 func (s *Service) Value(ctx context.Context, q tokenusage.AnalyticsQuery) (*ValueReport, error) {
 	if q.Scope.Model != "" || q.Scope.Provider != "" {
 		return nil, validation(ctx,
@@ -284,8 +268,6 @@ func totalsOf(a Aggregate, spend tokenusage.AnalyticsTotals) ValueTotals {
 	}
 }
 
-// finalizeGroups derives each group's ratios and orders groups by attributed
-// cost, then count, then key — a stable order the console can render as is.
 func finalizeGroups(rows []GroupRow) []GroupRow {
 	out := make([]GroupRow, 0, len(rows))
 	for _, r := range rows {

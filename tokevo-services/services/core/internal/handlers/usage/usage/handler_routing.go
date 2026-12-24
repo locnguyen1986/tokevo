@@ -13,7 +13,6 @@ import (
 	"tokevo/core/internal/responses"
 )
 
-// RoutingReader answers the routing quality report.
 type RoutingReader interface {
 	Report(ctx context.Context, q tokenusage.AnalyticsQuery, g routinginsights.Granularity, opts routinginsights.Options) (*routinginsights.Report, error)
 }
@@ -69,8 +68,6 @@ func (h *UsageHandler) AnalyticsRouting(s analyticsSurface) gin.HandlerFunc {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "the routing report is unavailable"})
 			return
 		}
-		// The corrected follow-ups one by one only where the surface lists
-		// individual requests anyway; elsewhere the report stays aggregates.
 		report, err := h.routingReader.Report(c.Request.Context(), q, g, routinginsights.Options{RecentCorrections: s.requests})
 		if errors.Is(err, routinginsights.ErrWindow) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})

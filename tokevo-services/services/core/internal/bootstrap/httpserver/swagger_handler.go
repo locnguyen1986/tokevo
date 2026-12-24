@@ -10,14 +10,11 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// ServeCombinedSwagger serves the combined swagger JSON if it exists, otherwise falls back to regular swagger
 func ServeCombinedSwagger() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// Check if combined swagger exists
 		combinedPath := filepath.Join(".", "docs", "swagger", "swagger-combined.json")
 
 		if _, err := os.Stat(combinedPath); err == nil {
-			// Combined swagger exists, serve it
 			data, err := ioutil.ReadFile(combinedPath)
 			if err != nil {
 				log.Error().Err(err).Msg("Failed to read combined swagger")
@@ -34,7 +31,6 @@ func ServeCombinedSwagger() gin.HandlerFunc {
 
 			c.JSON(200, spec)
 		} else {
-			// Fall back to regular doc.json
 			docPath := filepath.Join(".", "docs", "swagger", "swagger.json")
 			data, err := ioutil.ReadFile(docPath)
 			if err != nil {

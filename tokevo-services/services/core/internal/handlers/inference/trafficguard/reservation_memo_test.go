@@ -13,10 +13,6 @@ import (
 	middlewares "tokevo/core/internal/middleware"
 )
 
-// The token-reservation parse traffic-guard makes is the one the passthrough
-// forward uses: for the same captured buffer and the
-// same estimator the plan is reused; any other buffer or estimator is
-// estimated from scratch, as before.
 func TestGuardPlanIsReusedByTheForward(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, tc := range []struct{ route, upstream, body string }{
@@ -45,7 +41,6 @@ func TestGuardPlanIsReusedByTheForward(t *testing.T) {
 			if got, want := ReservationFor(c, tc.upstream, raw, grown), trafficlimit.TokenReservationForDialect(tc.upstream, grown); got != want {
 				t.Errorf("%s: rewrite priced %d by the plan, %d fresh", tc.route, got, want)
 			}
-			// Another buffer, or the other estimator, is estimated afresh.
 			other := append([]byte(nil), raw...)
 			if got, want := ReservationFor(c, tc.upstream, other, other), trafficlimit.TokenReservationForDialect(tc.upstream, other); got != want {
 				t.Errorf("%s: another buffer: %d, want %d", tc.route, got, want)

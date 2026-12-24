@@ -1,11 +1,3 @@
-// Package platformstatus answers "what does this deployment run, and does it
-// run correctly?" for every optional feature and integration of Tokevo.
-//
-// It is a read-only view over evidence other parts of core already collect:
-// the environment reports every service publishes (adminconfig), a handful of
-// live probes and catalog counts. Evaluate is a pure function of that
-// evidence, so a status can be explained from its inputs and tested without a
-// network. Nothing here is authorization, admission or billing evidence.
 package platformstatus
 
 import (
@@ -17,25 +9,22 @@ import (
 	"tokevo/core/internal/domain/platform/adminconfig"
 )
 
-// Status is a feature's (or the deployment's) overall state.
 type Status string
 
 const (
-	StatusOperational   Status = "operational"   // enabled, configured, every check passes
-	StatusDegraded      Status = "degraded"      // works, with a warning worth reading
-	StatusUnknown       Status = "unknown"       // evidence is missing (no fresh report, probe skipped)
-	StatusMisconfigured Status = "misconfigured" // enabled but a required setting is missing or wrong
-	StatusFailing       Status = "failing"       // configured, but a live check fails
-	StatusDisabled      Status = "disabled"      // switched off in this deployment
+	StatusOperational   Status = "operational"
+	StatusDegraded      Status = "degraded"
+	StatusUnknown       Status = "unknown"
+	StatusMisconfigured Status = "misconfigured"
+	StatusFailing       Status = "failing"
+	StatusDisabled      Status = "disabled"
 )
 
-// severity orders statuses for "worst of": disabled never wins.
 var severity = map[Status]int{
 	StatusDisabled: 0, StatusOperational: 1, StatusUnknown: 2,
 	StatusDegraded: 3, StatusMisconfigured: 4, StatusFailing: 5,
 }
 
-// Worst returns the most severe of the given statuses (operational for none).
 func Worst(statuses ...Status) Status {
 	worst := StatusOperational
 	for _, status := range statuses {
@@ -46,7 +35,6 @@ func Worst(statuses ...Status) Status {
 	return worst
 }
 
-// Tri is a yes/no answer that may not be known.
 type Tri string
 
 const (
@@ -55,7 +43,6 @@ const (
 	Unknown Tri = "unknown"
 )
 
-// Level is one check's outcome.
 type Level string
 
 const (
@@ -66,15 +53,13 @@ const (
 	LevelFail    Level = "fail"
 )
 
-// CheckKind separates "is it configured" from "does it work".
 type CheckKind string
 
 const (
-	KindConfig CheckKind = "config" // a setting is present / valid
-	KindLive   CheckKind = "live"   // a probe, a peer comparison or stored state
+	KindConfig CheckKind = "config"
+	KindLive   CheckKind = "live"
 )
 
-// Check is one piece of evidence behind a feature's status.
 type Check struct {
 	Name   string    `json:"name"`
 	Kind   CheckKind `json:"kind"`
@@ -82,7 +67,6 @@ type Check struct {
 	Detail string    `json:"detail,omitempty"`
 }
 
-// Feature is one row of the status page.
 type Feature struct {
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
@@ -95,21 +79,16 @@ type Feature struct {
 	Status      Status   `json:"status"`
 	Summary     string   `json:"summary"`
 	Checks      []Check  `json:"checks"`
-	// Settings are the runtime setting names the feature reads, so the
-	// console can link to them in the environment view.
-	Settings []string `json:"settings"`
+	Settings    []string `json:"settings"`
 }
 
-// Probe is the result of one live call made while collecting.
 type Probe struct {
-	// Skipped means the probe had no target (e.g. no URL configured).
 	Skipped   bool   `json:"skipped"`
 	OK        bool   `json:"ok"`
 	Detail    string `json:"detail,omitempty"`
 	LatencyMS int64  `json:"latency_ms"`
 }
 
-// Probe names the collector fills.
 const (
 	ProbeCoreDatabase = "core.database"
 	ProbeAuthReady    = "auth.readyz"
@@ -118,44 +97,33 @@ const (
 	ProbeOIDCJWKS     = "oidc.jwks"
 )
 
-// CatalogCounts summarises the routable catalog.
 type CatalogCounts struct {
 	ActiveProviders      int64 `json:"active_providers"`
 	Providers            int64 `json:"providers"`
 	ActiveProviderModels int64 `json:"active_provider_models"`
 }
 
-// SignIn mirrors the auth service's sign-in switches (signinsettings.State).
 type SignIn struct {
 	Effective     map[string]bool
 	Capable       map[string]bool
 	NotConfigured map[string]string
 }
 
-// Inputs is all the evidence Evaluate reads.
 type Inputs struct {
-	Environment string
-	Now         time.Time
-	// Reports are the observed environment reports of every service.
-	Reports []adminconfig.ObservedReport
-	// Pairs are adminconfig's cross-service secret comparisons, by name.
-	Pairs  map[string]string
-	Probes map[string]Probe
-	// ReportsError is set when the stored reports could not be read at all,
-	// so "no report" means the read failed, not that services are silent.
+	Environment  string
+	Now          time.Time
+	Reports      []adminconfig.ObservedReport
+	Pairs        map[string]string
+	Probes       map[string]Probe
 	ReportsError string
-	// Catalog, SignIn and OpenBreakers are nil when they could not be read.
 	Catalog      *CatalogCounts
 	SignIn       *SignIn
 	OpenBreakers *int64
 }
 
-// ServiceStatus summarises one service binary.
 type ServiceStatus struct {
-	Service string `json:"service"`
-	Status  Status `json:"status"`
-	// Pods reported in the last few minutes; StalePods have gone quiet
-	// (restarted away, scaled down or unable to report).
+	Service       string     `json:"service"`
+	Status        Status     `json:"status"`
 	Pods          int        `json:"pods"`
 	StalePods     int        `json:"stale_pods"`
 	ImageVersions []string   `json:"image_versions"`
@@ -165,7 +133,6 @@ type ServiceStatus struct {
 	Detail        string     `json:"detail"`
 }
 
-// Snapshot is the full platform-admin view.
 type Snapshot struct {
 	Environment string          `json:"environment"`
 	GeneratedAt time.Time       `json:"generated_at"`
@@ -173,24 +140,14 @@ type Snapshot struct {
 	Counts      map[Status]int  `json:"counts"`
 	Services    []ServiceStatus `json:"services"`
 	Features    []Feature       `json:"features"`
-	// Coverage repeats adminconfig's caveat: only pods that reported in the
-	// last hour are evidence; other replicas are not observed.
-	Coverage string `json:"coverage"`
-	// Notices are collection problems that make the whole snapshot weaker.
-	Notices []string `json:"notices"`
+	Coverage    string          `json:"coverage"`
+	Notices     []string        `json:"notices"`
 }
 
-// reportFreshness is how recent a report must be to count as "this pod is
-// up". Every service reports about once a minute, so three minutes tolerates
-// two missed rounds; adminconfig marks a report stale only after an hour,
-// which is right for configuration evidence but too lax for liveness (a pod
-// replaced by a restart would keep counting).
 const reportFreshness = 3 * time.Minute
 
-// Services in display order.
 var Services = []string{"gateway", "core", "auth", "billing"}
 
-// row is one setting as a service's fresh pods report it.
 type row struct {
 	state     string
 	value     string
@@ -198,11 +155,6 @@ type row struct {
 	sensitive bool
 }
 
-// serviceView folds a service's fresh pod reports into one lookup. The most
-// recent pod's settings win. Versions and setting drift come only from live
-// pods (or the most recent one when none is live): a pod a rolling deploy
-// replaced keeps a non-stale report for an hour, and counting it would show
-// drift after every deploy.
 type serviceView struct {
 	name     string
 	pods     int
@@ -236,7 +188,6 @@ func buildViews(in *Inputs) map[string]*serviceView {
 			view.live++
 		}
 		first := view.pods == 1
-		// Reports are newest first, so a quiet first pod means none is live.
 		evidence := live || first
 		if view.last == nil {
 			at := observed.ObservedAt
@@ -271,7 +222,6 @@ func buildViews(in *Inputs) map[string]*serviceView {
 	return views
 }
 
-// isSet reports whether a setting carries a usable value.
 func (r row) isSet() bool {
 	switch r.state {
 	case "set", "default", "old-name":

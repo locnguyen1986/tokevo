@@ -48,8 +48,6 @@ func TestSelfRoutesRefuseAgentsServicesAndInferenceKeys(t *testing.T) {
 			require.Equal(t, http.StatusForbidden, w.Code, "%s on %s", who, route)
 		}
 	}
-	// A signed-in member passes the caller check; this repository cannot
-	// confirm membership, so the service still refuses (fails closed).
 	w := callAs(h.SelfExports, &contract.Principal{ID: 42, OrgID: 9, Type: contract.PrincipalUser})
 	require.Equal(t, http.StatusForbidden, w.Code)
 	require.Contains(t, w.Body.String(), "not_a_member")

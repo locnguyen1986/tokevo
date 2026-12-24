@@ -15,15 +15,11 @@ import (
 	"tokevo/gateway/internal/delegation"
 )
 
-// Ids no identity in these tests belongs to. Seeing one in a signed token
-// means the caller chose it.
 const (
 	namedOrg  = 9042
 	namedTeam = 9043
 )
 
-// policyTestPaths returns request paths a policy row matches: the plain one,
-// and for a prefix one that also names the organization in the path.
 func policyTestPaths(p gatewayRoutePolicy) []string {
 	if p.ExactPath != "" {
 		return []string{p.ExactPath}
@@ -35,8 +31,6 @@ func policyTestPaths(p gatewayRoutePolicy) []string {
 	return []string{base + "/x", fmt.Sprintf("%s/organizations/%d/teams/%d", base, namedOrg, namedTeam)}
 }
 
-// Every route the gateway signs a token for, whatever its policy row says, must
-// carry only the organization the identity or Auth reported.
 func TestEveryPolicySignsOnlyTheAuthenticatedOrganization(t *testing.T) {
 	type route struct{ method, path string }
 	routes := []route{
@@ -46,8 +40,6 @@ func TestEveryPolicySignsOnlyTheAuthenticatedOrganization(t *testing.T) {
 		{http.MethodPost, "/api/core/chat/completions"},
 	}
 	for _, p := range gatewayRoutePolicies {
-		// Auth's own prefixes are proxied without a token, and the MCP
-		// resource takes its identity from the grant (mcp_test.go).
 		if p.Public || p.ExactPath == insightsaccess.Endpoint ||
 			strings.HasPrefix(p.ExactPath, "/auth/") || strings.HasPrefix(p.ExactPath, "/api/auth/") ||
 			(p.Service == contract.ServiceAuth && p.ExactPath != "/v1/me/permissions") {
@@ -84,7 +76,6 @@ func TestEveryPolicySignsOnlyTheAuthenticatedOrganization(t *testing.T) {
 					_, _ = w.Write([]byte(payload))
 					return
 				}
-				// Auth echoes the caller's own organization, never the request's.
 				var check contract.AuthorizationCheckRequest
 				if err := json.NewDecoder(r.Body).Decode(&check); err != nil {
 					t.Error(err)
@@ -154,8 +145,6 @@ func TestEveryPolicySignsOnlyTheAuthenticatedOrganization(t *testing.T) {
 	}
 }
 
-// Where Auth did decide about the organization the request names, the token
-// carries that organization.
 func TestSignedScopeKeepsWhatAuthDecided(t *testing.T) {
 	allowed := contract.AuthorizationCheckResponse{Allowed: true, OrganizationID: 7}
 	orgCheck := contract.AuthorizationCheckRequest{
@@ -164,7 +153,6 @@ func TestSignedScopeKeepsWhatAuthDecided(t *testing.T) {
 	}
 	withoutPermission := orgCheck
 	withoutPermission.Permission = ""
-	// The permission was decided at organization 42; 99 came along unverified.
 	mismatched := orgCheck
 	mismatched.OrganizationID = 99
 	for _, tc := range []struct {
@@ -188,8 +176,6 @@ func TestSignedScopeKeepsWhatAuthDecided(t *testing.T) {
 		})
 	}
 
-	// A caller without an organization of its own still acts in the one Auth
-	// authorized.
 	publicKey, privateKey, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -217,9 +203,6 @@ func TestSignedScopeKeepsWhatAuthDecided(t *testing.T) {
 	}
 }
 
-// Auth accepts org.admin at an organization in place of any permission checked
-// there, so an organization named on /v1/internal would let its administrators
-// through to the gateway's own core routes.
 func TestInternalRoutesNeverCheckAnOrganizationTheCallerNames(t *testing.T) {
 	scope := resolveRequestScope(httptest.NewRequest(http.MethodPost, "/v1/internal/sessions/rotate?organization_id=7", http.NoBody))
 	req, err := gatewayAuthorizationRequest(contract.ServiceCore, http.MethodPost, "/v1/internal/sessions/rotate", scope)

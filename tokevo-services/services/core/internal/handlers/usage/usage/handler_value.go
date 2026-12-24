@@ -11,8 +11,6 @@ import (
 	"tokevo/core/internal/responses"
 )
 
-// ValueReader is the slice of the outcome service the analytics family needs:
-// the value view for one scope and window.
 type ValueReader interface {
 	Value(ctx context.Context, q tokenusage.AnalyticsQuery) (*outcome.ValueReport, error)
 }
@@ -63,8 +61,6 @@ func (h *UsageHandler) AnalyticsValue(s analyticsSurface) gin.HandlerFunc {
 			return
 		}
 		if !s.requests {
-			// Single outcomes name the person, key and repository behind them, so
-			// they are shown only where single requests are.
 			report.Recent = []outcome.Outcome{}
 		}
 		c.JSON(http.StatusOK, report)

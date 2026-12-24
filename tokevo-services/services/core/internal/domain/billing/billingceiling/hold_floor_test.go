@@ -21,16 +21,11 @@ func floorInput(prompt, completion int64) billingceiling.Input {
 			},
 			MaxCompletionTokens: 8192, ContextLength: 200000,
 		},
-		Units: billingceiling.Units{InputTokens: 1000, Requests: 1},
-		// No margin, so the figures below are checkable by hand.
+		Units:  billingceiling.Units{InputTokens: 1000, Requests: 1},
 		Config: billingceiling.Config{InputSafetyBasisPoints: billingceiling.NoInputSafetyMargin},
 	}
 }
 
-// TestHoldFloorRaisesTheAmountButNotTheLines: the hold covers the dearest
-// offering the router may pick, while the snapshot keeps the serving lines
-// and hash the settlement rates at, and records the serving ceiling and the
-// price versions.
 func TestHoldFloorRaisesTheAmountButNotTheLines(t *testing.T) {
 	plain := billingceiling.Compute(floorInput(3000, 15000))
 	require.Equal(t, "0.06444", plain.Amount.String())
@@ -66,10 +61,6 @@ func TestHoldFloorBelowTheServingCeilingChangesNothing(t *testing.T) {
 	require.Equal(t, string(plain.Snapshot), string(q.Snapshot), "a legacy snapshot is byte for byte unchanged")
 }
 
-// TestHoldFloorRaisesAFreeServingPrice: the hold is
-// independent of the serving price, so a free serving offering with a
-// priced sibling the router may pick holds the sibling's ceiling, while the
-// snapshot keeps the serving (zero) lines, which settle at nothing.
 func TestHoldFloorRaisesAFreeServingPrice(t *testing.T) {
 	in := floorInput(0, 0)
 	in.HoldFloor = decimal.RequireFromString("0.5")
@@ -89,8 +80,6 @@ func TestHoldFloorRaisesAFreeServingPrice(t *testing.T) {
 	require.Equal(t, billingceiling.OutcomeFree, free.Outcome, "with no floor a free price stays free")
 }
 
-// TestHoldFloorAppliesToEveryDialect: transcription and web calls are routed
-// over the same offerings, so their holds cover the dearest one too.
 func TestHoldFloorAppliesToEveryDialect(t *testing.T) {
 	for _, in := range []billingceiling.Input{
 		{

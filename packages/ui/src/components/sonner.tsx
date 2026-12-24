@@ -4,13 +4,6 @@ import type * as React from "react";
 import { AlertCircle, CheckCircle, Info, Loader2, Octagon } from "lucide-react";
 import { Toaster as Sonner, toast, type ToasterProps } from "sonner";
 
-/**
- * Themed sonner Toaster wired to brand tokens.
- *
- * Defaults `theme` to "system" so the toaster follows the OS preference
- * unless overridden. Consumers that already have a theme provider can
- * pass `theme={resolvedTheme}` explicitly to keep them in sync.
- */
 const Toaster = (props: ToasterProps) => {
   return (
     <Sonner

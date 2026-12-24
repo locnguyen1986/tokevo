@@ -5,10 +5,6 @@ import (
 	"testing"
 )
 
-// TestProvisioningTransitionTableIsTotal proves the table covers every state
-// exactly once, so no state can be reached whose outgoing edges are undefined
-// (which CheckProvisioningTransition would report as "unknown state" — an
-// error the caller cannot act on).
 func TestProvisioningTransitionTableIsTotal(t *testing.T) {
 	states := AllProvisioningStates()
 	if len(states) != len(provisioningTransitions) {
@@ -30,10 +26,6 @@ func TestProvisioningTransitionTableIsTotal(t *testing.T) {
 	}
 }
 
-// TestProvisioningTerminality pins which states are terminal. FAILED is
-// deliberately NOT terminal (PP-6 operator retry); ABANDONED is the terminal
-// twin. Collapsing them would either forbid the retry or make "terminal"
-// untrue.
 func TestProvisioningTerminality(t *testing.T) {
 	terminal := map[ProvisioningState]bool{
 		ProvisioningBlocked:   true,
@@ -46,10 +38,6 @@ func TestProvisioningTerminality(t *testing.T) {
 	}
 }
 
-// TestCheckProvisioningTransition walks the whole matrix: every ordered pair
-// of states is either in the table (and accepted) or absent (and refused).
-// Writing it as an exhaustive sweep rather than a list of happy paths is what
-// makes an accidentally-added edge a test failure.
 func TestCheckProvisioningTransition(t *testing.T) {
 	allowed := map[ProvisioningState]map[ProvisioningState]bool{}
 	for _, from := range AllProvisioningStates() {
@@ -65,7 +53,6 @@ func TestCheckProvisioningTransition(t *testing.T) {
 			case ProvisioningFailed, ProvisioningBlocked, ProvisioningAbandoned:
 				reason = ReasonTimeout
 			case ProvisioningUnset, ProvisioningRequested, ProvisioningCore, ProvisioningBoth, ProvisioningActive:
-				// no failure reason
 			}
 			err := CheckProvisioningTransition(from, to, reason)
 			if allowed[from][to] {
@@ -81,8 +68,6 @@ func TestCheckProvisioningTransition(t *testing.T) {
 	}
 }
 
-// TestCheckProvisioningTransitionRejectsUnknownStates keeps the checker from
-// silently accepting a typo'd or newly-invented state name.
 func TestCheckProvisioningTransitionRejectsUnknownStates(t *testing.T) {
 	if err := CheckProvisioningTransition("NOPE", ProvisioningCore, ReasonNone); !errors.Is(err, ErrProvisioningUnknownState) {
 		t.Errorf("unknown from-state: err = %v", err)
@@ -95,12 +80,6 @@ func TestCheckProvisioningTransitionRejectsUnknownStates(t *testing.T) {
 	}
 }
 
-// TestProvisioningFailureReasonDiscipline: a failure transition must name a
-// reason from the closed set, and a forward transition must not carry one.
-//
-// The second half matters as much as the first. A reason stamped on
-// REQUESTED -> PROVISIONED_CORE would be recorded as if the step had failed,
-// which is exactly the PP-5a mislabelling class of bug.
 func TestProvisioningFailureReasonDiscipline(t *testing.T) {
 	if err := CheckProvisioningTransition(ProvisioningRequested, ProvisioningFailed, ReasonNone); !errors.Is(err, ErrProvisioningReasonRequired) {
 		t.Errorf("FAILED without reason: err = %v, want ErrProvisioningReasonRequired", err)
@@ -118,21 +97,14 @@ func TestProvisioningFailureReasonDiscipline(t *testing.T) {
 	}
 }
 
-// TestDeadlineReachesTerminalFromEveryNonTerminalState is the invariant PP-5's
-// "revoke, not silently left pending" depends on: the reaper must be able to
-// drive ANY stuck intent to a terminal state. Without the PROVISIONED_BOTH ->
-// FAILED edge this fails, and a stuck intent's key answers 503 forever.
 func TestDeadlineReachesTerminalFromEveryNonTerminalState(t *testing.T) {
 	for _, state := range AllProvisioningStates() {
 		switch {
 		case ProvisioningTerminal(state):
 			continue
 		case state == ProvisioningActive, state == ProvisioningFailed:
-			// ACTIVE is excluded below; FAILED is already a failure and the
-			// reaper closes it via ABANDONED, asserted separately.
 			continue
 		}
-		// One reaper hop must reach FAILED (from which ABANDONED closes it).
 		if err := CheckProvisioningTransition(state, ProvisioningFailed, ReasonTimeout); err != nil {
 			t.Errorf("deadline reaper cannot fail an intent stuck in %q: %v", state, err)
 		}
@@ -140,15 +112,11 @@ func TestDeadlineReachesTerminalFromEveryNonTerminalState(t *testing.T) {
 	if err := CheckProvisioningTransition(ProvisioningFailed, ProvisioningAbandoned, ReasonTimeout); err != nil {
 		t.Errorf("FAILED -> ABANDONED must close the intent: %v", err)
 	}
-	// ACTIVE is the exception and must stay one: its key is already bound and
-	// PB-2 makes that binding immutable, so a deadline cannot un-provision it.
 	if err := CheckProvisioningTransition(ProvisioningActive, ProvisioningFailed, ReasonTimeout); !errors.Is(err, ErrProvisioningNotPermitted) {
 		t.Errorf("ACTIVE -> FAILED must be refused: err = %v", err)
 	}
 }
 
-// TestProvisioningUsability pins PP-2: ACTIVE and only ACTIVE serves
-// inference, and the refusal SHAPE differs between "not yet" and "never".
 func TestProvisioningUsability(t *testing.T) {
 	for _, state := range AllProvisioningStates() {
 		usable := ProvisioningUsableForInference(state)
@@ -173,8 +141,6 @@ func TestProvisioningUsability(t *testing.T) {
 			}
 		}
 	}
-	// Fail closed on an unknown/unset state: "we do not know" must read as
-	// "not yet", never as "admit".
 	for _, unknown := range []ProvisioningState{ProvisioningUnset, "WAT"} {
 		if ProvisioningUsableForInference(unknown) {
 			t.Errorf("unknown state %q must not serve inference", unknown)
@@ -185,14 +151,6 @@ func TestProvisioningUsability(t *testing.T) {
 	}
 }
 
-// TestProvisioningRevokesKey pins PP-5/PP-7a, including the asymmetry that
-// makes the REASON part of the rule: a FAILED intent revokes when it timed out
-// and does NOT when it failed for a reason an operator can retry (PP-6).
-//
-// Both halves are hazards. Missing the timeout case strands a key that answers
-// 403 forever while reporting `status: active` — indistinguishable from a
-// working credential, which is exactly what PP-7a forbids. Revoking on every
-// FAILED destroys keys that a retry was about to revive.
 func TestProvisioningRevokesKey(t *testing.T) {
 	for _, tc := range []struct {
 		state  ProvisioningState
@@ -202,11 +160,9 @@ func TestProvisioningRevokesKey(t *testing.T) {
 		{ProvisioningBlocked, ReasonSubjectNotAdmissible, true},
 		{ProvisioningAbandoned, ReasonTimeout, true},
 		{ProvisioningFailed, ReasonTimeout, true},
-		// Retryable failures keep the key.
 		{ProvisioningFailed, ReasonCoreInsert, false},
 		{ProvisioningFailed, ReasonAuthPermanent, false},
 		{ProvisioningFailed, ReasonPublicIDDivergence, false},
-		// Live states never revoke.
 		{ProvisioningRequested, ReasonNone, false},
 		{ProvisioningCore, ReasonNone, false},
 		{ProvisioningBoth, ReasonNone, false},
@@ -217,18 +173,11 @@ func TestProvisioningRevokesKey(t *testing.T) {
 		}
 	}
 
-	// Every state the reaper can drive an intent to must revoke, or the sweep
-	// leaves a stranded key behind. This is the invariant the crash-window bug
-	// violated: the reaper's target is FAILED(timeout), and if that did not
-	// revoke inside the transition, nothing ever would.
 	if !ProvisioningRevokesKey(ProvisioningFailed, ReasonTimeout) {
 		t.Fatal("the deadline reaper's target state must revoke, or timed-out keys are stranded live")
 	}
 }
 
-// TestDeriveBindingState pins PB-12's three-way classification, including the
-// case that made the distinction necessary: a pending_org principal is
-// UNUSABLE, not free-only.
 func TestDeriveBindingState(t *testing.T) {
 	cases := []struct {
 		name             string
@@ -238,15 +187,6 @@ func TestDeriveBindingState(t *testing.T) {
 		paid, free       bool
 	}{
 		{"bound", true, false, BindingBound, true, true},
-		// A PENDING INTENT WINS over a present subject, and this row is the
-		// reason the precedence is that way round. The reverse (which an
-		// earlier version had, reasoning that "the binding is the stronger
-		// fact") is a PP-2 bypass: a key carrying a subject while its intent is
-		// still REQUESTED would classify as `bound` and be admitted for PAID
-		// inference against an org not yet confirmed in both views. Nothing
-		// legitimate needs it — activation advances the intent and writes the
-		// binding in one transaction, so the two never coexist in committed
-		// state.
 		{"subject present but intent still pending", true, true, BindingPendingOrg, false, false},
 		{"pending org", false, true, BindingPendingOrg, false, false},
 		{"legacy unbound", false, false, BindingLegacyUnbound, false, true},
@@ -271,15 +211,6 @@ func TestDeriveBindingState(t *testing.T) {
 	}
 }
 
-// TestValidBillingSubjectID pins BS-1's shape. It is the only part of a
-// subject's validity auth can check locally (core owns the value), and without
-// it the internal transition endpoint accepts any non-empty string as a payer
-// — which activation then writes onto a key as an IMMUTABLE binding.
-//
-// The whitespace rows matter most: Go trims and would call " " unbound, while
-// a naive database check would see a non-empty string and lock it forever,
-// producing a key that reports unbound, refuses every mutation, and cannot be
-// bound because it is already "bound".
 func TestValidBillingSubjectID(t *testing.T) {
 	for _, valid := range []string{
 		"org_0123456789abcdef",
@@ -295,16 +226,16 @@ func TestValidBillingSubjectID(t *testing.T) {
 		" ",
 		"   ",
 		"org_",
-		"org_0123456789abcde",       // 15 hex
-		"org_0123456789abcdef0",     // 17 hex
-		"org_0123456789ABCDEF",      // uppercase
-		"org_0123456789abcdeg",      // non-hex
-		" org_0123456789abcdef",     // leading space
-		"org_0123456789abcdef ",     // trailing space
-		"\norg_0123456789abcdef",    // leading newline
-		"org_0123456789abcdef\n",    // trailing newline
-		"xorg_0123456789abcdef",     // prefix junk
-		"org_0123456789abcdef_more", // suffix junk
+		"org_0123456789abcde",
+		"org_0123456789abcdef0",
+		"org_0123456789ABCDEF",
+		"org_0123456789abcdeg",
+		" org_0123456789abcdef",
+		"org_0123456789abcdef ",
+		"\norg_0123456789abcdef",
+		"org_0123456789abcdef\n",
+		"xorg_0123456789abcdef",
+		"org_0123456789abcdef_more",
 		"42",
 		"organization_0123456789abcdef",
 	} {
@@ -314,10 +245,6 @@ func TestValidBillingSubjectID(t *testing.T) {
 	}
 }
 
-// TestClaimNamesArePinned freezes the claim names PB-7 governs. The
-// credential-id name is the recorded deviation from PB-7's literal text (A2a
-// shipped api_key_id); pinning it here is what makes the deviation visible
-// rather than accidental.
 func TestClaimNamesArePinned(t *testing.T) {
 	for name, want := range map[string]string{
 		"billing subject":  "tokevo.billing.subject_id",

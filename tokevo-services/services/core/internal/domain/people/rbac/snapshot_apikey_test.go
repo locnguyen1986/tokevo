@@ -4,10 +4,6 @@ import "testing"
 
 func orgKey(id uint) string { return (Scope{Kind: ScopeOrg, ID: &id}).Key() }
 
-// TestNewAPIKeySnapshotForOrg_CopiesOnlyTheBoundOrg pins the shape: the
-// platform bucket stays the Member set even when the owner is a platform
-// admin, the bound organization's bucket is the owner's, and the owner's other
-// organizations and teams are not the key's.
 func TestNewAPIKeySnapshotForOrg_CopiesOnlyTheBoundOrg(t *testing.T) {
 	owner := map[string]map[string]bool{
 		(Scope{Kind: ScopePlatform}).Key(): {"admin.workspace.manage": true, "platform.organization.view": true},
@@ -39,7 +35,6 @@ func TestNewAPIKeySnapshotForOrg_CopiesOnlyTheBoundOrg(t *testing.T) {
 	if _, leaked := snap.Permissions["team:13"]; leaked {
 		t.Error("team buckets are not the key's")
 	}
-	// The copy is a copy: mutating the snapshot must not reach the owner map.
 	snap.Permissions[orgKey(1)]["org.billing.view"] = false
 	if !owner[orgKey(1)]["org.billing.view"] {
 		t.Error("snapshot aliased the owner's map")

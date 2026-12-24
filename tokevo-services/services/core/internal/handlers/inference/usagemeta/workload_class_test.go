@@ -9,9 +9,6 @@ import (
 	"tokevo/core/internal/domain/usage/usagetracking"
 )
 
-// TestNormalizeWorkloadClass pins the shape rule the column's CHECK enforces,
-// so a value that would fail the constraint is dropped here and never fails a
-// whole usage batch on the hot path.
 func TestNormalizeWorkloadClass(t *testing.T) {
 	for raw, want := range map[string]string{
 		"reasoning":           "reasoning",

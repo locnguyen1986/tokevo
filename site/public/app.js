@@ -1,7 +1,6 @@
 document.documentElement.classList.add("js");
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-// Tabs: arrow keys move between them.
 for (const list of document.querySelectorAll('[role="tablist"]')) {
   const tabs = [...list.children];
   const select = (tab) => {
@@ -26,7 +25,6 @@ for (const list of document.querySelectorAll('[role="tablist"]')) {
   });
 }
 
-// People: selecting one opens their week and closes the others.
 const people = [...document.querySelectorAll(".who-btn")];
 for (const button of people) {
   button.addEventListener("click", () => {
@@ -39,7 +37,6 @@ for (const button of people) {
   });
 }
 
-// Requests: the selection moves by itself until someone picks a row or pauses motion.
 const rows = [...document.querySelectorAll("[data-i]")];
 const pause = document.getElementById("pause");
 let current = 0;
@@ -63,7 +60,6 @@ setInterval(() => {
   if (!picked && !pause.checked && !document.hidden) show((current + 1) % rows.length);
 }, 3500);
 
-// The flow diagram keeps moving, so it can be paused.
 pause.addEventListener("change", () => {
   for (const svg of document.querySelectorAll(".flow")) {
     if (pause.checked) svg.pauseAnimations();
@@ -71,7 +67,6 @@ pause.addEventListener("change", () => {
   }
 });
 
-// Charts draw once, when they scroll into view.
 const seen = new IntersectionObserver(
   (entries) => {
     for (const e of entries) {
@@ -91,7 +86,6 @@ const place = (plot, tip, x, text) => {
   tip.style.left = `${left}px`;
 };
 
-// Line chart: crosshair and values for the nearest day.
 const figure = document.querySelector("[data-line]");
 {
   const { a, b } = JSON.parse(figure.dataset.line);

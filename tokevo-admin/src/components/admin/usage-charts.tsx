@@ -93,7 +93,6 @@ export function UsageCharts({
 
   return (
     <div className="grid gap-6 lg:grid-cols-3">
-      {/* Token Usage Chart */}
       <div className="rounded-lg border bg-card">
         <div className="border-b p-4">
           <h2 className="font-semibold">Token Usage</h2>
@@ -193,7 +192,6 @@ export function UsageCharts({
         </div>
       </div>
 
-      {/* Token Cost Chart */}
       <div className="rounded-lg border bg-card">
         <div className="border-b p-4">
           <h2 className="font-semibold">Token Cost</h2>
@@ -263,7 +261,6 @@ export function UsageCharts({
         </div>
       </div>
 
-      {/* Activity Chart */}
       <div className="rounded-lg border bg-card">
         <div className="border-b p-4">
           <h2 className="font-semibold">Activity</h2>

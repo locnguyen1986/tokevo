@@ -3,13 +3,9 @@ use std::time::Duration;
 use crate::config::TokevoConfig;
 use crate::launch::slug::fetch_models_listing;
 
-/// A read-only configuration gate; it never chooses a model or writes settings.
-/// Entitlement, discovery and billing remain authoritative on the inference path.
 fn probe_native_routing(
     config: &TokevoConfig,
 ) -> Result<Option<Vec<super::runtime::ModelInfo>>, String> {
-    // The launch access probe already asked for this listing; the routing
-    // decision reads the same answer rather than a second request.
     let shared = fetch_models_listing(
         &config.api_endpoint,
         &config.api_key,
@@ -34,7 +30,6 @@ fn probe_native_routing(
     Ok(None)
 }
 
-// Configuration/orchestration must not unexpectedly prompt or choose a model.
 pub fn ensure_native_routing(config: &TokevoConfig) -> Result<(), String> {
     match probe_native_routing(config)? {
         None => Ok(()),

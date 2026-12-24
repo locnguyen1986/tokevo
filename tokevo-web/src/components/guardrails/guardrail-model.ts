@@ -12,10 +12,6 @@ import type {
 } from "@/services/guardrail-service";
 import type { AgentAssignments } from "@/services/admin-service";
 
-// Pure helpers the guardrail pages share: labels, the rule chips, the default
-// shape of a new rule, and the sandbox's sample input. Kept free of React so
-// they are unit-tested on their own.
-
 export const GUARDRAIL_TABS = ["policies", "matches", "test", "keys", "settings"] as const;
 export type GuardrailTab = (typeof GUARDRAIL_TABS)[number];
 
@@ -31,7 +27,6 @@ export const ACTIONS: GuardrailAction[] = ["flag", "mask", "cloak", "block"];
 const STAGES: GuardrailStage[] = ["input", "output", "both"];
 
 export const ACTION_LABEL: Record<GuardrailAction, string> = { flag: "Flag", mask: "Mask", cloak: "Cloak", block: "Block" };
-/** One hue per action: block red, mask amber, cloak teal, flag blue. */
 export const ACTION_CLASS: Record<GuardrailAction, string> = {
   block: "border-destructive/30 bg-destructive/10 text-destructive",
   mask: "border-warning/30 bg-warning/10 text-warning",
@@ -66,7 +61,6 @@ export const ENFORCEMENT_NOTICE: Record<Exclude<GuardrailEnforcement, "enforce">
   off: "Your platform operator has switched guardrail screening off for the platform. Requests are forwarded unchanged and nothing is recorded until it is switched back on.",
 };
 
-/** Actions a rule type accepts: the catalog's answer, else the engine's own rules. */
 export function actionsFor(type: GuardrailRuleType, meta?: GuardrailRuleTypeMeta[]): GuardrailAction[] {
   const known = meta?.find((m) => m.type === type)?.actions;
   if (known?.length) return known;
@@ -76,14 +70,12 @@ export function actionsFor(type: GuardrailRuleType, meta?: GuardrailRuleTypeMeta
   return ACTIONS;
 }
 
-/** Stages a rule type screens: the catalog's answer, else the engine's own rules. */
 export function stagesFor(type: GuardrailRuleType, meta?: GuardrailRuleTypeMeta[]): GuardrailStage[] {
   const known = meta?.find((m) => m.type === type)?.stages;
   if (known?.length) return known;
   return type === "max_chars" ? ["input"] : STAGES;
 }
 
-/** A lowercase rule id no other rule of the policy uses: `pii`, `pii-2`, … */
 export function nextRuleId(type: GuardrailRuleType, rules: Pick<GuardrailRule, "id">[]): string {
   const base = type.replace(/_/g, "-");
   const taken = new Set(rules.map((r) => r.id));
@@ -91,7 +83,6 @@ export function nextRuleId(type: GuardrailRuleType, rules: Pick<GuardrailRule, "
   for (let i = 2; ; i++) if (!taken.has(`${base}-${i}`)) return `${base}-${i}`;
 }
 
-/** A new rule of a type, starting in Flag as the tip recommends. */
 export function newRule(type: GuardrailRuleType, rules: Pick<GuardrailRule, "id">[]): GuardrailRule {
   const base: GuardrailRule = { id: nextRuleId(type, rules), type, stage: "input", action: "flag", enabled: true };
   switch (type) {
@@ -110,7 +101,6 @@ export function newRule(type: GuardrailRuleType, rules: Pick<GuardrailRule, "id"
   }
 }
 
-/** One line under the rule's name in the editor's table. */
 export function ruleDetail(rule: GuardrailRule, secretRules?: number): string {
   switch (rule.type) {
     case "secrets":
@@ -136,7 +126,6 @@ export function ruleDetail(rule: GuardrailRule, secretRules?: number): string {
   }
 }
 
-/** Per-entity overrides that differ from the rule's own action. */
 export function overrideCount(rule: GuardrailRule): number {
   return Object.values(rule.entity_actions ?? {}).filter((a) => a !== rule.action).length;
 }
@@ -147,10 +136,6 @@ export interface RuleChip {
   action: GuardrailAction;
 }
 
-/**
- * The chips on a policy card: one per enabled rule ("Secrets · mask"), plus
- * one per distinct entity-action override of a PII rule ("Card, SSN · block").
- */
 export function ruleChips(rules: GuardrailRule[]): RuleChip[] {
   const chips: RuleChip[] = [];
   for (const r of rules) {
@@ -178,7 +163,6 @@ function compactChars(n: number): string {
   return `${n} chars`;
 }
 
-/** What a POST or PUT sends for a policy (server-owned fields dropped). */
 export function policyInput(
   p: Pick<GuardrailPolicy, "name" | "description" | "enabled" | "is_default" | "rules" | "allow_unscreened_voice">,
 ): GuardrailPolicyInput {
@@ -192,7 +176,6 @@ export function policyInput(
   };
 }
 
-/** Drops the fields a rule type does not read, so the stored JSON stays tidy. */
 export function cleanRule(r: GuardrailRule): GuardrailRule {
   const base: GuardrailRule = { id: r.id, type: r.type, stage: r.stage, action: r.action, enabled: r.enabled, ...(r.name ? { name: r.name } : {}) };
   switch (r.type) {
@@ -223,12 +206,10 @@ export function cleanRule(r: GuardrailRule): GuardrailRule {
   }
 }
 
-/** One value per non-empty line. */
 export function linesOf(text: string): string[] {
   return text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 }
 
-/** Matches per action, for the sandbox's decision badges. */
 export function countByAction(matches: Pick<GuardrailTestMatch, "action">[]): Partial<Record<GuardrailAction, number>> {
   const out: Partial<Record<GuardrailAction, number>> = {};
   for (const m of matches) out[m.action] = (out[m.action] ?? 0) + 1;
@@ -245,7 +226,6 @@ export const DECISION_LABEL: Record<"none" | GuardrailAction, string> = {
 
 export const ACTION_PAST: Record<GuardrailAction, string> = { flag: "flagged", mask: "masked", cloak: "cloaked", block: "blocked" };
 
-/** Every value here is invented; it exercises secrets, email, phone and IBAN rules. */
 const SAMPLE_USER = "Fix the failing invoice test. The customer is Jane Doe, jane.doe@acme.com, 0912 345 678.";
 const SAMPLE_ENV = [
   "DATABASE_URL=postgres://app:Pa55w0rd!q7@db.internal:5432/billing",
@@ -254,7 +234,6 @@ const SAMPLE_ENV = [
 ].join("\n");
 const SAMPLE_CSV = "id,name,email,iban\nEMP-004211,Jane Doe,jane.doe@acme.com,DE89 3704 0044 0532 0130 00\nbuild 2026.10.02.1453 ok";
 
-/** The sandbox's starting input in each request format. */
 export function sampleInput(format: GuardrailTestFormat): string {
   const text = `${SAMPLE_USER}\n\n# tool_result · Read .env\n${SAMPLE_ENV}\n\n# tool_result · Read fixtures/customers.csv\n${SAMPLE_CSV}`;
   switch (format) {
@@ -310,7 +289,6 @@ export function sampleInput(format: GuardrailTestFormat): string {
   }
 }
 
-/** Pretty-prints a JSON refusal body; anything else is shown as sent. */
 export function prettyJson(text: string): string {
   try {
     return JSON.stringify(JSON.parse(text), null, 2);
@@ -323,7 +301,6 @@ export const RETENTION_DAYS = [7, 30, 90, 180, 365];
 const MIB = 1024 * 1024;
 export const SCAN_BUDGETS = [1, 4, 8, 16].map((n) => n * MIB);
 
-/** A scan budget in bytes as "4 MiB". */
 export function formatMiB(bytes: number): string {
   return `${+(bytes / MIB).toFixed(2)} MiB`;
 }
@@ -335,11 +312,6 @@ export interface OrgKeyOption {
   ownerUserId?: number;
 }
 
-/**
- * Every inference key the organization's agent-assignment projection lists,
- * across the agent groups and the unassigned group, once each, by name.
- * Management keys never carry inference, so they cannot carry a policy.
- */
 export function collectOrgKeys(a: Pick<AgentAssignments, "agents" | "unassigned"> | null | undefined): OrgKeyOption[] {
   if (!a) return [];
   const seen = new Map<string, OrgKeyOption>();
@@ -355,10 +327,8 @@ export function collectOrgKeys(a: Pick<AgentAssignments, "agents" | "unassigned"
 export const RULE_ID = /^[a-z][a-z0-9_-]{0,47}$/;
 export const CUSTOM_NAME = /^[a-z][a-z0-9_]{0,31}$/;
 
-/** The service reads a threshold of 0 as "not set" and uses its default, 0.5. */
 export const MIN_THRESHOLD = 0.05;
 
-/** The local checks the engine would refuse anyway, said before a round trip. */
 export function validateRule(rule: GuardrailRule, takenIds: string[]): string | null {
   if (!RULE_ID.test(rule.id)) return "The rule id must start with a letter and use lowercase letters, digits, - or _ (48 at most).";
   if (takenIds.includes(rule.id)) return `Another rule already uses the id “${rule.id}”.`;

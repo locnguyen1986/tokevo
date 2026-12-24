@@ -3,12 +3,6 @@ import { useEffect } from "react";
 import { resolveActiveOrganization, useOrganizationStore } from "@/stores/organization-store";
 import { PlatformPermissions, useOrgPermission, usePlatformRbacStore } from "@/stores/platform-rbac-store";
 
-/**
- * Who may use the Reports tab of the active organization. Fails closed:
- * nothing is shown until the permission snapshot is in. Whether the
- * organization's `usage_reports` feature is on comes from the report listing
- * itself, and the gateway re-authorizes every call (org.admin).
- */
 export function useReportsAccess() {
   const organizations = useOrganizationStore((s) => s.organizations);
   const activeOrganizationId = useOrganizationStore((s) => s.activeOrganizationId);

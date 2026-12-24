@@ -11,10 +11,6 @@ import (
 	"tokevo/core/internal/domain/routing/credentialsource"
 )
 
-// TestForwardPassthrough_AbandonsAnOrgKeyRejectionUnwritten is bring your own
-// key's fallback seam: an organization key the upstream refuses is handed back
-// to the caller with NOTHING written to the client, so the request can still be
-// served on Tokevo capacity with a response of its own.
 func TestForwardPassthrough_AbandonsAnOrgKeyRejectionUnwritten(t *testing.T) {
 	var gotKey string
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -57,8 +53,6 @@ func TestForwardPassthrough_AbandonsAnOrgKeyRejectionUnwritten(t *testing.T) {
 	}
 }
 
-// A success is relayed as usual, and the served credential is reported so the
-// row can be attributed to the org key.
 func TestForwardPassthrough_ReportsTheOrgKeyThatServed(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

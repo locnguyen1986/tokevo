@@ -85,28 +85,18 @@ func handleInviteRoutes(c *gin.Context, authz *authorizer, svc *application.Invi
 		return true
 	}
 
-	// Public token lookup: /api/auth/invites/:token (GET only, no admin).
 	if token, ok := publicInviteTokenFromPath(path); ok && method == http.MethodGet {
 		handleValidateInviteToken(c, svc, token)
 		return true
 	}
-	// Admin per-invite ops: /api/auth/admin/invites/:id[/approve|/reject].
 	if id, sub, ok := adminInviteIDFromPath(path); ok {
 		return handleAdminInviteByID(c, authz, svc, id, sub)
 	}
 	return false
 }
 
-// internalInviteAudience is the service-token audience required to call the
-// internal invite-status endpoint. It matches the audience the rest of the
-// /api/auth/internal/* surface uses, so the existing core→auth service token
-// is accepted without a new scope grant.
 const internalInviteAudience = "tokevo-auth"
 
-// handleInternalInviteApproved answers GET /api/auth/internal/invites/approved
-// for trusted services (Core's internal/invited gate). It is service-token
-// gated — never reachable with a user credential — and returns only a boolean,
-// leaking no invite details.
 func handleInternalInviteApproved(c *gin.Context, svc *application.InviteService, serviceTokens *application.ServiceTokenService) {
 	if _, ok := requireServiceToken(c, serviceTokens, internalInviteAudience); !ok {
 		return
@@ -124,11 +114,6 @@ func handleInternalInviteApproved(c *gin.Context, svc *application.InviteService
 	c.JSON(http.StatusOK, gin.H{"approved": approved})
 }
 
-// handleInternalEnsureApprovedInvite answers POST
-// /api/auth/internal/invites/ensure-approved for trusted services. Core calls
-// it when an org admin pre-adds an external email to a team, so the org's own
-// invite flow yields a login-able account without platform-admin involvement.
-// Service-token gated and idempotent; reviewer is recorded as system (NULL).
 func handleInternalEnsureApprovedInvite(c *gin.Context, svc *application.InviteService, serviceTokens *application.ServiceTokenService) {
 	if _, ok := requireServiceToken(c, serviceTokens, internalInviteAudience); !ok {
 		return
@@ -174,7 +159,6 @@ func handleValidateInviteToken(c *gin.Context, svc *application.InviteService, t
 	row, err := svc.ValidateToken(c.Request.Context(), token)
 	if err != nil {
 		status, payload := inviteErrorResponse(err, "invalid invite token")
-		// Mark replies as not-valid for consistent shape.
 		payload["valid"] = false
 		c.JSON(status, payload)
 		return
@@ -197,10 +181,6 @@ func handleMarkInviteUsed(c *gin.Context, svc *application.InviteService) {
 	c.JSON(http.StatusOK, gin.H{"id": row.ID, "email": row.Email, "status": row.Status})
 }
 
-// adminInviteView is the per-row admin payload. It mirrors the contract the
-// web admin UI already consumes from Core (invite_url instead of the raw
-// token) so the frontend only has to swap the base path when invites move to
-// Auth.
 type adminInviteView struct {
 	ID          string     `json:"id"`
 	Email       string     `json:"email"`
@@ -215,10 +195,6 @@ type adminInviteView struct {
 	UpdatedAt   time.Time  `json:"updated_at"`
 }
 
-// toAdminInviteView maps a domain row to the admin payload, deriving the
-// shareable invite URL from API_PUBLIC_URL for approved invites that carry a
-// token. When no base URL is configured the field is omitted and the UI
-// simply hides its "Copy Invite URL" action.
 func toAdminInviteView(row invite.Invite) adminInviteView {
 	v := adminInviteView{
 		ID:          row.ID,
@@ -264,8 +240,6 @@ func handleListInvites(c *gin.Context, authz *authorizer, svc *application.Invit
 		return
 	}
 
-	// Optional case-insensitive email search (applied in-memory; the list is
-	// capped at 500 rows by the repository, so this stays cheap).
 	if search := strings.ToLower(strings.TrimSpace(c.Query("search"))); search != "" {
 		filtered := make([]invite.Invite, 0, len(rows))
 		for _, r := range rows {
@@ -278,8 +252,6 @@ func handleListInvites(c *gin.Context, authz *authorizer, svc *application.Invit
 
 	total := len(rows)
 
-	// Pagination — limit <= 0 means "return everything from offset". Matches
-	// the {invites,total,limit,offset,has_more} envelope the admin UI expects.
 	limit := parseIntQuery(c, "limit", 0)
 	offset := parseIntQuery(c, "offset", 0)
 	if offset < 0 {
@@ -307,10 +279,6 @@ func handleListInvites(c *gin.Context, authz *authorizer, svc *application.Invit
 	})
 }
 
-// handleEnsureApprovedInvite upserts an approved invite for an email so a
-// pre-assigned external user passes the internal/invited access gate. Admin-
-// gated; the admin/bulk-import UI calls it per external email alongside the
-// core team pre-add. Idempotent.
 func handleEnsureApprovedInvite(c *gin.Context, authz *authorizer, svc *application.InviteService) {
 	caller, ok := requirePlatformAdmin(c, authz)
 	if !ok {
@@ -423,9 +391,6 @@ func inviteErrorResponse(err error, fallback string) (int, gin.H) {
 	}
 }
 
-// publicInviteTokenFromPath matches GET /api/auth/invites/:token (or the
-// /auth alias) but NOT the /api/auth/invites/request or /api/auth/invites/use
-// sub-routes.
 func publicInviteTokenFromPath(path string) (string, bool) {
 	for _, prefix := range []string{"/api/auth/invites/", "/auth/invites/"} {
 		if !strings.HasPrefix(path, prefix) {
@@ -444,16 +409,12 @@ func publicInviteTokenFromPath(path string) (string, bool) {
 	return "", false
 }
 
-// adminInviteIDFromPath matches /api/auth/admin/invites/:id[/approve|/reject].
-// Returns (id, "" | "approve" | "reject", true).
 func adminInviteIDFromPath(path string) (string, string, bool) {
 	for _, prefix := range []string{"/api/auth/admin/invites/", "/auth/admin/invites/"} {
 		if !strings.HasPrefix(path, prefix) {
 			continue
 		}
 		remainder := strings.TrimSuffix(strings.TrimPrefix(path, prefix), "/")
-		// Skip the special "pending-count" path; that's handled by the
-		// caller's static switch.
 		if remainder == "pending-count" {
 			return "", "", false
 		}

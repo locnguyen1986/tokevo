@@ -14,14 +14,6 @@ import type {
 } from "../types";
 import { ROUTE_REASON_LABEL } from "./routing";
 
-// View state lives in the URL so a view is a link: a filtered, drilled-in
-// picture can be pasted to a colleague and opens the same way. These helpers
-// parse a search-params record tolerantly (garbage falls back to defaults)
-// and serialise back omitting defaults, so the common URL stays short.
-
-// Cost is the default lens: what an administrator asks first is "what did
-// this spend", so charts, breakdowns and leaderboards open on usage cost and
-// rank by it. Requests and tokens stay one click away.
 export const DEFAULT_VIEW_STATE: AnalyticsViewState = {
   range: "7d",
   metric: "cost",
@@ -39,7 +31,6 @@ const DIMENSIONS: BreakdownDimension[] = ["workload_class", "model", "provider",
 const SORTS: BreakdownSort[] = ["tokens", "cost", "requests"];
 const OUTCOMES: OutcomeFilter[] = ["all", "success", "error"];
 
-/** URL parameter names for filters (short, stable, human-readable). */
 export const FILTER_PARAM: Record<FilterKey, string> = {
   model: "model",
   provider: "provider",
@@ -63,8 +54,6 @@ function oneOf<T extends string>(v: unknown, allowed: T[], fallback: T): T {
   return s && (allowed as string[]).includes(s) ? (s as T) : fallback;
 }
 
-/** Tier names are the administrator's: any short label; reasons are the router's vocabulary. */
-// The router's reasons, from the one vocabulary the labels are written for.
 const ROUTE_REASONS = Object.keys(ROUTE_REASON_LABEL);
 
 function parseRoute(search: Record<string, unknown>): RouteFilter | undefined {
@@ -77,7 +66,6 @@ function parseRoute(search: Record<string, unknown>): RouteFilter | undefined {
   return route.routed || route.tier || route.reason ? route : undefined;
 }
 
-/** Parses a search record (TanStack Router, URLSearchParams entries, …) into view state. */
 export function parseViewState(search: Record<string, unknown>): AnalyticsViewState {
   const filters: AnalyticsFilters = {};
   for (const key of Object.keys(FILTER_PARAM) as FilterKey[]) {
@@ -103,7 +91,6 @@ export function parseViewState(search: Record<string, unknown>): AnalyticsViewSt
   };
 }
 
-/** Serialises view state to search params, omitting defaults and empties. */
 export function serializeViewState(state: AnalyticsViewState): Record<string, string> {
   const out: Record<string, string> = {};
   if (state.range !== DEFAULT_VIEW_STATE.range) out.range = state.range;
@@ -128,11 +115,6 @@ export function serializeViewState(state: AnalyticsViewState): Record<string, st
   return out;
 }
 
-/**
- * Makes a state valid for a source: drops filters and dimensions the surface
- * does not honour, and the requests tab when it has none. Switching from an
- * org view to the personal one must not carry a team filter along.
- */
 export function conformViewState(state: AnalyticsViewState, source: AnalyticsSource): AnalyticsViewState {
   const filters: AnalyticsFilters = {};
   for (const key of source.filterKeys) {
@@ -148,13 +130,10 @@ export function conformViewState(state: AnalyticsViewState, source: AnalyticsSou
     (state.tab === "routing" && !source.routing)
       ? "overview"
       : state.tab;
-  // The routing narrowing belongs to the request listing; a surface without
-  // one has nothing to narrow.
   const route = source.supportsRequests ? state.route : undefined;
   return { ...state, filters, by, groupBy, tab, route };
 }
 
-/** Human labels for the dimension vocabulary. */
 export const DIMENSION_LABELS: Record<BreakdownDimension, { singular: string; plural: string }> = {
   model: { singular: "Model", plural: "Models" },
   provider: { singular: "Provider", plural: "Providers" },
@@ -167,10 +146,6 @@ export const DIMENSION_LABELS: Record<BreakdownDimension, { singular: string; pl
   tag: { singular: "Tag", plural: "Tags" },
 };
 
-/** The filter a dimension's row drills into. */
-// A dimension without a filter key (workload class lives only on the fact
-// table, and the rollup-backed totals cannot be narrowed by it) is shown in
-// breakdowns and splits but is not clickable into a filter.
 export const DIMENSION_FILTER: Partial<Record<BreakdownDimension, FilterKey>> = {
   model: "model",
   provider: "provider",
@@ -178,11 +153,7 @@ export const DIMENSION_FILTER: Partial<Record<BreakdownDimension, FilterKey>> = 
   user: "userId",
   team: "teamId",
   organization: "organizationId",
-  // Agent identities are stable keys, so a row drills into the agent filter
-  // (the server answers it from the fact table within the reliability window).
   agent: "agentId",
-  // Tags are the caller's own labels, so a row filters to one (fact table,
-  // like the agent filter). "none" filters to untagged traffic.
   tag: "tag",
 };
 

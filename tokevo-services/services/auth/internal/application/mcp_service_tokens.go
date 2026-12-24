@@ -13,9 +13,6 @@ import (
 	"tokevo/contract/insightsaccess"
 )
 
-// MCPServiceTokenInput is a token request after HTTP decoding. Permissions
-// are the caller's permissions at the organization among the ones a token may
-// convey.
 type MCPServiceTokenInput struct {
 	OrganizationID int64
 	ActorID        int64
@@ -23,13 +20,9 @@ type MCPServiceTokenInput struct {
 	Scopes         []string
 	ExpiresInDays  int
 	Permissions    []string
-	// ApplicationID issues the token to a registered application, which
-	// may then act for members who delegated to it.
-	ApplicationID string
+	ApplicationID  string
 }
 
-// CreateServiceToken issues an MCP service token and returns its one-time
-// secret. A token never conveys more than its issuer holds at issue time.
 func (s *MCPService) CreateServiceToken(ctx context.Context, in MCPServiceTokenInput) (mcpgrant.ServiceToken, string, error) {
 	if !s.Configured() {
 		return mcpgrant.ServiceToken{}, "", mcpgrant.ErrUnavailable
@@ -77,7 +70,6 @@ func (s *MCPService) CreateServiceToken(ctx context.Context, in MCPServiceTokenI
 	return token, secret, nil
 }
 
-// ListServiceTokens lists an organization's tokens.
 func (s *MCPService) ListServiceTokens(ctx context.Context, organizationID int64) ([]mcpgrant.ServiceToken, error) {
 	if s == nil || s.store == nil {
 		return nil, mcpgrant.ErrUnavailable
@@ -88,8 +80,6 @@ func (s *MCPService) ListServiceTokens(ctx context.Context, organizationID int64
 	return s.store.ListMCPServiceTokens(ctx, organizationID)
 }
 
-// RevokeServiceToken revokes one of an organization's tokens. Revocation
-// stays available while MCP is off or the deployment has no MCP endpoint.
 func (s *MCPService) RevokeServiceToken(ctx context.Context, organizationID int64, tokenID string, actorID int64) error {
 	if s == nil || s.store == nil {
 		return mcpgrant.ErrUnavailable
@@ -100,7 +90,6 @@ func (s *MCPService) RevokeServiceToken(ctx context.Context, organizationID int6
 	return s.store.RevokeMCPServiceToken(ctx, organizationID, tokenID, actorID)
 }
 
-// ResolveService answers a live service token presented on the MCP resource.
 func (s *MCPService) ResolveService(ctx context.Context, token string) (mcpgrant.ServiceIdentity, error) {
 	if !s.Configured() {
 		return mcpgrant.ServiceIdentity{}, mcpgrant.ErrUnavailable
@@ -111,8 +100,6 @@ func (s *MCPService) ResolveService(ctx context.Context, token string) (mcpgrant
 	return s.store.ResolveMCPServiceToken(ctx, mcpHash(token), time.Now().UTC())
 }
 
-// ResolveServiceMember answers the member a live service token was asked to
-// act for, by the email its trusted caller sent, in the token's organization.
 func (s *MCPService) ResolveServiceMember(ctx context.Context, identity mcpgrant.ServiceIdentity, email string) (mcpgrant.ServiceMember, error) {
 	email = insightsaccess.NormalizeEmail(email)
 	if parsed, err := mail.ParseAddress(email); err != nil || parsed.Address != email || len(email) > 254 {
@@ -121,19 +108,14 @@ func (s *MCPService) ResolveServiceMember(ctx context.Context, identity mcpgrant
 	return s.store.ResolveMCPServiceMember(ctx, identity.Token.OrganizationID, email)
 }
 
-// IsServiceToken reports whether a bearer has the service-token shape.
 func IsServiceToken(token string) bool {
 	return strings.HasPrefix(token, insightsaccess.ServiceTokenPrefix)
 }
 
-// LegacyEmailActor reports whether the organization still accepts a member
-// named by email.
 func (s *MCPService) LegacyEmailActor(ctx context.Context, organizationID int64) (bool, error) {
 	return s.store.MCPLegacyEmailActor(ctx, organizationID)
 }
 
-// ResolveDelegatedMember answers the member an application's token acts for
-// by account id, under that member's live delegation.
 func (s *MCPService) ResolveDelegatedMember(ctx context.Context, identity mcpgrant.ServiceIdentity, accountID string) (mcpgrant.DelegatedMember, error) {
 	if identity.Token.ApplicationID == "" || !insightsaccess.ValidAccountID(accountID) {
 		return mcpgrant.DelegatedMember{}, mcpgrant.ErrDelegation

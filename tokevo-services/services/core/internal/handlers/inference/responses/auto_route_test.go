@@ -98,13 +98,11 @@ func TestCreateResponse_AutoContinuationCarriesThePreviousRoute(t *testing.T) {
 	if got.Continuation == nil || got.Continuation.Model != "openai/gpt-5.5" || got.Continuation.ProviderID != 11 {
 		t.Fatalf("continuation = %+v, want the model and provider of resp_1", got.Continuation)
 	}
-	// The new response's route remembers the model that produced it.
 	next, _ := routes.Find(context.Background(), "resp_2", 7)
 	if next == nil || next.ModelPublicID != "openai/gpt-5.5" {
 		t.Fatalf("route for resp_2 = %+v, want model openai/gpt-5.5", next)
 	}
 
-	// A caller with no route for the id gets no continuation.
 	got = modelrouter.Request{}
 	c, _ = newCtx(http.MethodPost, "/v1/responses", `{"model":"tokevo/auto","previous_response_id":"resp_other","input":"x"}`)
 	h.CreateResponse(c)

@@ -1,5 +1,3 @@
-// Previous-runs context for prompt injection. Port of src/orchestrator/context.ts.
-
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -9,13 +7,10 @@ pub const NO_PREVIOUS_RUNS: &str = "(No previous runs)";
 const NO_SUMMARY: &str = "(No summary available)";
 const TRUNCATED_SUFFIX: &str = "\n\n... (context truncated)";
 
-/// Validators get targeted context via phase_tasks; these three inject runs.
 pub fn needs_previous_runs_context(template_name: &str) -> bool {
     matches!(template_name, "planner" | "worker" | "phase_planner")
 }
 
-/// Recent 3 runs in full, older runs as Summary only, capped at max_chars.
-/// `phase_run_ids` (when non-empty) scopes the context to the current phase.
 pub fn build_runs_context(
     runs_dir: &Path,
     max_chars: usize,
@@ -52,8 +47,6 @@ pub fn build_runs_context(
 
     let mut result = sections.join("\n\n---\n\n");
     if result.len() > max_chars {
-        // Cut on a newline inside the cap; a UTF-8 boundary is guaranteed
-        // because '\n' is single-byte.
         let head = &result[..floor_char_boundary(&result, max_chars)];
         let cut = head.rfind('\n').unwrap_or(head.len());
         result = format!("{}{TRUNCATED_SUFFIX}", &head[..cut]);
@@ -112,24 +105,20 @@ mod tests {
             );
         }
         let context = build_runs_context(dir.path(), 100_000, 6, None);
-        // Runs 1-2 summary-only, 3-5 full.
         assert!(context.contains("Run 001 (worker) — Summary Only"));
         assert!(context.contains("summary 1"));
         assert!(!context.contains("full body 1"));
         assert!(context.contains("Run 005 (worker) — Full Output"));
         assert!(context.contains("full body 5"));
 
-        // Phase scoping filters to the given ids.
         let ids: BTreeSet<u64> = [4, 5].into_iter().collect();
         let scoped = build_runs_context(dir.path(), 100_000, 6, Some(&ids));
         assert!(!scoped.contains("Run 003"));
         assert!(scoped.contains("Run 004"));
 
-        // The cap truncates with the marker.
         let capped = build_runs_context(dir.path(), 80, 6, None);
         assert!(capped.ends_with("... (context truncated)"));
 
-        // No runs before id 1.
         assert_eq!(
             build_runs_context(dir.path(), 100, 1, None),
             NO_PREVIOUS_RUNS

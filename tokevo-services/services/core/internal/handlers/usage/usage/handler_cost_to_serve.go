@@ -41,9 +41,6 @@ func (h *UsageHandler) AnalyticsCostToServe(s analyticsSurface) gin.HandlerFunc 
 		if !ok {
 			return
 		}
-		// The same window rule as reliability: this reads the fact table, and a
-		// year of rows is not an interactive query. Its own message, though — the
-		// caller asked about cost to serve, not reliability.
 		if !tokenusage.ReliabilityAvailable(q.StartDate, q.EndDate) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf(
 				"cost to serve is read per request and is available for windows up to %d days; narrow the window",

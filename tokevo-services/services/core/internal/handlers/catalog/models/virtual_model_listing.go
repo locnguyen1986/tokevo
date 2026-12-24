@@ -7,17 +7,12 @@ import (
 	modelresponses "tokevo/core/internal/responses/model"
 )
 
-// virtualModelSource lists the enabled virtual models
-// (*domainmodel.VirtualModelService).
 type virtualModelSource interface {
 	Enabled(ctx context.Context) []*domainmodel.VirtualModel
 }
 
 const virtualModelOwner = "Tokevo"
 
-// listedVirtualModels are the enabled virtual models with at least one
-// candidate among the caller's listed models: a request naming any other one
-// would find nothing to serve it.
 func listedVirtualModels(ctx context.Context, src virtualModelSource, providerModels []*domainmodel.ProviderModel) []*domainmodel.VirtualModel {
 	if src == nil {
 		return nil
@@ -40,9 +35,6 @@ func listedVirtualModels(ctx context.Context, src virtualModelSource, providerMo
 	return out
 }
 
-// virtualModelMetadata sizes a virtual model like tokevo/auto: the SMALLEST
-// window and completion cap among its candidates, because a fallback may hand
-// the next request to any of them. Unknown limits are left out.
 func virtualModelMetadata(vm *domainmodel.VirtualModel, providerModels []*domainmodel.ProviderModel) modelresponses.ModelMetadata {
 	candidates := map[string]bool{}
 	for _, c := range vm.Candidates {

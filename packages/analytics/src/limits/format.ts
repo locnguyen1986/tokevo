@@ -61,13 +61,10 @@ export function formatReset(value?: string): string {
   }).format(date);
 }
 
-/** Humanizes a rolling-window length: 18000 -> "5h", 90 -> "90s". */
 export function formatWindow(
   seconds: number,
   kind?: UsageLimitWindowKind,
 ): string {
-  // No zone suffix: callers such as the effective-limits preview know the
-  // kind but not the budget's time zone, so naming one would be a guess.
   if (kind === "calendar_month") return "calendar month";
   if (kind === "calendar_week") return "calendar week";
   if (kind === "calendar_quarter") return "calendar quarter";

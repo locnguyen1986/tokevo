@@ -8,12 +8,6 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// The card-entry default is the one place where adding a payment surface could
-// have broken every deployment that never asked for it. These pin the three
-// cases that matter: unset without a key keeps serving Checkout, unset WITH a
-// key opts into Elements, and an explicit Elements without a key refuses to
-// boot instead of answering 503 to the first customer who tries to pay.
-
 func TestCardEntryDefaultsToCheckoutWithoutAPublishableKey(t *testing.T) {
 	c := selfServeConfig{}
 	if got := c.cardEntry(); got != billing.CardEntryCheckout {
@@ -48,8 +42,6 @@ func TestExplicitElementsWithoutAPublishableKeyRefusesToBoot(t *testing.T) {
 	if err == nil {
 		t.Fatal("declaring elements with no publishable key must be a boot failure")
 	}
-	// The message has to name both variables: an operator reading it at 3am
-	// needs to know which one to set and what the alternative is.
 	for _, want := range []string{
 		"TOKEVO_BILLING_CARD_ENTRY", "TOKEVO_BILLING_STRIPE_PUBLISHABLE_KEY",
 	} {
@@ -59,10 +51,6 @@ func TestExplicitElementsWithoutAPublishableKeyRefusesToBoot(t *testing.T) {
 	}
 }
 
-// TestAZeroAutoTopupMaxFailuresRefusesToBoot: the env default is 2, so a zero
-// is an operator's explicit value — and the two consumers treat `<= 0` as "use
-// the default", which would silently turn "off after the first decline" into
-// "after the second". The value is refused where the operator is looking.
 func TestAZeroAutoTopupMaxFailuresRefusesToBoot(t *testing.T) {
 	for _, v := range []int{0, -1} {
 		c := selfServeConfig{rawReceiptMode: "both", AutoTopupMaxFailures: v, rawAutoTopupMaxFailures: strconv.Itoa(v)}
@@ -83,7 +71,6 @@ func TestAZeroAutoTopupMaxFailuresRefusesToBoot(t *testing.T) {
 	if err := c.validate(); err != nil {
 		t.Fatalf("1 — off after the first decline — must boot: %v", err)
 	}
-	// A config built in code with the field left unset keeps the default.
 	unset := selfServeConfig{rawReceiptMode: "both"}
 	unset.ReceiptMode, _ = billing.ParseReceiptMode(unset.rawReceiptMode)
 	if err := unset.validate(); err != nil {

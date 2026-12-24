@@ -25,10 +25,6 @@ import (
 	"tokevo/contract/insightsaccess"
 )
 
-// TestApplicationAccessHTTP drives connected applications end to end over
-// auth's router, a real schema and RS256 realm tokens: strict application
-// audience, eligibility per organization, admin enablement, directory
-// tokens, the change feed, suspension, and MCP acting by delegation.
 func TestApplicationAccessHTTP(t *testing.T) {
 	dsn := os.Getenv("TOKEVO_AUTH_TEST_DB_DSN")
 	if dsn == "" {
@@ -128,7 +124,6 @@ func TestApplicationAccessHTTP(t *testing.T) {
 		return out
 	}
 
-	// Sign everyone in once, as the web app would, then place them.
 	people := map[string]string{"alice": "alice@acme.test", "bob": "bob@acme.test", "mallory": "mallory@else.test"}
 	for subject, email := range people {
 		decode(call("GET", "/api/auth/identity", session(subject, email), nil, ""), 200)
@@ -154,8 +149,6 @@ func TestApplicationAccessHTTP(t *testing.T) {
 	}
 
 	eligibility := "/auth/apps/eligibility"
-	// A01: only a token issued to a registered application, with it as both
-	// audience and authorized party, is accepted.
 	for name, token := range map[string]string{
 		"Tokevo's own session":              session("alice", people["alice"]),
 		"audience without authorized party": sign("alice", people["alice"], jwt.MapClaims{"azp": "tokevo-client", "aud": []string{"example-app"}}),
@@ -188,7 +181,6 @@ func TestApplicationAccessHTTP(t *testing.T) {
 		}
 	}
 
-	// Enabling is org.admin's: a member cannot.
 	apps := "/auth/apps/organization"
 	decode(call("PUT", apps, session("bob", people["bob"]), nil, `{"organization_id":911,"application_id":"example-app","enabled":true}`), 403)
 	decode(call("PUT", apps, session("alice", people["alice"]), nil, `{"organization_id":911,"application_id":"nope","enabled":true}`), 404)
@@ -235,8 +227,6 @@ func TestApplicationAccessHTTP(t *testing.T) {
 		}
 	})
 
-	// One organization only; an organization the caller is not in looks the
-	// same as one that does not exist.
 	one := decode(call("POST", eligibility, aliceApp, nil, `{"organization_id":"org_beta"}`), 200)
 	if orgs := one["organizations"].([]any); len(orgs) != 1 {
 		t.Fatalf("one organization: %v", one)
@@ -247,7 +237,6 @@ func TestApplicationAccessHTTP(t *testing.T) {
 		t.Fatalf("non-member: %v %v", mallory, ghost)
 	}
 
-	// Directory tokens: org.admin issues one; it reads that organization.
 	decode(call("POST", "/auth/apps/directory-tokens", session("bob", people["bob"]), nil, `{"organization_id":911,"application_id":"example-app","name":"sync"}`), 403)
 	issued := decode(call("POST", "/auth/apps/directory-tokens", session("alice", people["alice"]), nil, `{"organization_id":911,"application_id":"example-app","name":"sync"}`), 201)
 	directory := issued["secret"].(string)
@@ -264,7 +253,6 @@ func TestApplicationAccessHTTP(t *testing.T) {
 	if last["complete"] != true || last["watermark"] != page["watermark"] || last["application_id"] != "example-app" {
 		t.Fatalf("last page: %v", last)
 	}
-	// Another test's open transaction can hold these events back for a moment.
 	var feed map[string]any
 	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(100 * time.Millisecond) {
 		feed = decode(call("GET", "/auth/directory/v1/events", directory, nil, ""), 200)
@@ -277,7 +265,6 @@ func TestApplicationAccessHTTP(t *testing.T) {
 		t.Fatalf("feed: %v", feed)
 	}
 
-	// A04: bob leaves acme; beta is untouched.
 	if _, err := db.Exec(`DELETE FROM memberships WHERE organization_id = 911 AND user_id = $1`, bob); err != nil {
 		t.Fatal(err)
 	}
@@ -286,12 +273,6 @@ func TestApplicationAccessHTTP(t *testing.T) {
 	if _, inAcme := bobDecisions["org_acme"]; inAcme || bobDecisions["org_beta"]["result"] != "allow" {
 		t.Fatalf("bob after leaving acme: %v", bobDecisions)
 	}
-	// The feed serves a change only once every older transaction in the
-	// database has finished, so another test package's open transaction on
-	// the same server delays it (never reorders it): wait for the removal.
-	// An earlier change held back when the cursor was read (the token's
-	// credential.issued, or the membership of an account deleted above) may
-	// arrive with it, never after it.
 	removedOnce := func(events []any) bool {
 		bobRemoved := func(e any) bool {
 			event := e.(map[string]any)
@@ -316,7 +297,6 @@ func TestApplicationAccessHTTP(t *testing.T) {
 		t.Fatalf("feed after removal: %v", changes)
 	}
 
-	// A05: a suspended account is denied everywhere, and the feed says so.
 	if _, err := store.SetUserDisabled(ctx, bob, true); err != nil {
 		t.Fatal(err)
 	}
@@ -325,8 +305,6 @@ func TestApplicationAccessHTTP(t *testing.T) {
 		t.Fatalf("suspended: %v", suspended)
 	}
 
-	// A10/A16: MCP. A token issued to the application acts for a member only
-	// under that member's live delegation; never by a named email.
 	decode(call("PUT", "/auth/mcp/organization-settings", session("alice", people["alice"]), nil, `{"organization_id":911,"enabled":true}`), 200)
 	appMCP := decode(call("POST", "/auth/mcp/service-tokens", session("alice", people["alice"]), nil,
 		`{"organization_id":911,"name":"example-app","scopes":["tokevo.usage.read","tokevo.insights.read"],"application_id":"example-app"}`), 201)
@@ -378,11 +356,8 @@ func TestApplicationAccessHTTP(t *testing.T) {
 	decode(call("DELETE", delegations+"/"+delegationID, session("alice", people["alice"]), nil, ""), 204)
 	decode(call("GET", identity, appSecret, actFor, ""), 403)
 
-	// Re-establish live consent: disable, not prior consent revocation, must
-	// invalidate the application token and cannot resurrect it on re-enable.
 	decode(call("POST", delegations, session("alice", people["alice"]), nil, `{"organization_id":"org_acme","application_id":"example-app","scopes":["tokevo.usage.read"]}`), 201)
 	decode(call("GET", identity, appSecret, actFor, ""), 200)
-	// Turning the application off revokes directory and app-bound MCP tokens.
 	decode(call("PUT", apps, session("alice", people["alice"]), nil, `{"organization_id":911,"application_id":"example-app","enabled":false}`), 200)
 	decode(call("GET", "/auth/directory/v1/events?cursor="+cursor, directory, nil, ""), 401)
 	if d := orgDecisions(decode(call("POST", eligibility, aliceApp, nil, ""), 200)); d["org_acme"]["reason"] != "application_not_enabled" {
@@ -413,7 +388,6 @@ func TestApplicationAccessHTTP(t *testing.T) {
 			}
 		}
 		for app, secret := range secrets {
-			// A caller-supplied label must never replace the token's actual app.
 			first := decode(call("GET", "/auth/directory/v1/members?limit=1&application_id=example-app", secret, nil, ""), 200)
 			assertScope(first, app)
 			emptyToken, err := json.Marshal(map[string]any{"a": int64(1 << 60), "w": first["watermark"]})
@@ -438,7 +412,6 @@ func TestApplicationAccessHTTP(t *testing.T) {
 				}
 			}
 		}
-		// The realm client id intentionally differs from the registry app id.
 		reportsToken := sign("alice", people["alice"], jwt.MapClaims{"azp": "reports-client", "aud": "reports-client"})
 		reports := decode(call("POST", eligibility+"?application_id=example-app", reportsToken, nil, `{"organization_id":"org_acme"}`), 200)
 		if app := reports["application"].(map[string]any); app["id"] != "work-reports" || app["client_id"] != "reports-client" {

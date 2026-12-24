@@ -8,8 +8,6 @@ func TestShouldRun_Core(t *testing.T) {
 	}
 }
 
-// fakeJob captures Start/Stop calls so the placement can be asserted
-// without spinning up the real worker pools.
 type fakeJob struct {
 	started bool
 	stopped bool
@@ -20,7 +18,6 @@ func (f *fakeJob) Stop()  { f.stopped = true }
 
 func TestRunJob_Skipped(t *testing.T) {
 	j := &fakeJob{}
-	// Owner != mode means the job is not started and deferred Stop is a no-op.
 	stop := runJob(Mode("gateway"), ownerCore, "core-only", j)
 	stop()
 	if j.started {
@@ -45,27 +42,16 @@ func TestRunJob_StartedAndStopped(t *testing.T) {
 
 func TestRunJob_NilJob(t *testing.T) {
 	stop := runJob(ModeCore, ownerCore, "nope", nil)
-	stop() // must not panic
+	stop()
 }
 
-// panicOnUseJob stands in for a real job's nil receiver: every method
-// dereferences the pointer, so calling either on nil takes the process down.
-// The real jobs do this by touching j.log and j.interval in Start.
 type panicOnUseJob struct{ log *string }
 
 func (p *panicOnUseJob) Start() { _ = *p.log }
 func (p *panicOnUseJob) Stop()  { _ = *p.log }
 
-// TestRunJob_TypedNilPointerIsNotStarted is the regression guard for the boot
-// panic a disabled feature would otherwise cause.
-//
-// A provider that declines to build its job returns a nil *Job. Assigned into
-// the startable interface that is a typed nil: the interface is NOT equal to
-// nil, so the old `j == nil` guard let it through and Start dereferenced the nil
-// receiver — crashing core at boot precisely because a feature was switched
-// OFF. TOKEVO_BILLING_JOBS_ENABLED=false is exactly that path.
 func TestRunJob_TypedNilPointerIsNotStarted(t *testing.T) {
-	var absent *panicOnUseJob // nil pointer, non-nil interface once passed
+	var absent *panicOnUseJob
 
 	if isNilJob(absent) {
 		t.Fatal("precondition failed: a typed nil is supposed to be a NON-nil interface; " +

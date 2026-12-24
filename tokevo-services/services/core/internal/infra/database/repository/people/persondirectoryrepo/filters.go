@@ -1,9 +1,3 @@
-// filters.go — the People list's organization, team, organization-role and
-// platform-role filters, and the team reads the console's Team picker
-// and Teams column use.
-//
-// Every filter here is a WHERE clause on the list query, so it applies before
-// LIMIT/OFFSET and the total counts what the filter selects, never a page.
 package persondirectoryrepo
 
 import (
@@ -15,9 +9,6 @@ import (
 	"tokevo/core/internal/domain/people/persondirectory"
 )
 
-// directoryFilterClauses adds the People predicates to args and returns their
-// clauses. Callers have already validated the inputs: TeamID belongs to
-// OrgID, OrgRoles are known roles.
 func directoryFilterClauses(q persondirectory.ListQuery, args map[string]any) []string {
 	var clauses []string
 
@@ -26,9 +17,6 @@ func directoryFilterClauses(q persondirectory.ListQuery, args map[string]any) []
 		args["team_org_id"] = q.OrgID
 		teamMatch := "t.id = @team_id"
 		if q.IncludeDescendants {
-			// ancestor_ids is the root-first chain of a team's ancestors
-			// so containing the chosen team means "sits
-			// somewhere under it". Archived sub-teams do not widen the set.
 			teamMatch = "(t.id = @team_id OR (t.archived_at IS NULL AND t.ancestor_ids @> ARRAY[CAST(@team_id AS bigint)]))"
 		}
 		clauses = append(clauses, `EXISTS (
@@ -50,10 +38,6 @@ func directoryFilterClauses(q persondirectory.ListQuery, args map[string]any) []
 			}
 			roster = append(roster, r)
 		}
-		// Which organizations count: the one the list is narrowed to, or —
-		// without one — every real, live company. Everybody owns their
-		// personal organization, so counting those would make "owner" match
-		// the whole platform.
 		orgScope := "o.is_personal = false AND o.archived_at IS NULL"
 		if q.OrgID > 0 {
 			args["role_org_id"] = q.OrgID
@@ -68,8 +52,6 @@ func directoryFilterClauses(q persondirectory.ListQuery, args map[string]any) []
 		}
 		if len(roster) > 0 {
 			args["org_roles"] = roster
-			// The owner is classified by owner_id only: a legacy roster row
-			// saying 'admin' for the owner must not make them match "admin".
 			legs = append(legs, `EXISTS (
     SELECT 1 FROM organization_members om
     JOIN organizations o ON o.id = om.organization_id
@@ -85,7 +67,6 @@ func directoryFilterClauses(q persondirectory.ListQuery, args map[string]any) []
 	if f := q.PlatformRole; f != nil {
 		switch {
 		case !f.Exclude && len(f.IDs) == 0:
-			// Nobody holds the requested roles: the empty set, not everyone.
 			clauses = append(clauses, "false")
 		case !f.Exclude:
 			args["platform_ids"] = uintArray(f.IDs)
@@ -98,10 +79,6 @@ func directoryFilterClauses(q persondirectory.ListQuery, args map[string]any) []
 	return clauses
 }
 
-// uintArray renders ids as a Postgres bigint[] literal, ONE bind parameter
-// however large the set: the platform-role set can be every account on the
-// platform (everyone holds platform/member), far past the bind-parameter cap
-// an expanded IN list would hit. Elements are rendered by strconv only.
 func uintArray(ids []uint) string {
 	var b strings.Builder
 	b.WriteByte('{')
@@ -115,7 +92,6 @@ func uintArray(ids []uint) string {
 	return b.String()
 }
 
-// ResolveOrganization maps a numeric id or a public id to the id.
 func (r *Repository) ResolveOrganization(ctx context.Context, ref string) (uint, error) {
 	if r == nil || r.db == nil || ref == "" {
 		return 0, nil
@@ -136,7 +112,6 @@ func (r *Repository) ResolveOrganization(ctx context.Context, ref string) (uint,
 	return ids[0], nil
 }
 
-// ResolveTeam maps a numeric id or a public id to the id, only within orgID.
 func (r *Repository) ResolveTeam(ctx context.Context, orgID uint, ref string) (uint, error) {
 	if r == nil || r.db == nil || orgID == 0 || ref == "" {
 		return 0, nil
@@ -157,14 +132,12 @@ func (r *Repository) ResolveTeam(ctx context.Context, orgID uint, ref string) (u
 	return ids[0], nil
 }
 
-// teamAncestorNames is the root-first chain of a team's ancestors' names.
 const teamAncestorNames = `COALESCE((
     SELECT string_agg(a.name, ' / ' ORDER BY x.ord)
     FROM unnest(t.ancestor_ids) WITH ORDINALITY AS x(id, ord)
     JOIN teams a ON a.id = x.id
 ), '')`
 
-// OrgTeams lists an organization's teams, archived included, tree order.
 func (r *Repository) OrgTeams(ctx context.Context, orgID uint) ([]persondirectory.OrgTeam, error) {
 	out := []persondirectory.OrgTeam{}
 	if r == nil || r.db == nil || orgID == 0 {
@@ -204,7 +177,6 @@ ORDER BY LOWER(concat_ws(' / ', NULLIF(`+teamAncestorNames+`, ''), t.name)), t.i
 	return out, nil
 }
 
-// TeamsForUsers maps each user to their non-archived teams in orgID.
 func (r *Repository) TeamsForUsers(ctx context.Context, orgID uint, userIDs []uint) (map[uint][]persondirectory.TeamRef, error) {
 	out := map[uint][]persondirectory.TeamRef{}
 	if r == nil || r.db == nil || orgID == 0 || len(userIDs) == 0 {

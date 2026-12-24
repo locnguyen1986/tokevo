@@ -1,5 +1,3 @@
-// Port of commands/usage.ts — `tokevo usage` and `tokevo usage limits`.
-
 use serde_json::Value;
 
 use crate::config::{load_tokevo_config, TokevoConfig};
@@ -110,8 +108,6 @@ fn amount_line(
             format_number(value.round() as i64)
         }
     };
-    // The meter carries the at-a-glance answer (how close to the limit,
-    // reservations included); the numbers carry the detail.
     let bar = panel::meter(used + reserved, limit, 15);
     Some(format!(
         "   {:<9} {bar}  {} used · {} reserved · {} left / {}",
@@ -123,8 +119,6 @@ fn amount_line(
     ))
 }
 
-// Renders totals, cost, and the per-model breakdown from a /v1/usage/me
-// response. Public for tests.
 pub fn format_usage_summary(data: &Value, days: i64) -> String {
     let empty = Value::Object(Default::default());
     let totals = data.get("total_usage").unwrap_or(&empty);
@@ -197,9 +191,6 @@ pub fn format_usage_summary(data: &Value, days: i64) -> String {
                 .partial_cmp(&parse_numeric(a.get("estimated_cost_usd")))
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
-        // Ragged "model: N tokens, M requests, $X" lines become a table:
-        // the name column sized to the longest model, numbers right-aligned,
-        // and a meter showing each model's share of total estimated cost.
         let name_width = by_model
             .iter()
             .filter_map(|e| e.get("model").and_then(Value::as_str))
@@ -298,7 +289,6 @@ pub fn fetch_usage_limit_status(
         ));
     }
     let mut data = response.data;
-    // Normalize the shape like the TS did.
     if let Value::Object(map) = &mut data {
         let allowed = map
             .get("allowed")
@@ -409,7 +399,6 @@ pub fn format_usage_limit_status(status: &Value) -> String {
                 _ => "?".to_string(),
             })
             .unwrap_or_else(|| "?".to_string());
-        // The verdict belongs in the headline, not four rows down.
         lines.push(format!(
             "{}. {} ({}) — {status_label}",
             index + 1,
@@ -728,9 +717,6 @@ mod tests {
         assert!(out.contains("$0.00"), "zero cost renders as uniform $0.00");
     }
 
-    /// One money formatter for the whole CLI (ui::panel::money): two decimals
-    /// from a dollar up, extra precision only below a dollar — the old pair of
-    /// formatters printed $13.90 and $0.4100 in the same breakdown.
     #[test]
     fn currency_formatting_is_uniform() {
         assert_eq!(panel::money(5.0), "$5.00");

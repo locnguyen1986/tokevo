@@ -22,10 +22,6 @@ const meta: Meta<typeof Dialog> = {
 export default meta;
 type Story = StoryObj<typeof Dialog>;
 
-/**
- * Interaction test: the trigger opens the dialog (rendered in a portal), and
- * Cancel closes it. Uses `screen` because the content mounts on document.body.
- */
 export const OpenCloseInteraction: Story = {
   render: () => (
     <Dialog>

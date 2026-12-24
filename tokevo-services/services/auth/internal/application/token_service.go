@@ -47,12 +47,11 @@ type PreviewConfig struct {
 type TokenConfig struct {
 	SigningSecret string
 	Issuer        string
-	// Audience is the aud claim of issued access tokens; empty omits it.
-	Audience    string
-	AccessTTL   time.Duration
-	RefreshTTL  time.Duration
-	AdminEmails []string
-	Preview     PreviewConfig
+	Audience      string
+	AccessTTL     time.Duration
+	RefreshTTL    time.Duration
+	AdminEmails   []string
+	Preview       PreviewConfig
 }
 
 type AccessTokenResponse struct {
@@ -152,11 +151,6 @@ func (s *TokenService) Logout(ctx context.Context, refreshToken string) error {
 	return s.refreshRepo.RevokeRefreshToken(ctx, token.Hash(refreshToken))
 }
 
-// IssueSession mints a Tokevo session for an existing user. It is for sign-in
-// methods this service verifies itself, including local credentials and direct
-// Google sign-in. The pair refreshes through
-// /auth/refresh-token and revokes through /auth/logout like any other
-// self-issued session.
 func (s *TokenService) IssueSession(ctx context.Context, user identity.User) (*AccessTokenResponse, error) {
 	if s == nil {
 		return nil, ErrAuthDisabled
@@ -198,7 +192,6 @@ func (s *TokenService) issuePair(ctx context.Context, user identity.User, oldHas
 }
 
 func (s *TokenService) rolesForUser(ctx context.Context, user identity.User) []string {
-	// Only a verified address can match the allowlist.
 	if _, ok := s.adminEmails[strings.ToLower(user.Email)]; ok && user.Email != "" && user.EmailVerified {
 		return []string{"admin"}
 	}

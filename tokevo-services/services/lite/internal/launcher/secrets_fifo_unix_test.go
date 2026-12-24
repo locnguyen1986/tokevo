@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-// finishQuickly fails the test if f does not return quickly: a FIFO must be
-// refused, not waited on.
 func finishQuickly(t *testing.T, name string, f func() error) error {
 	t.Helper()
 	done := make(chan error, 1)
@@ -27,7 +25,6 @@ func finishQuickly(t *testing.T, name string, f func() error) error {
 }
 
 func TestSecretFilesMustBeRegularFiles(t *testing.T) {
-	// lite.env as a FIFO: refused at startup and by the user command.
 	data := t.TempDir()
 	path := filepath.Join(data, "secrets", "lite.env")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -43,7 +40,6 @@ func TestSecretFilesMustBeRegularFiles(t *testing.T) {
 		t.Fatalf("user command with a FIFO lite.env: %v", err)
 	}
 
-	// The lock file as a FIFO.
 	data2 := t.TempDir()
 	path2 := filepath.Join(data2, "secrets", "lite.env")
 	if err := os.MkdirAll(filepath.Dir(path2), 0o700); err != nil {
@@ -56,7 +52,6 @@ func TestSecretFilesMustBeRegularFiles(t *testing.T) {
 		t.Fatalf("FIFO lock file: %v", err)
 	}
 
-	// A directory where lite.env should be.
 	data3 := t.TempDir()
 	path3 := filepath.Join(data3, "secrets", "lite.env")
 	if err := os.MkdirAll(path3, 0o700); err != nil {

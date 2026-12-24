@@ -15,20 +15,8 @@ import (
 	"tokevo/core/internal/infra/database"
 )
 
-// runStartupChild marks the child process TestRunRefusesAnInvalidPriceSourceBeforeOpeningTheDatabasePostgres
-// starts: it runs Run itself, which ends the process.
 const runStartupChild = "TOKEVO_TEST_RUN_STARTUP_CHILD"
 
-// TestRunRefusesAnInvalidPriceSourceBeforeOpeningTheDatabasePostgres is
-// It exercises Run's own startup path, not the
-// helper. A child process (this test binary again) calls Run with
-// PRICE_SOURCE=offerings, CATALOG_SYNC_MODE=legacy and AUTO_MIGRATE on a
-// fresh schema. Run must refuse the configuration at its data initializer
-// step, before the initializer is built: the process exits with the
-// "create data initializer" error naming CATALOG_SYNC_MODE=inbox, and the
-// schema does not exist. Were Run to build the initializer first, the
-// constructor would open the database and migrate the schema, and the
-// refusal would come later, from Install ("install data").
 func TestRunRefusesAnInvalidPriceSourceBeforeOpeningTheDatabasePostgres(t *testing.T) {
 	if os.Getenv(runStartupChild) == "1" {
 		Run(ModeCore)

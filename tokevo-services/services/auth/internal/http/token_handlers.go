@@ -24,8 +24,6 @@ func credentialRouteCacheHeaders(c *gin.Context) {
 	path := strings.TrimPrefix(c.Request.URL.Path, "/api")
 	if path == "/auth/preview-login" || path == "/auth/refresh-token" || path == "/auth/logout" || strings.HasPrefix(path, "/auth/password/") || strings.HasPrefix(path, "/auth/email-code/") {
 		credentialCacheHeaders(c)
-		// CoreCompat may copy upstream cache headers later. Reassert policy at
-		// commit so an upstream response cannot make credentials cacheable.
 		c.Writer = &credentialCacheWriter{ResponseWriter: c.Writer}
 	}
 }
@@ -65,8 +63,6 @@ func handleTokenRoutes(c *gin.Context, svc *application.TokenService) bool {
 		return false
 	}
 	credentialCacheHeaders(c)
-	// Match independently of service availability, so GET logout can never
-	// fall through to CoreCompat, revoke a token or mutate a cookie.
 	if c.Request.Method != http.MethodPost {
 		c.Header("Allow", http.MethodPost)
 		c.JSON(http.StatusMethodNotAllowed, gin.H{"error": "method not allowed"})
@@ -87,9 +83,6 @@ func handleTokenRoutes(c *gin.Context, svc *application.TokenService) bool {
 	return true
 }
 
-// Session-setting routes validate every supplied Origin; requests carrying a
-// refresh cookie must supply it. Origin-less non-browser clients without a
-// cookie retain the explicit credential contract.
 func sessionOriginAllowed(c *gin.Context, require bool) bool {
 	values := c.Request.Header.Values("Origin")
 	if !require && len(values) == 0 {
@@ -158,11 +151,6 @@ func handleLogout(c *gin.Context, svc *application.TokenService) {
 	c.JSON(http.StatusOK, gin.H{"status": "logged out"})
 }
 
-// refreshTokenFromRequest picks the refresh token to act on. An explicit body
-// token names the session the client means, so it wins: the cookie belongs to
-// the API host and can be another account's, left by a different app or an
-// earlier sign-in. A request that carries the cookie must pass the Origin
-// check whichever token is used (see sessionOriginAllowed).
 func refreshTokenFromRequest(c *gin.Context) string {
 	var body struct {
 		RefreshToken string `json:"refresh_token"`

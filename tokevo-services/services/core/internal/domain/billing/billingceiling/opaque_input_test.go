@@ -25,7 +25,7 @@ func TestOpaqueInput_ReproducesStagingOverage(t *testing.T) {
 		Units: billingceiling.Units{InputTokens: 29, MaxOutputTokens: &output},
 	}
 	old := billingceiling.Compute(in)
-	actual := decimal.RequireFromString("0.000690000000") // 133 input, 1 output
+	actual := decimal.RequireFromString("0.000690000000")
 	require.Equal(t, "0.000256250000", old.Amount.StringFixed(12))
 	require.True(t, actual.GreaterThan(old.Amount), "the old estimate trips AZ-29")
 	in.Units.InputBytes = 116

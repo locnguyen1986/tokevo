@@ -6,19 +6,11 @@ import (
 	"fmt"
 )
 
-// Event helpers. Frames are relayed as the bytes they arrived as; only the
-// few events core acts on are decoded, and only those core must change
-// (session.update, response.create) are re-encoded.
-
-// envelope is the part of every event core reads.
 type envelope struct {
 	Type    string `json:"type"`
 	EventID string `json:"event_id,omitempty"`
 }
 
-// eventType reads the keys exactly, the last occurrence winning, as the
-// provider reads the same bytes: decoding into the struct would also take
-// `Type` for `type`, and let one frame be two different events.
 func eventType(raw []byte) (envelope, error) {
 	var members map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &members); err != nil {
@@ -35,7 +27,6 @@ func eventType(raw []byte) (envelope, error) {
 	return e, nil
 }
 
-// errorEvent is an OpenAI realtime `error` server event.
 func errorEvent(errType, code, message, param, eventID string) []byte {
 	type body struct {
 		Type    string  `json:"type"`
@@ -57,8 +48,6 @@ func errorEvent(errType, code, message, param, eventID string) []byte {
 	return raw
 }
 
-// object is a decoded JSON object that is re-encoded with every key it
-// arrived with, so a field core does not know about is never dropped.
 type object map[string]any
 
 func decodeObject(raw []byte) (object, error) {
@@ -79,7 +68,6 @@ func (o object) child(key string) object {
 	return nil
 }
 
-// ensureChild returns o[key] as an object, creating it when absent.
 func (o object) ensureChild(key string) object {
 	if c := o.child(key); c != nil {
 		return c
@@ -97,9 +85,6 @@ func (o object) str(key string) string {
 	return s
 }
 
-// capTokens reads a max_output_tokens value: a number, or "inf" / absent,
-// which mean unbounded. It answers the value to send: the smaller of the
-// caller's and cap.
 func capTokens(v any, cap int) int {
 	switch n := v.(type) {
 	case float64:
@@ -110,7 +95,6 @@ func capTokens(v any, cap int) int {
 	return cap
 }
 
-// audioBytes is how many bytes of audio a base64 payload carries.
 func audioBytes(b64 string) int64 {
 	if b64 == "" {
 		return 0
@@ -118,10 +102,6 @@ func audioBytes(b64 string) int64 {
 	return int64(base64.StdEncoding.DecodedLen(len(b64)))
 }
 
-// bytesPerSecond is the input format's rate: 16-bit PCM at its sample rate,
-// or 8 kHz G.711 (one byte a sample). A PCM rate above 24 kHz, the only one
-// OpenAI decodes, is taken as 24 kHz: a larger figure would only shorten the
-// bound.
 func bytesPerSecond(format object) int64 {
 	switch format.str("type") {
 	case "audio/pcmu", "audio/pcma":

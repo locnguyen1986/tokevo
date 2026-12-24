@@ -15,9 +15,8 @@ import (
 )
 
 type fakeCLISessionRepo struct {
-	sessions map[string]clisession.Session
-	nextID   int
-	// takenCodes forces ErrUserCodeTaken for the first N creates.
+	sessions     map[string]clisession.Session
+	nextID       int
 	takenCreates int
 }
 
@@ -103,10 +102,6 @@ func (r *fakeUserResolver) FindUserByID(_ context.Context, id int64) (identity.U
 	return u, ok, nil
 }
 
-// The in-memory APIKeyRepository lives in api_key_service_test.go — one fake
-// per interface, so the CLI flow exercises exactly the store semantics the
-// key-lifecycle tests assert.
-
 func s256Challenge(verifier string) string {
 	sum := sha256.Sum256([]byte(verifier))
 	return base64.RawURLEncoding.EncodeToString(sum[:])
@@ -119,10 +114,6 @@ func newCLILoginFixture() (*CLILoginService, *fakeCLISessionRepo, *fakeAPIKeyRep
 	users := &fakeUserResolver{users: map[int64]identity.User{
 		7: {ID: 7, Email: "dev@tokevo.local", Name: "Dev", ActiveOrganizationID: 3},
 	}}
-	// The approving user's active org must be a real membership with a
-	// mirrored public_id: CLI keys bind like every other inference key
-	// (contract PB-1), so a fixture with no orgs would park the key on a
-	// provisioning intent and the flow under test would return a pending key.
 	keyRepo := newFakeAPIKeyRepo().withOrg(7, 3, "org_00000000000000c1")
 	keys := NewAPIKeyService(keyRepo, APIKeyConfig{})
 	svc := NewCLILoginService(repo, users, keys, CLILoginConfig{TTL: time.Minute, PollInterval: 2})
@@ -142,7 +133,6 @@ func TestCLILoginCreateAndClaimHappyPath(t *testing.T) {
 		t.Fatalf("user code = %q, want 8 chars", sess.UserCode)
 	}
 
-	// Pending poll with the right verifier reports pending, mints nothing.
 	claim, err := svc.Claim(ctx, sess.ID, testVerifier)
 	if err != nil || claim.Status != clisession.StatusPending {
 		t.Fatalf("pending claim = (%+v, %v), want pending", claim, err)
@@ -168,13 +158,6 @@ func TestCLILoginCreateAndClaimHappyPath(t *testing.T) {
 	if len(keyRepo.created) != 1 || keyRepo.created[0].Source != apikey.SourceCLI {
 		t.Fatalf("minted keys = %+v, want one cli-source key", keyRepo.created)
 	}
-	// A2b REVERSES the previous assertion, which required organization_id = 0
-	// ("floating": ValidateAPIKey resolved the owner's live active org per
-	// request). A floating payer is a MUTABLE payer, which contract PB-2
-	// forbids — it makes historical spend un-attributable and lets a caller
-	// shift cost by switching their active org. A CLI key now binds to the
-	// approving user's org at mint, immutably, and carries the billing subject
-	// that identifies the payer.
 	if keyRepo.created[0].OrganizationID != 3 {
 		t.Fatalf("cli key org = %d, want 3 (bound to the approver's active org)", keyRepo.created[0].OrganizationID)
 	}
@@ -184,20 +167,14 @@ func TestCLILoginCreateAndClaimHappyPath(t *testing.T) {
 	if keyRepo.created[0].ProvisioningIntentID != "" {
 		t.Fatalf("cli key parked on intent %q, want a direct binding", keyRepo.created[0].ProvisioningIntentID)
 	}
-	// CLI keys call the LLM dialects, so they must mint as inference-class —
-	// a management-class CLI key would be refused by the gateway on every
-	// inference route.
 	if keyRepo.created[0].Kind != apikey.KindInference {
 		t.Fatalf("cli key kind = %q, want %q", keyRepo.created[0].Kind, apikey.KindInference)
 	}
 
-	// Second claim is burned.
 	if _, err := svc.Claim(ctx, sess.ID, testVerifier); !errors.Is(err, ErrCLILoginExpired) {
 		t.Fatalf("second claim err = %v, want ErrCLILoginExpired", err)
 	}
 
-	// A wrong verifier against the burned session must NOT reveal that it
-	// settled: the verifier gate answers before any state is disclosed.
 	wrong := strings.Repeat("z", 43)
 	if _, err := svc.Claim(ctx, sess.ID, wrong); !errors.Is(err, clisession.ErrVerifierMismatch) {
 		t.Fatalf("wrong-verifier claim on claimed session err = %v, want ErrVerifierMismatch", err)
@@ -218,7 +195,6 @@ func TestCLILoginClaimRejectsWrongVerifier(t *testing.T) {
 	if _, err := svc.Claim(ctx, sess.ID, wrong); !errors.Is(err, clisession.ErrVerifierMismatch) {
 		t.Fatalf("claim err = %v, want ErrVerifierMismatch", err)
 	}
-	// The mismatch must not burn the session: the real CLI still claims.
 	if claim, err := svc.Claim(ctx, sess.ID, testVerifier); err != nil || claim.Status != clisession.StatusApproved {
 		t.Fatalf("legit claim after mismatch = (%+v, %v), want approved", claim, err)
 	}
@@ -239,16 +215,13 @@ func TestCLILoginDeniedAndExpired(t *testing.T) {
 	if err != nil || claim.Status != clisession.StatusDenied {
 		t.Fatalf("denied claim = (%+v, %v), want denied", claim, err)
 	}
-	// Settled sessions no longer resolve on the approve page.
 	if _, ok, _ := svc.Lookup(ctx, sess.UserCode); ok {
 		t.Fatal("Lookup resolved a settled session")
 	}
-	// Deciding again conflicts.
 	if err := svc.Decide(ctx, identity.User{ID: 7}, sess.UserCode, true); !errors.Is(err, clisession.ErrNotPending) {
 		t.Fatalf("re-decide err = %v, want ErrNotPending", err)
 	}
 
-	// Expired session claims as expired even with the right verifier.
 	expired, err := svc.Create(ctx, s256Challenge(testVerifier), "")
 	if err != nil {
 		t.Fatalf("Create: %v", err)
@@ -259,7 +232,6 @@ func TestCLILoginDeniedAndExpired(t *testing.T) {
 	if _, err := svc.Claim(ctx, expired.ID, testVerifier); !errors.Is(err, ErrCLILoginExpired) {
 		t.Fatalf("expired claim err = %v, want ErrCLILoginExpired", err)
 	}
-	// Unknown session ids read the same as expired ones.
 	if _, err := svc.Claim(ctx, "00000000-0000-0000-0000-0000000000ff", testVerifier); !errors.Is(err, ErrCLILoginExpired) {
 		t.Fatalf("unknown claim err = %v, want ErrCLILoginExpired", err)
 	}
@@ -291,10 +263,6 @@ func TestCLILoginUserCodeNormalization(t *testing.T) {
 	}
 }
 
-// TestCLILoginCarriesTheApprovedTeam: a key's default team is immutable once
-// minted, and the mint happens in Claim — long after the approval page is
-// gone. So the choice has to be recorded at approval and travel with the
-// session, which is the whole reason cli_login_sessions grew the column.
 func TestCLILoginCarriesTheApprovedTeam(t *testing.T) {
 	svc, _, keyRepo := newCLILoginFixture()
 	keyRepo.withTeam(7, 3, 42)
@@ -318,9 +286,6 @@ func TestCLILoginCarriesTheApprovedTeam(t *testing.T) {
 	}
 }
 
-// TestCLILoginRefusesATeamTheApproverIsNotOn: refuse while the approver is
-// still on the page. Deferring to the mint would surface as a failed poll in
-// a terminal, with the browser closed and nobody to tell.
 func TestCLILoginRefusesATeamTheApproverIsNotOn(t *testing.T) {
 	svc, repo, keyRepo := newCLILoginFixture()
 	ctx := context.Background()
@@ -341,10 +306,6 @@ func TestCLILoginRefusesATeamTheApproverIsNotOn(t *testing.T) {
 	}
 }
 
-// TestCLILoginRefusesATeamTheCLIAndApproverDisagreeOn mirrors the payer rule:
-// `tokevo auth --team` pre-declares a team on the session, and an approver
-// choosing a different one is a disagreement about what is being authorised,
-// not something to resolve silently.
 func TestCLILoginRefusesATeamTheCLIAndApproverDisagreeOn(t *testing.T) {
 	svc, _, _ := newCLILoginFixture()
 	ctx := context.Background()

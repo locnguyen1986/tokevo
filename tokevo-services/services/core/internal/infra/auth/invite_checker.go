@@ -16,15 +16,6 @@ import (
 
 const inviteCheckerBodyLimit = 1024
 
-// InviteChecker answers the internal/invited access gate's "is this email
-// invited?" question by consulting the auth service, which owns the canonical
-// tokevo_auth.invite_requests table. Core's own tokevo_core.invite_requests
-// is legacy compat (pre-microservices-split) and no longer receives
-// approvals, so the gate must NOT read it — doing so locked out every
-// externally-invited user approved through the auth admin flow.
-//
-// It satisfies middleware.InviteChecker. Results are cached briefly to keep
-// the per-request gate from hammering auth on every protected call.
 type InviteChecker struct {
 	authBaseURL  string
 	serviceToken string
@@ -44,9 +35,6 @@ type inviteApprovedResponse struct {
 	Approved bool `json:"approved"`
 }
 
-// NewInviteChecker builds a checker pointed at the auth service. authBaseURL
-// and serviceToken come from cfg.AuthServiceURL / cfg.AuthServiceToken — the
-// same pair the system-key minter uses.
 func NewInviteChecker(authBaseURL, serviceToken string) *InviteChecker {
 	return &InviteChecker{
 		authBaseURL:  strings.TrimRight(strings.TrimSpace(authBaseURL), "/"),
@@ -57,11 +45,6 @@ func NewInviteChecker(authBaseURL, serviceToken string) *InviteChecker {
 	}
 }
 
-// HasApprovedInvite reports whether the email has an approved invite per the
-// auth service. On any lookup failure it fails closed (returns false): an
-// unreachable auth service must not silently admit uninvited external users.
-// Internal-domain users never reach here — the gate's domain check admits
-// them before calling this.
 func (ic *InviteChecker) HasApprovedInvite(ctx context.Context, email string) bool {
 	if ic == nil {
 		return false
@@ -84,11 +67,6 @@ func (ic *InviteChecker) HasApprovedInvite(ctx context.Context, email string) bo
 	return approved
 }
 
-// EnsureApprovedInvite asks auth to upsert an approved invite for email so
-// the internal/invited gate and the login flow admit it. Idempotent on the
-// auth side; satisfies pm.ExternalInviteApprover for the org-admin invite
-// flow. A success is cached as approved so the next gate check skips the
-// round-trip.
 func (ic *InviteChecker) EnsureApprovedInvite(ctx context.Context, email string) error {
 	if ic == nil {
 		return fmt.Errorf("invite checker: not configured")

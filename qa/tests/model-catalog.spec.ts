@@ -1,29 +1,12 @@
-// Flow: Every advertised model serves (qa/flows/09-model-catalog.md)
-//
-// GET /v1/models is a promise to the customer: each id in it is a model they
-// can call. This flow calls each text model once with a few output tokens and
-// holds the answer to the same bar as the inference flow, so an upstream
-// credential that expired, a provider stuck in cooldown or a retired model
-// answering with a canned 200 shows up here — by name — instead of in a
-// customer's first request. Models that do not answer chat completions are
-// listed but not called: image generation (one image costs more than the rest
-// of the sweep together), and embedding, speech, transcription, rerank and
-// moderation models, which would read as false "not served" findings.
 import { test, expect } from '@playwright/test';
 import { apiWithBearer, credential, credentialVar } from './fixtures';
 
-/** Ids of models that do not answer /v1/chat/completions. */
 const NOT_CHAT = /image|embed|tts|speech|whisper|transcri|audio|rerank|moderation/i;
 const PROMPT = 'Reply with the single word: pong';
 const TEST_TIMEOUT_MS = 900_000;
-// The sweep stops calling a minute before the test timeout, so the assertion
-// that lists the broken models always runs.
 const SWEEP_BUDGET_MS = TEST_TIMEOUT_MS - 60_000;
-// A served 16-token reply takes a few seconds; 30 s is generous and bounds a hang.
 const PER_CALL_MS = 30_000;
 const MIN_CALL_MS = 5_000;
-// Room for a reasoning model's hidden reasoning before its one-word reply; a
-// fraction of a cent per model at the catalog's prices.
 const MAX_TOKENS = 64;
 
 interface Model {
@@ -37,7 +20,6 @@ interface Outcome {
   detail: string;
 }
 
-/** Why a chat completion answer is not a served completion, or null when it is one. */
 function notServed(status: number, b: Record<string, unknown>): string | null {
   if (status !== 200) {
     const e = b.error as { code?: string; message?: string } | string | undefined;
@@ -53,9 +35,6 @@ function notServed(status: number, b: Record<string, unknown>): string | null {
   if (!(usage?.prompt_tokens && usage.prompt_tokens > 0)) return `200 without token accounting: ${JSON.stringify(usage)}`;
   const text = choice?.message?.content;
   if (typeof text !== 'string' || text.length === 0) {
-    // finish_reason and the completion tokens tell a reasoning model that spent
-    // the whole budget thinking ("length", tokens used) from one that answers
-    // nothing at all.
     return `200 without reply text (finish_reason ${JSON.stringify(choice?.finish_reason ?? null)}, completion_tokens ${usage?.completion_tokens ?? 0})`;
   }
   return null;
@@ -77,10 +56,6 @@ test.describe('Model catalog', () => {
     const skipped = models.filter((m) => NOT_CHAT.test(m.id)).map((m) => m.id);
     if (skipped.length) test.info().annotations.push({ type: 'not called (not a chat model)', description: skipped.join(', ') });
 
-    // One deadline for the whole sweep, well inside the test timeout, so a few
-    // hanging upstreams cannot kill the test before it reports: each call gets
-    // at most PER_CALL_MS or what is left, and a model the deadline did not
-    // reach is reported as such instead of being lost to a bare timeout.
     const deadline = Date.now() + SWEEP_BUDGET_MS;
     const outcomes: Outcome[] = [];
     for (const m of callable) {
@@ -117,12 +92,6 @@ test.describe('Model catalog', () => {
     });
     for (const o of outcomes) test.info().annotations.push({ type: o.ok ? 'served' : 'not served', description: `${o.model}: ${o.detail}` });
 
-    // The gateway is up as an inference surface when at least one advertised
-    // model actually answers a real completion. Individual models go up and
-    // down with their upstream credentials and cooldowns, which is an
-    // operational concern, not a gateway defect — so the broken ones are
-    // reported (the annotations above, and the message here) rather than
-    // failing the flow. The failure is reserved for "nothing serves at all".
     expect(
       served.length,
       `no advertised text model serves a completion (${broken.length}/${outcomes.length} broken): ` +

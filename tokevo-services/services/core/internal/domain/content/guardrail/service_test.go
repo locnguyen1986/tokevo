@@ -129,8 +129,6 @@ func TestRuntimeRecordsEventsWithoutValues(t *testing.T) {
 	}
 }
 
-// flakyRepo fails policy reads while down is set, and can hold a read until
-// released.
 type flakyRepo struct {
 	*guardrailtest.Repo
 	down atomic.Bool
@@ -151,8 +149,6 @@ func (r *flakyRepo) ListPolicies(ctx context.Context, orgID uint) ([]guardrail.P
 	return r.Repo.ListPolicies(ctx, orgID)
 }
 
-// A write invalidates the cache, and a reload that then fails must neither
-// turn a fail-closed organization open nor drop its last known policy.
 func TestFailClosedSurvivesInvalidationAndAFailedReload(t *testing.T) {
 	ctx := context.Background()
 	repo := &flakyRepo{Repo: guardrailtest.New()}
@@ -182,8 +178,6 @@ func TestFailClosedSurvivesInvalidationAndAFailedReload(t *testing.T) {
 	}
 }
 
-// The shared load is detached from the request that started it: that caller
-// going away does not fail the others waiting on the same load.
 func TestSharedLoadIgnoresTheFirstCallersCancellation(t *testing.T) {
 	repo := &flakyRepo{Repo: guardrailtest.New(), hold: make(chan struct{})}
 	svc := guardrail.NewService(repo, guardrailtest.Features{1: true}, []byte("secret"), zerolog.Nop())
@@ -208,7 +202,6 @@ func TestSharedLoadIgnoresTheFirstCallersCancellation(t *testing.T) {
 	<-errFirst
 }
 
-// countingRepo counts platform and policy reads.
 type countingRepo struct {
 	*flakyRepo
 	platformReads atomic.Int64
@@ -225,9 +218,6 @@ func (r *countingRepo) ListPolicies(ctx context.Context, orgID uint) ([]guardrai
 	return r.flakyRepo.ListPolicies(ctx, orgID)
 }
 
-// With no platform row (the state until an admin saves one), the default is
-// cached, and a failing policy reload is retried after a backoff: neither
-// costs a database read per request.
 func TestNoReadPerRequestWithoutPlatformRowOrDuringAnOutage(t *testing.T) {
 	ctx := context.Background()
 	repo := &countingRepo{flakyRepo: &flakyRepo{Repo: guardrailtest.New()}}
@@ -256,8 +246,6 @@ func TestNoReadPerRequestWithoutPlatformRowOrDuringAnOutage(t *testing.T) {
 	}
 }
 
-// A first load that fails (no entry to fall back on) is not retried on every
-// request either.
 func TestColdLoadFailureIsBackedOff(t *testing.T) {
 	repo := &countingRepo{flakyRepo: &flakyRepo{Repo: guardrailtest.New()}}
 	repo.down.Store(true)

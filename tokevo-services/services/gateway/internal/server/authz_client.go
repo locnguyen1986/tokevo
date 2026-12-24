@@ -13,18 +13,6 @@ import (
 	"tokevo/contract"
 )
 
-// newAuthHTTPClient builds the client both auth hops share.
-//
-// Both the identity call and the authorize call run on the hot path of
-// every authenticated request, and both previously used Go's default
-// transport, whose MaxIdleConnsPerHost is 2. At any real concurrency that
-// forces a fresh TCP connection (and, in a TLS deployment, a fresh
-// handshake) for most calls to the single most-contacted dependency in the
-// service — while the core reverse proxy alongside it pools 200 per host.
-//
-// The timeout is a whole-call ceiling, deliberately short: auth is a
-// same-cluster lookup, and the failure mode a long timeout produces is a
-// pile of gateway goroutines waiting on a service that is already down.
 func newAuthHTTPClient(cfg Config) *http.Client {
 	dialer := &net.Dialer{
 		Timeout:   cfg.UpstreamConnectTimeout,
@@ -58,9 +46,6 @@ func (e authorizationError) Error() string {
 	return e.Message
 }
 
-// newAuthorizationClient wires the authorize hop onto the shared auth
-// client. A nil client falls back to a self-built one so a test can
-// construct the type without a Config.
 func newAuthorizationClient(authURL string, client *http.Client) *authorizationClient {
 	if client == nil {
 		client = &http.Client{Timeout: 10 * time.Second}
@@ -123,9 +108,6 @@ func decisionLabel(status int) string {
 	}
 }
 
-// recordAuthzDecision labels by the permission the POLICY declared, never
-// by anything the caller supplied, so the series stays inside the bounded
-// vocabulary of the route table.
 func recordAuthzDecision(decision string, req contract.AuthorizationCheckRequest) {
 	permission := strings.TrimSpace(req.Permission)
 	if permission == "" {

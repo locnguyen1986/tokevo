@@ -10,18 +10,6 @@ import (
 	"time"
 )
 
-// This file is the Elements-shaped half of the fake: what stripe-go calls when
-// the billing service saves a card (setup intents), charges one in-app or
-// off-session (payment intents), and manages the saved cards themselves. As
-// with the checkout half, only the fields this codebase reads are modelled.
-//
-// Outcomes follow Stripe's test cards. A payment method made from
-// 4000000000000002 or 4000000000009995 declines every confirm; one made from
-// 4000002500003155 parks every confirm in requires_action until
-// /_control/confirm completes it. Anything else succeeds.
-
-// ── customers ──────────────────────────────────────────────────────────────
-
 func (s *server) retrieveCustomer(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -60,8 +48,6 @@ func (s *server) updateCustomer(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if pm.CustomerID != c.ID {
-				// Stripe refuses a default that is not attached to the customer,
-				// which is what keeps "set default" behind "setup intent succeeded".
 				s.fail(w, 400, "invalid_request_error", "",
 					"The payment method must be attached to the customer before it can be its default.")
 				return
@@ -80,11 +66,6 @@ func (s *server) updateCustomer(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
-// customerRef resolves a customer id, materialising a cus_ id the fake has never
-// seen. A billing database that outlives a fake restart still holds the previous
-// run's customer ids; refusing them, as Stripe would, would make every saved-card
-// flow fail until the schema is reset too. Anything not shaped like a customer
-// id is refused.
 func (s *server) customerRef(id string) *customer {
 	if c := s.customers[id]; c != nil {
 		return c
@@ -96,8 +77,6 @@ func (s *server) customerRef(id string) *customer {
 	s.customers[id] = c
 	return c
 }
-
-// ── payment methods ────────────────────────────────────────────────────────
 
 func (s *server) createPaymentMethod(w http.ResponseWriter, r *http.Request) {
 	form := s.form(r)
@@ -153,8 +132,6 @@ func (s *server) retrievePaymentMethod(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.paymentMethodJSON(pm))
 }
 
-// listPaymentMethods lists a customer's ATTACHED methods, newest first; a
-// detached one is still retrievable by id but is no longer anybody's card.
 func (s *server) listPaymentMethods(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	cust := q.Get("customer")
@@ -238,9 +215,6 @@ func (s *server) detachPaymentMethod(w http.ResponseWriter, r *http.Request) {
 			"The payment method you provided is not attached to a customer so detachment is impossible.")
 		return
 	}
-	// Stripe clears invoice_settings.default_payment_method when that method
-	// leaves the customer; a default pointing at a detached card is a shape
-	// the billing service would otherwise have to defend against.
 	if c := s.customers[pm.CustomerID]; c != nil && c.DefaultPaymentMethodID == pm.ID {
 		c.DefaultPaymentMethodID = ""
 	}
@@ -278,8 +252,6 @@ func cardFromNumber(number string, month, year int64) card {
 	return c
 }
 
-// scriptForNumber is the fake's reading of Stripe's test cards: the generic
-// decline, the insufficient-funds decline, and the always-authenticate card.
 func scriptForNumber(number string) string {
 	switch number {
 	case "4000000000000002", "4000000000009995":
@@ -290,7 +262,6 @@ func scriptForNumber(number string) string {
 	return ""
 }
 
-// cardFromToken maps Stripe's test tokens onto the same cards.
 func cardFromToken(tok string) (card, string) {
 	year := int64(time.Now().Year() + 5)
 	switch tok {
@@ -307,8 +278,6 @@ func cardFromToken(tok string) (card, string) {
 	}
 	return card{Brand: "visa", Last4: "4242", ExpMonth: 12, ExpYear: year}, ""
 }
-
-// ── setup intents ──────────────────────────────────────────────────────────
 
 func (s *server) createSetupIntent(w http.ResponseWriter, r *http.Request) {
 	form := s.form(r)
@@ -396,10 +365,6 @@ func (s *server) confirmSetupIntent(w http.ResponseWriter, r *http.Request) {
 	writeStatusJSON(w, status, body)
 }
 
-// confirmSI attempts a setup intent with its (or the given) payment method.
-// It returns a non-nil body only for an ERROR; on 200 the caller renders the
-// intent with the expansions it was asked for. force skips the card's script,
-// which is what completing 3DS through /_control/confirm means.
 func (s *server) confirmSI(si *setupIntent, pmID string, force bool) (int, map[string]any, []map[string]any) {
 	if pmID != "" {
 		si.PaymentMethodID = pmID
@@ -432,16 +397,12 @@ func (s *server) confirmSI(si *setupIntent, pmID string, force bool) (int, map[s
 	si.Status = "succeeded"
 	si.LastSetupError, si.NextAction = nil, nil
 	if si.CustomerID != "" && pm.CustomerID == "" {
-		// Stripe attaches the method to the intent's customer on success; that
-		// is the whole point of a setup intent.
 		pm.CustomerID = si.CustomerID
 	}
 	return http.StatusOK, nil,
 		[]map[string]any{s.eventJSON("setup_intent.succeeded", s.setupIntentJSON(si, nil))}
 }
 
-// intentMethod resolves the payment method an intent is being confirmed with,
-// with Stripe's refusals for a missing, unknown, detached or foreign one.
 func (s *server) intentMethod(pmID, custID, kind string) (*paymentMethod, int, map[string]any) {
 	refuse := func(code, msg string) (*paymentMethod, int, map[string]any) {
 		body := map[string]any{"type": "invalid_request_error", "message": msg}
@@ -481,8 +442,6 @@ func cloneMap(m map[string]any) map[string]any {
 	}
 	return out
 }
-
-// ── payment intents ────────────────────────────────────────────────────────
 
 func (s *server) createPaymentIntent(w http.ResponseWriter, r *http.Request) {
 	form := s.form(r)
@@ -586,8 +545,6 @@ func (s *server) confirmPaymentIntent(w http.ResponseWriter, r *http.Request) {
 	writeStatusJSON(w, status, body)
 }
 
-// confirmPI attempts a payment intent. Same contract as confirmSI: a non-nil
-// body is an error response; on success the caller renders the intent.
 func (s *server) confirmPI(pi *paymentIntent, pmID string, force bool) (int, map[string]any, []map[string]any) {
 	if pmID != "" {
 		pi.PaymentMethodID = pmID
@@ -607,10 +564,6 @@ func (s *server) confirmPI(pi *paymentIntent, pmID string, force bool) (int, map
 	case scriptRequireAction:
 		events := s.requireActionPI(pi)
 		if pi.OffSession {
-			// A saved card that needs 3DS cannot be charged behind the customer's
-			// back: Stripe refuses the off-session confirm with
-			// authentication_required and leaves the intent in requires_action
-			// for the customer to complete on-session.
 			pi.LastPaymentError = cardError("authentication_required", "authentication_required",
 				"Your card was declined. This transaction requires authentication.")
 			pi.LastPaymentError["payment_method"] = s.paymentMethodJSON(pm)
@@ -623,22 +576,16 @@ func (s *server) confirmPI(pi *paymentIntent, pmID string, force bool) (int, map
 	return http.StatusOK, nil, s.succeedPI(pi, pm)
 }
 
-// succeedPI mints the charge and moves the intent to succeeded.
 func (s *server) succeedPI(pi *paymentIntent, pm *paymentMethod) []map[string]any {
 	s.mintCharge(pi, pm, "")
 	pi.Status = "succeeded"
 	pi.LastPaymentError, pi.NextAction = nil, nil
 	if pi.SetupFutureUsage != "" && pi.CustomerID != "" && pm != nil && pm.CustomerID == "" {
-		// setup_future_usage is "save this card": Stripe attaches it on success.
 		pm.CustomerID = pi.CustomerID
 	}
 	return []map[string]any{s.eventJSON("payment_intent.succeeded", s.paymentIntentJSON(pi, nil))}
 }
 
-// declinePI records a card_declined attempt: a FAILED charge becomes
-// latest_charge, the intent drops back to requires_payment_method, and the
-// error body that the API answers with is the same map the event carries as
-// last_payment_error.
 func (s *server) declinePI(pi *paymentIntent, pm *paymentMethod) (map[string]any, []map[string]any) {
 	ch := s.mintCharge(pi, pm, "card_declined")
 	pi.Status = "requires_payment_method"
@@ -661,9 +608,6 @@ func (s *server) requireActionPI(pi *paymentIntent) []map[string]any {
 	return []map[string]any{s.eventJSON("payment_intent.requires_action", s.paymentIntentJSON(pi, nil))}
 }
 
-// mintCharge creates the charge a confirm produced and points the intent's
-// latest_charge at it. pm is nil for a hosted-checkout payment, which gets the
-// default card; failure is the failure_code of a declined attempt.
 func (s *server) mintCharge(pi *paymentIntent, pm *paymentMethod, failure string) *charge {
 	s.seq++
 	ch := &charge{
@@ -684,11 +628,6 @@ func (s *server) mintCharge(pi *paymentIntent, pm *paymentMethod, failure string
 	return ch
 }
 
-// requireClientSecret is the check Stripe applies to a confirm: a caller acting
-// with a PUBLISHABLE key (a browser) must present the intent's client_secret,
-// and any caller that presents one must present the right one. A secret-key
-// caller (the billing service, through stripe-go) never sends it and is not
-// asked to. It answers false after writing the refusal.
 func (s *server) requireClientSecret(w http.ResponseWriter, r *http.Request, form url.Values, want, kind string) bool {
 	got := form.Get("client_secret")
 	auth := strings.TrimSpace(r.Header.Get("Authorization"))

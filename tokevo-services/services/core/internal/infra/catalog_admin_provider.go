@@ -12,8 +12,6 @@ import (
 	"tokevo/core/internal/infra/database/repository/usage/tokenusagerepo"
 )
 
-// CatalogAdminProvider wires the catalog admin area: the offering
-// price resolver, the admin service and its ports.
 var CatalogAdminProvider = wire.NewSet(
 	ProvideOfferingPriceResolver,
 	ProvideCatalogRepos,
@@ -27,13 +25,10 @@ var CatalogAdminProvider = wire.NewSet(
 	ProvideCatalogAdminService,
 )
 
-// ProvideOfferingPriceResolver returns a resolver reading the price
-// versions from the database on every call. It keeps no cache, so instances need not be shared between injectors.
 func ProvideOfferingPriceResolver(prices model.OfferingPriceRepository) *offeringprice.Resolver {
 	return offeringprice.NewResolver(prices)
 }
 
-// ProvideCatalogRepos groups the repositories a catalog admin write uses.
 func ProvideCatalogRepos(
 	offerings model.ProviderModelRepository,
 	prices model.OfferingPriceRepository,
@@ -43,11 +38,6 @@ func ProvideCatalogRepos(
 	return catalogadmin.Repos{Offerings: offerings, Prices: prices, Discovery: discovery, Catalogs: catalogs}
 }
 
-// ProvideCatalogAdminService builds the catalog admin service. Cost edits
-// are allowed only once prices come from offerings (PRICE_SOURCE=offerings,
-// read at call time from the installed price source: boot installs it after
-// wiring); until then every sell write also keeps the legacy cost equal to
-// the price, as the legacy readers see it.
 func ProvideCatalogAdminService(
 	repos catalogadmin.Repos,
 	uow catalogadmin.UnitOfWork,
@@ -60,7 +50,6 @@ func ProvideCatalogAdminService(
 		Repos:      repos,
 		UnitOfWork: uow,
 		Audit:      auditSink,
-		// Read at call time: boot registers the callbacks after wiring.
 		Invalidate: func() {
 			if fn := pricing.OnPricingUpdated; fn != nil {
 				fn()

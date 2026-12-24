@@ -6,26 +6,10 @@ import (
 	"strings"
 )
 
-// A policy's model set is a list of exact catalog public ids
-// and a list of prefix patterns written with a trailing '*'
-// ("anthropic/claude-opus-*", "openai/*"). A request whose model is outside a
-// non-empty set does not match the policy at all: it is neither checked nor
-// charged there and falls through to the other policies that apply. Budgets are
-// never allow-lists; model access is the access policies' job.
-//
-// Patterns rather than the catalog's family field: family is empty for most
-// catalog rows and inconsistent where set, while the public id's prefix names
-// the vendor and the model line reliably, and a pattern covers a model added to
-// the catalog after the budget was written.
-
-// MaxModelSetEntries bounds each list so the admission test stays trivial.
 const MaxModelSetEntries = 50
 
-// maxModelIDLength mirrors model_catalogs.public_id.
 const maxModelIDLength = 128
 
-// UnknownModelsError names the ids and patterns a write referenced that the
-// catalog does not hold. Handlers answer it with 422 unknown_model.
 type UnknownModelsError struct {
 	Models []string `json:"unknown_models"`
 }
@@ -34,7 +18,6 @@ func (e *UnknownModelsError) Error() string {
 	return "unknown_model: " + strings.Join(e.Models, ", ")
 }
 
-// IsUnknownModels reports whether err carries an UnknownModelsError.
 func IsUnknownModels(err error) (*UnknownModelsError, bool) {
 	var target *UnknownModelsError
 	if errors.As(err, &target) {
@@ -43,20 +26,14 @@ func IsUnknownModels(err error) (*UnknownModelsError, bool) {
 	return nil, false
 }
 
-// HasModelSet reports whether the policy restricts traffic by the schema model
-// set. When it does, the legacy free-text Model column is ignored.
 func (p Policy) HasModelSet() bool {
 	return len(p.ModelIDs) > 0 || len(p.ModelPatterns) > 0
 }
 
-// PatternPrefix is the literal prefix a pattern matches.
 func PatternPrefix(pattern string) string {
 	return strings.TrimSuffix(pattern, "*")
 }
 
-// MatchesModel reports whether a request for model is inside the policy's
-// model filter. It is the Go twin of the SQL predicate in the repository and
-// exists for read-side explanations and tests; admission uses the SQL.
 func (p Policy) MatchesModel(model string) bool {
 	model = strings.ToLower(strings.TrimSpace(model))
 	if !p.HasModelSet() {
@@ -75,9 +52,6 @@ func (p Policy) MatchesModel(model string) bool {
 	return false
 }
 
-// NormalizeModelSet lower-cases, trims, de-duplicates and sorts both lists so
-// equality, coverage and the stored row are independent of how a client typed
-// them.
 func NormalizeModelSet(policy *Policy) {
 	policy.ModelIDs = normalizedList(policy.ModelIDs)
 	policy.ModelPatterns = normalizedList(policy.ModelPatterns)
@@ -98,9 +72,6 @@ func normalizedList(in []string) []string {
 	return out
 }
 
-// validateModelSet checks the shape of both lists. Whether each entry names
-// something in the catalog is the repository's check, inside the write
-// transaction.
 func validateModelSet(policy Policy) error {
 	if len(policy.ModelIDs) > MaxModelSetEntries || len(policy.ModelPatterns) > MaxModelSetEntries {
 		return NewValidationError("a budget may list at most %d models and %d patterns", MaxModelSetEntries, MaxModelSetEntries)
@@ -115,8 +86,6 @@ func validateModelSet(policy Policy) error {
 		if !strings.HasSuffix(pattern, "*") || strings.Contains(prefix, "*") {
 			return NewValidationError("model pattern %q must end with a single '*', like anthropic/claude-opus-*", pattern)
 		}
-		// "a*" would match half the catalog by accident; a vendor prefix such
-		// as "openai/*" is the broadest intended pattern.
 		if len(prefix) < 3 || len(pattern) > maxModelIDLength || !validModelChars(prefix) {
 			return NewValidationError("invalid model pattern %q", pattern)
 		}
@@ -142,9 +111,6 @@ func validModelChars(s string) bool {
 	return true
 }
 
-// modelFilterCovers reports whether every request the child's model filter
-// admits is also admitted by the ancestor's, which is what makes the ancestor's
-// limit a bound on the child's.
 func modelFilterCovers(ancestor, child Policy) bool {
 	if !ancestor.HasModelSet() {
 		if ancestor.Model == nil {
@@ -166,7 +132,6 @@ func modelFilterCovers(ancestor, child Policy) bool {
 	childIDs := child.ModelIDs
 	if !child.HasModelSet() {
 		if child.Model == nil {
-			// The child sees every model; a set-filtered ancestor sees some.
 			return false
 		}
 		childIDs = []string{strings.ToLower(*child.Model)}

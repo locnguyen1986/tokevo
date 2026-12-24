@@ -3,10 +3,6 @@ import { PageHeader } from "@tokevo/ui";
 import { ApplicationsSettings } from "@/components/admin/applications-settings";
 import { OrganizationSettingsTabs } from "@/components/workspace/organization-settings-tabs";
 
-// Organization settings → Applications: connected applications that sign
-// people in with their Tokevo account. Open to every member:
-// an admin enables applications and issues directory tokens, and each member
-// decides whether an enabled application may act for them.
 function ApplicationsRoute() {
   return (
     <div className="space-y-6">

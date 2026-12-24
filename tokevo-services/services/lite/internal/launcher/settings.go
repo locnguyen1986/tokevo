@@ -15,17 +15,11 @@ import (
 	"strings"
 )
 
-// settingsTemplate lists the settings an install usually changes, all
-// commented out. scripts/setup.sh appends the same file to Docker's .env.
-//
 //go:embed settings.env.example
 var settingsTemplate []byte
 
 var settingName = regexp.MustCompile(`^TOKEVO_[A-Z0-9_]+$`)
 
-// loadSettings reads <home>/settings.env into this process's environment,
-// creating the commented template on first use. A variable that is already
-// set in the environment wins.
 func (l *Local) loadSettings() error {
 	path := filepath.Join(l.Home, "settings.env")
 	raw, err := os.ReadFile(path) //nolint:gosec // G304: inside the operator's --home
@@ -53,9 +47,6 @@ func (l *Local) loadSettings() error {
 
 type setting struct{ name, value string }
 
-// parseSettings reads NAME=value lines as Docker Compose reads .env: # begins
-// a comment line, and a value may stand in one pair of quotes. Errors name the
-// line and never its value, which may be a secret.
 func parseSettings(text string) ([]setting, error) {
 	var out []setting
 	for i, line := range strings.Split(text, "\n") {
@@ -81,14 +72,11 @@ func parseSettings(text string) ([]setting, error) {
 	return out, nil
 }
 
-// SMTP is the relay every service sends email through; nil sends none.
 type SMTP struct {
 	Host, Username, Password, From string
 	Port                           int
 }
 
-// parseSMTP reads TOKEVO_LITE_SMTP_URL (smtp://user:password@host:587) and
-// TOKEVO_LITE_SMTP_FROM.
 func parseSMTP(raw, from string, publicURL string) (*SMTP, error) {
 	if raw == "" {
 		if from != "" {
@@ -133,7 +121,6 @@ func parseSMTP(raw, from string, publicURL string) (*SMTP, error) {
 	return s, nil
 }
 
-// smtpSettings are the relay's settings under one service's own names.
 func (c Config) smtpSettings(prefix string) map[string]string {
 	if c.SMTP == nil {
 		return nil

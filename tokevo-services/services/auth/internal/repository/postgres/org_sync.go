@@ -11,20 +11,15 @@ import (
 	"tokevo/auth/internal/domain/rbac"
 )
 
-// OrgMirror is the subset of a core organization mirrored into the auth store.
 type OrgMirror struct {
 	ID         int64
 	PublicID   string
 	Slug       string
 	Name       string
 	ArchivedAt *time.Time
-	// IsPersonal mirrors core's organizations.is_personal. The handler derives it from the slug shape when an older core
-	// sends a payload without the field.
 	IsPersonal bool
 }
 
-// SyncOrganizationMirror upserts an organization mirrored from core, preserving
-// the core id so memberships and users.active_organization_id stay aligned.
 func (s *Store) SyncOrganizationMirror(ctx context.Context, in OrgMirror) error {
 	if s == nil {
 		return ErrNoCredential
@@ -46,21 +41,10 @@ ON CONFLICT (id) DO UPDATE SET
 	return nil
 }
 
-// SyncMembershipMirror upserts a membership mirrored from core and replaces the
-// user's org-scope RBAC assignment so the gateway (which authorizes from auth's
-// rbac_assignments) recognizes the member. Idempotent. The membership upsert
-// and the assignment replacement commit in one transaction so a crash can't
-// record the membership while leaving the member grant-less (same discipline
-// as replacePrincipalAtScope on the team path).
 func (s *Store) SyncMembershipMirror(ctx context.Context, orgID, userID int64, roleName string) error {
 	return s.SyncMembershipMirrorState(ctx, orgID, userID, roleName, nil)
 }
 
-// SyncMembershipMirrorState routes one org.member.upsert fact. A STATE fact
-// (disabled non-nil, disable / re-enable) goes to SyncMembershipState and
-// its role, if any, is ignored: auth never replaces the role from a state fact,
-// so a disable decided on an older read cannot write that
-// older role back. Otherwise it is a role fact (syncMembershipRole).
 func (s *Store) SyncMembershipMirrorState(ctx context.Context, orgID, userID int64, roleName string, disabled *bool, teamIDs ...int64) error {
 	if disabled != nil {
 		return s.SyncMembershipState(ctx, orgID, userID, *disabled, teamIDs...)
@@ -68,9 +52,6 @@ func (s *Store) SyncMembershipMirrorState(ctx context.Context, orgID, userID int
 	return s.syncMembershipRole(ctx, orgID, userID, roleName)
 }
 
-// syncMembershipRole upserts the membership row and replaces the org-scope
-// assignment. It never changes the disabled state: a disabled membership keeps
-// status 'disabled' through a role write.
 func (s *Store) syncMembershipRole(ctx context.Context, orgID, userID int64, roleName string) error {
 	if s == nil {
 		return ErrNoCredential
@@ -81,8 +62,6 @@ func (s *Store) syncMembershipRole(ctx context.Context, orgID, userID int64, rol
 		return ErrUnknownPrincipal
 	}
 
-	// Resolve the org-scope system role by name. A missing role is not an
-	// error: the membership row alone is then the whole write.
 	var roleID int64
 	haveRole := true
 	err := s.db.QueryRowContext(ctx, `
@@ -110,8 +89,6 @@ LIMIT 1`, roleName).Scan(&roleID)
 	if err := setMemberSyncLockTimeout(ctx, tx); err != nil {
 		return err
 	}
-	// A disabled membership keeps status 'disabled' through a role write: the
-	// state changes only through SyncMembershipState.
 	if _, err := tx.ExecContext(ctx, `
 INSERT INTO memberships (organization_id, user_id, role_name, status, created_at, updated_at)
 VALUES ($1, $2, $3, 'active', now(), now())
@@ -125,8 +102,6 @@ ON CONFLICT (organization_id, user_id) DO UPDATE SET
 	principalID := strconv.FormatInt(userID, 10)
 	replacedAssignment := false
 	if haveRole {
-		// Exact means the live target role and nothing else: a second row
-		// would keep granting a role the roster no longer shows.
 		var alreadyExact bool
 		if err := tx.QueryRowContext(ctx, `
 SELECT count(*) = 1
@@ -137,19 +112,6 @@ WHERE principal_kind = 'user' AND principal_id = $1
 			return fmt.Errorf("check existing org assignment: %w", err)
 		}
 		if !alreadyExact {
-			// Owner floor (R8) before the replace. This path deletes the
-			// user's prior org assignment outright, so a roster sync that
-			// demotes the org's last owner (owner -> member) would leave the
-			// org ownerless — the same gap Store.Revoke had at org scope.
-			//
-			// Uses the shared LOCKED predicate. The first version of this
-			// check was a plain SELECT EXISTS, which is not equivalent: under
-			// READ COMMITTED two sessions demoting the last two owners each
-			// read the other as remaining and both proceed. The lock is part
-			// of the predicate, not an optimisation.
-			//
-			// Ownership transfer does not trip this: it promotes first, so a
-			// second live owner exists by the time the demote runs.
 			if roleName != "owner" {
 				orphans, err := wouldOrphanScope(ctx, tx, principalID, "org", orgID)
 				if err != nil {
@@ -159,9 +121,6 @@ WHERE principal_kind = 'user' AND principal_id = $1
 					return rbac.ErrScopeOwnerFloor
 				}
 			}
-			// Replace any prior org-scope assignment for this user at this org
-			// so a role change (e.g. member -> admin) doesn't leave a stale
-			// grant.
 			if _, err := tx.ExecContext(ctx, `
 DELETE FROM rbac_assignments
 WHERE principal_kind = 'user' AND principal_id = $1 AND scope_kind = 'org' AND scope_id = $2`,

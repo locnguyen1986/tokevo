@@ -12,13 +12,6 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// Two rows with no model serve "acme/tie" at the same lowest price; only the
-// lower id prices every unit text admission requires. Moving that row's key
-// away and back moves its tuple after the other's, so a query with no ORDER
-// BY returns the incomplete row first. The catalog checks judge the tie in id order
-// (domainmodel.KeyRouting, RoutedOffering), and both inference lookups, on
-// the exact key and on the bare "tie", must return the rows in that order so
-// routing selects the offering the checks judged.
 func TestBareKeyLookupBreaksTiesInTheGuardsOrderPostgres(t *testing.T) {
 	_, repos, db := newCatalogAdmin(t)
 	ctx := context.Background()
@@ -38,8 +31,6 @@ func TestBareKeyLookupBreaksTiesInTheGuardsOrderPostgres(t *testing.T) {
 		Pricing: domainmodel.Pricing{Lines: []domainmodel.PriceLine{usd(domainmodel.Per1KPromptTokens)}}}
 	require.NoError(t, repos.Offerings.Create(ctx, incomplete))
 	require.Less(t, complete.ID, incomplete.ID)
-	// Two updates of an indexed column (no HOT update), so the row's heap
-	// tuple and its index entries both move after the other row's.
 	require.NoError(t, db.Exec(`UPDATE provider_models SET model_public_id = 'acme/tie-moved' WHERE id = ?`, complete.ID).Error)
 	require.NoError(t, db.Exec(`UPDATE provider_models SET model_public_id = 'acme/tie' WHERE id = ?`, complete.ID).Error)
 	var stored []uint

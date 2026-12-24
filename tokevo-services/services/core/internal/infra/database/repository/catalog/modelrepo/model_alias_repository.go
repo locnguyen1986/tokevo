@@ -14,15 +14,12 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// ModelAliasGormRepository persists model aliases. Aliases are platform-wide,
-// like the provider models they rename; there is no organization filter.
 type ModelAliasGormRepository struct {
 	db *transaction.Database
 }
 
 var _ domainmodel.ModelAliasRepository = (*ModelAliasGormRepository)(nil)
 
-// uniqueViolationCode is Postgres SQLSTATE unique_violation.
 const uniqueViolationCode = "23505"
 
 func NewModelAliasGormRepository(db *transaction.Database) domainmodel.ModelAliasRepository {
@@ -61,12 +58,7 @@ func (repo *ModelAliasGormRepository) findOne(ctx context.Context, where, value,
 	return row.EtoD(), nil
 }
 
-// Upsert inserts the alias or replaces the alias of a model that already has
-// one; updated_at moves on replace. The alias UNIQUE constraint still guards
-// two models claiming one alias — the service checks first, this is the
-// backstop.
 func (repo *ModelAliasGormRepository) Upsert(ctx context.Context, alias *domainmodel.ModelAlias) error {
-	// Any write can change what a model id resolves to (domainmodel.ResolutionCache).
 	defer domainmodel.NoteCatalogWrite()
 	row := dbschema.NewSchemaModelAlias(alias)
 	err := repo.db.GetTx(ctx).Clauses(clause.OnConflict{
@@ -74,9 +66,6 @@ func (repo *ModelAliasGormRepository) Upsert(ctx context.Context, alias *domainm
 		DoUpdates: clause.Assignments(map[string]any{"alias": row.Alias, "updated_at": gorm.Expr("now()")}),
 	}).Create(row).Error
 	if err != nil {
-		// Only a unique violation is a collision (another model already holds
-		// this alias); a lost connection or a timeout is an internal failure,
-		// not a 409 the admin would read as "pick another name".
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == uniqueViolationCode {
 			return platformerrors.NewError(ctx, platformerrors.LayerRepository, platformerrors.ErrorTypeConflict, "alias already points at another model", err, "0c4b2e77-3a1f-4d6b-8e2a-5f7c9d1b3a04")
@@ -92,7 +81,6 @@ func (repo *ModelAliasGormRepository) Upsert(ctx context.Context, alias *domainm
 }
 
 func (repo *ModelAliasGormRepository) Delete(ctx context.Context, modelPublicID string) error {
-	// Any write can change what a model id resolves to (domainmodel.ResolutionCache).
 	defer domainmodel.NoteCatalogWrite()
 	result := repo.db.GetTx(ctx).Where("model_public_id = ?", modelPublicID).Delete(&dbschema.ModelAlias{})
 	if result.Error != nil {

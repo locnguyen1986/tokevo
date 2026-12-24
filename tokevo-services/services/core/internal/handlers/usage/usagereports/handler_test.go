@@ -19,7 +19,6 @@ import (
 	"tokevo/core/internal/domain/usage/usagereport"
 )
 
-// memStore is the smallest Store + DataReader the handler paths exercise.
 type memStore struct {
 	reports  map[string]usagereport.Report
 	settings map[uint]usagereport.Settings
@@ -177,8 +176,8 @@ func TestCreateValidatesAndConflicts(t *testing.T) {
 	for body, code := range map[string]int{
 		`{}`:                  http.StatusBadRequest,
 		`{"month":"2026-9"}`:  http.StatusBadRequest,
-		`{"month":"2027-01"}`: http.StatusBadRequest, // has not started
-		`{"month":"2024-01"}`: http.StatusBadRequest, // before the organization existed
+		`{"month":"2027-01"}`: http.StatusBadRequest,
+		`{"month":"2024-01"}`: http.StatusBadRequest,
 	} {
 		require.Equal(t, code, do(r, http.MethodPost, "/r", body).Code, body)
 	}
@@ -191,15 +190,12 @@ func TestCreateValidatesAndConflicts(t *testing.T) {
 	require.Equal(t, uint(23), *created.CreatedBy)
 	require.Equal(t, http.StatusConflict, do(r, http.MethodPost, "/r", `{"month":"2026-09"}`).Code)
 
-	// Not ready yet: the detail answers, the downloads refuse.
 	require.Equal(t, http.StatusOK, do(r, http.MethodGet, "/r/"+created.ID, "").Code)
 	require.Equal(t, http.StatusConflict, do(r, http.MethodGet, "/r/"+created.ID+"/report.html", "").Code)
 
-	// Another organization cannot see it.
 	require.Equal(t, http.StatusNotFound, do(r, http.MethodGet, "/r/"+created.ID, "", "X-Test-Org", "8").Code)
 	require.Equal(t, http.StatusNotFound, do(r, http.MethodGet, "/r/not-a-uuid", "").Code)
 
-	// Finished: both downloads stream with a file name.
 	rep := store.reports[created.ID]
 	snap := usagereport.Snapshot{SchemaVersion: 1, Organization: usagereport.OrgRef{ID: 7, Name: "Acme"},
 		Period: usagereport.Period{Month: "2026-09", Label: "September 2026", Start: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC),

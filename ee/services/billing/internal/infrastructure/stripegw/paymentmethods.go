@@ -11,15 +11,6 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// Saved cards (plan P2): SetupIntents and the customer's payment-method list.
-//
-// None of these moves money. What they share with the money calls is the
-// provenance rule: a card is attributed to a wallet through the customer id WE
-// bound to it (`wallets.stripe_customer_id`), never through a metadata value the
-// object carries about itself. The metadata written below is for a human in the
-// Stripe dashboard.
-
-// CreateSetupIntent creates the intent a browser confirms to save a card.
 func (g *Gateway) CreateSetupIntent(ctx context.Context, in billing.CreateSetupIntentInput) (billing.SetupIntent, error) {
 	if strings.TrimSpace(in.IdempotencyKey) == "" {
 		return billing.SetupIntent{}, errors.New("stripegw: refusing to create a setup intent without an idempotency key")
@@ -28,10 +19,7 @@ func (g *Gateway) CreateSetupIntent(ctx context.Context, in billing.CreateSetupI
 		return billing.SetupIntent{}, errors.New("stripegw: a setup intent needs the wallet's customer")
 	}
 	params := &stripe.SetupIntentCreateParams{
-		Customer: stripe.String(in.CustomerID),
-		// `off_session`: the card is saved so the auto top-up job can charge it
-		// with no customer present. It is what makes a later
-		// `authentication_required` a decline rather than a challenge.
+		Customer:           stripe.String(in.CustomerID),
 		Usage:              stripe.String("off_session"),
 		PaymentMethodTypes: stripe.StringSlice([]string{"card"}),
 		Metadata: map[string]string{
@@ -50,9 +38,6 @@ func (g *Gateway) CreateSetupIntent(ctx context.Context, in billing.CreateSetupI
 	return setupIntentToDomain(si), nil
 }
 
-// ReadSetupIntent is the authoritative read the webhook path uses: the payload
-// says a setup intent succeeded, the re-read says which payment method it
-// attached and to which customer.
 func (g *Gateway) ReadSetupIntent(ctx context.Context, setupIntentID string) (billing.SetupIntent, error) {
 	if strings.TrimSpace(setupIntentID) == "" {
 		return billing.SetupIntent{}, errors.New("stripegw: a setup intent id is required")
@@ -64,9 +49,6 @@ func (g *Gateway) ReadSetupIntent(ctx context.Context, setupIntentID string) (bi
 	return setupIntentToDomain(si), nil
 }
 
-// SetupIntentStatusToState maps Stripe's setup-intent status onto the domain's
-// mapped state (MP-7). An unrecognised status maps to processing — in flight,
-// never succeeded.
 func SetupIntentStatusToState(status string) billing.SetupState {
 	switch stripe.SetupIntentStatus(strings.ToLower(strings.TrimSpace(status))) {
 	case stripe.SetupIntentStatusSucceeded:
@@ -103,7 +85,6 @@ func setupIntentToDomain(si *stripe.SetupIntent) billing.SetupIntent {
 	return out
 }
 
-// ListPaymentMethods is the authority on which cards a customer holds.
 func (g *Gateway) ListPaymentMethods(ctx context.Context, customerID string) ([]billing.ProviderPaymentMethod, error) {
 	if strings.TrimSpace(customerID) == "" {
 		return nil, errors.New("stripegw: a customer id is required")
@@ -122,7 +103,6 @@ func (g *Gateway) ListPaymentMethods(ctx context.Context, customerID string) ([]
 	return out, nil
 }
 
-// ReadPaymentMethod reads one card.
 func (g *Gateway) ReadPaymentMethod(ctx context.Context, paymentMethodID string) (billing.ProviderPaymentMethod, error) {
 	if strings.TrimSpace(paymentMethodID) == "" {
 		return billing.ProviderPaymentMethod{}, errors.New("stripegw: a payment method id is required")
@@ -134,7 +114,6 @@ func (g *Gateway) ReadPaymentMethod(ctx context.Context, paymentMethodID string)
 	return paymentMethodToDomain(pm), nil
 }
 
-// DetachPaymentMethod removes a card from its customer at the provider.
 func (g *Gateway) DetachPaymentMethod(ctx context.Context, paymentMethodID string) error {
 	if strings.TrimSpace(paymentMethodID) == "" {
 		return errors.New("stripegw: a payment method id is required")
@@ -145,9 +124,6 @@ func (g *Gateway) DetachPaymentMethod(ctx context.Context, paymentMethodID strin
 	return nil
 }
 
-// SetCustomerDefaultPaymentMethod mirrors OUR default onto the customer's
-// `invoice_settings.default_payment_method`, so a human in the dashboard sees the
-// same card the job will charge.
 func (g *Gateway) SetCustomerDefaultPaymentMethod(ctx context.Context, customerID, paymentMethodID string) error {
 	if strings.TrimSpace(customerID) == "" || strings.TrimSpace(paymentMethodID) == "" {
 		return errors.New("stripegw: a customer id and a payment method id are required")
@@ -166,8 +142,6 @@ func paymentMethodToDomain(pm *stripe.PaymentMethod) billing.ProviderPaymentMeth
 	if pm == nil {
 		return billing.ProviderPaymentMethod{}
 	}
-	// Every Stripe card is usable: an attached payment method has no paused
-	// state (MP-13).
 	out := billing.ProviderPaymentMethod{Provider: billing.ProviderStripe, ID: pm.ID, Livemode: pm.Livemode, Usable: true}
 	if pm.Customer != nil {
 		out.CustomerID = pm.Customer.ID

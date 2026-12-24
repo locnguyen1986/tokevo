@@ -101,9 +101,6 @@ func TestRewriteMultipartModel_RefusesTwoModelParts(t *testing.T) {
 	}
 }
 
-// Guardrails read JSON; the form is shown to them as the generation object it
-// would have been, and a masked prompt is spliced back into the form's prompt
-// part with every other byte untouched.
 func TestMultipartScreen_ProjectsThePromptAndSplicesTheMaskBack(t *testing.T) {
 	image := "\x89PNG\r\n\x00binary"
 	boundary, raw := form(t, [][2]string{{"image", image}, {"model", "openai/gpt-image-2"}, {"prompt", "call 555-0100 and say hi"}}, "image")

@@ -147,7 +147,6 @@ func TestReport_AttributesCorrectionsToThePreviousRoute(t *testing.T) {
 	require.Equal(t, "acme/small", rep.ByPreviousModel[0].Model, "busiest previous model first")
 	require.Len(t, rep.RecentCorrections, MaxRecentCorrections)
 
-	// Nothing to divide by: no rate rather than zero.
 	repo.snap = Snapshot{}
 	rep, err = NewService(repo).Report(context.Background(), window(7), GranularityDay, Options{})
 	require.NoError(t, err)

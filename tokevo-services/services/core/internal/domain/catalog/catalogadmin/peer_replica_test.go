@@ -9,22 +9,10 @@ import (
 	"tokevo/core/internal/domain/catalog/routingcost"
 )
 
-// ── Another core replica prices from what this one wrote ──
-//
-// Two core replicas share one database, and a price write runs its
-// invalidation hook only on the replica that wrote it. The peer below is a
-// second replica's inference price source: warmed before the write and
-// never told about it. Since the resolver keeps no cache, its next request
-// is priced at the versions open in the database.
-
-// peerSource is a second replica's PRICE_SOURCE=offerings price source over
-// the harness's store.
 func peerSource(h *harness) *pricesource.Source {
 	return pricesource.New(pricesource.Offerings, offeringprice.NewResolver(reposOf(h.s).Prices))
 }
 
-// peerServes is the offering the peer routes a request for offering id to,
-// as inference selects it among that one candidate.
 func peerServes(t *testing.T, h *harness, peer *pricesource.Source, id uint) *domainmodel.ProviderModel {
 	t.Helper()
 	pm := h.s.offerings[id]
@@ -38,9 +26,6 @@ func peerServes(t *testing.T, h *harness, peer *pricesource.Source, id uint) *do
 	return served
 }
 
-// TestPeerReplicaChargesANewlyPublishedSell: the writer publishes a new
-// sell version; the peer, warmed on the old one, charges the new one on its
-// next request.
 func TestPeerReplicaChargesANewlyPublishedSell(t *testing.T) {
 	h := pricedCutover(t)
 	peer := peerSource(h)
@@ -62,9 +47,6 @@ func TestPeerReplicaChargesANewlyPublishedSell(t *testing.T) {
 	}
 }
 
-// TestPeerReplicaSeesTheCostDecideCostClosed: DecideCost (accept) closes
-// the manual cost the peer was warmed on; the peer's next request records
-// the synced cost now in force, never the closed version.
 func TestPeerReplicaSeesTheCostDecideCostClosed(t *testing.T) {
 	h := newHarness(t)
 	h.cutover = true
@@ -87,10 +69,6 @@ func TestPeerReplicaSeesTheCostDecideCostClosed(t *testing.T) {
 	}
 }
 
-// TestPeerReplicaStopsRoutingToAnOfferingWhoseOnlyCostClosed: the only cost
-// version of the peer's warm offering is closed by another replica (here
-// straight in the store, as no guarded admin write may close it); the peer
-// no longer treats it as priced and routes to its priced sibling (D-6a1).
 func TestPeerReplicaStopsRoutingToAnOfferingWhoseOnlyCostClosed(t *testing.T) {
 	h := pricedCutover(t)
 	peer := peerSource(h)
@@ -115,14 +93,6 @@ func TestPeerReplicaStopsRoutingToAnOfferingWhoseOnlyCostClosed(t *testing.T) {
 	}
 }
 
-// TestOfferingsSellPublishMovesTheProjectionRealtimeCharges is decision
-// D-6a2: realtime stays on legacy pricing under
-// PRICE_SOURCE=offerings, selecting by provider_models.pricing as legacy
-// does (routingcost.Select with no request decision is LegacySelect). Each
-// sell publish (a model default, then an override) moves that column, the
-// projection, to the offering's current sell price, so the offering the
-// legacy selection picks is charged exactly the sell version offerings
-// would charge for it.
 func TestOfferingsSellPublishMovesTheProjectionRealtimeCharges(t *testing.T) {
 	h := pricedCutover(t)
 	peer := peerSource(h)
@@ -151,7 +121,6 @@ func TestOfferingsSellPublishMovesTheProjectionRealtimeCharges(t *testing.T) {
 	if _, err := h.svc.AppendSellPrice(ctx(), "5", 1, uptr(10), prompt(300), "premium"); err != nil {
 		t.Fatal(err)
 	}
-	// 10 is now dearer than 11, which inherits 250: legacy selection moves.
 	check("an override on the picked offering", 11, 250)
 
 	if _, err := h.svc.AppendSellPrice(ctx(), "5", 1, uptr(11), prompt(200), "discount"); err != nil {

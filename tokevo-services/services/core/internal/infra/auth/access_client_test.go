@@ -34,10 +34,6 @@ func newTestAccessClient(serverURL string) *AccessClient {
 	return NewAccessClient(&config.Config{AuthServiceURL: serverURL, AuthServiceToken: "svc-token"})
 }
 
-// TestAccessClient_VersionKeyedCache pins the freshness contract: an answer
-// computed at version >= minVersion is served from cache without a network
-// hop; a higher minVersion (newer delegation JWT after a grant) forces a
-// refetch.
 func TestAccessClient_VersionKeyedCache(t *testing.T) {
 	var hits, version atomic.Int64
 	version.Store(7)
@@ -60,7 +56,6 @@ func TestAccessClient_VersionKeyedCache(t *testing.T) {
 		t.Fatalf("hits = %d, want 1", hits.Load())
 	}
 
-	// Same version: cache hit, no network.
 	if _, err := client.ScopeAccess(ctx, 42, "team", "team.board.read", 7); err != nil {
 		t.Fatalf("cached read: %v", err)
 	}
@@ -68,8 +63,6 @@ func TestAccessClient_VersionKeyedCache(t *testing.T) {
 		t.Fatalf("hits after cached read = %d, want 1", hits.Load())
 	}
 
-	// A grant happened: auth version moves to 8, a fresh delegation JWT
-	// carries minVersion 8 -> the client must refetch.
 	version.Store(8)
 	scopes.Store([]uint{10, 11, 12})
 	access, err = client.ScopeAccess(ctx, 42, "team", "team.board.read", 8)
@@ -84,9 +77,6 @@ func TestAccessClient_VersionKeyedCache(t *testing.T) {
 	}
 }
 
-// TestAccessClient_StaleOnError pins the degraded mode: when auth is down,
-// a previously cached answer is served (bounded staleness) instead of
-// denying every row.
 func TestAccessClient_StaleOnError(t *testing.T) {
 	var hits, version atomic.Int64
 	version.Store(3)
@@ -98,7 +88,7 @@ func TestAccessClient_StaleOnError(t *testing.T) {
 		t.Fatalf("warm cache: %v", err)
 	}
 
-	server.Close() // auth goes down
+	server.Close()
 
 	access, err := client.ScopeAccess(ctx, 9, "team", "team.view", 99)
 	if err != nil {
@@ -108,7 +98,6 @@ func TestAccessClient_StaleOnError(t *testing.T) {
 		t.Fatalf("stale access = %+v, want cached team 5", access)
 	}
 
-	// A cold key with auth down is a real error.
 	if _, err := client.ScopeAccess(ctx, 1000, "team", "team.view", 1); err == nil {
 		t.Fatalf("cold key with auth down must error")
 	}
@@ -134,10 +123,6 @@ func newFakeAuthSnapshot(t *testing.T, hits *atomic.Int64, version *atomic.Int64
 	}))
 }
 
-// TestAccessClient_PermissionSnapshotVersionKeyedCache pins the freshness
-// contract for the full-snapshot read: an answer computed at version >=
-// minVersion is served from cache without a network hop; a higher
-// minVersion (newer delegation JWT after a grant) forces a refetch.
 func TestAccessClient_PermissionSnapshotVersionKeyedCache(t *testing.T) {
 	var hits, version atomic.Int64
 	version.Store(7)
@@ -164,7 +149,6 @@ func TestAccessClient_PermissionSnapshotVersionKeyedCache(t *testing.T) {
 		t.Fatalf("hits = %d, want 1", hits.Load())
 	}
 
-	// Same version: cache hit, no network.
 	if _, err := client.PermissionSnapshot(ctx, 42, 7); err != nil {
 		t.Fatalf("cached read: %v", err)
 	}
@@ -172,8 +156,6 @@ func TestAccessClient_PermissionSnapshotVersionKeyedCache(t *testing.T) {
 		t.Fatalf("hits after cached read = %d, want 1", hits.Load())
 	}
 
-	// A grant happened: auth version moves to 8, a fresh delegation JWT
-	// carries minVersion 8 -> the client must refetch.
 	version.Store(8)
 	perms.Store(map[string]map[string]bool{
 		"team:10": {"team.board.read": true},
@@ -191,9 +173,6 @@ func TestAccessClient_PermissionSnapshotVersionKeyedCache(t *testing.T) {
 	}
 }
 
-// TestAccessClient_PermissionSnapshotStaleOnError pins the degraded mode:
-// when auth is down, a previously cached snapshot is served (bounded
-// staleness) instead of denying every check.
 func TestAccessClient_PermissionSnapshotStaleOnError(t *testing.T) {
 	var hits, version atomic.Int64
 	version.Store(3)
@@ -207,7 +186,7 @@ func TestAccessClient_PermissionSnapshotStaleOnError(t *testing.T) {
 		t.Fatalf("warm cache: %v", err)
 	}
 
-	server.Close() // auth goes down
+	server.Close()
 
 	snap, err := client.PermissionSnapshot(ctx, 9, 99)
 	if err != nil {
@@ -217,16 +196,11 @@ func TestAccessClient_PermissionSnapshotStaleOnError(t *testing.T) {
 		t.Fatalf("stale snapshot = %+v, want cached team:5 team.view", snap)
 	}
 
-	// A cold principal with auth down is a real error.
 	if _, err := client.PermissionSnapshot(ctx, 1000, 1); err == nil {
 		t.Fatalf("cold principal with auth down must error")
 	}
 }
 
-// TestAccessClient_PermissionSnapshotNormalizesEmpty pins the zero-grant
-// shape: auth serves {"user_id":0,"permissions":null} for principals with
-// no grants; the client must hand back an indexable empty map stamped with
-// the requested principal.
 func TestAccessClient_PermissionSnapshotNormalizesEmpty(t *testing.T) {
 	var hits, version atomic.Int64
 	version.Store(4)
@@ -248,7 +222,6 @@ func TestAccessClient_PermissionSnapshotNormalizesEmpty(t *testing.T) {
 	}
 }
 
-// TestScopeAccessAllows pins the expansion helper used by row filters.
 func TestScopeAccessAllows(t *testing.T) {
 	var hits, version atomic.Int64
 	version.Store(1)
@@ -276,10 +249,6 @@ func TestScopeAccessAllows(t *testing.T) {
 	}
 }
 
-// TestAccessClient_RejectionSkipsStaleFallback pins the degraded-mode
-// contract: a definitive 4xx from auth (revoked token, unknown principal)
-// propagates instead of being masked by a stale cached answer, while a 5xx
-// outage still serves the stale answer.
 func TestAccessClient_RejectionSkipsStaleFallback(t *testing.T) {
 	var status atomic.Int64
 	status.Store(http.StatusOK)
@@ -308,7 +277,6 @@ func TestAccessClient_RejectionSkipsStaleFallback(t *testing.T) {
 	client := newTestAccessClient(server.URL)
 	ctx := context.Background()
 
-	// Warm both caches at version 5.
 	if _, err := client.ScopeAccess(ctx, 7, "team", "team.board.read", 5); err != nil {
 		t.Fatalf("warm access fetch: %v", err)
 	}
@@ -316,7 +284,6 @@ func TestAccessClient_RejectionSkipsStaleFallback(t *testing.T) {
 		t.Fatalf("warm snapshot fetch: %v", err)
 	}
 
-	// 4xx with a warm-but-version-stale cache: the rejection propagates.
 	status.Store(http.StatusUnauthorized)
 	if _, err := client.ScopeAccess(ctx, 7, "team", "team.board.read", 6); err == nil {
 		t.Fatalf("access: 4xx rejection must propagate, not serve the stale cache")
@@ -329,7 +296,6 @@ func TestAccessClient_RejectionSkipsStaleFallback(t *testing.T) {
 		t.Fatalf("snapshot: error must wrap errAuthRejected, got %v", err)
 	}
 
-	// 5xx outage: the stale cached answers are served.
 	status.Store(http.StatusServiceUnavailable)
 	access, err := client.ScopeAccess(ctx, 7, "team", "team.board.read", 6)
 	if err != nil {

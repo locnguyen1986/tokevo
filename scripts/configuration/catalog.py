@@ -1,7 +1,3 @@
-"""Build the service contract from live Go readers plus reviewed policy.
-
-No environment files or secret values are read by this generator.
-"""
 import argparse
 import json
 import pathlib
@@ -18,11 +14,8 @@ TAG = re.compile(r'^\s*\w+\s+(\S+)\s+`env:"([A-Z][A-Z0-9_]+)([^"]*)"([^`]*)`')
 
 
 def is_sensitive(key):
-    # PASSWORD below detects credentials; this key is an on/off switch for
-    # the email-and-password sign-in form.
     if key == "PASSWORD_LOGIN_ENABLED":
         return False
-    # Likewise a mode name: "keycloak" or "local" (Tokevo Lite).
     if key == "PASSWORD_DIRECTORY":
         return False
     return bool(re.search(r'SECRET|PASSWORD|PRIVATE_KEY|API_KEY$|ACCESS_KEY_ID$|SECRET_ACCESS_KEY$|TOKENS?(?:_(?:CURRENT|PREVIOUS|NEXT))?$|API_KEYS?$|INTERNAL_TOKENS?$|OPS_TOKENS?$|DSN$|ENCRYPTION_KEY(?:_PREVIOUS)?$|OTLP(?:_TRACES)?_HEADERS$', key))
@@ -37,8 +30,6 @@ def scan():
             rel = path.relative_to(ROOT).as_posix()
             if path.name.endswith("_test.go") or "/configenv/" in rel:
                 continue
-            # Commands with distinct migration contracts are kept out of normal
-            # service startup. They retain their documented legacy variables.
             if "/cmd/" in rel and f"/cmd/{service}/" not in rel:
                 continue
             for line in path.read_text(encoding="utf-8").splitlines():
@@ -95,7 +86,6 @@ def build():
         e["lifecycle"] = "startup"
         e["required_when"] = []
         e.update(policy["overrides"].get(service + "/" + key, {}))
-        # Never publish a credential fallback as a recommended default.
         if e["sensitive"]:
             e["default"] = None
         e["diagnostic"] = "{ENV}_" + e["runtime"].removeprefix("TOKEVO_")

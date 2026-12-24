@@ -14,16 +14,8 @@ import (
 	"tokevo/auth/internal/domain/rbac"
 )
 
-// rbacIDFallbackSeq disambiguates fallback public_ids minted in the same
-// nanosecond.
 var rbacIDFallbackSeq atomic.Uint64
 
-// newRBACPublicID generates a stable prefixed public_id for RBAC rows. The
-// underlying idgen.GenerateSecureID may fail only when crypto/rand is broken;
-// the fallback is then a clearly-marked timestamp+counter id — unique (a
-// constant placeholder would trip the public_id unique index on its second
-// use) though not cryptographically random. public_ids are identifiers, not
-// secrets; every route that accepts one sits behind a credential check.
 func newRBACPublicID(prefix string) string {
 	id, err := idgen.GenerateSecureID(prefix, 16)
 	if err != nil {
@@ -32,9 +24,6 @@ func newRBACPublicID(prefix string) string {
 	return id
 }
 
-// ListRoles returns role definitions, optionally filtered by scope kind and
-// organization. Pass scopeKind == "" to list every scope, organizationID == 0
-// to list every org. System roles are always included.
 func (s *Store) ListRoles(ctx context.Context, scopeKind string, organizationID int64) ([]rbac.RoleDefinition, error) {
 	if s == nil {
 		return nil, ErrNoCredential
@@ -76,19 +65,6 @@ WHERE 1=1`)
 	return out, nil
 }
 
-// CreateRole is frozen. The access model (docs/architecture/rbac.md)
-// fixes the role set to a closed enum, so custom roles are no longer accepted.
-//
-// The engine that composed them — catalog, role definitions, role grants and
-// the admin UI's permission matrix — exists so operators can build roles. In
-// production, across five organizations and 112 active memberships, none ever
-// was: the audit log holds zero role.create rows. Freezing creation is what
-// makes "fixed role set" a property of the system rather than a convention,
-// and it must land with the write-surface retirement so the UI stops offering
-// an action the API refuses.
-//
-// The signature is kept so the handler and its route are unchanged; callers
-// get a 409 with a message that says why.
 func (s *Store) CreateRole(ctx context.Context, in rbac.CreateRoleInput) (rbac.RoleDefinition, error) {
 	if s == nil {
 		return rbac.RoleDefinition{}, ErrNoCredential
@@ -96,7 +72,6 @@ func (s *Store) CreateRole(ctx context.Context, in rbac.CreateRoleInput) (rbac.R
 	return rbac.RoleDefinition{}, rbac.ErrRoleModelFrozen
 }
 
-// UpdateRole patches display_name and description on a non-system role.
 func (s *Store) UpdateRole(ctx context.Context, roleID int64, in rbac.UpdateRoleInput) (rbac.RoleDefinition, error) {
 	if s == nil {
 		return rbac.RoleDefinition{}, ErrNoCredential
@@ -134,8 +109,6 @@ RETURNING id, public_id, name, display_name, COALESCE(description, ''), scope_ki
 	return role, nil
 }
 
-// DeleteRole removes a non-system role. The DB cascade clears
-// rbac_role_grants and rbac_assignments that referenced it.
 func (s *Store) DeleteRole(ctx context.Context, roleID int64) error {
 	if s == nil {
 		return ErrNoCredential
@@ -153,17 +126,6 @@ SELECT is_system FROM rbac_role_definitions WHERE id = $1`, roleID).Scan(&isSyst
 		if isSystem {
 			return rbac.ErrSystemRoleImmutable
 		}
-		// Deleting a role cascades its assignments, so this is a third way to
-		// empty the platform floor — one that never touches Revoke and so never
-		// met its check. See countUsablePlatformAdminsExcludingRole for the
-		// sequence: a custom platform role can be used to revoke the system
-		// Owner and then deleted, leaving nobody.
-		//
-		// Refuses only when this role ACTUALLY holds the floor. Comparing the
-		// count excluding it against the total matters: a deployment that has
-		// no platform admins yet (pre-bootstrap) would otherwise be unable to
-		// delete any role at all, since "remaining == 0" is true there for
-		// reasons that have nothing to do with the role.
 		total, err := countUsablePlatformAdminsExcludingRole(ctx, tx, 0)
 		if err != nil {
 			return err
@@ -187,8 +149,6 @@ DELETE FROM rbac_role_definitions WHERE id = $1`, roleID); err != nil {
 	return nil
 }
 
-// AssignmentScopeKind returns the scope kind an assignment was made at, or
-// rbac.ErrAssignmentNotFound.
 func (s *Store) AssignmentScopeKind(ctx context.Context, publicID string) (string, error) {
 	if s == nil {
 		return "", ErrNoCredential
@@ -205,8 +165,6 @@ SELECT scope_kind FROM rbac_assignments WHERE public_id = $1`, publicID).Scan(&k
 	return kind, nil
 }
 
-// Assign upserts an assignment. If the principal already has the same role at
-// the same scope, the existing row is returned with expires_at refreshed.
 func (s *Store) Assign(ctx context.Context, in rbac.AssignInput) (rbac.Assignment, error) {
 	if s == nil {
 		return rbac.Assignment{}, ErrNoCredential
@@ -223,11 +181,6 @@ func (s *Store) Assign(ctx context.Context, in rbac.AssignInput) (rbac.Assignmen
 	return assignment, nil
 }
 
-// AssignTx is Assign inside the caller's transaction: the same checks and
-// upsert, the same rbac_meta version bump and the same audit row, all
-// committed (or rolled back) with the caller's other writes. Unlike Assign,
-// whose audit row is best-effort after its own commit, a failed audit write
-// here fails the transaction.
 func (s *Store) AssignTx(ctx context.Context, tx *sql.Tx, in rbac.AssignInput) (rbac.Assignment, error) {
 	if s == nil {
 		return rbac.Assignment{}, ErrNoCredential
@@ -254,13 +207,9 @@ func assignmentAuditEntry(in rbac.AssignInput, assignment rbac.Assignment) audit
 		})}
 }
 
-// assignInTx validates and upserts one assignment in tx. It is the single
-// implementation behind Assign and AssignTx; the callers add the version
-// bump and the audit row.
 func assignInTx(ctx context.Context, tx *sql.Tx, in rbac.AssignInput) (rbac.Assignment, error) {
 	publicID := newRBACPublicID("rba")
 
-	// Confirm role exists and matches scope kind.
 	var roleScope, roleName string
 	err := tx.QueryRowContext(ctx, `
 SELECT scope_kind, name FROM rbac_role_definitions WHERE id = $1`, in.RoleID).Scan(&roleScope, &roleName)
@@ -274,49 +223,11 @@ SELECT scope_kind, name FROM rbac_role_definitions WHERE id = $1`, in.RoleID).Sc
 		return rbac.Assignment{}, fmt.Errorf("%w: role scope %s does not match assignment scope %s",
 			rbac.ErrInvalidScopeKind, roleScope, in.ScopeKind)
 	}
-	// Owner is not directly assignable at org or team scope.
-	//
-	// core.Role.IsAssignable already excludes Owner from the member API,
-	// because "a plain member upsert that could mint a second owner would put
-	// the two out of step and give the owner floor (R8) two answers"
-	// (core/internal/domain/team/team.go). Raw assignment was the door that
-	// argument missed: core authorizes an assignment write on authority over
-	// the target org alone (handlers/rbac/authority.go), and auth checked only
-	// that the role's scope kind matched — so an Org Admin could grant Org
-	// Owner directly, bypassing the transfer path and core's singular
-	// owner_id column.
-	//
-	// Ownership moves through transfer/recovery, which promotes and demotes in
-	// one transaction so core and auth stay in step.
 	if roleName == "owner" && (in.ScopeKind == "org" || in.ScopeKind == "team") {
 		return rbac.Assignment{}, rbac.ErrOwnerNotAssignable
 	}
 
-	// Q16: a recovery principal may not be given an expiry.
-	//
-	// Assignments carry expires_at, and permission resolution simply stops
-	// reading the row once it passes — there is no revoke transaction for the
-	// owner floor or the platform-admin floor to intercept. An expiring sole
-	// Owner therefore becomes ineffective silently, and the scope is then
-	// stuck: transfer rejects an expired incumbent, and the orphan-claim path
-	// does not apply because owner_id is still set.
-	//
-	// Refusing where the expiry would be SET is the only place this can be
-	// caught. Existing rows were cleared by the schema.
 	if in.ExpiresAt != nil {
-		// Matched the way the FLOOR matches, not by role name.
-		//
-		// The platform floor is grant-based: it counts any assignment whose
-		// role grants admin.users.manage, admin.workspace.manage or org.admin
-		// at platform scope. ReplaceRoleGrants lets a role take those
-		// permissions, so a platform-scope role that is not literally named
-		// "admin" can still hold the floor — and a name comparison would let
-		// it be assigned with an expiry and silently lapse out of the floor,
-		// which is the exact failure mode this guard exists to prevent.
-		//
-		// The owner arm matches the floor exactly: r.name = 'owner' AND
-		// r.is_system (lockScopeOwners). A custom role a tenant happens to
-		// name "owner" is not a recovery role and must stay expirable.
 		var isRecoveryRole bool
 		if err := tx.QueryRowContext(ctx, `
 SELECT (r.name = 'owner' AND r.is_system)
@@ -335,12 +246,6 @@ FROM rbac_role_definitions r WHERE r.id = $1`,
 		}
 	}
 
-	// The uniqueness rule is a pair of partial indexes, so the upsert's
-	// conflict target depends on the scope: platform assignments dedupe on
-	// (principal, role), scoped assignments on (principal, role, scope).
-	// Selecting the arm upfront keeps the statement conflict-proof inside
-	// the version-bump transaction (a raised unique violation would abort
-	// it; the old two-attempt fallback relied on autocommit).
 	upsert := `
 INSERT INTO rbac_assignments (
   public_id, principal_kind, principal_id, role_id, scope_kind, scope_id,
@@ -372,9 +277,6 @@ RETURNING id, public_id, principal_kind, principal_id, role_id, scope_kind, scop
 	return assignment, nil
 }
 
-// Revoke deletes an assignment by public_id. Returns ErrAssignmentNotFound
-// when no row matched. Refuses to revoke the last platform admin to keep
-// administrative reachability.
 func (s *Store) Revoke(ctx context.Context, assignmentPublicID string) error {
 	if s == nil {
 		return ErrNoCredential
@@ -416,30 +318,6 @@ WHERE a.public_id = $1`, publicID).
 		return fmt.Errorf("load auth rbac assignment: %w", err)
 	}
 
-	// Owner-floor enforcement: if this is the last platform-admin assignment
-	// (owner or any role granting org.admin / admin.users.manage on platform
-	// scope), refuse the delete so admin recovery stays possible. The read
-	// locks the qualifying assignment rows (FOR UPDATE OF a) so two
-	// concurrent revokes of the last two platform admins serialize instead
-	// of each counting the other as remaining and both proceeding.
-	//
-	// A REMAINING ADMIN MUST BE ONE SOMEBODY CAN ACTUALLY LOG IN AS.
-	//
-	// The count used to be over assignment rows alone, which let the floor be
-	// satisfied by a principal that cannot authenticate: a 'service' principal,
-	// a user id that no longer resolves, or a user whose account is deleted or
-	// suspended. Assign platform admin to user/999999999, revoke the last human
-	// owner, and the floor reports one admin remaining while nobody on earth
-	// can administer the deployment — the exact unrecoverable state this check
-	// exists to prevent, reached THROUGH the check.
-	//
-	// So: user principals only, joined to a live account, matching the
-	// deleted_at/disabled_at predicate the identity lookups use.
-	//
-	// Joined on u.id::text = a.principal_id rather than casting principal_id to
-	// bigint. principal_id is TEXT and holds non-numeric values for service
-	// principals; casting it would error on those rows, and SQL does not
-	// promise the principal_kind filter is evaluated first.
 	if scopeKind == "platform" {
 		others := map[int64]struct{}{}
 		if err := func() error {
@@ -480,29 +358,6 @@ FOR UPDATE OF a`)
 		}
 	}
 
-	// Scoped owner floor (R8) for org and team.
-	//
-	// Revoking an owner assignment through this path used to skip the floor
-	// entirely: only the platform branch above checked anything, so an org
-	// admin could strip their org's last owner and leave it unadministrable.
-	// The predicate, its row lock and its principal-kind filter live in
-	// lockScopeOwners, shared with the membership-removal and roster-sync
-	// paths — three copies had already drifted apart.
-	//
-	// Runs for EVERY principal kind, not just users.
-	//
-	// It used to require principalKind == "user", on the reasoning that
-	// revoking a machine principal's owner grant cannot orphan a scope a human
-	// still owns. True — but it assumed a human owner exists, which is the
-	// very thing the floor is there to verify. AssignInput.Validate lets an
-	// api_key or service principal hold owner, so a scope whose SOLE owner is
-	// a machine principal fell straight through to the unconditional DELETE
-	// and was left with zero owner rows — after which transfer has no
-	// incumbent to promote from.
-	//
-	// A machine principal still does not COUNT as a remaining owner for the
-	// recovery floor; that distinction lives in wouldOrphanScope, which now
-	// checks both invariants.
 	if (scopeKind == "org" || scopeKind == "team") && roleName == "owner" &&
 		scopeID.Valid {
 		orphans, err := wouldOrphanScope(ctx, tx, principalID, scopeKind, scopeID.Int64)
@@ -531,8 +386,6 @@ UPDATE rbac_meta SET schema_version = schema_version + 1, updated_at = now() WHE
 	return nil
 }
 
-// ListAssignments returns assignments filtered by principal and/or scope.
-// Pass empty principalKind/principalID or empty scopeKind to skip a filter.
 func (s *Store) ListAssignments(ctx context.Context, principalKind rbac.PrincipalKind, principalID, scopeKind string, scopeID int64) ([]rbac.Assignment, error) {
 	if s == nil {
 		return nil, ErrNoCredential
@@ -593,11 +446,6 @@ UPDATE rbac_meta SET schema_version = schema_version + 1, updated_at = now() WHE
 	return nil
 }
 
-// withVersionBump runs fn and the rbac_version bump in one transaction.
-// Consumers key their permission caches on rbac_version, so a policy
-// mutation that commits without its bump would be served stale until the
-// next unrelated write; the shared transaction makes that separation
-// impossible.
 func (s *Store) withVersionBump(ctx context.Context, label string, fn func(tx *sql.Tx) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -621,8 +469,6 @@ func (s *Store) withVersionBump(ctx context.Context, label string, fn func(tx *s
 	return nil
 }
 
-// bumpRBACVersion advances rbac_meta.schema_version in tx, so cached
-// permission snapshots are invalidated when tx commits.
 func bumpRBACVersion(ctx context.Context, tx *sql.Tx) error {
 	if _, err := tx.ExecContext(ctx, `
 UPDATE rbac_meta SET schema_version = schema_version + 1, updated_at = now() WHERE id = 1`); err != nil {
@@ -696,6 +542,5 @@ func scanAssignmentRow(scanner rowScanner, a *rbac.Assignment) error {
 	return nil
 }
 
-// Compile-time check that scanRow accepts both *sql.Row and *sql.Rows.
 var _ rowScanner = (*sql.Row)(nil)
 var _ rowScanner = (*sql.Rows)(nil)

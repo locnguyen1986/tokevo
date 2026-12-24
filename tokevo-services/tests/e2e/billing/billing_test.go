@@ -1,20 +1,3 @@
-// Package billing_test is the end-to-end suite for the customer-facing money
-// path: gateway route policy -> delegation JWT -> billing service -> the Stripe
-// stand-in (ee/devtools/fakestripe) -> signed webhook -> inbox drain -> ledger.
-//
-// It is the Go form of ee/devtools/payment-flows.sh flows 3–5, written so CI
-// can run it. Unlike the shell walk it asserts DELTAS, not absolute balances,
-// so it can run repeatedly against the same wallet.
-//
-// Requirements (skipped otherwise, loudly):
-//   - a running stack with compose.dev.yml (billing has a test-band key
-//     pointed at fakestripe); TEST_GATEWAY_URL (default http://localhost:8080)
-//   - a session credential: TEST_ACCESS_TOKEN, or preview auth (the shared
-//     testclient falls back to POST /auth/preview-login when no token is set)
-//   - TEST_FAKESTRIPE_URL (default http://localhost:12111), reachable from the
-//     test process — the pay/cancel control calls go straight to it
-//
-// The webhook path is store-then-drain (B3), so every money assertion polls.
 package billing_test
 
 import (
@@ -34,8 +17,6 @@ import (
 const (
 	pollTimeout = 45 * time.Second
 	pollEvery   = 500 * time.Millisecond
-	// The inbox drain interval is 10s by default; a redelivery that WOULD
-	// double-credit lands within one interval. Wait longer than that.
 	drainSettle = 15 * time.Second
 )
 
@@ -75,12 +56,10 @@ type depositCreated struct {
 	CheckoutSessionID string `json:"checkout_session_id"`
 	CheckoutURL       string `json:"checkout_url"`
 	Quote             quote  `json:"quote"`
-	// Elements mode: the deposit is anchored on a PaymentIntent the browser
-	// confirms with the publishable key, and there is no hosted URL to send it to.
-	DepositKind     string `json:"deposit_kind"`
-	PaymentIntentID string `json:"payment_intent_id"`
-	ClientSecret    string `json:"client_secret"`
-	RequiresAction  bool   `json:"requires_action"`
+	DepositKind       string `json:"deposit_kind"`
+	PaymentIntentID   string `json:"payment_intent_id"`
+	ClientSecret      string `json:"client_secret"`
+	RequiresAction    bool   `json:"requires_action"`
 }
 
 type deposit struct {
@@ -105,10 +84,6 @@ func fakeStripeURL() string {
 	return "http://localhost:12111"
 }
 
-// skipUnlessDepositSurface skips when the deposit routes are not mounted. They
-// are registered only when billing holds a Stripe key (presence gates
-// mounting), so a 404 here means "plain stack, no compose.dev.yml" and
-// not a bug.
 func skipUnlessDepositSurface(t *testing.T) {
 	t.Helper()
 	testclient.SkipIfNoAuth(t)
@@ -143,7 +118,6 @@ func ratMinor(minor int64, scale int) *big.Rat {
 	return new(big.Rat).SetFrac(big.NewInt(minor), den)
 }
 
-// awaitAvailable polls the balance until pred holds or the timeout passes.
 func awaitAvailable(t *testing.T, label string, pred func(v *big.Rat) bool) *big.Rat {
 	t.Helper()
 	deadline := time.Now().Add(pollTimeout)
@@ -160,20 +134,11 @@ func awaitAvailable(t *testing.T, label string, pred func(v *big.Rat) bool) *big
 	return nil
 }
 
-// createDeposit buys credit through the HOSTED CHECKOUT surface, and says so
-// explicitly rather than relying on the deployment's default card entry. That
-// default follows the deployment's capability — a stack holding a publishable
-// key defaults to Elements — so a test that omitted the mode would exercise
-// whichever surface the stack happened to be configured for, and would silently
-// stop testing the hosted leg the day someone set a key. Elements has its own
-// coverage in elements_test.go.
 func createDeposit(t *testing.T, amount, key string) (*http.Response, depositCreated) {
 	t.Helper()
 	return createDepositIn(t, amount, key, "checkout", nil)
 }
 
-// createDepositIn buys credit through the named surface. `extra` carries the
-// per-mode fields (a saved card's payment_method_id, save_payment_method).
 func createDepositIn(t *testing.T, amount, key, mode string, extra map[string]any) (*http.Response, depositCreated) {
 	t.Helper()
 	req := map[string]any{
@@ -204,7 +169,6 @@ func readDeposit(t *testing.T, id string) deposit {
 	return d
 }
 
-// control drives fakestripe's control surface and returns its JSON answer.
 func control(t *testing.T, path string) map[string]any {
 	t.Helper()
 	resp, body := testclient.Do(t, http.MethodPost, fakeStripeURL()+path, nil, "-")
@@ -216,8 +180,6 @@ func opKey(prefix string) string {
 	return fmt.Sprintf("%s%s-%d", testclient.TestRunID, prefix, time.Now().UnixNano())
 }
 
-// ── The balance surface ────────────────────────────────────────────────────
-
 func TestCreditsSurfaceAnswersWithAttribution(t *testing.T) {
 	testclient.SkipIfNoAuth(t)
 	c, resp := readCredits(t)
@@ -225,11 +187,8 @@ func TestCreditsSurfaceAnswersWithAttribution(t *testing.T) {
 	require.NotEmpty(t, c.LedgerBalance, "ledger_balance")
 	require.NotEmpty(t, c.Currency, "currency (D2 publishes it)")
 	require.GreaterOrEqual(t, rat(t, c.Available).Sign(), 0, "available is never negative")
-	// D2 stack note 10: the gateway names the acting organization on every
-	// authenticated billing response, so a client can fail closed on mismatch.
 	require.NotEmpty(t, resp.Header.Get("X-Tokevo-Organization-Id"),
 		"X-Tokevo-Organization-Id missing on an authenticated /v1/billing response")
-	// available = max(0, ledger - reserved), computed on read (never stored).
 	want := new(big.Rat).Sub(rat(t, c.LedgerBalance), rat(t, c.Reserved))
 	if want.Sign() < 0 {
 		want.SetInt64(0)
@@ -245,8 +204,6 @@ func TestPingIsolatesTheAuthChain(t *testing.T) {
 	require.Equalf(t, http.StatusUnauthorized, anon.StatusCode, "anonymous ping: %s", body)
 }
 
-// ── The purchase ───────────────────────────────────────────────────────────
-
 func TestDepositQuoteMatchesThePublishedFeeSchedule(t *testing.T) {
 	skipUnlessDepositSurface(t)
 	c, _ := readCredits(t)
@@ -259,18 +216,12 @@ func TestDepositQuoteMatchesThePublishedFeeSchedule(t *testing.T) {
 	require.NotEmpty(t, dep.CheckoutSessionID)
 	require.NotEmpty(t, dep.CheckoutURL, "the client needs somewhere to send the browser")
 
-	// fee = max(round_half_up(principal * num/den), min_fee), in minor units,
-	// and the customer pays principal + fee. This is the arithmetic the web
-	// form reproduces from the same published rational, so it is pinned here
-	// against the service's own quote.
 	scale := c.Purchase.MinorUnitScale
-	// 25 major units in minor units, for whatever scale the schedule publishes.
 	principalMinor := new(big.Int).Mul(big.NewInt(25),
 		new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(scale)), nil)).Int64()
 	feeExact := new(big.Rat).SetFrac(
 		big.NewInt(principalMinor*c.Purchase.FeeRateNumerator),
 		big.NewInt(c.Purchase.FeeRateDenominator))
-	// half-up: floor(x + 1/2)
 	half := new(big.Rat).Add(feeExact, big.NewRat(1, 2))
 	feeMinor := new(big.Int).Quo(half.Num(), half.Denom()).Int64()
 	if feeMinor < c.Purchase.MinFeeMinor {
@@ -303,30 +254,24 @@ func TestPaymentCreditsThePrincipalExactlyOnce(t *testing.T) {
 	principal := rat(t, dep.Quote.Principal)
 	want := new(big.Rat).Add(start, principal)
 
-	// FLOW 4: the provider says paid; the webhook is verified and STORED, not
-	// applied inline; the drain credits the principal, never the gross.
 	res := control(t, "/_control/pay?session="+dep.CheckoutSessionID)
 	require.EqualValues(t, 200, res["webhook_status"], "the Stripe-Signature must verify: %v", res)
 	require.Contains(t, fmt.Sprint(res["webhook_body"]), `"stored":true`, "B3 store-and-drain: the event is stored, not applied inline")
 
 	awaitAvailable(t, "the drain credited the principal exactly", func(v *big.Rat) bool { return v.Cmp(want) == 0 })
 
-	// FLOW 4b: redelivering the same event must not credit twice. Wait past a
-	// full drain interval, because a second credit WOULD land inside one.
 	control(t, "/_control/pay?session="+dep.CheckoutSessionID)
 	time.Sleep(drainSettle)
 	after, _ := readCredits(t)
 	require.Equal(t, 0, want.Cmp(rat(t, after.Available)),
 		"DOUBLE CREDIT across redelivery: %s -> %s", want.FloatString(12), after.Available)
 
-	// FLOW 5: the deposit reads back terminal with its grant and refund window.
 	d := readDeposit(t, dep.DepositID)
 	require.Equal(t, "SUCCEEDED", d.PaymentStatus)
 	require.Equal(t, 0, principal.Cmp(rat(t, d.CreditedPrincipal)), "credited_principal is the principal, not the gross")
 	require.NotEmpty(t, d.GrantID, "the credit is a GRANT (a lot), not a scalar balance")
 	require.NotNil(t, d.CreditRefundableUntil, "the refund window is recorded on the deposit")
 
-	// D2: the caller-facing history lists it.
 	resp, body := testclient.Get(t, "/v1/billing/deposits?limit=50")
 	testclient.RequireStatus(t, resp, http.StatusOK, body)
 	var page depositPage
@@ -340,22 +285,17 @@ func TestPaymentCreditsThePrincipalExactlyOnce(t *testing.T) {
 	require.True(t, found, "the purchase is missing from GET /v1/billing/deposits")
 }
 
-// ── The browser leg (fakestripe's /pay page) ───────────────────────────────
-
 func TestBrowserPayPageCompletesTheCheckoutReturnLeg(t *testing.T) {
 	skipUnlessDepositSurface(t)
 	before, _ := readCredits(t)
 	_, dep := createDeposit(t, "10.00", opKey("browser"))
 	want := new(big.Rat).Add(rat(t, before.Available), rat(t, dep.Quote.Principal))
 
-	// The web app follows checkout_url. With the fake, that is its /pay page.
 	require.Contains(t, dep.CheckoutURL, "/pay/"+dep.CheckoutSessionID, "checkout_url points at the fake's pay page")
 	page, body := testclient.Do(t, http.MethodGet, dep.CheckoutURL, nil, "-")
 	testclient.RequireStatus(t, page, http.StatusOK, body)
 	require.Contains(t, string(body), `id="fakestripe-pay"`)
 
-	// Pressing Pay delivers the signed webhook first, then redirects the browser
-	// to the success leg the SERVICE minted (never a client-supplied URL).
 	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Timeout: 30 * time.Second}
 	req, err := http.NewRequest(http.MethodPost, dep.CheckoutURL+"/confirm", nil)
 	require.NoError(t, err)
@@ -366,9 +306,6 @@ func TestBrowserPayPageCompletesTheCheckoutReturnLeg(t *testing.T) {
 	loc := resp.Header.Get("Location")
 	require.Contains(t, loc, "/v1/billing/checkout/success/"+dep.DepositID, "redirects to the service-minted success leg")
 
-	// The success leg is PUBLIC at the gateway (a capability, not a session):
-	// it answers without a bearer, and either forwards to the web app
-	// (CHECKOUT_APP_RETURN_URL set) or renders the outcome as JSON.
 	req, err = http.NewRequest(http.MethodGet, loc, nil)
 	require.NoError(t, err)
 	cb, err := noRedirect.Do(req)
@@ -396,8 +333,6 @@ func TestCancelledCheckoutCreditsNothing(t *testing.T) {
 	require.Equal(t, http.StatusSeeOther, resp.StatusCode)
 	require.Contains(t, resp.Header.Get("Location"), "/v1/billing/checkout/cancel/"+dep.DepositID)
 
-	// The cancel leg reads no state and mutates nothing; give the drain a
-	// chance to prove nothing arrived for it to apply.
 	time.Sleep(drainSettle)
 	after, _ := readCredits(t)
 	require.Equal(t, before.Available, after.Available, "a cancelled session must not move the balance")
@@ -405,8 +340,6 @@ func TestCancelledCheckoutCreditsNothing(t *testing.T) {
 	require.NotEqual(t, "SUCCEEDED", d.PaymentStatus, "an unpaid deposit is not SUCCEEDED")
 	require.Equal(t, "0.000000000000", d.CreditedPrincipal)
 }
-
-// ── Authorization shape ────────────────────────────────────────────────────
 
 func TestDepositMutationNeedsASession(t *testing.T) {
 	skipUnlessDepositSurface(t)
@@ -417,11 +350,8 @@ func TestDepositMutationNeedsASession(t *testing.T) {
 
 func TestForeignDepositIs404NotForbidden(t *testing.T) {
 	skipUnlessDepositSurface(t)
-	// A UUID nobody owns. 404, never 403: a 403 would confirm the existence of
-	// another tenant's purchase.
 	resp, body := testclient.Get(t, "/v1/billing/deposits/00000000-0000-4000-8000-000000000000")
 	require.Equalf(t, http.StatusNotFound, resp.StatusCode, "foreign deposit: %s", body)
-	// The body is the protocol envelope, not a hint about whose deposit it was.
 	var env struct {
 		Error struct {
 			Code string `json:"code"`

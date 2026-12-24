@@ -24,8 +24,6 @@ func init() {
 	gin.SetMode(gin.TestMode)
 }
 
-// mintToken builds a signed delegation JWT directly (mirrors what the
-// gateway minter produces) so tests don't need to spin up the minter.
 type tokenSpec struct {
 	mcpGrant        *insightsaccess.Grant
 	kid             string
@@ -54,7 +52,6 @@ func TestOnboardingClaimsOnlyApplyToHumanSessions(t *testing.T) {
 		if request.Principal.OnboardingEligible != (kind == pkgdelegation.PrincipalUser) {
 			t.Fatalf("nonhuman authority: %+v", request.Principal)
 		}
-		// A person's key speaks for the person's address; a service does not.
 		if request.Principal.EmailVerified != (kind != pkgdelegation.PrincipalService) {
 			t.Fatalf("verified address: %+v", request.Principal)
 		}
@@ -268,7 +265,7 @@ func TestAcceptGatewayJWT_WrongPurpose(t *testing.T) {
 	kid, pub, priv := newKeyMaterial(t)
 	mw := AcceptGatewayJWT(AcceptGatewayJWTConfig{
 		AcceptedAudience: "tokevo-core",
-		AllowedPurposes:  []string{contract.PurposeCoreAccess}, // strict allowlist
+		AllowedPurposes:  []string{contract.PurposeCoreAccess},
 		PublicKeys:       coreauth.NewStaticKeyResolver(map[string]ed25519.PublicKey{kid: pub}),
 		Revocation:       neverRevoked{},
 	}, rec.record)
@@ -302,7 +299,6 @@ func TestAcceptGatewayJWT_AcceptableMCPPurpose(t *testing.T) {
 		AcceptedAudience: "tokevo-core",
 		PublicKeys:       coreauth.NewStaticKeyResolver(map[string]ed25519.PublicKey{kid: pub}),
 		Revocation:       neverRevoked{},
-		// AllowedPurposes left default — accepts core-access + MCP / tool-call.
 	}, rec.record)
 	gw := buildEngine(mw)
 
@@ -461,11 +457,6 @@ func TestAcceptGatewayJWT_Revoked(t *testing.T) {
 	}
 }
 
-// TestAcceptGatewayJWT_CarriesAPIKeyID pins the canonical-key-id half of the
-// delegation contract: an api_key principal's key id reaches
-// contract.Principal so future per-key spend limits can key on it, while a
-// key id smuggled onto a non-api_key principal is dropped — attributing a
-// session request to somebody's key would misdirect that accounting.
 func TestAcceptGatewayJWT_CarriesAPIKeyID(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
@@ -521,18 +512,6 @@ func TestAcceptGatewayJWT_CarriesAPIKeyID(t *testing.T) {
 	}
 }
 
-// TestAcceptGatewayJWT_CarriesBillingSubjectAndClass is the core half of A2b's
-// claim plumbing. Three properties are asserted together because each one is a
-// way the payer could silently become wrong:
-//
-//   - the subject arrives as an opaque string, distinct from the numeric org
-//     claim (contract BS-3/PB-8);
-//   - an ABSENT subject stays absent and is never defaulted from the org id —
-//     PB-9 makes the billing gate fail closed on absence, and a substituted
-//     value would replace that refusal with a wrong payer;
-//   - the credential CLASS is dropped for non-api_key principals, exactly like
-//     the key id, so a hand-crafted-but-validly-signed token cannot assert a
-//     class the gateway never verified.
 func TestAcceptGatewayJWT_CarriesBillingSubjectAndClass(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
@@ -614,9 +593,6 @@ func TestAcceptGatewayJWT_CarriesBillingSubjectAndClass(t *testing.T) {
 				if ar.Principal.Type != tc.wantPrincipal {
 					t.Errorf("Principal.Type = %q, want %q", ar.Principal.Type, tc.wantPrincipal)
 				}
-				// The numeric org claim is 7 in every minted fixture. It must
-				// stay independent of the subject: present when the subject is
-				// absent, and never used to fill it in.
 				if ar.Principal.OrgID != 7 {
 					t.Errorf("OrgID = %d, want 7", ar.Principal.OrgID)
 				}
@@ -653,15 +629,6 @@ type alwaysRevoked struct{}
 
 func (alwaysRevoked) IsRevoked(string) (bool, error) { return true, nil }
 
-// TestAcceptGatewayJWT_FormerTransitionalPathsNowVerify guards the
-// narrowed isTransitionalServiceOwnedPath skip list. /v1/pm/task-agent,
-// /v1/pm/task-executions, and /api/agent-delegations (non-webhooks)
-// reach Core through the compat fallback. They used to bypass AcceptGatewayJWT
-// and left AuthorizedRequest unset, which downstream
-// RequireGatewayPrincipal turned into a 401. Now they must verify
-// against the inbound token like any other Core route — the gateway
-// mints a JWT whose audience includes tokevo-core so this hop
-// succeeds with audience "tokevo-core".
 func TestAcceptGatewayJWT_FormerTransitionalPathsNowVerify(t *testing.T) {
 	formerTransitional := []string{
 		"/v1/pm/task-agent/status/task-123",
@@ -687,7 +654,6 @@ func TestAcceptGatewayJWT_FormerTransitionalPathsNowVerify(t *testing.T) {
 				c.Status(http.StatusOK)
 			})
 
-			// No token → 401 (would have been 200 under the old skip).
 			req := httptest.NewRequest(http.MethodGet, path, nil)
 			w := httptest.NewRecorder()
 			gw.ServeHTTP(w, req)
@@ -698,7 +664,6 @@ func TestAcceptGatewayJWT_FormerTransitionalPathsNowVerify(t *testing.T) {
 				t.Fatalf("AR set on no-token request to %s", path)
 			}
 
-			// With a valid Core-audience token → 200 and AR is populated.
 			arSeen = false
 			token := mintToken(t, tokenSpec{
 				kid: kid, priv: priv,
@@ -722,14 +687,8 @@ func TestAcceptGatewayJWT_FormerTransitionalPathsNowVerify(t *testing.T) {
 	}
 }
 
-// TestAcceptGatewayJWT_SkipsOTLPIngest keeps telemetry ingest reachable without
-// a delegation token: the OTLPAPIKey middleware checks its API key.
 func TestAcceptGatewayJWT_SkipsOTLPIngest(t *testing.T) {
 	skipped := []string{
-		// OTLP ingest endpoints — runner uses X-API-Key validated by
-		// the OTLPAPIKey middleware (registered alongside the route).
-		// AcceptGatewayJWT must let them through unchecked so that
-		// middleware can run.
 		"/v1/metrics/iss_abc/v1/logs",
 		"/v1/metrics/iss_abc/v1/metrics",
 		"/v1/metrics/iss_abc/v1/traces",
@@ -760,11 +719,6 @@ func TestAcceptGatewayJWT_SkipsOTLPIngest(t *testing.T) {
 	}
 }
 
-// The agent claims reach the principal only on api_key principals and only
-// when the identity is well-formed — the same guard APIKeyID and KeyClass
-// carry, for the same reason: a validly-signed token must not be able to
-// attach an agent to a session request or smuggle an unvalidated string into
-// the usage fact (workspace redesign).
 func TestBuildARCarriesAgentAttributionOnlyForAPIKeys(t *testing.T) {
 	claims := &pkgdelegation.Claims{
 		TokevoPrincipalType:          pkgdelegation.PrincipalAPIKey,
@@ -779,28 +733,22 @@ func TestBuildARCarriesAgentAttributionOnlyForAPIKeys(t *testing.T) {
 		t.Fatalf("agent attribution not carried: %+v", ar.Principal)
 	}
 
-	// The type is derived from the validated identity, never trusted from
-	// its own claim.
 	claims.TokevoPrincipalAgentType = "codex"
 	if got := buildAR(claims).Principal.AgentType; got != "custom" {
 		t.Fatalf("agent type must follow the identity, got %q", got)
 	}
 
-	// A malformed identity is dropped whole.
 	claims.TokevoPrincipalAgentID = "Support assistant"
 	if p := buildAR(claims).Principal; p.AgentID != "" || p.AgentType != "" || p.AgentRevision != 0 {
 		t.Fatalf("malformed identity must be dropped: %+v", p)
 	}
 
-	// So is a well-formed identity without the positive revision every
-	// assignment carries: never a half-stamped triple.
 	claims.TokevoPrincipalAgentID = "codex"
 	claims.TokevoPrincipalAgentRevision = 0
 	if p := buildAR(claims).Principal; p.AgentID != "" || p.AgentType != "" || p.AgentRevision != 0 {
 		t.Fatalf("identity without a revision must be dropped: %+v", p)
 	}
 
-	// A session principal never carries one, whatever the token says.
 	session := &pkgdelegation.Claims{
 		TokevoPrincipalType:          pkgdelegation.PrincipalUser,
 		TokevoPrincipalAgentType:     "codex",
@@ -813,8 +761,6 @@ func TestBuildARCarriesAgentAttributionOnlyForAPIKeys(t *testing.T) {
 	}
 }
 
-// The agent's capture ceiling is read only beside the agent it belongs to:
-// a personal key or a session token cannot carry one, whatever it says.
 func TestBuildARCarriesCaptureCapOnlyForAgentKeys(t *testing.T) {
 	claims := &pkgdelegation.Claims{
 		TokevoPrincipalType:             pkgdelegation.PrincipalAPIKey,
@@ -843,8 +789,6 @@ func TestBuildARCarriesCaptureCapOnlyForAgentKeys(t *testing.T) {
 	}
 }
 
-// The agent's name is read only beside the agent it names, and only in the
-// shape auth issues.
 func TestBuildARCarriesServiceAccountNameOnlyForAgentKeys(t *testing.T) {
 	claims := &pkgdelegation.Claims{
 		TokevoPrincipalType:               pkgdelegation.PrincipalAPIKey,

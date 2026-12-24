@@ -51,7 +51,6 @@ func TestAdminConfigPollTick(t *testing.T) {
 		if got := adminConfigPollTick(ctx, s, "a"); got != "a" {
 			t.Fatalf("fingerprint advanced past a change no snapshot was published for: %q", got)
 		}
-		// The failure clears: the SAME change must be picked up again.
 		s.rebuildErr = nil
 		if got := adminConfigPollTick(ctx, s, "a"); got != "b" || s.rebuilds != 2 {
 			t.Fatalf("retry did not happen: fp %q rebuilds %d", got, s.rebuilds)

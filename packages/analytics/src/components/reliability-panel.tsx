@@ -50,7 +50,6 @@ function Stat({ label, value, hint, tone }: { label: string; value: string; hint
   );
 }
 
-/** Outcomes, latency percentiles, cache traffic and the error classes seen. */
 export function ReliabilityPanel({
   reliability,
   series,
@@ -78,7 +77,6 @@ export function ReliabilityPanel({
         errors,
         ok: Math.max(0, requests - errors),
         errorRate: requests > 0 ? errors / requests : null,
-        // Latency is measured, not counted: an empty bucket is a gap, not zero.
         avg: p?.avg_duration_ms ?? null,
         p95: p?.p95_duration_ms ?? null,
         ttft: p?.avg_ttft_ms ?? null,

@@ -1,19 +1,3 @@
-// Command forbiddenheaderlint checks that no core handler reads raw auth-bearing
-// headers (Authorization, X-API-Key, X-Auth-Method, X-Principal-*,
-// X-User-*, X-Scopes). Those reads belong on the gateway side, where
-// credentials are validated. scanRoots and gatewayOwnedPrefixes below draw the
-// line.
-//
-// Usage:
-//
-//	go run ./forbiddenheaderlint [-root <dir>] [-check]
-//
-//	-root  path to services/ (default: ".")
-//	-check exit non-zero on findings
-//
-// Findings tolerated by core/grandfather/forbidden_header_reads.txt
-// (one path per line, relative to services/) do not fail -check. The
-// list is monotone-shrinking; adding requires reviewer approval.
 package main
 
 import (
@@ -30,8 +14,6 @@ import (
 	"strings"
 )
 
-// forbiddenHeaderNames lists the auth-bearing header names that core
-// handlers must not read.
 var forbiddenHeaderNames = []string{
 	"Authorization",
 	"X-API-Key",
@@ -47,22 +29,14 @@ var forbiddenHeaderNames = []string{
 	"X-Scopes",
 }
 
-// gatewayOwnedPrefixes lists path prefixes that serve the
-// gateway side. Files under these are exempt — the
-// gateway legitimately reads Authorization and similar headers.
 var gatewayOwnedPrefixes = []string{
 	"core/internal/gateway/",
 	"core/internal/infra/auth/",
 	"core/internal/infra/router/",
 	"core/internal/domain/people/apikey/",
-	// AcceptGatewayJWT middleware reads the gateway-minted delegation
-	// JWT off the Authorization header. This is the one
-	// place inside core handlers that legitimately reads it.
 	"core/internal/handlers/platform/middleware/accept_gateway_jwt",
 }
 
-// scanRoots restricts the walker to the trees that hold core-side
-// handlers + routes. Restricting the walker keeps run time low.
 var scanRoots = []string{
 	"core/internal/handlers",
 	"core/internal/bootstrap/httpserver",
@@ -154,7 +128,6 @@ func readGrandfather(root string) (map[string]bool, error) {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		// Accept "<path>" or "<path>  # comment".
 		if i := strings.Index(line, "#"); i >= 0 {
 			line = strings.TrimSpace(line[:i])
 		}
@@ -169,7 +142,6 @@ func scan(root string) ([]finding, error) {
 	forbiddenSet := make(map[string]bool, len(forbiddenHeaderNames))
 	for _, h := range forbiddenHeaderNames {
 		forbiddenSet[h] = true
-		// Also tolerate canonical / lowercase variants.
 		forbiddenSet[strings.ToLower(h)] = true
 	}
 
@@ -218,9 +190,6 @@ func scan(root string) ([]finding, error) {
 				if err != nil {
 					return true
 				}
-				// `Get` is too generic — only flag when the receiver
-				// chain includes ".Header" so we hit
-				// c.Request.Header.Get("...") but not e.g. map.Get.
 				if method == "Get" && !receiverHasHeader(call.Fun) {
 					return true
 				}
@@ -251,9 +220,6 @@ func selectorName(expr ast.Expr) string {
 	return ""
 }
 
-// receiverHasHeader walks a selector chain and reports whether any
-// segment is named "Header". Catches c.Request.Header.Get(...) without
-// false-positiving plain map .Get reads.
 func receiverHasHeader(expr ast.Expr) bool {
 	for {
 		sel, ok := expr.(*ast.SelectorExpr)

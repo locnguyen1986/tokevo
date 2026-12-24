@@ -14,8 +14,6 @@ func init() {
 	database.RegisterSchemaForAutoMigrate(ProviderDiscoveredModel{})
 }
 
-// ProviderDiscoveredModel is one upstream model a provider's sync listed.
-// It is never routable.
 type ProviderDiscoveredModel struct {
 	ID                        uint           `gorm:"column:id;primaryKey"`
 	ProviderID                uint           `gorm:"column:provider_id;not null"`
@@ -33,8 +31,6 @@ type ProviderDiscoveredModel struct {
 
 func (ProviderDiscoveredModel) TableName() string { return "provider_discovered_models" }
 
-// NewSchemaProviderDiscoveredModel converts a domain discovered model. A nil
-// reported price or limits stays NULL.
 func NewSchemaProviderDiscoveredModel(m domainmodel.DiscoveredModel) (*ProviderDiscoveredModel, error) {
 	price, err := nullableJSON(m.ReportedPrice)
 	if err != nil {
@@ -60,7 +56,6 @@ func NewSchemaProviderDiscoveredModel(m domainmodel.DiscoveredModel) (*ProviderD
 	}, nil
 }
 
-// EtoD converts the row to its domain discovered model.
 func (m *ProviderDiscoveredModel) EtoD() (domainmodel.DiscoveredModel, error) {
 	out := domainmodel.DiscoveredModel{
 		ID:                        m.ID,
@@ -91,7 +86,6 @@ func (m *ProviderDiscoveredModel) EtoD() (domainmodel.DiscoveredModel, error) {
 	return out, nil
 }
 
-// nullableJSON marshals v, or returns nil (SQL NULL) for a nil pointer.
 func nullableJSON[T any](v *T) (datatypes.JSON, error) {
 	if v == nil {
 		return nil, nil
@@ -103,8 +97,6 @@ func nullableJSON[T any](v *T) (datatypes.JSON, error) {
 	return datatypes.JSON(raw), nil
 }
 
-// isJSONValue reports whether a jsonb column holds a value other than SQL NULL
-// or JSON null.
 func isJSONValue(raw datatypes.JSON) bool {
 	return len(raw) > 0 && string(raw) != "null"
 }

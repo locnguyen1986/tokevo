@@ -88,7 +88,6 @@ func TestPersonalDefaultTeamKeyLifecycle(t *testing.T) {
 	if _, ok, err := s.ValidateAPIKey(c, secret); ok || !errors.Is(err, apikey.ErrDefaultTeamUnavailable) {
 		t.Fatal("deleted team key authenticated")
 	}
-	// Refused attribution must never prevent revocation.
 	if err := s.RevokeAPIKey(c, created.ID, time.Now()); err != nil {
 		t.Fatal(err)
 	}

@@ -14,10 +14,6 @@ import (
 	"tokevo/core/internal/domain/usage/usagetracking"
 )
 
-// TestPGJournalMeasure reports intake latency and drain throughput of the
-// database journal against the file journal on the same machine. It asserts
-// only completeness; the numbers are for the rollout review. Opt-in on top of
-// the fixture gate: TOKEVO_TEST_JOURNAL_MEASURE=1.
 func TestPGJournalMeasure(t *testing.T) {
 	if os.Getenv("TOKEVO_TEST_JOURNAL_MEASURE") != "1" {
 		t.Skip("set TOKEVO_TEST_JOURNAL_MEASURE=1 to measure the usage journal")
@@ -84,8 +80,6 @@ func TestPGJournalMeasure(t *testing.T) {
 	drain("file", file, func() int { n, _ := file.Depth(); return n })
 	require.Equal(t, int64(2*backlog), rig.count(t, `SELECT count(*) FROM token_usage`))
 
-	// Entries carrying a reservation settle one transaction each after the
-	// batch persist (both journals finalize per entry).
 	const reserved = 500
 	for _, store := range []struct {
 		name      string

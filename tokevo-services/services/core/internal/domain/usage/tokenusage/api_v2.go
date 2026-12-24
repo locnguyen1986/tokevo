@@ -10,12 +10,6 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// This file is the usage API v2 surface (analytics A6): the caller-facing
-// generation detail, filtered activity, per-key aggregates, and the
-// recent-generations listing. Everything here is scoped to one user — the
-// caller — by construction; org- and platform-scoped variants live behind
-// their own gates elsewhere.
-
 // Generation is the single-request detail, the OpenRouter /api/v1/generation
 // shape adapted to Tokevo's ontology. It is a projection of one token_usage
 // row minus internal bookkeeping (reservation group, raw user id).
@@ -98,11 +92,6 @@ type ModelRouteSummary struct {
 	Sticky        bool   `json:"sticky,omitempty"`
 }
 
-// modelRouteOf reads the auto-routing summary from a routing_decision
-// document; nil when the request was not auto-routed or the document does not
-// parse (a row must still list if its evidence is damaged). Rows written by
-// the batch path before it was fixed hold the document double-encoded — a
-// jsonb string of escaped JSON — so a string is unwrapped once first.
 func modelRouteOf(routingDecision *string) *ModelRouteSummary {
 	if routingDecision == nil || !strings.Contains(*routingDecision, "model_route") {
 		return nil
@@ -121,7 +110,6 @@ func modelRouteOf(routingDecision *string) *ModelRouteSummary {
 	return doc.ModelRoute
 }
 
-// GenerationFromRow projects a token_usage row into the caller-facing shape.
 func GenerationFromRow(row *TokenUsage) *Generation {
 	if row == nil {
 		return nil
@@ -160,8 +148,6 @@ func GenerationFromRow(row *TokenUsage) *Generation {
 	}
 }
 
-// ActivityGranularity selects the rollup an activity query reads. Hour
-// buckets are aggregated from the 5-minute rollup at query time.
 type ActivityGranularity string
 
 const (
@@ -170,25 +156,10 @@ const (
 	ActivityDay  ActivityGranularity = "day"
 )
 
-// UnattributedKeySentinel is the all-zeros UUID the rollups store for rows
-// recorded without key attribution (session traffic, pre-A5 history) —
-// the schema. On the raw table the same traffic reads NULL.
 const UnattributedKeySentinel = "00000000-0000-0000-0000-000000000000"
 
-// KeyFilterUnattributed is the caller-facing filter value selecting traffic
-// with no key attribution (NULL on raw rows, the sentinel on rollups).
 const KeyFilterUnattributed = "none"
 
-// ActivityFilter narrows an activity time-series. Model/Provider/APIKeyID
-// are exact matches against the rollup dimensions ("" = all); APIKeyID also
-// accepts KeyFilterUnattributed.
-//
-// UserID, OrganizationID and TeamID are the scope predicates (analytics A10):
-// each is applied when set and every caller-facing handler sets at least one,
-// so no query here is ever unscoped by accident — the platform surface, the
-// one legitimately unscoped reader, is gated at platform-admin standing. A
-// nil OrganizationID / TeamID means "any"; a pointer to 0 selects the
-// unattributed rows (the rollup sentinel, NULL on the raw table).
 type ActivityFilter struct {
 	UserID         string
 	OrganizationID *uint
@@ -200,12 +171,8 @@ type ActivityFilter struct {
 	Model          string
 	Provider       string
 	APIKeyID       string
-	// AgentID follows AnalyticsScope.AgentID: "" any, "none" unassigned, or an
-	// agent identity. Forces the fact-table source (no rollup column).
-	AgentID string
-	// Tag follows AnalyticsScope.Tag: "" any, "none" untagged, or one tag.
-	// Forces the fact-table source too.
-	Tag string
+	AgentID        string
+	Tag            string
 }
 
 // ActivityPoint is one bucket of the activity time-series. Superset of the
@@ -220,39 +187,25 @@ type ActivityPoint struct {
 	EstimatedCostUSD      decimal.Decimal `json:"estimated_cost_usd"`
 }
 
-// RequestStatusFilter narrows the listing by outcome.
 type RequestStatusFilter string
 
 const (
 	RequestsAll     RequestStatusFilter = ""
-	RequestsSuccess RequestStatusFilter = "success" // error_class IS NULL
-	RequestsError   RequestStatusFilter = "error"   // error_class IS NOT NULL
+	RequestsSuccess RequestStatusFilter = "success"
+	RequestsError   RequestStatusFilter = "error"
 )
 
-// RequestFilter narrows and paginates the recent-generations listing.
-// Pagination is keyset on (created_at, id) descending: BeforeCreatedAt /
-// BeforeID exclude everything at-or-after the cursor row. Zero values mean
-// "from the newest".
 type RequestFilter struct {
-	// UserID / OrganizationID / TeamID are the scope predicates; see
-	// ActivityFilter for their semantics.
-	UserID         string
-	OrganizationID *uint
-	TeamID         *uint
-	TeamIDs        []uint
-	Model          string
-	Provider       string
-	Status         RequestStatusFilter
-	// APIKeyID filters to one credential ("" = all); KeyFilterUnattributed
-	// selects rows recorded without key attribution (api_key_id IS NULL).
-	APIKeyID string
-	// AgentID filters to one agent identity as recorded at request time ("" =
-	// all; "none" = rows recorded without an assignment).
-	AgentID string
-	// Tag filters to the rows carrying one X-Tokevo-Tag label ("" = all;
-	// "none" = untagged rows).
-	Tag string
-	// Route narrows to auto-routed requests; the zero value lists every row.
+	UserID          string
+	OrganizationID  *uint
+	TeamID          *uint
+	TeamIDs         []uint
+	Model           string
+	Provider        string
+	Status          RequestStatusFilter
+	APIKeyID        string
+	AgentID         string
+	Tag             string
 	Route           RouteFilter
 	StartDate       time.Time
 	EndDate         time.Time
@@ -261,15 +214,12 @@ type RequestFilter struct {
 	BeforeID        int64
 }
 
-// RouteFilter narrows a listing by the `tokevo/auto` routing record
-// (routing_decision.model_route). Tier or Reason imply Routed.
 type RouteFilter struct {
 	Routed bool
 	Tier   string
 	Reason string
 }
 
-// Narrows reports whether the filter narrows anything.
 func (f RouteFilter) Narrows() bool { return f.Routed || f.Tier != "" || f.Reason != "" }
 
 // GenerationPage is one page of the recent-generations listing. NextCursor
@@ -292,8 +242,6 @@ type KeyUsageSummary struct {
 	LastUsedAt            time.Time       `json:"last_used_at"`
 }
 
-// GetMyGeneration returns one generation by request id, scoped to the owner.
-// A row belonging to another user is indistinguishable from a missing one.
 func (s *Service) GetMyGeneration(ctx context.Context, userID, requestID string) (*Generation, error) {
 	row, err := s.repo.GetGenerationByRequestID(ctx, userID, requestID)
 	if err != nil || row == nil {
@@ -304,52 +252,22 @@ func (s *Service) GetMyGeneration(ctx context.Context, userID, requestID string)
 	return &out[0], nil
 }
 
-// BillingStatusNotBilled is the answer for a generation with no billing
-// attempt. Spelled here rather than imported from billinggeneration so this
-// package does not depend on the money-path domain for one string; the
-// vocabulary is pinned equal by a test.
 const BillingStatusNotBilled = "not_billed"
 
-// BillingStatusUnknown is what a generation carries when the billing-status
-// lookup FAILED — as opposed to succeeding and finding no attempt, which is
-// `not_billed`. The two used to collapse into `not_billed` on a transient
-// outage, which told a customer their charged generation was free. The web app
-// already renders a status outside the closed vocabulary as-is with an unknown
-// settlement, so "unknown" is shown as the word rather than as a wrong answer.
 const BillingStatusUnknown = "unknown"
 
-// BillingStatusResolver answers, for a batch of execution ids, the billing
-// status of each generation that HAS a billing attempt. Ids with no attempt
-// are absent from the map and read as not_billed. Implemented by the
-// billinggeneration repository; nil leaves every row not_billed, which is
-// the truth on a deployment where billing is not wired.
 type BillingStatusResolver interface {
 	BillingStatuses(ctx context.Context, executionIDs []string) (map[string]string, error)
 }
 
-// BillingStatusWired is the marker ProvideUsageBillingStatusWiring returns so
-// Wire keeps a provider whose whole job is the SetBillingStatusResolver side
-// effect (see infra.ProvideRBACMirrorWiring for the pattern).
 type BillingStatusWired struct{}
 
-// SetBillingStatusResolver wires the settlement lookup onto the service.
 func (s *Service) SetBillingStatusResolver(r BillingStatusResolver) {
 	if s != nil {
 		s.billingStatus = r
 	}
 }
 
-// annotateBillingStatus fills BillingStatus on each generation from one batch
-// lookup. A row with no execution id can have no attempt and stays not_billed.
-//
-// IT NEVER FAILS THE LISTING. The generations were already fetched; the billing
-// status is a decoration joined from billing_attempts, and a transient failure
-// of that join used to turn GET /v1/usage/me/requests (and the single-generation
-// read) into an error for rows the caller had every right to see. On failure
-// the rows go out marked `unknown` — NOT `not_billed`, which is a positive
-// statement that no attempt exists and would tell a customer a charged
-// generation was free — and the failure is logged where an operator will find
-// it.
 func (s *Service) annotateBillingStatus(ctx context.Context, generations []Generation) {
 	if s == nil || s.billingStatus == nil || len(generations) == 0 {
 		return
@@ -384,15 +302,10 @@ func (s *Service) annotateBillingStatus(ctx context.Context, generations []Gener
 	}
 }
 
-// GetMyActivity returns the filtered activity time-series from the rollups.
 func (s *Service) GetMyActivity(ctx context.Context, filter ActivityFilter) ([]ActivityPoint, error) {
 	return s.repo.GetActivityPoints(ctx, filter)
 }
 
-// ListMyRequests returns one page of recent generations inside the filter's
-// scope plus whether another page exists (the handler encodes the cursor
-// opaquely). Despite the name it serves every analytics scope — the org and
-// platform surfaces set OrganizationID instead of UserID.
 func (s *Service) ListMyRequests(ctx context.Context, filter RequestFilter) ([]Generation, bool, error) {
 	rows, err := s.repo.ListUserRequests(ctx, filter)
 	if err != nil {
@@ -411,7 +324,6 @@ func (s *Service) ListMyRequests(ctx context.Context, filter RequestFilter) ([]G
 	return out, hasMore, nil
 }
 
-// GetMyKeyUsage returns per-key aggregates for the caller's traffic.
 func (s *Service) GetMyKeyUsage(ctx context.Context, userID string, startDate, endDate time.Time) ([]KeyUsageSummary, error) {
 	return s.repo.GetUserKeyUsage(ctx, userID, startDate, endDate)
 }
@@ -425,13 +337,8 @@ type KeyUsageDetail struct {
 	RecentRequests []Generation    `json:"recent_requests"`
 }
 
-// keyDetailRecentLimit bounds the embedded recent-generations listing; the
-// full history stays on /v1/usage/me/requests with its cursor.
 const keyDetailRecentLimit = 20
 
-// GetMyKeyDetail returns one key's drilldown. The zero-traffic case is a
-// valid detail (empty series), not an error: key existence is the API-keys
-// surface's concern, usage only reports what was recorded.
 func (s *Service) GetMyKeyDetail(ctx context.Context, userID, apiKeyID string, startDate, endDate time.Time) (*KeyUsageDetail, error) {
 	totals, err := s.repo.GetUserKeyTotals(ctx, userID, apiKeyID, startDate, endDate)
 	if err != nil {
@@ -464,12 +371,6 @@ func (s *Service) GetMyKeyDetail(ctx context.Context, userID, apiKeyID string, s
 	for i := range rows {
 		recent[i] = *GenerationFromRow(rows[i])
 	}
-	// THE SAME DECORATION THE OTHER TWO GENERATION READS GET. GenerationFromRow
-	// starts every row at not_billed, and this listing used to go out without
-	// the billing_attempts join its siblings (GetMyGeneration, ListMyRequests)
-	// apply — so GET /v1/usage/me/keys/:apiKeyId told a customer every charged
-	// generation on the key was free, while /v1/usage/me/requests showed the same
-	// rows as captured.
 	s.annotateBillingStatus(ctx, recent)
 	return &KeyUsageDetail{
 		APIKeyID:       apiKeyID,

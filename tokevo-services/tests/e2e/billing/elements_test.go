@@ -1,16 +1,5 @@
 package billing_test
 
-// The self-serve surfaces a customer touches in the browser: in-page card entry
-// (Stripe Elements), saved cards, and auto top-up. The hosted-checkout leg lives
-// in billing_test.go; these exercise the paths that replaced it.
-//
-// The browser half is stood in for by fakestripe: the web app would confirm a
-// PaymentIntent with the publishable key through Stripe.js, and here the test
-// confirms it through the fake's control surface. What that leaves genuinely
-// covered is everything on OUR side of the browser — the intent we mint, the
-// anchor we settle on, the webhook we verify, the credit we post — which is the
-// half a browser test cannot assert precisely anyway.
-
 import (
 	"encoding/json"
 	"io"
@@ -33,8 +22,7 @@ type billingConfig struct {
 }
 
 type paymentMethod struct {
-	PaymentMethodID string `json:"payment_method_id"`
-	// Provider and ProviderPaymentMethodID are the multi-provider fields (MP-2).
+	PaymentMethodID         string `json:"payment_method_id"`
 	Provider                string `json:"provider"`
 	ProviderPaymentMethodID string `json:"provider_payment_method_id"`
 	Brand                   string `json:"brand"`
@@ -73,9 +61,6 @@ func readConfig(t *testing.T) billingConfig {
 	return c
 }
 
-// skipUnlessElements skips when this deployment cannot serve in-page card entry.
-// Absence is a configuration fact, not a defect: without a publishable key the
-// service deliberately falls back to hosted checkout.
 func skipUnlessElements(t *testing.T) billingConfig {
 	t.Helper()
 	skipUnlessDepositSurface(t)
@@ -95,9 +80,6 @@ func listPaymentMethods(t *testing.T) []paymentMethod {
 	return out.PaymentMethods
 }
 
-// fakeForm POSTs form-encoded to the provider stand-in, the way the Stripe API
-// is actually spoken. The shared testclient sends JSON, which Stripe's API (and
-// therefore the fake) does not accept.
 func fakeForm(t *testing.T, path string, form url.Values) map[string]any {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, fakeStripeURL()+path,
@@ -115,8 +97,6 @@ func fakeForm(t *testing.T, path string, form url.Values) map[string]any {
 	return m
 }
 
-// newFakeCard mints a payment method at the provider, the way Stripe.js would
-// from the browser. `number` selects the fake's scripted outcome.
 func newFakeCard(t *testing.T, number string) string {
 	t.Helper()
 	m := fakeForm(t, "/v1/payment_methods", url.Values{
@@ -131,7 +111,6 @@ func newFakeCard(t *testing.T, number string) string {
 	return id
 }
 
-// attachCard runs the whole add-a-card flow and returns the saved row.
 func attachCard(t *testing.T, number string) paymentMethod {
 	t.Helper()
 	resp, body := testclient.Post(t, "/v1/billing/payment-methods/setup-intents",
@@ -146,8 +125,6 @@ func attachCard(t *testing.T, number string) paymentMethod {
 	pm := newFakeCard(t, number)
 	control(t, "/_control/confirm?intent="+si.SetupIntentID+"&payment_method="+pm)
 
-	// The row appears when the webhook is drained, never because the browser
-	// said so — so poll for it.
 	deadline := time.Now().Add(pollTimeout)
 	for time.Now().Before(deadline) {
 		for _, row := range listPaymentMethods(t) {
@@ -160,8 +137,6 @@ func attachCard(t *testing.T, number string) paymentMethod {
 	t.Fatalf("the confirmed card %s never reached the saved-card list", pm)
 	return paymentMethod{}
 }
-
-// ── In-page card entry ─────────────────────────────────────────────────────
 
 func TestConfigPublishesTheCardEntrySurface(t *testing.T) {
 	skipUnlessDepositSurface(t)
@@ -183,7 +158,6 @@ func TestElementsDepositMintsAnIntentAndNoHostedURL(t *testing.T) {
 	require.NotEmpty(t, dep.ClientSecret, "the browser confirms with the client secret")
 	require.Empty(t, dep.CheckoutURL, "elements has no hosted page to redirect to")
 	require.Empty(t, dep.CheckoutSessionID)
-	// The fee is quoted identically whichever surface takes the card.
 	require.Equal(t, 0, new(big.Rat).Add(rat(t, dep.Quote.Principal), rat(t, dep.Quote.Fee)).
 		Cmp(rat(t, dep.Quote.Gross)), "gross is principal + fee in elements mode too")
 }
@@ -194,17 +168,12 @@ func TestElementsPaymentCreditsThePrincipalExactlyOnce(t *testing.T) {
 	_, dep := createDepositIn(t, "25.00", opKey("el-pay"), "elements", nil)
 	want := new(big.Rat).Add(rat(t, before.Available), rat(t, dep.Quote.Principal))
 
-	// The browser attaches a card and confirms; here the card is minted at the
-	// fake and named on the confirm, which is the same two facts in the same
-	// order.
 	pm := newFakeCard(t, "4242424242424242")
 	control(t, "/_control/confirm?intent="+dep.PaymentIntentID+"&payment_method="+pm)
 	awaitAvailable(t, "the PaymentIntent-anchored deposit credited", func(v *big.Rat) bool {
 		return v.Cmp(want) == 0
 	})
 
-	// The same event again: settlement resolves on the PI anchor, and exactly
-	// once, the same way the checkout-session anchor does.
 	control(t, "/_control/confirm?intent="+dep.PaymentIntentID+"&payment_method="+pm)
 	time.Sleep(drainSettle)
 	after, _ := readCredits(t)
@@ -216,8 +185,6 @@ func TestElementsPaymentCreditsThePrincipalExactlyOnce(t *testing.T) {
 	require.Equal(t, 0, rat(t, dep.Quote.Principal).Cmp(rat(t, d.CreditedPrincipal)),
 		"credited the principal, not the gross")
 }
-
-// ── Saved cards ────────────────────────────────────────────────────────────
 
 func TestSavedCardLifecycle(t *testing.T) {
 	skipUnlessElements(t)
@@ -255,15 +222,6 @@ func TestPaymentMethodsNeedASession(t *testing.T) {
 	require.Equalf(t, http.StatusUnauthorized, resp.StatusCode, "anonymous card list: %s", body)
 }
 
-// ── Auto top-up ────────────────────────────────────────────────────────────
-
-// clearCards returns the wallet to "no saved cards, auto top-up off".
-//
-// These suites share ONE wallet — the preview identity's organization — so a
-// test that assumed a clean slate would instead read whatever the test above it
-// left behind, and the failure would look like a defect in the code rather than
-// in the ordering. Each auto top-up case therefore establishes its own
-// precondition instead of inheriting one.
 func clearCards(t *testing.T) {
 	t.Helper()
 	resp, body := testclient.Put(t, "/v1/billing/auto-topup", map[string]any{
@@ -311,8 +269,6 @@ func TestAutoTopupRoundTrips(t *testing.T) {
 	require.NotNil(t, got.DefaultPayment, "the settings name the card that will be charged")
 	require.Equal(t, card.Last4, got.DefaultPayment.Last4)
 
-	// Removing the only card while auto top-up is armed would leave the job with
-	// nothing to charge; that is refused rather than silently disarmed.
 	resp, body = testclient.Delete(t, "/v1/billing/payment-methods/"+card.PaymentMethodID)
 	require.Equalf(t, http.StatusConflict, resp.StatusCode,
 		"detaching the last card while auto top-up is on must conflict: %s", body)

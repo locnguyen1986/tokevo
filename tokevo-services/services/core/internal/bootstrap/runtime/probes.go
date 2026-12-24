@@ -1,29 +1,3 @@
-// Health and readiness probes for the split. Plan §7 / Phase 4.2.
-//
-// Liveness (/healthz) must never depend on a peer service — if it did,
-// a transient core outage would also kill the gateway pod, defeating
-// the resilience the split is supposed to provide. Readiness (/readyz)
-// is allowed to depend on peers: a gateway whose core is unreachable
-// SHOULD fall out of the load-balancer rotation until core recovers.
-//
-// Gateway:
-//
-//	/healthz — 200 when the process is up and the delegation minter
-//	           is loaded. No outbound calls. Always cheap.
-//	/readyz  — 200 only when /healthz passes AND core is reachable.
-//	           Reachability is sampled once every 5s and the result is
-//	           cached, so a flurry of /readyz requests doesn't generate
-//	           one core RTT per check.
-//
-// Core:
-//
-//	/healthz — 200 when the process is up and a database ping returns
-//	           under 100ms.
-//	/readyz  — 200 when the database answers a ping and has been
-//	           initialized. It does not compare migration versions.
-//
-// The probe wiring is mounted by replacing the placeholder handlers
-// http_server.go installed at boot.
 package runtime
 
 import (
@@ -34,9 +8,6 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// coreLivenessHandler is the core's /healthz — pings the database with
-// a 100ms timeout. If the DB ping fails or exceeds the deadline, the
-// pod is failing liveness and should be restarted.
 func coreLivenessHandler(dbPing func(context.Context) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 100*time.Millisecond)
@@ -51,8 +22,6 @@ func coreLivenessHandler(dbPing func(context.Context) error) http.HandlerFunc {
 	}
 }
 
-// coreReadinessHandler is the core's /readyz: a database ping, then the
-// migrationsReady callback when one is given.
 func coreReadinessHandler(dbPing func(context.Context) error, migrationsReady func(context.Context) (bool, string)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 200*time.Millisecond)

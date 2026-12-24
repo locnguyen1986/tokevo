@@ -30,8 +30,6 @@ func TestUsageHistorySharedCursorLockRetryAndWrap(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		attempts = append(attempts, s.admit(t, billingcontract.AdmissionCreditAuthorized, "2.000000000000"))
 	}
-	// now() is transaction-stable: these state transitions really share a
-	// timestamp, exercising the SQL UUID tie breaker across page boundaries.
 	require.NoError(t, s.uow.Within(ctx, func(ctx context.Context) error {
 		for _, a := range attempts {
 			_, err := s.settler.Settle(ctx, billingsettle.SettleRequest{
@@ -45,7 +43,7 @@ func TestUsageHistorySharedCursorLockRetryAndWrap(t *testing.T) {
 		}
 		return nil
 	}))
-	sort.Strings(expected) // All five settlements share the same timestamp.
+	sort.Strings(expected)
 	forward := s.clock.Now().Add(time.Hour)
 	require.NoError(t, s.settle.AdvanceWatermark(ctx, forward, nil, 0, 0, forward))
 	failed := errors.New("check failed")

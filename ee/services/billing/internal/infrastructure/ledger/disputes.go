@@ -1,19 +1,5 @@
 package ledger
 
-// Dispute and external-refund settlement (B4a).
-//
-// This file is the only writer of `deposit_disputes` and of the deposit's two
-// reversal aggregates, and it does its money through B2's existing typed
-// operations — [txn.applyReversal] and [txn.compensateReversal] — rather than
-// through anything new. Plan §5 B4a is explicit about that: the reversal effects
-// and the won-dispute compensation already exist, and a second debiting path
-// that "should" agree with the first is how a wallet ends up with two answers for
-// one chargeback.
-//
-// Everything happens inside ONE `withWallet` transaction per settlement, in a
-// fixed lock order — wallet, then deposit, then dispute — so two events for the
-// same chargeback cannot interleave their read-decide-write.
-
 import (
 	"context"
 	"errors"
@@ -27,8 +13,6 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// disputeColumns is the projection every dispute read uses, in one place so a new
-// column cannot be added to one scan and forgotten in another.
 const disputeColumns = `dispute_id, deposit_id::text, wallet_id::text, org_public_id,
 	stripe_charge_id, coalesce(stripe_payment_intent_id,''), livemode,
 	provider_status, coalesce(reason,''), amount_minor, currency, amount::text,
@@ -59,9 +43,6 @@ func scanDispute(row pgx.Row) (billing.Dispute, error) {
 	}
 	d.State = billing.DisputeState(state)
 	if !d.State.Valid() {
-		// A state this binary does not know is a schema newer than the code. There
-		// is no safe reading of it: treating it as open holds a freeze forever,
-		// treating it as closed releases one that should hold.
 		return billing.Dispute{}, billing.ErrInternal(
 			"dispute "+d.DisputeID+" carries unknown state "+state, nil)
 	}
@@ -85,7 +66,6 @@ func scanDispute(row pgx.Row) (billing.Dispute, error) {
 	return d, nil
 }
 
-// ReadDispute returns one dispute, or CodeDisputeNotFound.
 func (s *Store) ReadDispute(ctx context.Context, disputeID string) (billing.Dispute, error) {
 	if strings.TrimSpace(disputeID) == "" {
 		return billing.Dispute{}, billing.ErrInvalidRequest("a dispute id is required")
@@ -104,13 +84,6 @@ func (s *Store) ReadDispute(ctx context.Context, disputeID string) (billing.Disp
 	return d, nil
 }
 
-// ReadDepositByCharge resolves a deposit through our OWN unique charge column.
-//
-// This is the attribution a dispute event should almost always use:
-// `deposits.stripe_charge_id` holds an id STRIPE created and WE bound at
-// settlement, and it is UNIQUE, so an object that resolves through it is
-// definitionally the payment we credited. Metadata resolution has none of that
-// (see [deposits.Service.metadataAttributionAllowed]).
 func (s *Store) ReadDepositByCharge(ctx context.Context, provider billing.ProviderName, chargeID string) (billing.Deposit, error) {
 	if !provider.Valid() {
 		return billing.Deposit{}, billing.ErrInvalidRequest("a provider is required to look a charge up (MP-2)")
@@ -130,9 +103,6 @@ func (s *Store) ReadDepositByCharge(ctx context.Context, provider billing.Provid
 	return d, nil
 }
 
-// stampDisputeProvider reads the row's provider and splits the bare id out of
-// the QUALIFIED primary key (MP-3): Stripe's key IS the bare id, every other
-// provider's is `<provider>:<id>`.
 func stampDisputeProvider(d *billing.Dispute, provider string) error {
 	pname, ok := billing.ParseProviderName(provider)
 	if !ok {
@@ -146,9 +116,6 @@ func stampDisputeProvider(d *billing.Dispute, provider string) error {
 	return nil
 }
 
-// writtenOffResidue is how much of a reversal would become customer debt only
-// because the deposit's credit was written off at the end of its term. Credit the
-// customer spent is not part of it.
 func (t *txn) writtenOffResidue(ctx context.Context, depositID string, reversal money.Amount) (money.Amount, error) {
 	lots, err := t.loadDepositLots(ctx, depositID)
 	if err != nil {
@@ -175,14 +142,11 @@ WHERE wallet_id = $1 AND effect_type = 'expiry_debit' AND source_id = ANY($2)`,
 	return money.Min(plan.DebtResidue, writtenOff), nil
 }
 
-// SettleDispute is the dispute settlement command. See billing.DisputeStore.
 func (s *Store) SettleDispute(ctx context.Context, cmd billing.SettleDisputeCommand) (billing.SettleDisputeResult, error) {
 	if cmd.Facts.DisputeID == "" {
 		return billing.SettleDisputeResult{}, billing.ErrInvalidRequest("a dispute settlement must name its dispute")
 	}
 	if cmd.Facts.Provider == "" {
-		// Facts built before the provider field existed are Stripe's; a caller
-		// that names one names it explicitly.
 		cmd.Facts.Provider = billing.ProviderStripe
 	}
 	if !cmd.Facts.Provider.Valid() {
@@ -190,9 +154,6 @@ func (s *Store) SettleDispute(ctx context.Context, cmd billing.SettleDisputeComm
 			"a dispute settlement names unknown provider " + string(cmd.Facts.Provider))
 	}
 	if !cmd.Facts.State.Valid() {
-		// The bridge returns an empty state for a provider status this binary does
-		// not know, and there is no safe guess: an inquiry state would skip a debit
-		// for money that left, and a live-dispute state would debit an inquiry.
 		return billing.SettleDisputeResult{}, &billing.ProtocolError{
 			Code: billing.CodeVerificationFailed, Status: 409,
 			Message: "the provider reports dispute " + cmd.Facts.DisputeID + " with status " +
@@ -215,31 +176,11 @@ func (s *Store) SettleDispute(ctx context.Context, cmd billing.SettleDisputeComm
 
 	var out billing.SettleDisputeResult
 	wallet, err := s.withWallet(ctx, head.SubjectID, func(ctx context.Context, t *txn) error {
-		// The freeze state BEFORE anything in this settlement runs, so the two
-		// transition flags can describe the settlement as a whole.
-		//
-		// They cannot be taken from the final freeze step alone, which is what the
-		// first version did: a dispute's debit takes the hold from INSIDE the reversal
-		// and its compensation releases it from inside LG-13, so the step at the end
-		// finds the work already done and reports "nothing changed" for the settlement
-		// that froze the wallet. A log line saying `froze_wallet=false` beside a
-		// wallet that just froze is worse than no flag at all.
 		frozenBefore := t.wallet.Frozen()
 		dep, derr := t.lockDeposit(ctx, cmd.DepositID)
 		if derr != nil {
 			return derr
 		}
-		// PROVENANCE, under the lock. The caller compared these ids too, against a
-		// view read BEFORE the lock, which is one race wide — and the store's copy
-		// is the authoritative one for exactly the reason SettleDeposit gives.
-		//
-		// It is PRESENT-AND-DISAGREEING, so a deposit with no charge bound yet — one
-		// disputed before we finished crediting it — passes. That is not a hole,
-		// because every attribution path has already corroborated the charge: it
-		// resolved BY our unique charge column, or by our unique intent column (and
-		// the provider guarantees the dispute's charge belongs to that intent), or by
-		// metadata whose gate re-read our own session and required its charge to be
-		// this one. The currency and the band are checked below with no tolerance.
 		if perr := dep.ProvenanceConflict(billing.ProviderPaymentFacts{
 			ChargeID:        cmd.Facts.ChargeID,
 			PaymentIntentID: cmd.Facts.IntentID,
@@ -252,16 +193,11 @@ func (s *Store) SettleDispute(ctx context.Context, cmd billing.SettleDisputeComm
 			return verr
 		}
 
-		// Keyed on the QUALIFIED dispute key (MP-3): the row, the ledger source
-		// and the freeze hold all name the same string, and two providers cannot
-		// collide on it.
 		stored, found, lerr := t.lockDispute(ctx, cmd.Facts.Key())
 		if lerr != nil {
 			return lerr
 		}
 		if found && stored.DepositID != dep.DepositID {
-			// The same dispute id attributed to two deposits. One of them is wrong and
-			// nothing here can pick which, so both are refused until a human looks.
 			return billing.ErrConflict("dispute_deposit_conflict",
 				"dispute "+cmd.Facts.DisputeID+" is recorded against deposit "+stored.DepositID+
 					", now claimed for "+dep.DepositID,
@@ -277,9 +213,6 @@ func (s *Store) SettleDispute(ctx context.Context, cmd billing.SettleDisputeComm
 			}
 			current, out.Created, out.StateChanged = inserted, true, true
 		case !billing.CanTransitionDispute(stored.State, cmd.Facts.State):
-			// A redelivery re-asserting an earlier state is ordinary, and it must not
-			// take the money decisions below on stale information. The refusal is
-			// recorded by the caller and the row is left exactly as it was.
 			out.Dispute, out.TransitionRefused = stored, true
 			return nil
 		default:
@@ -291,43 +224,12 @@ func (s *Store) SettleDispute(ctx context.Context, cmd billing.SettleDisputeComm
 			out.StateChanged = updated.State != stored.State
 		}
 
-		// ── The debit ────────────────────────────────────────────────────────
-		//
-		// Applied once, on the first state that says the provider has withdrawn.
-		// `debit_settled_at` is the gate rather than the reversal effect's existence,
-		// because a ZERO-amount decision writes no effect and must still not be
-		// re-decided: the exposure it found gone could come back (a won dispute's
-		// compensation restores it), and re-deciding would then debit a customer
-		// twice for one withdrawal.
 		if cmd.Facts.State.FundsWithdrawn() && !current.DebitApplied() {
 			plan, perr := billing.PlanDisputeReversal(withdrawn, dep.ReversibleExposure)
 			if perr != nil {
 				return perr
 			}
 			out.Plan = plan
-			// DEFERRED when ANOTHER open dispute holds exposure this one needs.
-			//
-			// A review found the symmetric half of the refund rule, and the assumption
-			// behind the first version — "Stripe opens a second dispute on a charge only
-			// after the first resolves" — is simply false: Stripe supports several
-			// disputes against one payment, including several open at once. So:
-			//
-			//	refund 40 settles                → exposure 60
-			//	D1 (60) debits                   → exposure 0
-			//	D2 (40) truncates to 0, all loss → nothing left to claim
-			//	D1 is WON, restoring 60          → the customer keeps 60 for money
-			//	                                   D2 also took off their card
-			//
-			// The classification cannot be made while another verdict is outstanding, so
-			// the DEBIT waits. The dispute row, its state and its FREEZE are written
-			// anyway, which is what makes waiting safe: a frozen wallet cannot spend the
-			// credit this debit has not yet revoked, and the sweep re-reads open disputes
-			// on a rotation, so the debit lands as soon as the other dispute closes — as
-			// revoked credit if it was won, as platform loss if it was lost.
-			//
-			// Refusing the whole settlement instead would be the dangerous shape: no
-			// dispute row and no freeze, so the wallet would keep trading on credit the
-			// provider has already taken back.
 			if withdrawn > dep.ReversibleExposure {
 				held, herr := t.exposureHeldByOpenDisputes(ctx, dep.DepositID, current.DisputeID)
 				if herr != nil {
@@ -337,20 +239,6 @@ func (s *Store) SettleDispute(ctx context.Context, cmd billing.SettleDisputeComm
 					out.DebitDeferred, out.DebitDeferredBy = true, held
 				}
 			}
-			// A REFUND ORDER in flight defers the debit too, and it defers it whatever
-			// the amounts are.
-			//
-			// The exposure test above asks "is some of this withdrawal's classification
-			// waiting on another verdict"; this one is stronger, because a refund order
-			// has RESERVED the deposit's whole remaining lot. Revoking it would drive
-			// `reserved > Σ grant_remaining` (LG-I3) and abort the settlement outright —
-			// which is the shape B4a rules out, since it would leave no dispute row and no
-			// freeze while the provider has already taken the money.
-			//
-			// Deferring keeps both: the row and the FREEZE are written, `debit_settled_at`
-			// stays NULL, and the sweep brings the dispute back once the refund order
-			// settles or fails. A frozen wallet cannot spend the credit the debit has not
-			// yet revoked, which is what makes waiting safe.
 			if order, held, oerr := t.refundReservationHeld(ctx, dep.DepositID); oerr != nil {
 				return oerr
 			} else if held {
@@ -360,9 +248,6 @@ func (s *Store) SettleDispute(ctx context.Context, cmd billing.SettleDisputeComm
 					out.DebitDeferredBy = order.Amount
 				}
 			}
-			// WRITTEN-OFF CREDIT waits for a person. The revocation would find its lot
-			// empty and book it as customer debt, although the customer never spent it.
-			// A won dispute needs no answer: its debit is compensated below.
 			if !out.DebitDeferred && !cmd.Facts.State.CompensationDue() {
 				review, werr := t.writtenOffResidue(ctx, dep.DepositID, plan.Reversal)
 				if werr != nil {
@@ -370,7 +255,6 @@ func (s *Store) SettleDispute(ctx context.Context, cmd billing.SettleDisputeComm
 				}
 				switch {
 				case !review.IsPositive() || cmd.WriteOff == billing.WriteOffCustomerDebt:
-					// nothing to review, or the ordinary split is the answer
 				case cmd.WriteOff == billing.WriteOffPlatformLoss:
 					if plan, perr = plan.Absorb(review); perr != nil {
 						return perr
@@ -387,10 +271,7 @@ func (s *Store) SettleDispute(ctx context.Context, cmd billing.SettleDisputeComm
 			}
 			if !out.DebitDeferred && plan.Reversal.IsPositive() {
 				rev, rerr := t.applyReversal(ctx, billing.ReversalCommand{
-					SubjectID: dep.SubjectID,
-					// The ledger's `reversal` source key IS the dispute id (LG-12), so a
-					// second delivery of the same chargeback is a duplicate effect rather
-					// than a second debit.
+					SubjectID:  dep.SubjectID,
 					DisputeID:  cmd.Facts.Key(),
 					DepositID:  dep.DepositID,
 					Amount:     plan.Reversal,
@@ -406,9 +287,6 @@ func (s *Store) SettleDispute(ctx context.Context, cmd billing.SettleDisputeComm
 					return uerr
 				}
 			}
-			// The stamp is what makes the decision final, so a deferred debit must not
-			// take it: `debit_settled_at IS NULL` is exactly what brings the next pass
-			// back here.
 			if !out.DebitDeferred {
 				stamped, serr := t.stampDisputeDebit(ctx, current.DisputeID, plan, t.now)
 				if serr != nil {
@@ -420,13 +298,6 @@ func (s *Store) SettleDispute(ctx context.Context, cmd billing.SettleDisputeComm
 			return billing.ErrDisputeNotInReview(current.DisputeID)
 		}
 
-		// ── The compensation (LG-13) ─────────────────────────────────────────
-		//
-		// Only for a terminal verdict that means the money came back, only when a
-		// POSITIVE debit was applied, and only once. A zero-amount debit has no
-		// reversal effect to compensate, and CompensateReversal would refuse it as an
-		// unknown reversal — correctly, but as an error rather than as the no-op it
-		// is.
 		if cmd.Facts.State.CompensationDue() && current.DebitApplied() &&
 			current.DebitedAmount.IsPositive() && !current.Compensated() {
 			comp, cerr := t.compensateReversal(ctx, CompensateReversalCommand{
@@ -454,16 +325,6 @@ func (s *Store) SettleDispute(ctx context.Context, cmd billing.SettleDisputeComm
 			current = stamped
 		}
 
-		// ── The freeze ───────────────────────────────────────────────────────
-		//
-		// Reached on EVERY path, including a deferred debit — which is what makes
-		// deferring safe: a dispute whose debit is waiting on another verdict still
-		// holds the wallet, so the credit it has not yet revoked cannot be spent.
-		//
-		// LAST, so the dispute's state has the final word regardless of what the
-		// money steps did to the hold. A dispute that arrives already WON debits
-		// (which takes a hold) and compensates (which releases it); running this
-		// after both means the row and the hold agree on one answer.
 		fr, ferr := t.syncDisputeFreeze(ctx, dep.SubjectID, current)
 		if ferr != nil {
 			return ferr
@@ -474,30 +335,12 @@ func (s *Store) SettleDispute(ctx context.Context, cmd billing.SettleDisputeComm
 		out.FreezeSuppressed = fr.Suppressed
 		out.RemainingFreezes = fr.RemainingHolds
 
-		// A TERMINAL verdict is what a deferred withdrawal is waiting for, so it is
-		// woken here rather than left to a timer.
-		//
-		// The alternative was polling: a refund refused with `refund_awaits_dispute`
-		// retries on its own backoff for the whole life of a chargeback — weeks — and no
-		// interval short enough to settle promptly is also cheap enough to run for
-		// months. A verdict is the ONLY thing that can change the answer, and this is
-		// the transaction that produces one, so it is the right place to say so. The
-		// backoff floor stays as the safety net for a wakeup that is somehow missed.
 		if out.StateChanged && current.State.Terminal() {
 			if werr := t.wakeDeferredWithdrawals(ctx, dep.DepositID); werr != nil {
 				return werr
 			}
 		}
 
-		// The audit row, in THIS transaction, and only for a settlement that moved
-		// something. `out` is complete by now — the state, the debit, the compensation
-		// and the freeze have all reported — so the row can say what actually happened
-		// rather than what the caller intended.
-		// A DEFERRAL is deliberately not on this list. It is a non-event repeated on
-		// every pass until the other dispute closes, so auditing it would insert a row
-		// per sweep for a row that has not changed — burying the transitions the audit
-		// trail exists to make findable. The deferral is logged, and the unstamped
-		// `debit_settled_at` on the row is its durable evidence.
 		if cmd.Audit != nil && (out.StateChanged || out.Debited || out.Compensated ||
 			out.FrozeWallet || out.ThawedWallet) {
 			if aerr := t.recordOpsAudit(ctx, *cmd.Audit, current, out); aerr != nil {
@@ -520,14 +363,6 @@ func (s *Store) SettleDispute(ctx context.Context, cmd billing.SettleDisputeComm
 	return out, nil
 }
 
-// disputeAmount bridges the provider's minor units into ledger units, exactly
-// once, using the DEPOSIT's own quote scale.
-//
-// The currency and the band are checked first and with no tolerance, for the same
-// reason the deposit settlement checks them: a dispute in a currency we never
-// quoted, or from the wrong band, is not a dispute about this payment, and
-// converting it with our scale would produce a plausible number for the wrong
-// money.
 func (t *txn) disputeAmount(dep billing.Deposit, facts billing.ProviderDisputeFacts) (money.Amount, error) {
 	if !strings.EqualFold(facts.Currency, dep.Quote.Currency) {
 		return 0, billing.ErrConflict("dispute_currency_mismatch",
@@ -562,7 +397,6 @@ func boolText(b bool) string {
 	return "false"
 }
 
-// lockDeposit takes the deposit's row lock inside an open wallet transaction.
 func (t *txn) lockDeposit(ctx context.Context, depositID string) (billing.Deposit, error) {
 	dep, err := scanDeposit(t.tx.QueryRow(ctx,
 		`SELECT `+depositColumns+` FROM deposits WHERE deposit_id = $1::uuid FOR UPDATE`, depositID))
@@ -570,8 +404,6 @@ func (t *txn) lockDeposit(ctx context.Context, depositID string) (billing.Deposi
 		return billing.Deposit{}, billing.ErrInternal("lock deposit", err)
 	}
 	if dep.WalletID != t.wallet.WalletID {
-		// Unreachable through the composite FK, asserted because the consequence
-		// would be debiting one subject for another's chargeback.
 		return billing.Deposit{}, billing.ErrInvariant("BS-8",
 			"deposit "+dep.DepositID+" names a different wallet than the locked one")
 	}
@@ -598,10 +430,6 @@ func (t *txn) insertDispute(
 ) (billing.Dispute, error) {
 	opened := cmd.Facts.OpenedAt
 	if opened.IsZero() {
-		// The provider always sends `created`, but a zero here would order this
-		// obligation first in LG-11a's repayment queue for every future deposit —
-		// so it is filled from the transaction's clock rather than left at the
-		// epoch.
 		opened = t.now
 	}
 	var closed any
@@ -628,19 +456,6 @@ RETURNING `+disputeColumns,
 	return d, nil
 }
 
-// updateDispute advances the state and refreshes the provider's own fields.
-//
-// A REVISED AMOUNT after a debit is REFUSED here rather than absorbed. The
-// earlier version wrote `amount = CASE WHEN debit_settled_at IS NULL THEN ... ELSE
-// amount END`, which is defensive in the wrong direction: it silently kept our
-// figure while the provider asserted another, so the state the trigger exists to
-// page about could never reach the trigger. What the provider took and what we
-// debited the customer are supposed to be reconcilable, and a divergence is
-// exactly the thing a human has to look at.
-//
-// Before the debit the amount is simply refreshed — Stripe can revise a dispute
-// it has not yet withdrawn against, and nothing of ours depends on the old value
-// yet.
 func (t *txn) updateDispute(
 	ctx context.Context, stored billing.Dispute, cmd billing.SettleDisputeCommand, amount money.Amount,
 ) (billing.Dispute, error) {
@@ -681,13 +496,6 @@ RETURNING `+disputeColumns,
 	return d, nil
 }
 
-// stampDisputeDebit records the debit decision, conditionally on it not having
-// been recorded already.
-//
-// The `debit_settled_at IS NULL` predicate is what makes a concurrent second
-// settlement a no-op rather than a trigger RAISE: the trigger would abort a
-// transaction that is otherwise a correct replay, and the affected-row assertion
-// below turns "somebody else got there first" into a refusal we can name.
 func (t *txn) stampDisputeDebit(
 	ctx context.Context, disputeID string, plan billing.DisputeReversalPlan, now time.Time,
 ) (billing.Dispute, error) {
@@ -731,12 +539,6 @@ RETURNING `+disputeColumns,
 	return d, nil
 }
 
-// addDepositReversed and addDepositCompensated move the deposit's own reversal
-// aggregates, in the SAME transaction as the ledger effect they describe.
-//
-// They are additive rather than absolute for the reason LG-2's columns are: two
-// disputes can hit one deposit, and an absolute write would make the second one
-// overwrite the first's history while the ledger kept both.
 func (t *txn) addDepositReversed(ctx context.Context, depositID string, amount money.Amount) error {
 	tag, err := t.tx.Exec(ctx, `
 UPDATE deposits SET reversed_total = reversed_total + $2::numeric
@@ -765,17 +567,8 @@ WHERE deposit_id = $1::uuid`, depositID, amount.String())
 	return nil
 }
 
-// syncDisputeFreeze makes the wallet's hold set agree with the dispute's state.
-//
-// One rule, both directions: a dispute that is OPEN holds the wallet, and one
-// that is not does not. Everything the "unfreeze only when the last open dispute
-// closes" property needs follows from that plus the hold set — there is no
-// counting of disputes here, because the holds ARE the count.
 func (t *txn) syncDisputeFreeze(ctx context.Context, subjectID string, d billing.Dispute) (billing.FreezeResult, error) {
 	if d.HoldsWallet() {
-		// The dispute's OWN withdrawal instant bounds any override: this is the call
-		// that decides the wallet's final freeze state for the settlement, so it is the
-		// one that has to know whether money moved after a human said "let them trade".
 		return t.acquireFreezeHold(ctx,
 			freezeHoldForDispute(subjectID, d.DisputeID, d.DebitWalletVersion, t.now))
 	}

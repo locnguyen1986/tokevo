@@ -132,7 +132,7 @@ func TestAcceptGatewayJWT_AudienceMismatch(t *testing.T) {
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    pkgdelegation.Issuer,
 			Subject:   "1",
-			Audience:  jwt.ClaimStrings{"tokevo-core"}, // wrong audience
+			Audience:  jwt.ClaimStrings{"tokevo-core"},
 			ExpiresAt: jwt.NewNumericDate(now.Add(time.Minute)),
 			IssuedAt:  jwt.NewNumericDate(now),
 			NotBefore: jwt.NewNumericDate(now),

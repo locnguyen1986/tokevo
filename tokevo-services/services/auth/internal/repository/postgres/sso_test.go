@@ -30,7 +30,6 @@ func TestSSOConnectionStore(t *testing.T) {
 		t.Fatalf("unknown domain = %+v, %v", got, err)
 	}
 
-	// Update in place: same row, new domain set, enforcement on.
 	acme.Domains, acme.Enforced, acme.PublicID = []string{"acme.test"}, true, "sso_ignored_on_update"
 	if err := store.SaveSSOConnection(ctx, acme); err != nil {
 		t.Fatal(err)
@@ -43,7 +42,6 @@ func TestSSOConnectionStore(t *testing.T) {
 		t.Fatalf("dropped domain still served: %+v", got)
 	}
 
-	// One domain, one connection.
 	other := &sso.Connection{PublicID: "sso_other", OrganizationID: 8, Alias: sso.AliasFor(8), Protocol: sso.ProtocolSAML,
 		DisplayName: "Other", MetadataURL: "https://idp.other.test/metadata", Domains: []string{"acme.test"}, Enabled: true}
 	if err := store.SaveSSOConnection(ctx, other); !errors.Is(err, sso.ErrDomainTaken) {
@@ -53,7 +51,6 @@ func TestSSOConnectionStore(t *testing.T) {
 		t.Fatalf("refused save left a row: %+v", got)
 	}
 
-	// The policy check against the real store.
 	if err := sso.CheckLogin(ctx, store, "alice@acme.test", ""); !errors.Is(err, sso.ErrRequired) {
 		t.Fatalf("enforced password sign-in: %v", err)
 	}
@@ -64,7 +61,6 @@ func TestSSOConnectionStore(t *testing.T) {
 		t.Fatalf("own assertion: %v", err)
 	}
 
-	// Removing the last domain disables the connection.
 	if err := store.RemoveSSODomain(ctx, 7, "acme.test"); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +77,6 @@ func TestSSOConnectionStore(t *testing.T) {
 	if got, _ := store.GetSSOConnectionByOrganization(ctx, 7); got != nil {
 		t.Fatalf("deleted = %+v", got)
 	}
-	// The alias keeps every domain it ever covered, after removal and deletion.
 	if any, err := store.AnySSOProvenance(ctx); err != nil || !any {
 		t.Fatalf("provenance after delete = %v, %v", any, err)
 	}
@@ -91,7 +86,6 @@ func TestSSOConnectionStore(t *testing.T) {
 	if hist, _ := store.SSOAliasDomains(ctx, sso.AliasFor(99)); len(hist) != 0 {
 		t.Fatalf("unknown alias history = %v", hist)
 	}
-	// History can be recorded ahead of any connection, and only grows.
 	if err := store.RecordSSOAliasDomains(ctx, sso.AliasFor(99), []string{"pending.test", "pending.test"}); err != nil {
 		t.Fatal(err)
 	}

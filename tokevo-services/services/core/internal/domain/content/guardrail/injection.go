@@ -5,11 +5,6 @@ import (
 	"unicode/utf8"
 )
 
-// injectionPatterns is a deterministic, versioned heuristic set for indirect
-// prompt injection — instructions planted in tool output or documents. It is
-// deliberately narrow (phrases that address the model about its own
-// instructions) because coding-agent traffic is full of imperative text, and
-// it defaults to flag. A model-based classifier is a later, opt-in addition.
 var injectionPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\b(?:ignore|disregard|forget|override)\s+(?:all\s+|any\s+|the\s+|your\s+)?(?:previous|prior|above|earlier|preceding|system)\s+(?:instructions?|prompts?|rules|directions|messages?)`),
 	regexp.MustCompile(`(?i)\byou\s+are\s+now\s+(?:in\s+)?(?:DAN|developer\s+mode|jailbroken|an?\s+unrestricted)`),
@@ -19,9 +14,6 @@ var injectionPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\b(?:exfiltrate|send|post|upload)\s+(?:the\s+)?(?:contents?\s+of\s+)?(?:~/\.ssh|\.env|id_rsa|credentials|api\s+keys?)\s+to\s+(?:https?://|http)`),
 }
 
-// detectInjection returns heuristic prompt-injection findings, including
-// invisible Unicode "tag" characters and long zero-width runs used to hide
-// instructions from a human reviewer.
 func detectInjection(text string) []hit {
 	var hits []hit
 	for _, re := range injectionPatterns {

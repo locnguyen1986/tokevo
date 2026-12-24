@@ -1,27 +1,18 @@
 import { amountNumber } from "@tokevo/analytics/limits";
 import type { BudgetPeriod, BudgetWorkspace } from "@/services/usage-limits-service";
 
-// Period arithmetic shared by the budget table, detail page, member cards and
-// team panel.
-
-/** Whether this budget's windows accept an administrator extension: a USD
- * limit on any period but rolling (server: usagelimits.CanExtend). */
 export function canExtend(policy: UsageLimitPolicy): boolean {
   return policy.limit_usd != null && policy.window_kind !== "rolling";
 }
 
-/** The period's USD limit: the budget's, plus any administrator extension on
- * this window (extend applies to one window only). */
 export function periodLimitUSD(policy: UsageLimitPolicy, period?: Pick<BudgetPeriod, "extra_usd">): number {
   return amountNumber(policy.limit_usd) + amountNumber(period?.extra_usd);
 }
 
-/** USD left in the period after settled spend and in-flight reservations. */
 export function periodRemainingUSD(policy: UsageLimitPolicy, period?: Pick<BudgetPeriod, "used" | "reserved" | "extra_usd">): number {
   return Math.max(0, periodLimitUSD(policy, period) - amountNumber(period?.used.cost_usd) - amountNumber(period?.reserved.cost_usd));
 }
 
-/** used / limit in the budget's furthest-along dimension, 0..∞. */
 export function periodRatio(policy: UsageLimitPolicy, period?: Pick<BudgetPeriod, "used" | "reserved" | "extra_usd">): number {
   if (!period) return 0;
   const ratios: number[] = [];
@@ -50,4 +41,3 @@ export function periodsFor(data: BudgetWorkspace, policyId: number): BudgetPerio
       extra_usd: w.extra_cost_usd,
     }));
 }
-

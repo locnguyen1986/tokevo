@@ -2,8 +2,6 @@ package config
 
 import "testing"
 
-// A per-org Realtime cap of 0 is "no cap"; a negative one is a mistake and
-// takes the default rather than lifting the limit.
 func TestRealtimeMaxSessionsPerOrg(t *testing.T) {
 	for _, tc := range []struct {
 		value string

@@ -13,14 +13,6 @@ import (
 	authpostgres "tokevo/auth/internal/repository/postgres"
 )
 
-// handlePrincipalScopesRoutes serves the bulk authorization read peer
-// services use for row filtering, authenticated by a service token:
-//
-//	GET /api/auth/internal/principals/{userId}/scopes?kind=team&permission=team.board.read
-//
-// Response: {scope_ids, admin_org_ids, platform_admin, rbac_version}.
-// Callers cache the result keyed by (principal, rbac_version) — the version
-// rides in every delegation JWT, so invalidation is exact.
 func handlePrincipalScopesRoutes(c *gin.Context, store *authpostgres.Store, serviceTokenSvc *application.ServiceTokenService) bool {
 	path := c.Request.URL.Path
 	var rest string

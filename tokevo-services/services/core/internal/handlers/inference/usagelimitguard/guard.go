@@ -31,10 +31,6 @@ func ResolveSubject(ctx context.Context, reqCtx *gin.Context, service *usagelimi
 	return subject
 }
 
-// ApplyAgentTags marks a request on an agent's key and reads its request tags
-// for that agent's budgets (usagelimits/tags.go). Both come only from the
-// request itself: Agent from the gateway-signed service-account claim, never
-// a header, so a personal key's tags stay labels whatever they say.
 func ApplyAgentTags(reqCtx *gin.Context, agent *bool, tags, malformedKeys *[]string) {
 	*agent, *tags, *malformedKeys = false, nil, nil
 	if reqCtx == nil || reqCtx.Request == nil {
@@ -49,19 +45,8 @@ func ApplyAgentTags(reqCtx *gin.Context, agent *bool, tags, malformedKeys *[]str
 	*tags, *malformedKeys = usagelimits.ParseRequestTags(append(append([]string{}, h.Values(usagemeta.TagHeader)...), h.Values(usagemeta.TagHeaderAlias)...))
 }
 
-// PrincipalOrgID is principalOrgID for callers outside this package that must
-// agree with usage attribution on which organization a request belongs to.
 func PrincipalOrgID(reqCtx *gin.Context) *uint { return principalOrgID(reqCtx) }
 
-// principalOrgID returns the authenticated principal's organization, as
-// resolved by the auth middleware ("organization_id" context key). Usage
-// attribution must never trust a client-supplied header here:
-// usagelimits.ResolveSubject applies the explicit org without a membership
-// check, so a spoofable header would let a caller charge quota — and
-// attribute usage rows — to an arbitrary organization. (The previous
-// X-Tokevo-Organization-ID header was exactly that, and nothing legitimate
-// ever sent it; multi-org users therefore always fell through to the
-// ambiguous nil fallback.)
 func principalOrgID(reqCtx *gin.Context) *uint {
 	if reqCtx == nil {
 		return nil
@@ -76,12 +61,6 @@ func principalOrgID(reqCtx *gin.Context) *uint {
 	return nil
 }
 
-// The admission coordinator takes the reservation in the transaction that
-// writes the attempt row, so a producer holds its group id and compensates by
-// that id.
-
-// CancelGroup releases a reservation by group id. Nil, empty and unknown groups
-// are no-ops, so a caller need not know which mode reserved.
 func CancelGroup(ctx context.Context, service *usagelimits.Service, groupID *string) {
 	if service == nil || groupID == nil || strings.TrimSpace(*groupID) == "" {
 		return
@@ -89,7 +68,6 @@ func CancelGroup(ctx context.Context, service *usagelimits.Service, groupID *str
 	_ = service.CancelReservationGroup(ctx, *groupID)
 }
 
-// FinalizeGroup discharges a reservation by group id at the given amount.
 func FinalizeGroup(ctx context.Context, service *usagelimits.Service, groupID *string, amount usagelimits.Amount) {
 	if service == nil || groupID == nil || strings.TrimSpace(*groupID) == "" {
 		return
@@ -97,9 +75,6 @@ func FinalizeGroup(ctx context.Context, service *usagelimits.Service, groupID *s
 	_ = service.FinalizeReservationGroup(ctx, *groupID, amount)
 }
 
-// FinalizeActualGroup discharges a reservation at the counts the request
-// produced: the provider WAS reached but the usage row could not be written.
-// Cancelling there would give back capacity for work that really happened.
 func FinalizeActualGroup(ctx context.Context, service *usagelimits.Service, groupID *string, totalTokens int, costUSD decimal.Decimal) {
 	FinalizeGroup(ctx, service, groupID, usagelimits.Amount{
 		Requests:    1,
@@ -115,8 +90,6 @@ func WriteLimitExceeded(reqCtx *gin.Context, err error) bool {
 	}
 	result := exceeded.Result
 	if result.TagRefusal != nil {
-		// Not an exhausted allowance: the request does not say whose it is.
-		// 400, no Retry-After — retrying the same request changes nothing.
 		refusal := result.TagRefusal
 		budget := gin.H{"policy_id": refusal.PolicyID, "scope_kind": usagelimits.ScopeAgent, "tag_key": refusal.TagKey, "reason": refusal.Reason}
 		if refusal.PolicyName != nil {
@@ -152,8 +125,6 @@ func WriteLimitExceeded(reqCtx *gin.Context, err error) bool {
 	}
 	siblings := gin.H{"result": result}
 	if len(result.Violations) > 0 {
-		// The budget that refused, in the terms its page uses, so a client can
-		// say which one and when it frees up without reading the full result.
 		v := result.Violations[0]
 		budget := gin.H{
 			"policy_id":   v.Policy.ID,
@@ -172,9 +143,6 @@ func WriteLimitExceeded(reqCtx *gin.Context, err error) bool {
 		}
 		siblings["budget"] = budget
 	}
-	// The flat AZ-30 envelope unless the route answers refusals in its own
-	// dialect (refusaldialect); `result` and `budget` stay top-level
-	// siblings either way.
 	reqCtx.JSON(http.StatusTooManyRequests, refusaldialect.Envelope(refusaldialect.Of(reqCtx),
 		http.StatusTooManyRequests, "usage_limit_exceeded", exceeded.Error(), siblings))
 	return true

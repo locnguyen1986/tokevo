@@ -49,7 +49,7 @@ func TestNormalizeCustomFoldsWhitespaceAndKeepsCase(t *testing.T) {
 func TestIdentityGroupsEquivalentSpellingsAndSeparatesBuiltins(t *testing.T) {
 	a := Identity(TypeCustom, "Support Assistant")
 	b := Identity(TypeCustom, "support   assistant")
-	c := Identity(TypeCustom, "ｓupport assistant") // fullwidth s folds under NFKC
+	c := Identity(TypeCustom, "ｓupport assistant")
 	if a != b || a != c {
 		t.Fatalf("equivalent spellings must share one identity: %q %q %q", a, b, c)
 	}

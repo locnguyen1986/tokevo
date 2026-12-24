@@ -1,14 +1,5 @@
 import { ApiError, fetchWithAuth } from "@tokevo/session/api-client";
 
-// Monthly usage reports for the active organization (Organization › Settings ›
-// Reports). Every route sits on the org-admin surface (`/v1/admin/active-org/
-// usage-reports*`, `…/usage-report-settings`; org.admin, management key class).
-// Each call names the organization the caller expects. Where the gateway
-// asserts the organization it answered for (X-Tokevo-Organization-Id), a
-// response for any other organization is refused rather than shown under the
-// wrong account; the page also discards a response that lands after an
-// organization switch. Contract: tokevo-services/docs/reference/usage-reports.md.
-
 declare const TOKEVO_API_BASE_URL: string;
 
 const ADMIN = `${TOKEVO_API_BASE_URL}v1/admin/active-org`;
@@ -20,12 +11,9 @@ export type UsageReportState = "queued" | "running" | "done" | "failed";
 
 export interface UsageReport {
   id: string;
-  /** YYYY-MM */
   month: string;
-  /** "September 2026" */
   label: string;
   state: UsageReportState;
-  /** Generated before the month had settled: month to date. */
   partial: boolean;
   trigger: "manual" | "schedule";
   error?: string;
@@ -50,7 +38,6 @@ export interface UsageReportsOverview {
 
 export type UsageReportFormat = "html" | "zip";
 
-/** The response was asserted for another organization than the one asked about. */
 export class ReportScopeMismatchError extends Error {
   constructor(expected: number, asserted: string) {
     super(`The server answered for organization ${asserted}, not ${expected}. Reload the page.`);
@@ -58,10 +45,6 @@ export class ReportScopeMismatchError extends Error {
   }
 }
 
-/**
- * Refuses a response asserted for another organization. A missing header is
- * tolerated (an older core); a present one must name the expected id.
- */
 export function assertReportScope(res: Pick<Response, "headers">, expectedOrgId: number): void {
   const raw = res.headers?.get?.(ACTING_ORGANIZATION_HEADER);
   if (typeof raw !== "string") return;
@@ -79,7 +62,6 @@ async function failure(res: Response): Promise<ApiError> {
     message = body.error || body.message || message;
     code = body.code ?? "";
   } catch {
-    // keep the status message
   }
   return new ApiError(res.status, message, code);
 }
@@ -91,7 +73,6 @@ async function call<T>(orgId: number, url: string, init?: { method: string; body
   return (await res.json()) as T;
 }
 
-/** "tokevo-usage-acme-2026-09.zip" from Content-Disposition, else a fallback. */
 export function downloadName(disposition: string | null, fallback: string): string {
   const m = disposition ? /filename="?([^";]+)"?/i.exec(disposition) : null;
   return m?.[1] ?? fallback;
@@ -106,7 +87,6 @@ export const usageReportService = {
     call<UsageReport>(orgId, REPORTS, { method: "POST", body: { month, regenerate } }),
   saveSettings: (orgId: number, patch: Partial<Pick<UsageReportSettings, "monthly_auto" | "email_admins">>) =>
     call<UsageReportSettings>(orgId, SETTINGS, { method: "PUT", body: patch }),
-  /** The report as a file: the HTML document (prints to PDF) or the CSV bundle. */
   download: async (orgId: number, report: UsageReport, format: UsageReportFormat): Promise<{ blob: Blob; filename: string }> => {
     const res = await fetchWithAuth(`${REPORTS}/${encodeURIComponent(report.id)}/report.${format}`);
     assertReportScope(res, orgId);
@@ -116,7 +96,6 @@ export const usageReportService = {
   },
 };
 
-/** Closed months the picker offers, newest first, plus the current month so far. */
 export function reportMonths(now: Date, count = 12): { value: string; label: string; partial: boolean }[] {
   const out: { value: string; label: string; partial: boolean }[] = [];
   for (let i = 0; i <= count; i++) {
@@ -128,7 +107,6 @@ export function reportMonths(now: Date, count = 12): { value: string; label: str
   return out;
 }
 
-/** The newest live full-month report for the month (queued, running or done), if any. */
 export function completeReportFor(reports: UsageReport[], month: string): UsageReport | undefined {
   return reports.find((r) => r.month === month && !r.partial && r.state !== "failed");
 }

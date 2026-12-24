@@ -25,9 +25,6 @@ func TestExtractState_ChatKeepsLatestAndTwoEarlierHumanTurns(t *testing.T) {
 }
 
 func TestExtractState_MessagesSkipsToolResultsAndClientWrappers(t *testing.T) {
-	// The shape Claude Code sends mid tool loop: the human turn carries a
-	// system-reminder block before the ask; later user turns are tool results
-	// with a reminder appended, which are not human turns at all.
 	body := `{"model":"tokevo/auto","system":[{"type":"text","text":"You are Claude Code"}],"messages":[
 		{"role":"user","content":[
 			{"type":"text","text":"<system-reminder>\nCLAUDE.md contents...\n</system-reminder>"},

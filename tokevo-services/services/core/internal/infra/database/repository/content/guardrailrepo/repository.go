@@ -1,5 +1,3 @@
-// Package guardrailrepo persists guardrail policies, bindings, settings and
-// match events (domain/content/guardrail).
 package guardrailrepo
 
 import (
@@ -16,28 +14,25 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// Repository implements guardrail.Repository.
 type Repository struct {
 	db *transaction.Database
 }
 
 var _ guardrail.Repository = (*Repository)(nil)
 
-// NewRepository wires the repository.
 func NewRepository(db *transaction.Database) *Repository { return &Repository{db: db} }
 
 func (r *Repository) conn(ctx context.Context) *gorm.DB { return r.db.GetTx(ctx).WithContext(ctx) }
 
 type policyRow struct {
-	ID             int64
-	PublicID       string
-	OrganizationID uint
-	Name           string
-	Description    string
-	Enabled        bool
-	IsDefault      bool
-	Rules          []byte
-	// AllowUnscreenedVoice is guardrail_policies.allow_unscreened_voice.
+	ID                   int64
+	PublicID             string
+	OrganizationID       uint
+	Name                 string
+	Description          string
+	Enabled              bool
+	IsDefault            bool
+	Rules                []byte
 	AllowUnscreenedVoice bool
 	Version              int
 	CreatedBy            string
@@ -187,11 +182,10 @@ func (r *Repository) SetDefault(ctx context.Context, orgID uint, publicID, by st
 
 func (r *Repository) History(ctx context.Context, orgID uint, publicID string) ([]guardrail.PolicyVersion, error) {
 	var rows []struct {
-		Version int
-		Name    string
-		Enabled bool
-		Rules   []byte
-		// AllowUnscreenedVoice is the version row's flag.
+		Version              int
+		Name                 string
+		Enabled              bool
+		Rules                []byte
 		AllowUnscreenedVoice bool
 		ChangedBy            string
 		ChangedAt            time.Time
@@ -486,9 +480,6 @@ func (r *Repository) Stats(ctx context.Context, orgID uint, days int) (*guardrai
 		Blocked int64
 		FP      int64
 	}
-	// Blocked requests are INPUT blocks: refused before admission, never sent
-	// to a provider and never charged. An output block was served (and is
-	// charged for the tokens the provider produced), so it is not one.
 	if err := db.Raw(`SELECT count(*) FILTER (WHERE action = 'block' AND stage = 'input') AS blocked,
 		count(*) FILTER (WHERE false_positive_at IS NOT NULL) AS fp FROM guardrail_events
 		WHERE organization_id = ? AND created_at >= now() - make_interval(days => ?)`, orgID, days).Scan(&extra).Error; err != nil {
@@ -528,8 +519,6 @@ func (r *Repository) MarkFalsePositive(ctx context.Context, orgID uint, publicID
 	return nil
 }
 
-// PurgeEvents deletes events older than each organization's retention (30
-// days for organizations without settings).
 func (r *Repository) PurgeEvents(ctx context.Context, now time.Time) (int64, error) {
 	res := r.conn(ctx).Exec(`DELETE FROM guardrail_events e USING (
 			SELECT DISTINCT e2.organization_id, coalesce(s.retention_days, 30) AS days

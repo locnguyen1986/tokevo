@@ -29,20 +29,13 @@ interface PolicyEditorProps {
   title: string;
   description: string;
   initial: ModelRouterPolicyInput;
-  /** Catalog ids offered for tier candidates (typing any id is also allowed). */
   modelOptions: string[];
-  /** Catalog ids of `jev` models offered as classifiers. */
   classifierOptions: string[];
-  /** The evaluated kinds of work, offered when routing by kind is switched on. */
   defaultTasks: ModelRouterTask[];
   onCancel: () => void;
   onSave: (policy: ModelRouterPolicyInput) => Promise<void>;
 }
 
-// PolicyEditor edits one routing policy: the classifier and its bar, and the
-// ordered tiers — each a description the classifier judges the request
-// against and the candidate models that serve it. The backend re-validates
-// everything (catalog membership included) on save.
 export function PolicyEditor({
   open,
   title,
@@ -54,12 +47,8 @@ export function PolicyEditor({
   onCancel,
   onSave,
 }: PolicyEditorProps) {
-  // The parent mounts the editor per edit (keyed), so the draft starts from
-  // `initial` without an effect copying it in.
   const [draft, setDraft] = useState<ModelRouterPolicyInput>(initial);
   const [modelText, setModelText] = useState<string[]>(initial.tiers.map((t) => t.models.join(", ")));
-  // The numeric fields keep their text so a cleared field stays empty (and
-  // blocks Save) instead of becoming 0.
   const [confidenceText, setConfidenceText] = useState(String(initial.min_confidence ?? 0.5));
   const [timeoutText, setTimeoutText] = useState(String(initial.classifier_timeout_ms ?? 1500));
   const [taskFloorText, setTaskFloorText] = useState(String(initial.task_min_confidence ?? 0.5));
@@ -102,8 +91,6 @@ export function PolicyEditor({
   function updateTier(index: number, patch: Partial<ModelRouterTier>) {
     setDraft((d) => {
       const previous = d.tiers[index]?.name;
-      // A renamed fallback tier stays the fallback under its new name;
-      // otherwise the save names a tier that no longer exists.
       const renamedFallback = patch.name !== undefined && previous !== undefined && d.fallback_tier === previous;
       return {
         ...d,
@@ -121,7 +108,6 @@ export function PolicyEditor({
     setDraft((d) => {
       const previous = d.tasks?.[index]?.name ?? "";
       const next = (d.tasks ?? []).map((t, i) => (i === index ? { ...t, ...patch } : t));
-      // A renamed kind stays marked on the models that had it.
       const renamed = patch.name !== undefined ? patch.name.trim().toLowerCase() : previous;
       return { ...d, tasks: next, tiers: d.tiers.map((t) => ({ ...t, strengths: renameTask(t.strengths, previous, renamed) })) };
     });

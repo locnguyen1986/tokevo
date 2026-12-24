@@ -3,11 +3,6 @@ import { Skeleton } from "@tokevo/ui";
 import { formatCompact, formatCount, formatCurrency, formatRelative } from "@tokevo/analytics";
 import { type UsageFigures, formatUnitCost } from "./people-data";
 
-// Cells shared by the People tables. Every state is spelled out: a usage cell
-// is loading, restricted, failed, empty or a figure — never a blank that reads
-// as zero — and work progress is an explicit Not reported because no
-// reporting source exists.
-
 export function ProgressCell({ compact }: { compact?: boolean }) {
   return (
     <div className="min-w-0">
@@ -44,7 +39,6 @@ export function UsageCell({
   loading?: boolean;
   restricted?: boolean;
   error?: boolean;
-  /** Not every row was read, so missing figures do not mean no usage. */
   unknown?: boolean;
   spark?: number[];
   emptyText?: string;
@@ -76,7 +70,6 @@ export function InsightCell({ text, muted }: { text: string; muted?: boolean }) 
   return <span className={`text-sm ${muted ? "text-muted-foreground" : ""}`}>{text}</span>;
 }
 
-/** The Advanced-only columns: cost per request, tokens, share and last activity. */
 export function AdvancedUsageCells({ figures, share, restricted }: { figures: UsageFigures | null; share: number | null; restricted?: boolean }) {
   if (restricted || !figures) {
     return (
@@ -111,14 +104,6 @@ export function TableShell({ children, caption }: { children: ReactNode; caption
 
 export const HEADER_CELL = "p-3 text-xs font-medium uppercase tracking-wide text-muted-foreground";
 
-/**
- * A column header that sorts the table.
- *
- * `aria-sort` goes on the <th> and the control inside it is a real button, which
- * is what lets a screen reader announce both the current order and that the
- * header can change it. The arrow is decorative — the state is already in
- * aria-sort, so repeating it in the accessible name would say it twice.
- */
 export function SortableHeader({
   label,
   active,
@@ -144,9 +129,6 @@ export function SortableHeader({
         className={`inline-flex items-center gap-1 rounded uppercase tracking-wide hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${active ? "text-foreground" : ""}`}
       >
         {label}
-        {/* The inactive hint stays faintly visible rather than appearing on
-            hover: a sortable column a pointer has not found yet is
-            indistinguishable from one that cannot sort at all. */}
         <span aria-hidden className={active ? "" : "opacity-40"}>
           {active ? (direction === "asc" ? "▲" : "▼") : "↕"}
         </span>

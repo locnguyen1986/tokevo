@@ -37,7 +37,6 @@ import { LifecycleBadge } from "./models-list";
 import { ReasonDialog } from "./reason-dialog";
 import { usePriceSource } from "./use-price-source";
 
-// costSourceLabel names a cost in effect by where it came from.
 function costSourceLabel(source: CatalogCostVersion["source"]): string {
   switch (source) {
     case "legacy":
@@ -68,11 +67,6 @@ function when(iso: string | null | undefined): string {
   return iso ? new Date(iso).toLocaleString() : "—";
 }
 
-// What providers' syncs have listed. In inbox sync mode sync only
-// discovers, and this is where an admin maps a new upstream model to a model,
-// creates a model for it or ignores it; in the default (legacy) sync mode sync
-// still adds served provider models itself. Either way the admin decides on
-// reported cost changes here.
 export function DiscoveryInbox() {
   return (
     <CatalogAccessGate>
@@ -93,8 +87,6 @@ function DiscoveryInboxBody() {
 
   const providerNames = useCatalogAdminStore((s) => s.providerNames);
   const resolveProviderNames = useCatalogAdminStore((s) => s.resolveProviderNames);
-  // Only the newest load may write: a refresh or a tab change supersedes the
-  // one before it, and an unmounted page takes nothing.
   const loadGeneration = useRef(0);
 
   async function load(v: CatalogDiscoveryView) {
@@ -112,7 +104,6 @@ function DiscoveryInboxBody() {
   }
 
   useEffect(() => {
-    // State changes in load() happen after its await.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load(view);
     const generations = loadGeneration;
@@ -122,7 +113,6 @@ function DiscoveryInboxBody() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view]);
 
-  // Provider, the view's one or two figures, last seen, actions.
   const columns = view === "price_changed" ? 5 : 4;
 
   const q = query.trim().toLowerCase();
@@ -136,7 +126,6 @@ function DiscoveryInboxBody() {
   const hint = VIEWS.find((v) => v.value === view)?.hint;
 
   function replace(row: CatalogDiscoveredModel) {
-    // A handled row leaves this view.
     setRows((prev) => (prev ?? []).filter((r) => r.id !== row.id));
   }
 
@@ -351,8 +340,6 @@ function DiscoveryInboxBody() {
               toast.success("Recorded");
             } catch (err) {
               if (!isConflictError(err)) throw err;
-              // The prices changed under the admin: say so, and show the
-              // current row so the decision is made on what is there now.
               toast.error(errorText(err));
               setPending(null);
               void load(view);
@@ -377,8 +364,6 @@ function DiscoveryInboxBody() {
   );
 }
 
-// Picks the model a discovered row becomes an offering of; the mapping itself
-// happens on that model's page, with a reason.
 function ChooseModelDialog({
   row,
   onOpenChange,

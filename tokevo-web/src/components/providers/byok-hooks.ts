@@ -8,13 +8,6 @@ import { ORG_FEATURE_BYOK, orgFeatureOn, useOrgFeatures, useOrgFeaturesStore } f
 import { resolveActiveOrganization, useOrganizationStore } from "@/stores/organization-store";
 import { PlatformPermissions, useOrgPermission, usePlatformRbacStore } from "@/stores/platform-rbac-store";
 
-/**
- * What the active organization's BYOK surfaces may show the caller.
- *
- * Every permission is read from the ACTIVE organization's bucket (never the
- * flattened snapshot), and every answer fails closed until both the feature
- * map and the permission snapshot are in. The gateway re-authorizes each call.
- */
 export function useByokAccess() {
   const organizations = useOrganizationStore((s) => s.organizations);
   const activeOrganizationId = useOrganizationStore((s) => s.activeOrganizationId);
@@ -41,7 +34,6 @@ export function useByokAccess() {
     reloadFeatures: features.reload,
     canManageKeys,
     canManagePrices,
-    // GET byok/usage answers org.admin or org.billing.view.
     canViewUsage: isOrgAdmin || canViewBilling,
     rbacReady: rbacChecked && rbacError === null,
     rbacError,
@@ -56,13 +48,6 @@ interface LoadState<T> {
   reload: () => void;
 }
 
-/**
- * Loads `load()` whenever `key` changes (null: nothing to load) and on
- * reload(). A response is kept WITH the key it was fetched for and shown only
- * while that key is current, so an organization switch never displays the
- * previous organization's answer, and a late response for an old key is
- * dropped.
- */
 export function useByokLoad<T>(key: string | null, load: () => Promise<T>): LoadState<T> {
   const loadRef = useRef(load);
   useEffect(() => {
@@ -99,7 +84,6 @@ export function errorMessage(err: unknown, fallback = "Something went wrong."): 
   return err instanceof Error && err.message ? err.message : fallback;
 }
 
-/** Runs a key's probe and reports it; the list reloads so status and last-used stay current. */
 export async function runKeyTest(credential: Pick<ProviderCredential, "id" | "alias">, onDone?: () => void) {
   try {
     const result = await byokService.testCredential(credential.id);
@@ -112,7 +96,6 @@ export async function runKeyTest(credential: Pick<ProviderCredential, "id" | "al
   }
 }
 
-/** GET byok/usage for the active organization, keyed so a switch never shows another org's split. */
 export function useByokUsage(orgId: number | null | undefined, days: number, enabled = true) {
   return useByokLoad(enabled && orgId ? `byok-usage:${orgId}:${days}` : null, () => byokService.getUsage(days));
 }

@@ -1,12 +1,3 @@
-# Tokevo root Makefile.
-#
-#   make start                Tokevo Lite: one container plus PostgreSQL (compose.yml)
-#   make billing              the same, with prepaid credit
-#   make ee-start             every service in its own container, for large installs
-#
-# Per-area targets: make -C tokevo-services help, make -C ee/infra/docker help,
-# make -C tokevo-cli help.
-
 SERVICES_DIR := tokevo-services
 EE_DIR       := ee/infra/docker
 CLI_DIR      := tokevo-cli
@@ -17,13 +8,10 @@ CLI_DIR      := tokevo-cli
 help: ## Show this help
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-22s %s\n", $$1, $$2}'
 
-# ── Tokevo Lite ─────────────────────────────────────────────────────────────
 .PHONY: start setup up billing onboard doctor down logs
 
 ONBOARD_LITE := python3 scripts/onboard/onboard.py --lite
 
-# Progress goes to stderr, so `make -s start ARGS="--preset demo --json"` prints
-# only onboarding's JSON document. Every step is safe to repeat.
 start: ## Set up, start and onboard Tokevo Lite in one step (ARGS="--preset openai ..."; default: demo)
 	@ADMIN_EMAIL="$(ADMIN_EMAIL)" bash scripts/start.sh $(ARGS)
 
@@ -48,8 +36,6 @@ down: ## Stop Tokevo Lite (volumes are kept)
 logs: ## Follow Tokevo Lite logs
 	docker compose --profile demo logs -f
 
-# ── Multi-container stack ─────────────────────────────────────────────────────
-# ee-<target> runs <target> in ee/infra/docker; the common ones are listed here.
 EE_ALIASES := ee-start ee-onboard ee-doctor ee-down ee-down-clean ee-stop ee-reload ee-restart \
 	ee-logs ee-dev-service-token ee-up-dev ee-build-all
 
@@ -76,7 +62,6 @@ ee-health: ## Multi-container stack: check that the containers and the gateway a
 ee-monitoring: ## Multi-container stack: Grafana, Prometheus, Pyroscope, Jaeger and the OTel collector
 	$(MAKE) -C $(EE_DIR) up-monitoring
 
-# ── Development ─────────────────────────────────────────────────────────────
 .PHONY: web-dev build test lint swagger cli-build
 
 web-dev: ## Run the customer app in dev mode

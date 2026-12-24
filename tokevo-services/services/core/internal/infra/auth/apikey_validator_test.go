@@ -29,7 +29,6 @@ func TestAPIKeyValidatorValidKeyAndCache(t *testing.T) {
 		t.Fatalf("identity not mapped: %+v", info)
 	}
 
-	// Second call must be served from cache.
 	if _, ok, err := v.ValidateAPIKey(context.Background(), "sk_live_abc"); err != nil || !ok {
 		t.Fatalf("cached call: ok=%v err=%v", ok, err)
 	}
@@ -51,7 +50,6 @@ func TestAPIKeyValidatorRejection(t *testing.T) {
 	if err != nil || ok || info != nil {
 		t.Fatalf("want clean rejection, got info=%v ok=%v err=%v", info, ok, err)
 	}
-	// Negative verdicts are cached too.
 	if _, ok, err := v.ValidateAPIKey(context.Background(), "sk_live_bad"); err != nil || ok {
 		t.Fatalf("cached rejection: ok=%v err=%v", ok, err)
 	}

@@ -75,9 +75,7 @@ type Handler struct {
 }
 
 type Input struct {
-	UserEmail string `json:"user_email"`
-	// UserEmailGiven records that the call carried user_email at all, so a
-	// supplied blank value is told apart from omission (UnmarshalJSON).
+	UserEmail      string `json:"user_email"`
 	UserEmailGiven bool   `json:"-"`
 	OrganizationID int64  `json:"organization_id,omitempty"`
 	Scope          string `json:"scope,omitempty"`
@@ -226,8 +224,6 @@ func toolErrorCode(err error) string {
 	if errors.Is(err, insightsummary.ErrNotFound) {
 		code = "summary_pending"
 	}
-	// A request-derived session no prompt will reach: the same code the
-	// analytics route answers, never a retryable outage.
 	if errors.Is(err, insightsummary.ErrNoPrompts) {
 		code = "summary_no_prompts"
 	}
@@ -238,9 +234,6 @@ func toolErrorCode(err error) string {
 	return code
 }
 
-// UnmarshalJSON decodes tool arguments and records whether user_email was
-// present: for a person's OAuth grant an omitted email means "the grant's
-// account", while a supplied one, blank included, must match it.
 func (input *Input) UnmarshalJSON(data []byte) error {
 	type plain Input
 	var decoded plain
@@ -256,10 +249,6 @@ func (input *Input) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// inputSchema is a tool's input schema. A person's tools take the caller's
-// email as an optional check. A service token's take none: as its agent it reads the organization
-// (its default) or one member; acting for the member its caller names in
-// X-Tokevo-User-Email, "self" is that member (the default).
 func inputSchema(spec toolSpec, grant *grantaccess.Grant) map[string]any {
 	service := grant.Service() || grant.Delegated()
 	properties := map[string]any{"organization_id": map[string]any{"type": "integer", "minimum": 1}}
@@ -290,8 +279,6 @@ func inputSchema(spec toolSpec, grant *grantaccess.Grant) map[string]any {
 		}
 		properties[field] = property
 	}
-	// user_email is optional: a person's OAuth grant already names the
-	// caller, so a standard MCP client need not repeat it.
 	required := []string{}
 	if spec.name == "tokevo_insights_session" {
 		required = append(required, "session_id")
@@ -366,15 +353,11 @@ func (route *Route) serve(ginContext *gin.Context) {
 	mcpobserve.FromContext(ginContext.Request.Context()).Identity(authorized.Principal.ID, authorized.Principal.OrgID, authorized.Principal.MCPGrant.ID)
 	actFor := ginContext.GetHeader(grantaccess.ActForHeader)
 	if authorized.Principal.MCPGrant.Service() {
-		// A service token acts as its organization, never a person: it
-		// carries no email and may not assert one.
 		if authorized.Principal.Email != "" || ginContext.GetHeader(grantaccess.EmailHeader) != "" || actFor != "" {
 			ginContext.JSON(http.StatusForbidden, gin.H{"code": "email_not_applicable"})
 			return
 		}
 	} else if grant := authorized.Principal.MCPGrant; grant.ByDelegation() {
-		// Acting for a member by their delegation: the header names that
-		// member's account, and no email may ride along.
 		if !grant.ActsFor(actFor) || ginContext.GetHeader(grantaccess.EmailHeader) != "" || grantaccess.NormalizeEmail(authorized.Principal.Email) != grant.OnBehalfOf {
 			ginContext.JSON(http.StatusForbidden, gin.H{"code": "actor_mismatch"})
 			return
@@ -383,16 +366,11 @@ func (route *Route) serve(ginContext *gin.Context) {
 		ginContext.JSON(http.StatusForbidden, gin.H{"code": "actor_mismatch"})
 		return
 	} else if grant.Delegated() {
-		// Acting for a member, the header names that member: their own
-		// address, or the identity-domain alias auth resolved it from.
 		if !grant.NamedBy(ginContext.GetHeader(grantaccess.EmailHeader)) || !grant.AliasConsistent() || grantaccess.NormalizeEmail(authorized.Principal.Email) != grant.OnBehalfOf {
 			ginContext.JSON(http.StatusForbidden, gin.H{"code": "email_mismatch"})
 			return
 		}
 	} else if values, present := ginContext.Request.Header[http.CanonicalHeaderKey(grantaccess.EmailHeader)]; (present && (len(values) != 1 || grantaccess.NormalizeEmail(values[0]) == "" || grantaccess.NormalizeEmail(values[0]) != grantaccess.NormalizeEmail(authorized.Principal.Email))) || grant.RequestedAs != "" {
-		// A person's OAuth grant already names its account: a standard MCP
-		// client sends no email header. One it does send, blank included,
-		// must still match.
 		ginContext.JSON(http.StatusForbidden, gin.H{"code": "email_mismatch"})
 		return
 	}

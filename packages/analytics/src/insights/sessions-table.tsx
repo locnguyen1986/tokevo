@@ -5,7 +5,6 @@ import { TableSkeleton } from "../components/states";
 import { matchesPerson } from "./filter-bar";
 import type { InsightsLinkQuality, InsightsSession, InsightsSessionSource } from "./types";
 
-/** Human client labels for the bounded client vocabulary. */
 export const CLIENT_LABELS: Record<string, string> = {
   "claude-code": "Claude Code",
   "claude-cowork": "Claude Cowork",
@@ -29,7 +28,6 @@ export function sessionDisplayName(s: Pick<InsightsSession, "user_name" | "user_
   return s.user_name || s.user_email || `User ${s.user_id}`;
 }
 
-/** "anthropic/claude-opus-5[1m]" → "claude-opus-5[1m]" for chips. */
 export function shortModel(model: string): string {
   return model.includes("/") ? model.slice(model.lastIndexOf("/") + 1) : model;
 }
@@ -41,7 +39,6 @@ export function initials(name: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-/** Short names for the link tiers, for the tag beside a metered figure. */
 export const LINK_QUALITY_LABELS: Record<InsightsLinkQuality, string> = {
   request: "metered",
   session: "metered",
@@ -50,12 +47,10 @@ export const LINK_QUALITY_LABELS: Record<InsightsLinkQuality, string> = {
   none: "client-reported",
 };
 
-/** The link tier of a session; falls back to the attribution method for an older server. */
 export function linkQualityOf(s: Pick<InsightsSession, "link_quality" | "attribution">): InsightsLinkQuality {
   return s.link_quality ?? s.attribution?.method ?? "none";
 }
 
-/** One clause saying how metered requests were joined to the session. */
 export function linkQualityExplanation(tier: InsightsLinkQuality, overlapping = false): string {
   switch (tier) {
     case "request":
@@ -73,17 +68,11 @@ export function linkQualityExplanation(tier: InsightsLinkQuality, overlapping = 
   }
 }
 
-/** The tag beside a cost figure: which side produced it, and whether it is an upper bound. */
 export function costTag(s: Pick<InsightsSession, "link_quality" | "attribution">): string {
   const tier = linkQualityOf(s);
   return tier === "window" && s.attribution.overlapping ? "window*" : LINK_QUALITY_LABELS[tier];
 }
 
-/**
- * Marks a request-derived session: no client telemetry arrived for this work,
- * so the row was built from the gateway's metered requests alone. Sessions
- * with telemetry (otel, mixed) carry no badge.
- */
 export function SourceBadge({ source, className }: { source: InsightsSessionSource | undefined; className?: string }) {
   if (source !== "api") return null;
   return (
@@ -97,7 +86,6 @@ export function SourceBadge({ source, className }: { source: InsightsSessionSour
   );
 }
 
-/** The live pill: a pulsing dot beside the word. Reduced-motion users get a still dot. */
 export function LivePill({ className, label = "live" }: { className?: string; label?: string }) {
   return (
     <span className={cn("inline-flex items-center gap-1.5 rounded-full bg-[var(--palette-green)]/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--palette-green)]", className)}>
@@ -124,22 +112,13 @@ export interface SessionsTableProps {
   sessions: InsightsSession[] | undefined;
   loading?: boolean;
   selectedId?: string | null;
-  /** Opens the session's timeline. Behind the Details button, never the row. */
   onSelect?: (session: InsightsSession) => void;
-  /** Opens the person's page from the member cell, when the caller has one. */
   onMemberSelect?: (session: InsightsSession) => void;
-  /** Hide the member column when every row is the same person (the "me" and member pages). */
   hideMember?: boolean;
-  /** Client-side name/email search; the page total is unchanged. */
   search?: string;
   className?: string;
 }
 
-/**
- * The sessions listing. A person's name opens their page; the session's own
- * timeline (the CLI detail) opens only from the row's Details button, so a
- * click on a person never lands on a session by accident.
- */
 export function SessionsTable({ sessions, loading, selectedId, onSelect, onMemberSelect, hideMember, search, className }: SessionsTableProps) {
   if (loading && !sessions) return <TableSkeleton rows={6} className={className} />;
   const rows = (sessions ?? []).filter((s) => matchesPerson(search, { name: s.user_name, email: s.user_email }));
@@ -232,7 +211,6 @@ export function SessionsTable({ sessions, loading, selectedId, onSelect, onMembe
   );
 }
 
-/** The member cell: a button to the person's page when the caller has one. */
 function MemberCell({ name, onClick, children }: { name: string; onClick?: () => void; children: React.ReactNode }) {
   const cls = "flex items-center gap-2 text-left";
   if (!onClick) return <span className={cls}>{children}</span>;
@@ -243,21 +221,15 @@ function MemberCell({ name, onClick, children }: { name: string; onClick?: () =>
   );
 }
 
-/** The gateway-metered cost of the session (the attribution figure on an older server). */
 export function meteredCost(s: Pick<InsightsSession, "metered_cost_usd" | "attribution">): string | number {
   return s.metered_cost_usd ?? s.attribution.usage_cost_usd;
 }
 
-/** Metered tokens of every kind, summed. */
 export function meteredTokens(s: InsightsSession): number {
   if (s.metered_input_tokens == null) return s.attribution.tokens;
   return s.metered_input_tokens + s.metered_output_tokens + s.metered_cache_read_tokens + s.metered_cache_creation_tokens;
 }
 
-/**
- * The tooltip on a session's cost: which figure is shown, how the metered
- * requests were joined to the session, and what the client reported beside it.
- */
 export function attributionTitle(s: InsightsSession): string {
   const tier = linkQualityOf(s);
   const reported = `Client reported ${formatCurrency(s.reported_cost_usd)}.`;

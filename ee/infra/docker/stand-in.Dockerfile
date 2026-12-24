@@ -1,8 +1,3 @@
-# Dev-only image for one stand-in program of compose.dev.yml. Never published.
-# SOURCE is the Go module's folder, PACKAGE the program inside it.
-# Builder pinned by tag and multi-arch index digest to a supported, patched Go
-# release. Keep it equal to the `toolchain` line of the module go.mod files and
-# move both together.
 FROM golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0 AS builder
 ARG SOURCE
 ARG PACKAGE=.

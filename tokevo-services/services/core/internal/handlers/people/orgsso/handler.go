@@ -1,9 +1,3 @@
-// Package orgsso is the organization-admin surface of enterprise single
-// sign-on (/v1/admin/active-org/sso). Auth owns the connection and its
-// Keycloak identity provider; this handler decides who may change it and
-// which domains it may claim — only domains the organization has verified by
-// DNS (domain/people/orgdomain). Auth's answers, including its error codes, are
-// passed through unchanged.
 package orgsso
 
 import (
@@ -22,25 +16,20 @@ import (
 	"tokevo/core/internal/domain/people/orgdomain"
 )
 
-// Auth is the connection store in auth (infra/auth.SSOClient).
 type Auth interface {
 	Configured() bool
 	Do(ctx context.Context, method string, organizationID uint, suffix string, payload any) (int, []byte, error)
 }
 
-// Domains answers which domains the organization holds (domain/people/orgdomain)
-// and serializes an SSO save with domain removal and revocation.
 type Domains interface {
 	List(ctx context.Context, organizationID uint) ([]orgdomain.Domain, error)
 	WithDomainLock(ctx context.Context, organizationID uint, fn func(ctx context.Context) error) error
 }
 
-// Eligibility refuses personal and archived organizations.
 type Eligibility interface {
 	DomainClaimEligible(ctx context.Context, organizationID uint) (bool, error)
 }
 
-// Handler serves the SSO routes.
 type Handler struct {
 	auth     Auth
 	domains  Domains
@@ -48,7 +37,6 @@ type Handler struct {
 	audit    *audit.AdminAuditLogger
 }
 
-// NewHandler wires the handler; audit may be nil.
 func NewHandler(auth Auth, domains Domains, eligible Eligibility, auditLogger *audit.AdminAuditLogger) *Handler {
 	return &Handler{auth: auth, domains: domains, eligible: eligible, audit: auditLogger}
 }
@@ -121,14 +109,11 @@ func (h *Handler) requireEligible(c *gin.Context, orgID uint) bool {
 	return true
 }
 
-// Get answers GET /active-org/sso: {connection|null, service_provider}.
 func (h *Handler) Get(c *gin.Context) {
 	orgID, _, _ := principal(c)
 	h.forward(c, http.MethodGet, orgID, nil)
 }
 
-// Put answers PUT /active-org/sso. Every domain must be verified for the
-// active organization; the secret is never logged.
 func (h *Handler) Put(c *gin.Context) {
 	orgID, userID, _ := principal(c)
 	var req connectionRequest
@@ -140,9 +125,6 @@ func (h *Handler) Put(c *gin.Context) {
 	if !h.requireEligible(c, orgID) {
 		return
 	}
-	// Held across the verified-domain check and the save in auth: a domain
-	// removed or revoked meanwhile would otherwise be re-attached to the
-	// connection after its release (Remove and revocation take this lock).
 	var status int
 	err := h.domains.WithDomainLock(c.Request.Context(), orgID, func(ctx context.Context) error {
 		held, err := h.domains.List(ctx, orgID)
@@ -186,9 +168,6 @@ func (h *Handler) Put(c *gin.Context) {
 	}
 }
 
-// Delete answers DELETE /active-org/sso. It holds the same organization
-// lock as Put, so a delete cannot land between a save's Keycloak write and
-// its policy record.
 func (h *Handler) Delete(c *gin.Context) {
 	orgID, _, _ := principal(c)
 	var status int

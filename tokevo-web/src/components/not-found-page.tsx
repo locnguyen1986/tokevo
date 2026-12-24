@@ -1,10 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Button } from "@tokevo/ui";
 
-// The router's answer to a path no route claims. Old administration URLs land
-// here as well: the platform console moved to its own origin, an
-// organization's own pages live under People, Analytics and Organization, and
-// a person's own under Account — say so instead of showing a bare "Not Found".
 export function NotFoundPage() {
   return (
     <main className="mx-auto flex min-h-[60vh] max-w-lg flex-col items-start justify-center gap-4 p-6">

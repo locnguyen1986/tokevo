@@ -9,17 +9,6 @@ import (
 	"tokevo/core/internal/domain/content/capture"
 )
 
-// The member surface (/v1/me/captures/*): any member of the active
-// organization exports the requests they sent themselves, when the
-// organization's administrators allow it (member_self_export). The subject is
-// always the authenticated caller; a body naming anyone else is refused. The
-// gateway pins the organization to the caller's own and admits management-
-// class keys only; this file re-checks both, and the service confirms the
-// live membership, because these routes carry no RBAC permission.
-
-// selfCaller resolves the caller of a self route: a person (session, or a
-// personal management key), never an agent key or a service principal, in
-// their active organization. It answers 403 and reports false otherwise.
 func selfCaller(c *gin.Context) (org, user uint, ok bool) {
 	ar, present := contract.AuthorizedRequestFromContext(c)
 	if !present || ar.Principal.ID <= 0 || ar.Principal.OrgID <= 0 {
@@ -31,17 +20,12 @@ func selfCaller(c *gin.Context) (org, user uint, ok bool) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "an agent or service cannot export a member's data"})
 		return 0, 0, false
 	}
-	// An allow-list, not a deny-list: these routes carry no RBAC permission,
-	// so only a person (session) or a person's key is admitted; a service,
-	// an unknown principal and any type added later are refused.
 	switch p.Type {
 	case contract.PrincipalUser, contract.PrincipalAPIKey:
 	default:
 		c.JSON(http.StatusForbidden, gin.H{"error": "an agent or service cannot export a member's data"})
 		return 0, 0, false
 	}
-	// Captured prompts are management-plane data: an inference key never
-	// reads them, even its owner's own.
 	if (p.Type == contract.PrincipalAPIKey || p.APIKeyID != "") && p.KeyClass != contract.KeyClassManagement {
 		c.JSON(http.StatusForbidden, gin.H{"error": "a management key or a signed-in session is required"})
 		return 0, 0, false
@@ -49,8 +33,6 @@ func selfCaller(c *gin.Context) (org, user uint, ok bool) {
 	return uint(p.OrgID), uint(p.ID), true //nolint:gosec // G115: database-issued positive id; the conversion cannot overflow
 }
 
-// SelfSummary is GET /v1/me/captures/summary: whether the active organization
-// records, whether the caller may export, and the caller's own counts.
 func (h *Handler) SelfSummary(c *gin.Context) {
 	org, user, ok := selfCaller(c)
 	if !ok {
@@ -68,7 +50,6 @@ func (h *Handler) SelfSummary(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": out})
 }
 
-// SelfPreviewExport is GET /v1/me/captures/exports/preview.
 func (h *Handler) SelfPreviewExport(c *gin.Context) {
 	org, user, ok := selfCaller(c)
 	if !ok {
@@ -87,7 +68,6 @@ func (h *Handler) SelfPreviewExport(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": p})
 }
 
-// SelfCreateExport is POST /v1/me/captures/exports.
 func (h *Handler) SelfCreateExport(c *gin.Context) {
 	org, user, ok := selfCaller(c)
 	if !ok {
@@ -107,7 +87,6 @@ func (h *Handler) SelfCreateExport(c *gin.Context) {
 	c.JSON(http.StatusAccepted, gin.H{"data": e})
 }
 
-// SelfExports is GET /v1/me/captures/exports: the caller's own exports.
 func (h *Handler) SelfExports(c *gin.Context) {
 	org, user, ok := selfCaller(c)
 	if !ok {
@@ -121,8 +100,6 @@ func (h *Handler) SelfExports(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": rows})
 }
 
-// SelfExport is GET /v1/me/captures/exports/:exportId: one of the caller's
-// own exports with download links; anything else is 404.
 func (h *Handler) SelfExport(c *gin.Context) {
 	org, user, ok := selfCaller(c)
 	if !ok {

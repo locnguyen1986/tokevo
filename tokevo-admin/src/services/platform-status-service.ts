@@ -2,8 +2,6 @@ import { fetchJsonWithAuth } from "@tokevo/session/api-client";
 
 declare const TOKEVO_API_BASE_URL: string;
 
-// Mirrors core's domain/platform/platformstatus JSON.
-
 export type FeatureStatus =
   | "operational"
   | "degraded"
@@ -63,7 +61,6 @@ export type StatusSnapshot = {
   services: StatusService[];
   features: StatusFeature[];
   coverage: string;
-  // Collection problems that weaken the whole snapshot (e.g. reports unreadable).
   notices?: string[];
 };
 
@@ -73,6 +70,5 @@ export const platformStatusService = {
       `${TOKEVO_API_BASE_URL}v1/admin/status${refresh ? "?refresh=true" : ""}`,
       { signal },
     ),
-  // The public, unauthenticated summary a status site polls.
   publicUrl: (): string => new URL(`${TOKEVO_API_BASE_URL}v1/status`, window.location.href).toString(),
 };

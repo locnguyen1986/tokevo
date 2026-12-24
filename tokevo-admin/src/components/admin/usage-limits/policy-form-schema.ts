@@ -3,10 +3,6 @@ import { z } from "zod";
 import type { UseFormSetError } from "react-hook-form";
 import { scopeKindLabels } from "./shared";
 
-// Form schema for the usage-limit policy form. Field values stay strings
-// (inputs are free-text); toPayload() in shared.ts does the numeric
-// conversion on submit.
-
 const optionalDecimal = (label: string) =>
   z.string().refine(
     (raw) => {
@@ -101,8 +97,6 @@ export function clampViolationMessage(
   return `Exceeds the ${parentScope} policy: max ${parentLimit} per ${window}${rateHint}`;
 }
 
-/** Maps 422 limit_exceeds_parent violations onto the offending limit fields
- * so the form shows them inline. */
 export function applyClampViolations(
   violations: UsageLimitClampViolation[],
   setError: UseFormSetError<PolicyFormValues>,

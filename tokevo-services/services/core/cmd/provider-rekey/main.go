@@ -1,4 +1,3 @@
-// Command provider-rekey is an operator-only offline job, never a startup hook.
 package main
 
 import (
@@ -55,7 +54,6 @@ func selectKeys(current, previous string, rollback, allowLegacy bool) (string, s
 	if rollback {
 		current, previous = previous, current
 	}
-	// Validate the effective write key after selecting the operation direction.
 	if len(current) < 32 && (!rollback || !allowLegacy) {
 		return "", "", errors.New("effective write key must be 32+ bytes; historical short rollback needs --allow-legacy-rollback-key")
 	}

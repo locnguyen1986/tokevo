@@ -10,19 +10,16 @@ import (
 	"tokevo/contract"
 )
 
-// Route mounts the outcome reporting surface on /v1.
 type Route struct {
 	handler *Handler
 	auth    contract.AuthGate
 	rbacMW  *middlewares.RBACMiddlewares
 }
 
-// NewRoute wires the route.
 func NewRoute(handler *Handler, auth contract.AuthGate, rbacMW *middlewares.RBACMiddlewares) *Route {
 	return &Route{handler: handler, auth: auth, rbacMW: rbacMW}
 }
 
-// RegisterRouter separates report and verification authority at the active organization.
 func (r *Route) RegisterRouter(router gin.IRouter) {
 	reg := contract.NewRegistrar(router, nil, contract.ServiceCore, nil)
 	policy := contract.RoutePolicy{

@@ -1,17 +1,13 @@
 name: trivy
 
-# Repo-wide Trivy filesystem scan: vulnerable deps (SCA), secrets, and IaC
-# misconfig. Container images are built in ci.yml but not scanned.
 on:
   pull_request:
   push:
     branches: [main]
-  # Daily re-scan against a fresh DB surfaces newly disclosed CVEs.
   schedule:
     - cron: "0 3 * * *"
   workflow_dispatch:
 
-# Cancel superseded runs on the same ref.
 concurrency:
   group: trivy-${{ github.ref }}
   cancel-in-progress: true
@@ -25,13 +21,12 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: write # post the findings as a sticky PR comment
+      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      # Cache the Trivy DB (key rolls daily) to avoid ghcr.io pull rate-limits.
       - name: Resolve cache date
         id: date
         run: echo "date=$(date +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
@@ -42,7 +37,6 @@ jobs:
           key: trivy-db-${{ steps.date.outputs.date }}
           restore-keys: trivy-db-
 
-      # Report pass: lists CRITICAL/HIGH/MEDIUM, never blocks (exit-code 0).
       - name: Trivy scan (report)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -56,7 +50,6 @@ jobs:
           exit-code: "0"
           cache-dir: ${{ github.workspace }}/.cache/trivy
 
-      # Format the report as Markdown once; reused by the summary and PR comment.
       - name: Build report markdown
         if: always()
         run: |
@@ -74,13 +67,10 @@ jobs:
             echo "</details>"
           } > trivy-fs.md
 
-      # Surface the report on the run's Summary page (every trigger).
       - name: Publish scan to job summary
         if: always()
         run: cat trivy-fs.md >> "$GITHUB_STEP_SUMMARY"
 
-      # Post the report as one sticky PR comment, updated in place each push.
-      # Skipped on fork PRs (read-only GITHUB_TOKEN).
       - name: Comment scan results on PR
         if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
         uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v4.0.2
@@ -88,7 +78,6 @@ jobs:
           header: trivy-fs
           path: trivy-fs.md
 
-      # PR gate: fails on fixable HIGH/CRITICAL. Reuses the DB from the report pass.
       - name: Trivy scan (PR gate)
         if: github.event_name == 'pull_request'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0

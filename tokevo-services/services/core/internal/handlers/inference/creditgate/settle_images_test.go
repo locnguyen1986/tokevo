@@ -12,10 +12,6 @@ import (
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
-// The Images dialect's ceiling bounds per_image and per_request only, so the
-// settlement must rate those lines only: a catalog row that also carries token
-// lines would otherwise settle every request with a usage block above its own
-// ceiling. The token figures still reach the settler's record (analytics).
 func TestRate_ImagesDialectIgnoresTokenLines(t *testing.T) {
 	lines := []domainmodel.PriceLine{
 		{Unit: domainmodel.PerImage, Amount: domainmodel.MicroUSD(40_000), Currency: "USD"},
@@ -40,7 +36,6 @@ func TestRate_ImagesDialectIgnoresTokenLines(t *testing.T) {
 
 	images := g.rate(Ticket{Quote: quote, dialect: billingceiling.DialectImages}, outcome)
 	require.True(t, images.RatedActualKnown)
-	// 2 × $0.04 + $0.001, and not a cent for the 4,191 tokens.
 	require.True(t, images.RatedActual.Equal(decimal.RequireFromString("0.081")),
 		"rated %s, want the per-image lines alone", images.RatedActual)
 	require.True(t, images.RatedActual.LessThanOrEqual(quote.Amount), "the rating must not exceed the ceiling")
@@ -48,8 +43,6 @@ func TestRate_ImagesDialectIgnoresTokenLines(t *testing.T) {
 	require.Equal(t, 4160, images.CompletionTokens)
 	require.Equal(t, int64(2), images.Images)
 
-	// The same snapshot rated as a token dialect charges the tokens: the
-	// exclusion is the dialect's, not a property of the lines.
 	tokens := g.rate(Ticket{Quote: quote, dialect: billingceiling.DialectPassthrough}, outcome)
 	require.True(t, tokens.RatedActual.GreaterThan(images.RatedActual))
 }

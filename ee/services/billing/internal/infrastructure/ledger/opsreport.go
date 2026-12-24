@@ -12,10 +12,6 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// The operator read surface (billing.OpsReportStore). Read-only, plain SQL,
-// numerics scanned as text so no float ever stands in for money.
-
-// opsWalletColumns takes the instant that decides what has lapsed as $1.
 var opsWalletColumns = `
   w.org_public_id,
   COALESCE(s.display_name, ''),
@@ -40,7 +36,6 @@ var opsWalletColumns = `
   w.created_at,
   w.updated_at`
 
-// likeEscaper makes a search term literal inside an ILIKE pattern.
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
 func scanOpsWallet(row pgx.Row) (billing.OpsWalletRow, error) {
@@ -56,10 +51,7 @@ func scanOpsWallet(row pgx.Row) (billing.OpsWalletRow, error) {
 	return r, err
 }
 
-// ListWalletsForOps lists live wallets, most recently touched first.
 func (s *Store) ListWalletsForOps(ctx context.Context, q billing.WalletListQuery) ([]billing.OpsWalletRow, error) {
-	// One bound shared with the HTTP layer (billing.MaxWalletListLimit): an
-	// oversized limit is clamped to the ceiling, never silently to the default.
 	limit := q.Limit
 	if limit <= 0 {
 		limit = billing.DefaultWalletListLimit
@@ -77,8 +69,6 @@ func (s *Store) ListWalletsForOps(ctx context.Context, q billing.WalletListQuery
 		where = append(where, "w.frozen_at IS NOT NULL")
 	}
 	if needle := strings.TrimSpace(q.Search); needle != "" {
-		// A literal search: %, _ and \ in the term are escaped so "org_" does
-		// not match every subject id (ILIKE's default escape is the backslash).
 		args = append(args, "%"+likeEscaper.Replace(needle)+"%")
 		where = append(where, fmt.Sprintf("(w.org_public_id ILIKE $%d OR s.display_name ILIKE $%d)", len(args), len(args)))
 	}
@@ -105,9 +95,6 @@ LIMIT $` + fmt.Sprint(len(args))
 	return out, rows.Err()
 }
 
-// ReadWalletForOps returns one wallet, or (nil, nil) when none exists for the
-// subject. Tombstoned wallets are returned: an operator asking about a
-// specific subject wants the truth, not an absence.
 func (s *Store) ReadWalletForOps(ctx context.Context, subjectID string) (*billing.OpsWalletRow, error) {
 	r, err := scanOpsWallet(s.pool.QueryRow(ctx, `SELECT `+opsWalletColumns+`
 FROM wallets w
@@ -122,8 +109,6 @@ WHERE w.org_public_id = $2`, s.now(), strings.TrimSpace(subjectID)))
 	return &r, nil
 }
 
-// ListFeeSchedules returns every schedule, the currently effective ones first
-// and then by recency.
 func (s *Store) ListFeeSchedules(ctx context.Context) ([]billing.FeeScheduleRow, error) {
 	rows, err := s.pool.Query(ctx, `
 SELECT fee_schedule_id, version, currency, applies_to, effective_from, effective_to,
@@ -150,14 +135,10 @@ ORDER BY (effective_to IS NULL) DESC, effective_from DESC, version DESC`)
 	return out, rows.Err()
 }
 
-// OpsReport aggregates the book. Each block is its own statement; the report
-// is a snapshot for a human, not a ledger invariant, so it does not need to be
-// one transaction.
 func (s *Store) OpsReport(ctx context.Context, since time.Time) (billing.OpsReport, error) {
 	now := s.now()
 	rep := billing.OpsReport{AsOf: now, Since: since}
 
-	// Wallets by activation state.
 	rows, err := s.pool.Query(ctx, `
 SELECT activation_state, count(*),
        COALESCE(sum(ledger_balance),0)::text,
@@ -192,7 +173,6 @@ FROM wallets WHERE tombstoned_at IS NULL`).Scan(&rep.FrozenWallets, &rep.AutoTop
 		return rep, fmt.Errorf("report wallet flags: %w", err)
 	}
 
-	// Deposits by payment status.
 	rows, err = s.pool.Query(ctx, `
 SELECT payment_status, count(*),
        COALESCE(sum(gross_minor),0), COALESCE(sum(fee_minor),0),
@@ -214,7 +194,6 @@ FROM deposits GROUP BY payment_status ORDER BY payment_status`)
 		return rep, err
 	}
 
-	// Credited deposits per day since the bound.
 	rows, err = s.pool.Query(ctx, `
 SELECT date_trunc('day', credited_at) AS day, count(*),
        COALESCE(sum(credited_principal),0)::text, COALESCE(sum(fee_minor),0)
@@ -237,10 +216,7 @@ GROUP BY 1 ORDER BY 1`, since)
 		return rep, err
 	}
 
-	// The three queues.
 	var qerr error
-	// The inbox carries no money, so its amount is EMPTY rather than a zero that
-	// would read as "nothing owed"; the DTO passes amounts through unchanged.
 	rep.InboxByState, qerr = s.stateCounts(ctx, `SELECT state, count(*), '' FROM payment_events GROUP BY state ORDER BY state`)
 	if qerr != nil {
 		return rep, fmt.Errorf("report inbox: %w", qerr)

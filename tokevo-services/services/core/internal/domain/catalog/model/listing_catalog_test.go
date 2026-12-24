@@ -23,8 +23,6 @@ func (r *listingModelRepo) FindByFilter(_ context.Context, f ProviderModelFilter
 	return out, nil
 }
 
-// listingCatalogRepo answers FindByIDs. A catalog missing from the map is what
-// a soft-deleted one looks like: the read skips it.
 type listingCatalogRepo struct {
 	ModelCatalogRepository
 	rows map[uint]*ModelCatalog
@@ -44,8 +42,6 @@ func listingRow(model string, catalogID *uint, active bool) *ProviderModel {
 	return &ProviderModel{ProviderID: 1, ModelPublicID: model, ModelCatalogID: catalogID, Active: active}
 }
 
-// /v1/models reads ListActiveProviderByIDs. A row whose catalog was switched
-// off through PATCH (which does not cascade) or soft-deleted must not be listed.
 func TestListActiveProviderByIDs_HidesRowsOfInactiveOrDeletedCatalogs(t *testing.T) {
 	on, off := true, false
 	live, unset, disabled, deleted := uint(1), uint(2), uint(3), uint(4)
@@ -85,8 +81,6 @@ func TestListActiveProviderByIDs_HidesRowsOfInactiveOrDeletedCatalogs(t *testing
 	}
 }
 
-// The WithCatalogs read hands back exactly the listable catalogs it filtered
-// by, so /v1/models can publish their capabilities without a second read.
 func TestListActiveProviderByIDsWithCatalogs_ReturnsListedCatalogs(t *testing.T) {
 	on, off := true, false
 	live, disabled := uint(1), uint(3)

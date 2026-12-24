@@ -35,7 +35,6 @@ describe("createHttpAnalyticsSource", () => {
     expect(urls[5]).toContain("status=error&limit=50&cursor=abc");
     await source.tools?.(query);
     expect((fetchJson as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[0]).toBe("/v1/admin/active-org/usage/analytics/tools?start_date=2026-08-01&end_date=2026-08-07&model=gpt-4o&team_id=3");
-    // user_id was not in filterKeys, so it never left the client.
     for (const u of urls) expect(u).not.toContain("user_id");
   });
 

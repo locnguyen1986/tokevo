@@ -23,8 +23,6 @@ func TestMintOnboardingRequiresVerifiedHuman(t *testing.T) {
 	}
 }
 
-// Core admits a caller by address only when the token says the address is
-// theirs: a person's session or key, never an agent's key or a service.
 func TestMintVerifiedEmailBelongsToAPerson(t *testing.T) {
 	minter := newTestMinter(t)
 	for _, test := range []struct {

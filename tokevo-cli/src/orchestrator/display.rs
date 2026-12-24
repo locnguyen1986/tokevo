@@ -1,11 +1,3 @@
-// Line-based orchestrator display.
-//
-// The TS orchestrator had two fronts: an Ink/React TUI and this — the plain
-// event-to-line renderer it fell back to without a TTY. The Rust port keeps
-// only the line renderer: every engine event still reaches the terminal, in
-// order, and the output is identical whether interactive or piped to a log.
-// Parallel workers print through a shared lock so lines never interleave.
-
 use std::io::Write;
 use std::sync::Mutex;
 

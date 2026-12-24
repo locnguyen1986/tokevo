@@ -14,7 +14,6 @@ import (
 	"tokevo/core/internal/domain/limits/usagelimits"
 )
 
-// agentDirectoryStub answers which organization an agent principal belongs to.
 type agentDirectoryStub struct {
 	orgs  map[uint]uint
 	err   error
@@ -30,8 +29,6 @@ func (s *agentDirectoryStub) AgentOrganization(_ context.Context, principal uint
 	return org, ok, nil
 }
 
-// An agent budget is in scope only when auth says the agent belongs to the
-// acting organization; core has no membership row to check instead.
 func TestAgentBudgetContainment(t *testing.T) {
 	dir := &agentDirectoryStub{orgs: map[uint]uint{501: 42, 502: 99}}
 	h := NewUsageHandler(nil, usagelimits.NewService(&limitRepoStub{}), nil, nil, nil, nil, nil, nil, nil, nil)
@@ -68,8 +65,6 @@ func TestAgentBudgetContainment(t *testing.T) {
 	}
 }
 
-// A tenant cannot point an agent budget at another organization's agent by
-// supplying organization_id: the active organization is stamped first.
 func TestCreateAgentBudgetStampsTheActiveOrganization(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	dir := &agentDirectoryStub{orgs: map[uint]uint{502: 99}}

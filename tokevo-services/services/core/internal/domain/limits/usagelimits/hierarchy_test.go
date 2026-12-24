@@ -84,7 +84,6 @@ func TestIsComparableAncestorFilters(t *testing.T) {
 		}
 	}
 
-	// Child with nil filter is broader than a value-filtered ancestor: not comparable.
 	broadChild := policy(10, ScopeOrganization)
 	narrowAncestor := policy(1, ScopePlatform, func(p *Policy) { p.Provider = strPtr("anthropic") })
 	if IsComparableAncestor(broadChild, narrowAncestor) {
@@ -125,7 +124,7 @@ func TestValidateAgainstAncestorsSameWindow(t *testing.T) {
 	child := policy(10, ScopeOrganization, func(p *Policy) {
 		p.LimitUSD = usdPtr("80")
 		p.LimitRequests = i64Ptr(100)
-		p.LimitTotalTokens = i64Ptr(1_000_000) // parent has no token limit -> never clamped
+		p.LimitTotalTokens = i64Ptr(1_000_000)
 	})
 
 	violations := ValidateAgainstAncestors(child, []Policy{parent})
@@ -153,7 +152,6 @@ func TestValidateAgainstAncestorsEqualLimitAllowed(t *testing.T) {
 }
 
 func TestValidateAgainstAncestorsRateNormalized(t *testing.T) {
-	// Parent: $48 per 24h => $2/h. Child: $3 per 1h => exceeds by rate.
 	parent := policy(1, ScopePlatform, func(p *Policy) {
 		p.LimitUSD = usdPtr("48")
 		p.WindowSeconds = 24 * 3600
@@ -167,7 +165,6 @@ func TestValidateAgainstAncestorsRateNormalized(t *testing.T) {
 		t.Fatalf("expected one rate-based violation with WindowsDiffer, got %+v", violations)
 	}
 
-	// $2 per 1h matches the parent rate exactly: allowed.
 	child.LimitUSD = usdPtr("2")
 	if violations := ValidateAgainstAncestors(child, []Policy{parent}); len(violations) != 0 {
 		t.Fatalf("rate-equal child must be allowed, got %+v", violations)
@@ -179,8 +176,6 @@ func TestValidateAgainstAncestorsReportsEveryOffendingLevel(t *testing.T) {
 	org := policy(2, ScopeOrganization, func(p *Policy) { p.LimitUSD = usdPtr("100") })
 	child := policy(10, ScopeUser, func(p *Policy) { p.LimitUSD = usdPtr("80") })
 
-	// Org ($100) allows the child but platform ($50) does not — under
-	// min-wins the child's $80 would be dead config, so it is rejected.
 	violations := ValidateAgainstAncestors(child, []Policy{platform, org})
 	if len(violations) != 1 || violations[0].ParentPolicyID != 1 {
 		t.Fatalf("expected the platform violation only, got %+v", violations)
@@ -281,12 +276,9 @@ func TestResolveEffectiveFilterGroups(t *testing.T) {
 	if anthropicGroup == nil || openGroup == nil {
 		t.Fatalf("missing expected groups: %+v", groups)
 	}
-	// The anthropic group is constrained by both its own policy and the
-	// broader unfiltered platform policy; min is the anthropic one.
 	if anthropicGroup.Dimensions[0].SourcePolicyID != 2 {
 		t.Fatalf("anthropic group must bind to the anthropic policy, got %+v", anthropicGroup.Dimensions[0])
 	}
-	// The unfiltered group must not be constrained by the narrower policy.
 	if openGroup.Dimensions[0].SourcePolicyID != 1 {
 		t.Fatalf("open group must bind to the platform policy, got %+v", openGroup.Dimensions[0])
 	}

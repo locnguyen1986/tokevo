@@ -18,9 +18,6 @@ import (
 
 const ssoConnectionsPath = "/api/auth/internal/sso-connections/"
 
-// SSOClient reaches auth's organization single sign-on endpoints
-// (auth domain/sso). Auth owns the connections and the Keycloak providers;
-// core decides who may change them and which domains they may claim.
 type SSOClient struct {
 	authServiceURL   string
 	authServiceToken string
@@ -29,7 +26,6 @@ type SSOClient struct {
 
 var _ orgdomain.DomainReleaser = (*SSOClient)(nil)
 
-// NewSSOClient builds the client from the shared auth service settings.
 func NewSSOClient(cfg *config.Config) *SSOClient {
 	authURL, authToken := "", ""
 	if cfg != nil {
@@ -38,18 +34,14 @@ func NewSSOClient(cfg *config.Config) *SSOClient {
 	return &SSOClient{
 		authServiceURL:   strings.TrimRight(strings.TrimSpace(authURL), "/"),
 		authServiceToken: strings.TrimSpace(authToken),
-		// Saving a connection makes Keycloak fetch the provider's metadata.
-		httpClient: &http.Client{Timeout: 45 * time.Second},
+		httpClient:       &http.Client{Timeout: 45 * time.Second},
 	}
 }
 
-// Configured reports whether auth can be reached.
 func (c *SSOClient) Configured() bool {
 	return c != nil && c.authServiceURL != "" && c.authServiceToken != ""
 }
 
-// Do sends one request for organizationID's connection and returns auth's
-// status and body unchanged. suffix is appended after the organization id.
 func (c *SSOClient) Do(ctx context.Context, method string, organizationID uint, suffix string, payload any) (int, []byte, error) {
 	if !c.Configured() {
 		return 0, nil, fmt.Errorf("auth service is not configured")
@@ -81,11 +73,8 @@ func (c *SSOClient) Do(ctx context.Context, method string, organizationID uint, 
 	return resp.StatusCode, raw, err
 }
 
-// ReleaseDomain removes a domain from the organization's SSO connection, if
-// it has one. Called before a domain is removed or loses verification.
 func (c *SSOClient) ReleaseDomain(ctx context.Context, organizationID uint, domain string) error {
 	if !c.Configured() {
-		// No auth service means no connection could hold the domain.
 		return nil
 	}
 	status, raw, err := c.Do(ctx, http.MethodDelete, organizationID, "/domains/"+url.PathEscape(domain), nil)

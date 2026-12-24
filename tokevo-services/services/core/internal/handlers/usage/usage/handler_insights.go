@@ -16,29 +16,13 @@ import (
 	"tokevo/core/internal/responses"
 )
 
-// The Insights redesign adds the People table, the daily trend, the
-// Advanced-depth insights and the generated summaries to the sessions family.
-// Every route here shares handler_sessions.go's rules: the surface's scope,
-// the organization's `insights` switch, no provider/agent filters, ≤92-day
-// windows. The summary routes additionally consult the organization's
-// `insights_prompt_summaries` switch and answer 503 when the organization has no
-// summary model (a platform administrator picks its internal model in the
-// console; TOKEVO_INSIGHTS_SUMMARY_MODEL is the deployment default).
-
-// SummaryReader answers the generated-text views. The insightsummary service is
-// the one implementation; tests stub it.
 type SummaryReader interface {
-	// Enabled reports that a generator is constructed at all.
 	Enabled() bool
-	// EnabledFor reports that the organization has a model to summarise with:
-	// the internal model chosen for it in the console, or a deployment default.
 	EnabledFor(ctx context.Context, organizationID uint) bool
 	SessionSummary(ctx context.Context, organizationID uint, sessionID string) (*insightsummary.SessionSummary, error)
 	Digest(ctx context.Context, req insightsummary.DigestRequest) (*insightsummary.Digest, error)
 }
 
-// PeopleReader is the SessionReader extension for the redesign; the
-// clientsessions service satisfies both.
 type PeopleReader interface {
 	Members(ctx context.Context, q tokenusage.AnalyticsQuery, sortBy string, tzOffsetMinutes int) (*clientsessions.MembersPage, error)
 	Series(ctx context.Context, q tokenusage.AnalyticsQuery, tzOffsetMinutes int) (*clientsessions.ActivitySeries, error)
@@ -138,11 +122,6 @@ func (h *UsageHandler) SessionsInsights(s analyticsSurface) gin.HandlerFunc {
 	}
 }
 
-// summariesEnabled applies the switches a summary read needs on top of the
-// surface gate: a constructed generator (503 otherwise), the organization's
-// insights_prompt_summaries feature (403 otherwise) and a model for that
-// organization (503 otherwise, naming the fix). The organization is the
-// resolved scope's, never a request parameter.
 func (h *UsageHandler) summariesEnabled(c *gin.Context, orgID *uint) bool {
 	if h.summaryReader == nil || !h.summaryReader.Enabled() {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "prompt summaries are not configured on this deployment", "code": "summaries_unavailable"})
@@ -216,10 +195,6 @@ func (h *UsageHandler) SessionSummaryDetail(s analyticsSurface) gin.HandlerFunc 
 	}
 }
 
-// digestRequest maps the surface's resolved query onto a digest scope: a
-// user_id filter is the member digest, a team_id filter the team digest,
-// neither is the organization's. Any other narrowing (model, key) is refused
-// — a digest is about people and teams, not a slice of their traffic.
 func digestRequest(c *gin.Context, q tokenusage.AnalyticsQuery, regenerate bool) (insightsummary.DigestRequest, bool) {
 	if q.Scope.OrganizationID == nil || *q.Scope.OrganizationID == 0 {
 		c.JSON(http.StatusForbidden, gin.H{"error": "digests need an organization scope", "code": "summaries_disabled"})
@@ -229,9 +204,6 @@ func digestRequest(c *gin.Context, q tokenusage.AnalyticsQuery, regenerate bool)
 		c.JSON(http.StatusBadRequest, gin.H{"error": "model, api_key_id, client and tag filters are not available for digests"})
 		return insightsummary.DigestRequest{}, false
 	}
-	// One scope per digest: a member digest inside a team is not a shape this
-	// answers, and silently preferring one filter would report the other as
-	// applied (R3, the same rule as the ignored-filter 400 above).
 	if q.Scope.UserID != "" && q.Scope.TeamID != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "a digest is about one member or one team, not both; pass user_id or team_id"})
 		return insightsummary.DigestRequest{}, false

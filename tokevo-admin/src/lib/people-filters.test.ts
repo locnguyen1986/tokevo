@@ -12,8 +12,6 @@ import {
   type PeopleSearch,
 } from "./people-filters";
 
-// Through the router's real serializer, the way a shared link or a reload
-// would carry it.
 function roundTrip(s: PeopleSearch): PeopleSearch {
   const url = defaultStringifySearch(s as Record<string, unknown>);
   return validatePeopleSearch(defaultParseSearch(url));
@@ -42,7 +40,6 @@ describe("People filters in the URL", () => {
 
   it("keeps numeric org and team references as strings", () => {
     expect(roundTrip({ org: "12", team: "34" })).toEqual({ org: "12", team: "34" });
-    // TanStack parses a bare ?org=12 as a number.
     expect(validatePeopleSearch({ org: 12, team: 34 })).toEqual({ org: "12", team: "34" });
   });
 
@@ -56,7 +53,7 @@ describe("People filters in the URL", () => {
         page: -1,
         org_role: "owner,manager,ADMIN",
         platform_role: "admin,adm'in, none",
-        team: "team_eng", // no org: a team means nothing on its own
+        team: "team_eng",
       }),
     ).toEqual({ org_role: "owner,admin", platform_role: "admin,none" });
   });
@@ -122,7 +119,6 @@ describe("People filters in the URL", () => {
     expect(roundTrip(on)).toEqual(on);
     expect(toListParams(on, 20).includeDisabled).toBe(true);
     expect(toListParams({ org: "org_acme" }, 20).includeDisabled).toBeUndefined();
-    // Without an organization it means nothing and is dropped.
     expect(validatePeopleSearch({ show_disabled: "true" })).toEqual({});
     expect(toListParams({ show_disabled: true }, 20).includeDisabled).toBeUndefined();
     expect(clearAdvancedFilters(on)).toEqual({});

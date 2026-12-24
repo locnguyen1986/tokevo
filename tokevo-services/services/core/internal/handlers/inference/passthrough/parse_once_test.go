@@ -16,8 +16,6 @@ import (
 	middlewares "tokevo/core/internal/middleware"
 )
 
-// Parse the body once.
-
 func parseCorpus(t testing.TB) []string {
 	bodies := []string{
 		``, `{}`, `[]`, `null`, `x`, `{"a":1`, `{"a":1]`, `{"a":1} x`,
@@ -49,7 +47,6 @@ func parseCorpus(t testing.TB) []string {
 	return bodies
 }
 
-// The session read in the shape walk is exactly ClientSessionFromBody's.
 func TestShapeWalkReadsTheSameSessionAsClientSessionFromBody(t *testing.T) {
 	for _, body := range parseCorpus(t) {
 		if got, want := parseBodyShape([]byte(body)).ClientSession, usagemeta.ClientSessionFromBody([]byte(body)); got != want {
@@ -71,8 +68,6 @@ func FuzzShapeWalkSession(f *testing.F) {
 	})
 }
 
-// A plan traffic-guard made on the captured body prices the rewrite Forward
-// sends exactly as a fresh estimate of that rewrite would.
 func TestReservationPlanPricesTheRealRewrite(t *testing.T) {
 	for _, path := range []string{"/chat/completions", "/messages", "/responses", "/systemone"} {
 		for _, body := range parseCorpus(t) {
@@ -83,7 +78,7 @@ func TestReservationPlanPricesTheRealRewrite(t *testing.T) {
 			}{{"upstream-model", false}, {"", true}, {"document", true}, {strings.Repeat("m", 300), true}} {
 				rewritten, err := RewriteBody(raw, edit.model, edit.stream)
 				if err != nil {
-					continue // Forward refuses such a body before reserving
+					continue
 				}
 				plan := trafficlimit.PlanReservation(path, raw)
 				if got, want := plan.For(rewritten), trafficlimit.TokenReservationForDialect(path, rewritten); got != want {
@@ -103,8 +98,6 @@ func newParseContext(body string) *gin.Context {
 	return c
 }
 
-// The gate's ModelOf, the handler's ModelOf and Forward's shape are one parse,
-// and its session is handed to usagemeta.
 func TestShapeIsParsedOncePerRequest(t *testing.T) {
 	body := `{"model":"acme/known","max_tokens":8,"prompt_cache_key":"conv-1"}`
 	c := newParseContext(body)
@@ -130,14 +123,12 @@ func TestShapeIsParsedOncePerRequest(t *testing.T) {
 	if shape.MaxOutputTokens == nil || *shape.MaxOutputTokens != 8 {
 		t.Fatalf("shape %+v", shape)
 	}
-	// A body with no session: the answer can only come from the shape walk.
 	if s := usagemeta.BodySession(c, []byte(`{}`)); s != "conv-1" {
 		t.Fatalf("the shape's session was not handed to usagemeta: %q", s)
 	}
 	if _, set := c.Get(usagemeta.ClientSessionKey); set {
 		t.Fatal("the shape walk must not set ClientSessionKey: only Forward does, so attribution order is unchanged")
 	}
-	// A different buffer (even with equal bytes) is parsed on its own.
 	other := append([]byte(nil), raw...)
 	other[len(other)-3] = '2'
 	if got := shapeOf(c, other).ClientSession; got != "conv-2" {
@@ -145,8 +136,6 @@ func TestShapeIsParsedOncePerRequest(t *testing.T) {
 	}
 }
 
-// Without a traffic-guard plan the forward estimates the body it sends, as
-// before (the reuse itself is pinned in trafficguard's tests).
 func TestReservationForWithoutAGuardPlan(t *testing.T) {
 	c := newParseContext(`{"model":"m","max_tokens":100,"messages":[]}`)
 	raw, _ := middlewares.RawBody(c)

@@ -6,7 +6,6 @@ import (
 	"strings"
 )
 
-// Feature groups, in display order.
 const (
 	GroupPlatform      = "Platform"
 	GroupIdentity      = "Identity and sign-in"
@@ -18,13 +17,11 @@ const (
 	GroupObservability = "Observability"
 )
 
-// Groups lists the feature groups in display order.
 var Groups = []string{
 	GroupPlatform, GroupIdentity, GroupBilling, GroupInference,
 	GroupData, GroupIntegrations, GroupSecurity, GroupObservability,
 }
 
-// Names of adminconfig's cross-service comparisons (domain/platform/adminconfig/environment.go).
 const (
 	pairBillingService  = "Billing service token"
 	pairBillingOps      = "Billing operations token"
@@ -36,12 +33,7 @@ const (
 	billingDefaultPayer = "TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER"
 )
 
-// definitions is the feature catalog. Each rule reads only reported
-// settings, probes and counts; a setting name is checked against the
-// configuration catalog by the package tests, so a typo cannot silently read
-// as "unset".
 var definitions = []definition{
-	// ── Platform ────────────────────────────────────────────────────────
 	{id: "gateway", name: "API gateway", group: GroupPlatform, services: []string{"gateway"},
 		description: "The public listener: authenticates callers, mints delegation tokens and proxies to core, auth and billing.",
 		eval: func(c *evalCtx) Tri {
@@ -62,7 +54,7 @@ var definitions = []definition{
 			mode, known := c.lower("gateway", "TOKEVO_GATEWAY_RATELIMIT_MODE")
 			switch {
 			case !known:
-			case mode == "enforce" || mode == "on" || mode == "true" || mode == "1": // parseRateLimitMode's enforce spellings
+			case mode == "enforce" || mode == "on" || mode == "true" || mode == "1":
 				c.add(KindConfig, LevelOK, "Rate limiting", "enforce")
 			case c.prod():
 				c.add(KindConfig, LevelWarn, "Rate limiting", "mode is "+orDefault(mode)+"; production should enforce")
@@ -118,7 +110,6 @@ var definitions = []definition{
 			return Yes
 		}},
 
-	// ── Identity ────────────────────────────────────────────────────────
 	{id: "oidc", name: "Single sign-on (OIDC / Keycloak)", group: GroupIdentity, services: []string{"core", "auth"},
 		description: "Browser sign-in through the identity provider, and verification of its tokens.",
 		eval: func(c *evalCtx) Tri {
@@ -127,10 +118,6 @@ var definitions = []definition{
 			if !coreKnown && !authKnown {
 				return Unknown
 			}
-			// Core decides whether the browser is sent to the provider
-			// (/v1/auth-config, the token proxy); auth only validates what
-			// comes back. Auth validating while core does not offer SSO is a
-			// normal preview setup, not a fault.
 			if !coreKnown {
 				return Unknown
 			}
@@ -229,7 +216,6 @@ var definitions = []definition{
 			return Yes
 		}},
 
-	// ── Billing ─────────────────────────────────────────────────────────
 	{id: "billing-ledger", name: "Billing ledger", group: GroupBilling, services: []string{"core", "billing"},
 		description: "Credit admission and settlement between core and the billing service.",
 		eval: func(c *evalCtx) Tri {
@@ -283,7 +269,7 @@ var definitions = []definition{
 			default:
 				c.add(KindConfig, LevelFail, "Payment provider", "unknown provider "+provider)
 			}
-			band, _ := c.lower("billing", "TOKEVO_BILLING_DEPLOYMENT_BAND") // stripegw.ParseBand folds case
+			band, _ := c.lower("billing", "TOKEVO_BILLING_DEPLOYMENT_BAND")
 			switch {
 			case band == "":
 				c.add(KindConfig, LevelFail, "Deployment band", "TOKEVO_BILLING_DEPLOYMENT_BAND is unset")
@@ -333,7 +319,6 @@ var definitions = []definition{
 			return Yes
 		}},
 
-	// ── Inference ───────────────────────────────────────────────────────
 	{id: "model-catalog", name: "Model catalog", group: GroupInference, services: []string{"core"},
 		description: "Active providers and provider models that requests can be routed to.",
 		eval: func(c *evalCtx) Tri {
@@ -378,8 +363,6 @@ var definitions = []definition{
 			if !known {
 				return Unknown
 			}
-			// Boot registers the provider only when both are set; the switch
-			// alone (the example env ships it on) registers nothing.
 			if !on || !url {
 				if on {
 					c.add(KindConfig, LevelInfo, "Provider URL", "REMOTE_LLM_PROVIDER_URL is empty: nothing is registered")
@@ -467,7 +450,6 @@ var definitions = []definition{
 			return Yes
 		}},
 
-	// ── Data ────────────────────────────────────────────────────────────
 	{id: "data-capture", name: "Data capture", group: GroupData, services: []string{"core"},
 		description: "Per-organization capture of request records to a store; never billing evidence.",
 		eval: func(c *evalCtx) Tri {
@@ -530,7 +512,6 @@ var definitions = []definition{
 			return Yes
 		}},
 
-	// ── Integrations ────────────────────────────────────────────────────
 	{id: "notification-email", name: "Budget alert email", group: GroupIntegrations, services: []string{"core"},
 		description: "SMTP delivery of usage-limit and budget alerts.",
 		eval: func(c *evalCtx) Tri {
@@ -598,7 +579,6 @@ var definitions = []definition{
 			return Yes
 		}},
 
-	// ── Security ────────────────────────────────────────────────────────
 	{id: "service-trust", name: "Service-to-service trust", group: GroupSecurity, services: []string{"core", "billing"},
 		description: "Core and billing verify the gateway's delegation tokens.",
 		eval: func(c *evalCtx) Tri {
@@ -636,20 +616,15 @@ var definitions = []definition{
 			return Yes
 		}},
 
-	// ── Observability ───────────────────────────────────────────────────
 	perService("tracing", "Tracing (OpenTelemetry)", "OTEL_ENABLED", "Distributed traces exported to the collector."),
 	perService("profiling", "Continuous profiling (Pyroscope)", "PYROSCOPE_ENABLED", "CPU and memory profiles pushed to Pyroscope."),
 }
 
-// billingMode reads core's billing mode the way config.Load does: case
-// does not matter, so "disabled" is DISABLED.
 func (c *evalCtx) billingMode() (string, bool) {
 	mode, known := c.value("core", coreBillingMode)
 	return strings.ToUpper(mode), known
 }
 
-// signInMethod reads one switch from the auth service's live sign-in state
-// (which includes console overrides), falling back to unknown without it.
 func signInMethod(id, name, key, setting, description string) definition {
 	return definition{id: id, name: name, group: GroupIdentity, services: []string{"auth"}, description: description,
 		eval: func(c *evalCtx) Tri {
@@ -677,7 +652,6 @@ func signInMethod(id, name, key, setting, description string) definition {
 		}}
 }
 
-// toggle is a feature that is exactly one boolean setting.
 func toggle(id, name, group, service, setting, description string) definition {
 	return definition{id: id, name: name, group: group, services: []string{service}, description: description,
 		eval: func(c *evalCtx) Tri {
@@ -692,10 +666,6 @@ func toggle(id, name, group, service, setting, description string) definition {
 		}}
 }
 
-// setting is a feature switched by an enum setting, read the way its service
-// parses it (trimmed, case-insensitive): Yes when the value is one of
-// okValues, No for any other value, Unknown when the setting is unset or
-// unreported.
 func setting(id, name, group, service, envName, description string, okValues ...string) definition {
 	return definition{id: id, name: name, group: group, services: []string{service}, description: description,
 		eval: func(c *evalCtx) Tri {
@@ -712,7 +682,6 @@ func setting(id, name, group, service, envName, description string, okValues ...
 		}}
 }
 
-// perService is a feature switched by the same setting in every service.
 func perService(id, name, key, description string) definition {
 	return definition{id: id, name: name, group: GroupObservability, services: Services, description: description,
 		eval: func(c *evalCtx) Tri {

@@ -1,4 +1,3 @@
--- Development only: production never relies on a down-migration.
 SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE {{SCHEMA}}.billing_ops_audit DROP CONSTRAINT IF EXISTS billing_ops_audit_action_check;

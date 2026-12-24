@@ -1,21 +1,17 @@
 package model
 
-// ProviderCapabilitiesDefaults holds the default capabilities for each provider kind
 type ProviderCapabilitiesDefaults struct {
 	ImageInput     ImageInputCapability     `json:"image_input"`
 	FileAttachment FileAttachmentCapability `json:"file_attachment"`
 }
 
-// defaultCapabilities is the static map of hardcoded provider capabilities
 var defaultCapabilities = getHardcodedDefaults()
 
-// GetDefaultCapabilities returns the default capabilities for a provider kind
 func GetDefaultCapabilities(kind ProviderKind) ProviderCapabilitiesDefaults {
 	if caps, exists := defaultCapabilities[string(kind)]; exists {
 		return caps
 	}
 
-	// Return empty/unsupported capabilities for unknown providers
 	return ProviderCapabilitiesDefaults{
 		ImageInput: ImageInputCapability{
 			Supported: false,
@@ -26,7 +22,6 @@ func GetDefaultCapabilities(kind ProviderKind) ProviderCapabilitiesDefaults {
 	}
 }
 
-// getHardcodedDefaults returns hardcoded defaults as a fallback
 func getHardcodedDefaults() map[string]ProviderCapabilitiesDefaults {
 	return map[string]ProviderCapabilitiesDefaults{
 		"openai": {
@@ -112,8 +107,6 @@ func getHardcodedDefaults() map[string]ProviderCapabilitiesDefaults {
 				Supported: false,
 			},
 		},
-		// Jev evaluates text only: the state is a string, JSON object or array
-		// of text values. No image, audio, video or file input (docs.typesafe.ai/models).
 		"jev": {
 			ImageInput: ImageInputCapability{
 				Supported: false,

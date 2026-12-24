@@ -1,18 +1,11 @@
 import type { KeyboardEvent, ReactNode } from "react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@tokevo/ui";
 
-/**
- * The right-hand panel Insights opens details in: a session, a person. It
- * sits over the page instead of growing it, so the table the reader came
- * from stays where it was; the body scrolls on its own. Full width on a
- * phone, 640px from `sm` up.
- */
 export function InsightsSheet({ open, onClose, title, description, actions, children, onKeyDown, "data-testid": testId }: {
   open: boolean;
   onClose: () => void;
   title: ReactNode;
   description?: ReactNode;
-  /** Buttons beside the title (step between sessions, open the full page). */
   actions?: ReactNode;
   children: ReactNode;
   onKeyDown?: (e: KeyboardEvent<HTMLDivElement>) => void;

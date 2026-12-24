@@ -3,10 +3,6 @@ import { z } from "zod";
 import type { UseFormSetError } from "react-hook-form";
 import { MAX_WINDOW_SECONDS, normalizeTagKey, scopeKindLabels, splitTags, TAG_KEY_SHAPE, TAG_SHAPE } from "./shared";
 
-// Form schema for the usage-limit policy form. Field values stay strings
-// (inputs are free-text); toPayload() in shared.ts does the numeric
-// conversion on submit.
-
 const optionalDecimal = (label: string) =>
   z.string().refine(
     (raw) => {
@@ -40,8 +36,6 @@ export const policyFormSchema = z
     scope_kind: z.enum(["platform", "organization", "user", "team", "agent"]),
     scope_id: z.string(),
     allocation: z.enum(["shared", "per_user", "per_tag"]),
-    // Agent budgets only: comma-separated required tags, and the key whose
-    // every value gets its own allowance (allocation per_tag).
     tag_match: z.string(),
     tag_key: z.string(),
     window_kind: z.enum([
@@ -61,9 +55,6 @@ export const policyFormSchema = z
     model_patterns: z.array(z.string()).max(50),
     alert_thresholds: z.array(z.number().int().min(1).max(100)).max(5),
     name: z.string().max(120, "Name must be at most 120 characters"),
-    // Checked in superRefine, and only for a fixed duration: the input is
-    // unmounted for every other kind, so a failing rule here would block the
-    // save with no visible error.
     window_seconds: z.string(),
     limit_usd: optionalDecimal("Budget"),
     limit_requests: optionalInteger("Requests"),
@@ -102,7 +93,6 @@ export const policyFormSchema = z
           path: ["ends_on"],
           message: "Pick the first and last day of the range",
         });
-      // The last day is inclusive, so a one-day range is starts_on == ends_on.
       else if (form.ends_on < form.starts_on)
         ctx.addIssue({
           code: "custom",
@@ -175,8 +165,6 @@ function clampViolationMessage(
   return `Exceeds the ${parentScope} policy: max ${parentLimit} per ${window}${rateHint}`;
 }
 
-/** Maps 422 limit_exceeds_parent violations onto the offending limit fields
- * so the form shows them inline. */
 export function applyClampViolations(
   violations: UsageLimitClampViolation[],
   setError: UseFormSetError<PolicyFormValues>,

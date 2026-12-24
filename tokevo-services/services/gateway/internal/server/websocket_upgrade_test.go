@@ -7,11 +7,6 @@ import (
 	"testing"
 )
 
-// TestCoreProxy_RelaysA426WebSocketRefusal covers the gateway hop of B8:
-// Codex's WebSocket upgrade on GET /v1/responses must reach core with
-// its Upgrade header intact, and core's 426 must come back to the client as a
-// 426, not be turned into a 502 or a switched protocol. Core answers 426 and
-// never 101, so the proxy only has to relay an ordinary response.
 func TestCoreProxy_RelaysA426WebSocketRefusal(t *testing.T) {
 	var sawUpgrade, sawConnection string
 	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

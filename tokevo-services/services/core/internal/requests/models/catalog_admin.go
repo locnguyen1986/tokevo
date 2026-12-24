@@ -4,13 +4,6 @@ import (
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
-// The requests of the catalog admin area, /v1/admin/models/manage.
-// Every write carries a reason, recorded on the version it writes and in the
-// audit log. Prices use the Pricing shape: {"lines": [{"unit",
-// "amount_micro_usd", "currency"}]}.
-
-// CatalogModelAttributes are a model's editable attributes. An absent field
-// is left unchanged (on create, at its default).
 type CatalogModelAttributes struct {
 	DisplayName         *string `json:"display_name" binding:"omitempty,max=255"`
 	Family              *string `json:"family" binding:"omitempty,max=128"`

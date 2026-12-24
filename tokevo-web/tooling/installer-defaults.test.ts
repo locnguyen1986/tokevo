@@ -9,9 +9,6 @@ import { installerDefaults, renderInstaller } from "./installer-defaults";
 const templates = path.resolve(import.meta.dirname, "../public");
 const directories: string[] = [];
 const names = ["install.ps1", "install.sh"];
-// Cold PowerShell module loading can exceed Vitest's 5s default on hosted
-// Linux runners. Keep the process deadline shorter than the test deadline so
-// hung shells are terminated and reported by spawnSync, not left running.
 const shellProcessTimeout = 15_000;
 const shellTestTimeout = shellProcessTimeout + 5_000;
 const powershell = process.platform === "win32" ? "powershell.exe" : "pwsh";
@@ -20,7 +17,6 @@ const gitBash = path.join(process.env.ProgramFiles || "C:\\Program Files", "Git/
 const bash = process.platform === "win32" && existsSync(gitBash) ? gitBash : "bash";
 const hasBash = spawnSync(bash, ["--noprofile", "--norc", "-c", "exit 0"], { timeout: shellProcessTimeout }).status === 0;
 const GITHUB = "https://github.com/locnguyen1986/tokevo/releases/latest/download";
-// [stamped default, TOKEVO_RELEASES_URL, --releases-url / -ReleasesUrl, expected source]
 const downloadCases = [
   [GITHUB, "", "", GITHUB],
   ["https://web.example.com/cli", "", "", "https://web.example.com/cli"],
@@ -41,7 +37,6 @@ function fixture() {
 
 afterEach(() => {
   for (const directory of directories.splice(0)) {
-    // Only remove the exact temporary fixture directories created by this test.
     expect(path.dirname(directory)).toBe(path.resolve(tmpdir()));
     expect(path.basename(directory)).toMatch(/^tokevo-installer-/);
     rmSync(directory, { recursive: true, force: true });
@@ -61,8 +56,6 @@ describe("installer release source defaults", () => {
       expect(output).toContain(`"${origin}" # TOKEVO_INSTALLER_DEFAULT_URL`);
       const original = readFileSync(path.join(templates, name), "utf8");
       expect(readFileSync(path.join(root, "public", name), "utf8")).toBe(original);
-      // Only the default changes; overrides, checksum verification and auth
-      // handling remain in the installer.
       expect(output).toBe(renderInstaller(original, origin));
     }
   });
@@ -107,8 +100,6 @@ describe("installer release source defaults", () => {
 
   it.skipIf(!hasPowerShell).each(downloadCases)("PowerShell pipe uses served default %s and preserves overrides (%s, %s)", (origin, envOverride, urlOverride, expected) => {
     const source = renderInstaller(readFileSync(path.join(templates, "install.ps1"), "utf8"), origin);
-    // Stop at the first download: never install a binary, change PATH, write
-    // user configuration, or launch authentication in a regression test.
     const script = `
 function Invoke-RestMethod { param([string]$Uri, [switch]$UseBasicParsing); Write-Host "MANIFEST=$Uri"; throw 'Offline test stops before download' }
 $source = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(source).toString("base64")}'))
@@ -125,16 +116,12 @@ ${urlOverride ? `& ([scriptblock]::Create($source)) -ReleasesUrl '${urlOverride}
 
   it.skipIf(!hasBash).each(downloadCases)("Bash pipe uses served default %s and preserves overrides (%s, %s)", (origin, envOverride, urlOverride, expected) => {
     const source = renderInstaller(readFileSync(path.join(templates, "install.sh"), "utf8"), origin);
-    // Simulate a supported platform on any host and fail the first download.
-    // The complete installer runs, but never installs or authenticates anything.
     const stubs = `
 uname() { if [[ "$1" == "-s" ]]; then echo Linux; else echo x86_64; fi; }
 curl() { return 1; }
 `;
     const result = spawnSync(bash, ["--noprofile", "--norc", "-s", "--", ...(urlOverride ? ["--releases-url", urlOverride] : [])], {
       input: stubs + source.replace(/\r\n/g, "\n"), encoding: "utf8", timeout: shellProcessTimeout,
-      // TOKEVO_DEBUG shows the download details (the resolved release
-      // source) that a normal install keeps quiet.
       env: { ...process.env, TOKEVO_RELEASES_URL: envOverride, TOKEVO_DEBUG: "1" },
     });
     expect(result.error).toBeUndefined();

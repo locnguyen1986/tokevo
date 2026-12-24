@@ -1,6 +1,3 @@
-// Package render turns a usage report snapshot into its downloadable forms: a
-// self-contained HTML document (inline CSS, an inline SVG chart, no script;
-// it prints to PDF from any browser) and a zip of CSV files.
 package render
 
 import (
@@ -26,8 +23,6 @@ var reportCSS string
 
 var tmpl = template.Must(template.New("report").Funcs(funcs).Parse(reportTemplate))
 
-// newThreshold: a previous month under one dollar reads as "new" rather than
-// a four-digit percentage.
 var newThreshold = decimal.NewFromInt(1)
 
 var funcs = template.FuncMap{
@@ -106,7 +101,6 @@ func num(v any) string {
 func memberName(m usagereport.MemberRow) string {
 	switch {
 	case m.Agent:
-		// An organization's agent, never to be read as a person.
 		if m.Name == "" {
 			return "Agent " + m.UserID
 		}
@@ -120,8 +114,6 @@ func memberName(m usagereport.MemberRow) string {
 	}
 }
 
-// bar is a share with its meter. It is built from a number only, so it is
-// safe to mark as HTML.
 func bar(f float64) template.HTML {
 	w := math.Max(0, math.Min(100, f*100))
 	return template.HTML(fmt.Sprintf(`<div class="share">%s<s><i style="width:%.2f%%"></i></s></div>`, usagereport.FormatPct(f), w)) //nolint:gosec // numeric only
@@ -148,7 +140,6 @@ type view struct {
 	CSVFiles     []string
 }
 
-// HTML writes the report document.
 func HTML(w io.Writer, reportID string, s *usagereport.Snapshot) error {
 	v := view{S: s, ReportID: reportID, CSS: template.CSS(reportCSS), CSVFiles: CSVFileNames} //nolint:gosec // reportCSS is an embedded constant, not user input
 	last := s.Period.End.Add(-time.Second)
@@ -225,9 +216,6 @@ func delta(cur, prev int64, prevLabel string) string {
 	}
 }
 
-// dailyChart draws the month's daily cost as bars with the previous month's
-// daily average as a dashed line. Every value written is a number or a date
-// the snapshot carries, so the markup is safe to mark as HTML.
 func dailyChart(s *usagereport.Snapshot) template.HTML {
 	const w, h, left, bottom, top = 802.0, 190.0, 56.0, 22.0, 16.0
 	pts := s.Daily.Points
@@ -286,8 +274,6 @@ func dailyChart(s *usagereport.Snapshot) template.HTML {
 	return template.HTML(b.String()) //nolint:gosec // numbers and escaped labels only
 }
 
-// niceCeil rounds a maximum up to 1, 2, 2.5 or 5 times a power of ten, so the
-// four grid steps land on round values.
 func niceCeil(v float64) float64 {
 	if v <= 0 {
 		return 1

@@ -24,8 +24,6 @@ func (s staticOverrides) ListSignInOverrides(context.Context) (map[string]bool, 
 func signInRouter(policy *application.SignInPolicy, tokens *application.ServiceTokenService) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	// A zero Store is enough: every branch tested here answers before the
-	// store is touched (the writes themselves are covered against Postgres).
 	r.Any("/*path", func(c *gin.Context) {
 		if !handleSignInSettingsRoutes(c, policy, &authpostgres.Store{}, tokens, false) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "not handled"})
@@ -127,7 +125,6 @@ func TestInternalSignInSettingsValidateBeforeWriting(t *testing.T) {
 	}
 }
 
-// A bad key is the caller's mistake; a store failure is not.
 func TestResettingSignInSettingsSeparatesBadKeysFromFailures(t *testing.T) {
 	policy := application.NewSignInPolicy(staticOverrides{}, application.SignInSwitches{}, application.SignInSwitches{}, time.Hour)
 	tokens := application.NewServiceTokenService(rejectingServiceTokenRepo{accept: "st_good", audience: signInSettingsAudience})

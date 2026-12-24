@@ -21,8 +21,6 @@ import (
 	"tokevo/core/internal/infra/inference"
 )
 
-// codexSSEForwarder stands in for the provider: it answers every forwarded
-// POST /v1/responses with the smallest Responses stream Codex accepts.
 type codexSSEForwarder struct{ posts atomic.Int32 }
 
 func (f *codexSSEForwarder) ForwardPassthrough(_ context.Context, w http.ResponseWriter, _ inference.PassthroughRequest) (int, *inference.PassthroughUsage, error) {
@@ -54,14 +52,6 @@ func (f *codexSSEForwarder) ForwardPassthrough(_ context.Context, w http.Respons
 	return http.StatusOK, &inference.PassthroughUsage{ResponseID: id, Found: true, PromptTokens: 10, CompletionTokens: 1}, nil
 }
 
-// TestCodexFallsBackToHTTPSOn426 runs the REAL Codex CLI against the REAL
-// /v1/responses registration with WebSocket transport enabled on its provider,
-// and shows it falls back to HTTPS on the first upgrade instead of retrying.
-//
-// Opt-in, because it needs the Codex binary: set TOKEVO_CODEX_BIN (the B8 gate
-// was run with codex-cli 0.156.1 from the perf-captures harness). Linux or
-// macOS; Codex is started with a throwaway CODEX_HOME and a scrubbed
-// environment, and every proxied connection is refused.
 func TestCodexFallsBackToHTTPSOn426(t *testing.T) {
 	bin := os.Getenv("TOKEVO_CODEX_BIN")
 	if bin == "" {
@@ -124,7 +114,6 @@ supports_websockets = true
 		"PATH=" + os.Getenv("PATH"), "HOME=" + home, "CODEX_HOME=" + codexHome,
 		"TMPDIR=" + filepath.Join(home, "tmp"), "TERM=dumb", "NO_COLOR=1", "LANG=C.UTF-8",
 		"TOKEVO_API_KEY=sk_test_codex_fallback",
-		// Startup traffic to chatgpt.com / github.com goes nowhere.
 		"HTTPS_PROXY=http://127.0.0.1:9", "HTTP_PROXY=http://127.0.0.1:9",
 		"https_proxy=http://127.0.0.1:9", "http_proxy=http://127.0.0.1:9",
 		"NO_PROXY=127.0.0.1,localhost", "no_proxy=127.0.0.1,localhost",

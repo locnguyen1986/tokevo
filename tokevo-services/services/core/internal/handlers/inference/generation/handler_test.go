@@ -19,32 +19,9 @@ import (
 	"tokevo/core/internal/domain/billing/billinggeneration"
 )
 
-// ── The generation lookup ───────────────────────────────────────
-//
-// The properties under test are the ones that would be expensive to get wrong:
-//
-//  1. A generation belonging to another organization answers 404, NOT 403 — a 403
-//     confirms that an execution id exists, which turns the endpoint into an
-//     oracle over other orgs' traffic.
-//  2. The scope reaches the REPOSITORY. A handler that filtered after the fetch
-//     would pass the same 404 assertion while loading another org's money into
-//     this process, so the fake records what it was asked rather than only what it
-//     answered.
-//  3. The correlation search always answers a LIST, and an empty result is a
-//     successful 200 rather than a 404 (A0 EX-5: the value is not unique, so "no
-//     matches" is a definite answer to a search).
-//  4. `total_cost` is the customer charge and renders as an exact JSON number.
-
 const (
-	callerOrg  = 42
-	callerSubj = "org_00000000deadbeef"
-	// wrongSubj is what the org-id -> subject RESOLVER answers in every test in
-	// this file, and it is deliberately not callerSubj.
-	//
-	// That is the C1 pin, applied to the whole suite at once: the readable subject
-	// comes from the signed `tokevo.billing.subject_id` claim, so no assertion
-	// here may pass because the resolver agreed with it. Before the fix the
-	// resolver decided the scope and every scope assertion below saw this value.
+	callerOrg    = 42
+	callerSubj   = "org_00000000deadbeef"
 	wrongSubj    = "org_00000000feedface"
 	foreignOrg   = 99
 	fixedExecStr = "11111111-2222-3333-4444-555555555555"
@@ -55,8 +32,6 @@ type fakeRepo struct {
 	list []billinggeneration.Generation
 	err  error
 
-	// What the handler asked for. Asserted directly, because "the scope reached the
-	// query" is the security property and an answer alone cannot demonstrate it.
 	gotScope     billinggeneration.Scope
 	gotExecution uuid.UUID
 	gotClientID  string
@@ -89,9 +64,6 @@ func call(t *testing.T, h *Handler, method, target string, orgID int64) *httptes
 	return callAs(t, h, method, target, orgID, callerSubj)
 }
 
-// callAs is call with the signed payer claim spelled out, so a test can drive
-// the case auth actually emits for a caller who is no longer an admissible payer
-// for their active org: a numeric organization id and NO subject.
 func callAs(t *testing.T, h *Handler, method, target string,
 	orgID int64, subject string) *httptest.ResponseRecorder {
 	t.Helper()
@@ -177,18 +149,11 @@ func TestGetGenerationReturnsTheSettledCharge(t *testing.T) {
 	require.Equal(t, json.Number("1500"), data["latency_ms"])
 	require.Equal(t, true, data["streamed"])
 
-	// 2. THE SCOPE REACHED THE QUERY.
 	require.Equal(t, callerSubj, repo.gotScope.BillingSubjectID)
 	require.Equal(t, uint(callerOrg), repo.gotScope.OrganizationID)
 	require.Equal(t, uuid.MustParse(fixedExecStr), repo.gotExecution)
 }
 
-// TestAForeignGenerationIs404NotFound is property 1.
-//
-// The repository answers nil for an execution id that is not the caller's,
-// because the scope is in its WHERE clause — so the handler genuinely cannot tell
-// "no such generation" from "somebody else's", and the status code must not
-// pretend otherwise.
 func TestAForeignGenerationIs404NotFound(t *testing.T) {
 	repo := &fakeRepo{gen: nil}
 	h := NewHandler(repo)
@@ -223,27 +188,6 @@ func TestAPrincipalWithNoOrganizationIsRefused(t *testing.T) {
 	require.Zero(t, repo.calls)
 }
 
-// TestTheReadableSubjectIsTheSignedClaimNeverTheNumericOrg is the C1 read-side
-// pin (contract BS-3/PB-8).
-//
-// The identity under test is the one AUTH ACTUALLY EMITS for a user who was
-// removed from the organization they were last active in: `organization_id` is
-// still B (`users.active_organization_id` survives the removal, and auth
-// deliberately does not narrow the numeric claim — it is the RBAC/analytics
-// scope), and there is NO billing-subject claim, because the admissibility
-// subquery requires a live ACTIVE membership.
-//
-// Before C1 this handler translated that numeric claim and handed the caller org
-// B's per-request CHARGES for as long as the credential lived. The `wrongSubj`
-// resolver answer stands in for that translation: if it reaches the scope, the
-// leak is back.
-//
-// What the caller is left with is the numeric-org half — `token_usage` rows for
-// generations billing never admitted — and that is deliberate rather than
-// residual: `token_usage` is attributed by numeric org throughout the service,
-// the repository's `NOT EXISTS (billing_attempts …)` clause keeps every BILLED
-// generation out of it, and re-scoping the unbilled half is a tenancy question
-// rather than a payer one.
 func TestTheReadableSubjectIsTheSignedClaimNeverTheNumericOrg(t *testing.T) {
 	for name, tc := range map[string]struct {
 		claim       string
@@ -251,9 +195,7 @@ func TestTheReadableSubjectIsTheSignedClaimNeverTheNumericOrg(t *testing.T) {
 	}{
 		"a signed claim is the readable subject": {callerSubj, callerSubj},
 		"no claim leaves the subject half empty": {"", ""},
-		// Whitespace is not a subject. BS-2 makes it opaque and case-sensitive, so
-		// the only legal normalisation is "trim, then require non-empty".
-		"a whitespace claim is no claim": {"   ", ""},
+		"a whitespace claim is no claim":         {"   ", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			repo := &fakeRepo{gen: settledGeneration(t)}
@@ -274,13 +216,6 @@ func TestTheReadableSubjectIsTheSignedClaimNeverTheNumericOrg(t *testing.T) {
 	}
 }
 
-// TestWithNoPayerClaimNoBilledGenerationIsReadable states the consequence in the
-// repository's own terms, so the pin does not rest on the scope struct alone.
-//
-// `Scope.Valid()` is still true (the numeric org is present), so the read runs —
-// and both halves of the query then decline: the subject-scoped half is skipped
-// on an empty subject, and the correlation search has nowhere to look because
-// `client_request_id` lives only on the attempt row.
 func TestWithNoPayerClaimNoBilledGenerationIsReadable(t *testing.T) {
 	scope := billinggeneration.Scope{OrganizationID: callerOrg}
 	require.True(t, scope.Valid(),
@@ -298,8 +233,6 @@ func TestWithNoPayerClaimNoBilledGenerationIsReadable(t *testing.T) {
 		"the correlation search reads billing_attempts, so an unbound caller must reach it "+
 			"with no subject rather than with the org's translated one")
 }
-
-// ── The correlation search ──────────────────────────────────────────────────
 
 func TestListByClientRequestIDAlwaysAnswersAList(t *testing.T) {
 	one := settledGeneration(t)
@@ -325,7 +258,6 @@ func TestListByClientRequestIDAlwaysAnswersAList(t *testing.T) {
 	require.Equal(t, billinggeneration.DefaultListLimit, repo.gotLimit)
 }
 
-// TestAnEmptySearchIs200WithAnEmptyArray — never a 404, and never `null`.
 func TestAnEmptySearchIs200WithAnEmptyArray(t *testing.T) {
 	repo := &fakeRepo{list: nil}
 	h := NewHandler(repo)
@@ -357,7 +289,6 @@ func TestTheLimitIsClampedRatherThanRefused(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, rec.Code, "a negative page is a client mistake")
 }
 
-// TestHasMoreIsSetWhenThePageFills tells a caller to ask for the next one.
 func TestHasMoreIsSetWhenThePageFills(t *testing.T) {
 	gens := make([]billinggeneration.Generation, 2)
 	for i := range gens {
@@ -375,10 +306,6 @@ func TestHasMoreIsSetWhenThePageFills(t *testing.T) {
 	require.True(t, out.HasMore)
 }
 
-// ── The unbilled and undecided shapes ───────────────────────────────────────
-
-// TestAPendingGenerationPublishesNoCharge — the charge is undecided, and a zero
-// would be a claim the finalizer is about to contradict.
 func TestAPendingGenerationPublishesNoCharge(t *testing.T) {
 	gen := settledGeneration(t)
 	gen.Status = billinggeneration.StatusPending
@@ -399,12 +326,9 @@ func TestAPendingGenerationPublishesNoCharge(t *testing.T) {
 	require.NotContains(t, data, "rated_cost")
 	require.NotContains(t, data, "resolution")
 	require.NotContains(t, data, "latency_ms")
-	// The ceiling is still published: the request was admitted under one.
 	require.Equal(t, json.Number("0.5"), data["authorized_amount"])
 }
 
-// TestAnUnmeteredGenerationOmitsTheTokenCounts — "not measured" and "measured as
-// nothing" are different answers, and zeros would render the second.
 func TestAnUnmeteredGenerationOmitsTheTokenCounts(t *testing.T) {
 	gen := settledGeneration(t)
 	gen.Usage = nil
@@ -426,8 +350,6 @@ func TestARepositoryFailureIsNotA404(t *testing.T) {
 	require.GreaterOrEqual(t, rec.Code, 500)
 }
 
-// dataObject decodes the envelope with UseNumber, so money assertions are on the
-// digits that went over the wire rather than on a float64 the test produced.
 func dataObject(t *testing.T, body []byte) map[string]any {
 	t.Helper()
 	dec := json.NewDecoder(strings.NewReader(string(body)))

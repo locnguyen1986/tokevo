@@ -7,8 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// conversation is a Chat Completions body of alternating user and assistant
-// turns ending on the last user turn.
 func conversation(turns ...string) []byte {
 	body := `{"model":"tokevo/auto","messages":[`
 	for i, t := range turns {
@@ -23,7 +21,6 @@ func conversation(turns ...string) []byte {
 	return []byte(body + `]}`)
 }
 
-// toolLoop is the same conversation one tool call later: no new human turn.
 func toolLoop(turns ...string) []byte {
 	body := string(conversation(turns...))
 	body = body[:len(body)-2] + `,{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function","function":{"name":"run","arguments":"{}"}}]},` +
@@ -105,7 +102,6 @@ func TestRoute_ACorrectionEscalatesAboveThePreviousTurnsTier(t *testing.T) {
 	require.Equal(t, "mock/small", d.Model)
 	require.Empty(t, d.PreviousModel, "the session's first turn")
 
-	// "That didn't work", classified fast again: it starts above fast.
 	cls.answer = withCorrection(classified("fast", 0.9), 0.97)
 	d = routeTurn(t, r, turnRequest{body: conversation(ask, retry)})
 	require.True(t, d.Correction)
@@ -117,21 +113,17 @@ func TestRoute_ACorrectionEscalatesAboveThePreviousTurnsTier(t *testing.T) {
 	require.Equal(t, "fast", d.ClassifiedTier)
 	require.Equal(t, "mock/medium", d.Model)
 
-	// The same turn's tool loop: its previous turn is still the first, so it
-	// does not escalate again off its own first request.
 	d = routeTurn(t, r, turnRequest{body: toolLoop(ask, retry)})
 	require.True(t, d.Cached)
 	require.Equal(t, "mock/small", d.PreviousModel)
 	require.Equal(t, "mock/medium", d.Model)
 
-	// A second correction climbs from the turn that just failed.
 	cls.answer = withCorrection(classified("fast", 0.9), 0.95)
 	d = routeTurn(t, r, turnRequest{body: conversation(ask, retry, again)})
 	require.Equal(t, "mock/medium", d.PreviousModel)
 	require.Equal(t, "mock/large", d.Model)
 	require.Equal(t, ReasonCorrectionEscalated, d.Reason)
 
-	// A correction of the strongest tier's answer stays on the strongest.
 	d = routeTurn(t, r, turnRequest{body: conversation(ask, retry, again, "no, still broken")})
 	require.Equal(t, "mock/large", d.PreviousModel)
 	require.Equal(t, "frontier", d.Tier)
@@ -153,8 +145,6 @@ func TestRoute_ACorrectionOnlyRaisesTheStart(t *testing.T) {
 }
 
 func TestRoute_ACorrectionIsRecordedButNotActedOnWhenTheSwitchIsOff(t *testing.T) {
-	// Stickiness on, escalation off: the question is asked (a correction must
-	// not stick) but a correction does not move the start.
 	p := validPolicy()
 	p.StickyMinContextTokens = 20000
 	cls := &fakeClassifier{answer: classified("fast", 0.95)}
@@ -186,7 +176,6 @@ func TestRoute_ALongConversationStaysOnItsModel(t *testing.T) {
 	d := routeTurn(t, r, turnRequest{body: conversation(ask), estimated: 30000})
 	require.Equal(t, "mock/large", d.Model)
 
-	// A cheaper turn deep into the conversation keeps the model and its cache.
 	cls.answer = classified("fast", 0.95)
 	d = routeTurn(t, r, turnRequest{body: conversation(ask, next), estimated: 40000})
 	require.True(t, d.Sticky)
@@ -197,7 +186,6 @@ func TestRoute_ALongConversationStaysOnItsModel(t *testing.T) {
 	require.Equal(t, ReasonClassified, d.Reason)
 	require.Equal(t, "mock/large", d.BaselineModel)
 
-	// Below the threshold the classifier's tier serves.
 	d = routeTurn(t, r, turnRequest{body: conversation(ask, next, "and a benchmark"), estimated: 19999})
 	require.False(t, d.Sticky)
 	require.Equal(t, "mock/small", d.Model)
@@ -208,7 +196,6 @@ func TestRoute_StickyMarksOnlyTheDecisionsItChanged(t *testing.T) {
 	r, _ := newTestRouter(stickyPolicy(), cls, resolverWith("mock/small", "mock/medium", "mock/large"), nil)
 	routeTurn(t, r, turnRequest{body: conversation(ask), estimated: 30000})
 
-	// Frontier again: the pick lands on mock/large by itself.
 	d := routeTurn(t, r, turnRequest{body: conversation(ask, next), estimated: 30000})
 	require.Equal(t, "mock/large", d.Model)
 	require.False(t, d.Sticky, "the conversation stayed, but not because of stickiness")
@@ -232,7 +219,6 @@ func TestRoute_StickinessKeepsALateralModel(t *testing.T) {
 	d := routeTurn(t, r, turnRequest{body: conversation(ask), estimated: 30000})
 	require.Equal(t, "mock/large-b", d.Model, "the tier's first model was unavailable")
 
-	// mock/large is back and first in the tier; the conversation stays put.
 	res.models["mock/large"] = res.models["mock/large-b"]
 	d = routeTurn(t, r, turnRequest{body: conversation(ask, next), estimated: 30000})
 	require.True(t, d.Sticky)
@@ -245,13 +231,11 @@ func TestRoute_StickinessYieldsToACorrectionAndToAnUnservableModel(t *testing.T)
 	r, _ := newTestRouter(stickyPolicy(), cls, res, nil)
 	routeTurn(t, r, turnRequest{body: conversation(ask), estimated: 30000})
 
-	// The person said that model's answer was wrong: moving is the point.
 	cls.answer = withCorrection(classified("fast", 0.9), 0.97)
 	d := routeTurn(t, r, turnRequest{body: conversation(ask, retry), estimated: 30000})
 	require.False(t, d.Sticky)
 	require.Equal(t, "mock/small", d.Model)
 
-	// The previous model can no longer serve: the ordinary pick.
 	delete(res.models, "mock/small")
 	cls.answer = classified("fast", 0.95)
 	d = routeTurn(t, r, turnRequest{body: conversation(ask, retry, next), estimated: 30000})
@@ -271,8 +255,6 @@ func TestRoute_SessionsAreTheCallersAndTheirConversations(t *testing.T) {
 	d = routeTurn(t, r, turnRequest{body: conversation("a different first question", next)})
 	require.Empty(t, d.PreviousModel, "another conversation of the same person")
 
-	// A client session id links turns whatever their text: an agent that
-	// trims its history keeps its session.
 	routeTurn(t, r, turnRequest{body: conversation("first"), session: "sess-1"})
 	d = routeTurn(t, r, turnRequest{body: conversation("unrelated opening", next), session: "sess-1"})
 	require.Equal(t, "mock/small", d.PreviousModel)
@@ -283,8 +265,6 @@ func TestRoute_ACallThatGeneratesNothingIsNoTurn(t *testing.T) {
 	r, _ := newTestRouter(validPolicy(), cls, resolverWith("mock/small", "mock/medium", "mock/large"), nil)
 	routeTurn(t, r, turnRequest{body: conversation(ask)})
 
-	// count_tokens for a turn that is never sent takes the fallback tier on a
-	// cache miss; remembering it would blame the wrong model next turn.
 	d := routeTurn(t, r, turnRequest{body: conversation(ask, next), cacheOnly: true})
 	require.Equal(t, ReasonClassifierSkipped, d.Reason)
 
@@ -316,8 +296,6 @@ func TestRoute_APolicyEditMovesThePreviousModelsTier(t *testing.T) {
 	r, repo := newTestRouter(p, cls, resolverWith("mock/small", "mock/medium", "mock/large"), nil)
 	routeTurn(t, r, turnRequest{body: conversation(ask), estimated: 30000})
 
-	// v2 moves mock/small up to balanced; a fast turn is now a downgrade from
-	// it, so the conversation stays.
 	edited := stickyPolicy()
 	edited.Version = 2
 	edited.Tiers[0].Models = []string{"mock/medium"}
@@ -329,7 +307,6 @@ func TestRoute_APolicyEditMovesThePreviousModelsTier(t *testing.T) {
 	require.True(t, d.Sticky)
 	require.Equal(t, "mock/small", d.Model)
 
-	// Dropped from the policy: recorded as routed, and nothing to stick to.
 	dropped := stickyPolicy()
 	dropped.Version = 3
 	dropped.Tiers[1].Models = []string{"mock/medium"}

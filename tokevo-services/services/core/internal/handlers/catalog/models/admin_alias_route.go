@@ -14,9 +14,6 @@ import (
 	modelresponses "tokevo/core/internal/responses/model"
 )
 
-// registerAliasRoutes mounts /v1/admin/models/aliases under the same
-// platform-scope policy as the rest of the admin model surface. The model id
-// is a wildcard because catalog ids contain '/'.
 func (route *AdminModelRoute) registerAliasRoutes(reg *contract.Registrar, policy contract.RoutePolicy) {
 	aliasReg := reg.Group("aliases")
 	aliasReg.Register(http.MethodGet, "", policy, route.ListModelAliases)

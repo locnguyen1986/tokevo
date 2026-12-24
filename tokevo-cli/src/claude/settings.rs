@@ -1,13 +1,8 @@
-//! Per-run Claude settings preserve global/project files and isolate credentials.
 use crate::launch::{config_files, external::PreparedLaunch};
 use indexmap::IndexMap;
 use serde_json::{json, Map, Value};
 
 pub fn validate_args(args: &[String]) -> Result<(), String> {
-    // Tokevo consumes the first separator; a second -- is passed to Claude and
-    // still ends its option parsing. Before that marker a whole prompt token
-    // equal to --settings is ambiguous with the reserved option: use stdin or
-    // the client's remaining separator for such literal text.
     if args
         .iter()
         .take_while(|a| a.as_str() != "--")
@@ -27,7 +22,6 @@ pub fn prepare(
     let mut plan = PreparedLaunch::new(args);
     plan.env = env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
     plan.unset = unset.to_vec();
-    // Native mode uses the client's own configuration unchanged.
     if !env.contains_key("ANTHROPIC_BASE_URL") {
         return Ok(plan);
     }
@@ -37,8 +31,6 @@ pub fn prepare(
         Some(Value::Object(env)) => env,
         _ => Map::new(),
     };
-    // Settings env values can otherwise reintroduce an inherited route or token
-    // after process-environment cleanup. Empty strings disable those stale values.
     for key in unset {
         managed.insert(key.clone(), json!(""));
     }

@@ -6,17 +6,6 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// GetDailyExportRows aggregates token_usage_daily for an export. Same scoping
-// as every rollup-backed analytics read (rollupScopeSQL); day bounds are
-// inclusive on usage_date. The day-aligned window rule is the caller's: the
-// analytics query parser has already normalised start/end to whole days.
-//
-// A scope the rollups cannot express — the agent identity — is
-// answered from the fact-table projection instead, which carries the same
-// day-grained shape (usage_date, the rollup keys, request_count) and the same
-// predicates; the parser has already bounded such windows to the raw-table
-// horizon. Without this the agent predicate would name a column the daily
-// rollup does not have.
 func (r *TokenUsageGormRepository) GetDailyExportRows(ctx context.Context, q tokenusage.AnalyticsQuery, limit int) ([]tokenusage.DailyExportRow, error) {
 	if limit <= 0 {
 		limit = tokenusage.MaxExportRows

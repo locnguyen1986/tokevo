@@ -16,7 +16,6 @@ describe("billingAdminService", () => {
     await billingAdminService.wallets({ activation_state: "SHADOW", frozen: false, q: "", limit: 25 });
     const [url] = fetchJsonWithAuth.mock.calls[0] as [string];
     expect(url.endsWith("v1/admin/billing/ops/wallets?activation_state=SHADOW&limit=25")).toBe(true);
-    // A false flag is a filter that is off, not "frozen=false".
     expect(url).not.toContain("frozen");
     expect(url).not.toContain("q=");
   });

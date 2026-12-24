@@ -31,9 +31,6 @@ fn key_fingerprint(key: &str) -> String {
     format!("{:x}", Sha256::digest(key.as_bytes()))
 }
 
-/// Render Codex's config.toml with the Tokevo provider and telemetry values.
-/// `prompt_capture` is the organization's Insights prompt-summaries decision the
-/// caller fetched from the server; it becomes `otel.log_user_prompt`.
 #[cfg(test)]
 pub fn render(
     raw: &str,
@@ -45,11 +42,6 @@ pub fn render(
     render_for(raw, config, model, executable, prompt_capture, None)
 }
 
-/// `render` plus the selected model's catalog context window, when the
-/// launch's `/v1/models` probe returned one. The app gets the same
-/// `model_context_window` / `model_auto_compact_token_limit` pair as the CLI
-/// launch; without a window both keys are left unset so a previous model's
-/// window never carries over.
 pub fn render_for(
     raw: &str,
     config: &TokevoConfig,
@@ -72,17 +64,12 @@ pub fn render_for(
         }
     }
     let base = super::agents::normalize_api_endpoint(&config.api_endpoint);
-    // A separately named provider avoids altering other custom providers or auth.json.
     let mut provider = DocumentMut::new();
     provider["name"] = value("Tokevo");
     provider["base_url"] = value(format!("{base}/v1"));
     provider["wire_api"] = value("responses");
     provider["requires_openai_auth"] = value(false);
     provider["supports_websockets"] = value(false);
-    // Same bounded retries as the CLI launch. The CLI's other half,
-    // `features.unbounded_connection_retries = false`, is global to Codex and
-    // would change the user's other providers too, so the app keeps Codex's
-    // endless reconnect on refused connections.
     for (key, retries) in super::codex::provider_retry_settings() {
         provider[key] = value(retries as i64);
     }
@@ -102,8 +89,6 @@ pub fn render_for(
     doc["model_providers"]["tokevo-app"] = value(provider.as_table().clone().into_inline_table());
     doc["model_provider"] = value("tokevo-app");
     doc["model"] = value(model);
-    // Memory extraction and consolidation otherwise ask this provider for
-    // OpenAI-only ids (`gpt-5.6-luna`, `gpt-5.6-terra`).
     for key in super::codex::MEMORY_MODEL_KEYS {
         doc["memories"][key] = value(model);
     }
@@ -120,8 +105,6 @@ pub fn render_for(
             }
         }
     }
-    // App launches do not reliably inherit the terminal environment. OTLP headers
-    // live in the private user config, never argv or logs.
     let overrides = super::codex::overrides(config, model, prompt_capture);
     for assignment in overrides.iter().filter(|v| v.starts_with("otel.")) {
         let parsed = assignment
@@ -140,8 +123,6 @@ pub fn render_for(
         .as_deref()
         .is_some_and(|id| !id.trim().is_empty())
     {
-        // Spans stay off (trace_exporter = "none"); only the two live exporters
-        // carry credentials and identity.
         for exporter in ["exporter", "metrics_exporter"] {
             let headers = &mut doc["otel"][exporter]["otlp-http"]["headers"];
             headers["x-api-key"] = value(config.api_key.clone());
@@ -183,10 +164,6 @@ fn validate_state(state: &serde_json::Value) -> Result<(), String> {
     Ok(())
 }
 
-// Only these values are owned by the desktop adapter. Compare parsed values so
-// native TOML formatting changes do not become conflicts.
-// Keys added after a journal was written are absent from both its `applied`
-// copy and the file that launch wrote, so older journals still match.
 const OWNED: &[&[&str]] = &[
     &["model"],
     &["model_provider"],
@@ -204,12 +181,9 @@ const OWNED: &[&[&str]] = &[
     &["otel", "trace_exporter"],
 ];
 
-/// How closely `configure` inspects the settings it is about to manage.
 #[derive(Clone, Copy, PartialEq)]
 enum Preflight {
-    /// Refuse to write over drift, so the caller can ask the user first.
     Strict,
-    /// The file was just rebuilt from its baseline; adopt what is on disk.
     Reconcile,
 }
 
@@ -255,8 +229,6 @@ fn restore_managed(current: &str, original: Option<&str>) -> Result<String, Stri
     Ok(doc.to_string())
 }
 
-/// String-shaped `configure` with prompt capture off, for tests that only
-/// assert on the message or the routing values.
 #[cfg(test)]
 pub fn configure(
     path: &Path,
@@ -268,8 +240,6 @@ pub fn configure(
         .map_err(|e| e.message().to_string())
 }
 
-/// Configure, keeping the distinction between drift the launcher can offer to
-/// repair and a failure that repairing would not fix.
 pub fn configure_checked(
     path: &Path,
     config: &TokevoConfig,
@@ -288,9 +258,6 @@ pub fn configure_checked(
     )
 }
 
-/// Give Codex its baseline settings back and configure again, so the fresh
-/// journal records a true original. Everything Tokevo does not own — other
-/// providers, MCP servers, approval policy — survives.
 pub fn reconcile(
     path: &Path,
     config: &TokevoConfig,
@@ -311,8 +278,6 @@ pub fn reconcile(
     .map_err(|e| e.message().to_string())
 }
 
-/// `launch` is the organization's prompt-capture decision and the selected
-/// model's catalog context window.
 fn configure_mode(
     path: &Path,
     config: &TokevoConfig,
@@ -332,7 +297,6 @@ fn configure_mode(
         context_window,
     )?;
     let state_path = path.with_file_name("tokevo-app-state.json");
-    // A reconcile has just cleared the journal; read nothing back from it.
     let (state_exists, state) = match preflight {
         Preflight::Reconcile => (false, json!({})),
         Preflight::Strict => (
@@ -371,8 +335,6 @@ fn configure_mode(
         &serde_json::to_vec(&json!({"original": original, "applied": rendered}))
             .map_err(|e| e.to_string())?,
     )?;
-    // Only back up the true baseline. Reconfiguration must not copy a managed
-    // config (including its exporter credentials) into another backup file.
     let write = if state_exists {
         config_files::write_private(path, rendered.as_bytes())
     } else {
@@ -387,22 +349,16 @@ fn configure_mode(
         } else {
             std::fs::remove_file(&state_path).map_err(|e| e.to_string())?;
         }
-        // Rebuilding cannot make a failed write succeed.
         return Err(ConfigError::Fatal(error));
     }
     Ok(())
 }
 
-/// Give every Tokevo-owned value back to its recorded baseline without asking
-/// whether the settings still look like the ones Tokevo wrote. `restore`
-/// refuses on drift by design; this runs only after the user accepts a repair.
 pub fn force_restore(path: &Path) -> Result<(), String> {
     let state_path = path.with_file_name("tokevo-app-state.json");
     let state = config_files::read_object(&state_path).unwrap_or_else(|_| json!({}));
     let current = read_optional(path)?;
     let backup = read_optional(&backup_path(path))?;
-    // The journal holds the first settings Tokevo ever saw; its private backup
-    // says the same thing, and covers a journal that went missing.
     let baseline = match state.get("original") {
         Some(serde_json::Value::String(original)) => Some(original.clone()),
         Some(serde_json::Value::Null) => None,
@@ -410,12 +366,9 @@ pub fn force_restore(path: &Path) -> Result<(), String> {
     };
     let parses = |raw: &str| raw.parse::<DocumentMut>().is_ok();
     let target = match current.as_deref() {
-        // Settings nothing can parse hold no unrelated edits worth merging.
         Some(current) if parses(current) && baseline.as_deref().is_none_or(parses) => {
             let restored = restore_managed(current, baseline.as_deref())?;
             let unrelated = restore_managed(current, None)?;
-            // Only Tokevo's own values were left, so there is nothing live to
-            // preserve; recover the whole baseline instead of an empty file.
             let bare = toml_edit::de::from_str::<serde_json::Value>(&unrelated)
                 .is_ok_and(|doc| doc.as_object().is_some_and(serde_json::Map::is_empty));
             if bare {
@@ -430,8 +383,6 @@ pub fn force_restore(path: &Path) -> Result<(), String> {
         Some(target) => config_files::write_private(path, target.as_bytes())?,
         None => config_files::remove_optional(path)?,
     }
-    // Drop the backup once the settings it protects are back; a backup saying
-    // something else is content nobody else holds, so it stays put.
     if backup.is_some() && (backup == baseline || backup == target) {
         config_files::remove_optional(&backup_path(path))?;
     }
@@ -452,10 +403,6 @@ pub fn restore(path: &Path) -> Result<(), String> {
         let parsed = |raw: &str| {
             toml_edit::de::from_str::<serde_json::Value>(raw).map_err(|e| e.to_string())
         };
-        // Preserve the exact baseline when there are no unrelated edits, while
-        // retaining edits even after a successful reconfiguration journaled them.
-        // A reset file containing only Tokevo-owned values has no live
-        // preferences to preserve. Recover the original rather than emptying it.
         let unrelated = restore_managed(current.as_deref().unwrap_or(""), None)?;
         let target = if parsed(&restored)? == parsed(original.unwrap_or(""))?
             || parsed(&unrelated)?
@@ -466,8 +413,6 @@ pub fn restore(path: &Path) -> Result<(), String> {
         } else {
             Some(restored.as_str())
         };
-        // Record the exact destination before writing it. A retry may accept
-        // that file, but never just an absence of managed keys.
         let mut restoring = state.clone();
         restoring["restored"] = json!(target);
         config_files::write_private(
@@ -487,8 +432,6 @@ pub fn restore(path: &Path) -> Result<(), String> {
     {
         return Err("Codex managed settings changed since launch; reconcile routing/model/telemetry edits before restoring".into());
     }
-    // Accept an already restored config so cleanup can be retried after an I/O
-    // failure. Keep unknown backup edits and the journal for manual recovery.
     let backup_path = backup_path(path);
     if let Some(backup) = read_optional(&backup_path)? {
         if Some(backup.as_str()) != original && backup != expected {
@@ -499,8 +442,6 @@ pub fn restore(path: &Path) -> Result<(), String> {
     std::fs::remove_file(state_path).map_err(|e| e.to_string())
 }
 
-/// The installed `OpenAI.Codex` package (Windows) or `com.openai.codex` bundle
-/// (macOS, now named ChatGPT.app), for the launch-time drift note.
 pub fn installed_version() -> Option<String> {
     super::client_versions::desktop_version(
         "OpenAI.Codex",
@@ -566,8 +507,6 @@ pub fn launch(
             }),
         }
     }
-    // New tasks re-read the provider and model; the telemetry exporter is
-    // built once at app start (codex-rs app-server `otel_reloader`).
     eprintln!("Tokevo provider configured. New Codex tasks use it; fully quit and reopen Codex to apply telemetry changes. Choose models with tokevo launch codex-app --model: the app's own picker lists Codex's built-in OpenAI models, not Tokevo's catalog. Restore with: tokevo launch codex-app --restore");
     let status = super::desktop::command(&command, &args)
         .status()
@@ -664,7 +603,6 @@ mod tests {
             };
             configure(&path, &config, "openai/example", Path::new("tokevo")).unwrap();
             let raw = std::fs::read_to_string(&path).unwrap();
-            // Native app edits, including a new unrelated OTEL setting.
             let mut doc = raw.parse::<DocumentMut>().unwrap();
             doc["approval_policy"] = value("never");
             doc["model_reasoning_effort"] = value("high");
@@ -884,7 +822,6 @@ mod tests {
             provider["stream_idle_timeout_ms"].as_integer(),
             Some(300_000)
         );
-        // The feature is global: the user's own value stays as it was.
         assert_eq!(
             doc["features"]["unbounded_connection_retries"].as_bool(),
             Some(true)
@@ -953,9 +890,6 @@ mod tests {
     }
 }
 
-/// Codex owns a handful of routing and telemetry values. When one of them
-/// drifts the launcher offers to rebuild them from the recorded baseline
-/// rather than leaving the user with an error and no way forward.
 #[cfg(test)]
 mod reconcile_tests {
     use super::*;
@@ -978,7 +912,6 @@ mod reconcile_tests {
         doc["model_provider"] = value("somewhere-else");
         doc["approval_policy"] = value("never");
         std::fs::write(&path, doc.to_string()).unwrap();
-        // Someone repointed Codex; the launcher must ask, not decide.
         assert!(configure(&path, &config, "m", Path::new(TOKEVO)).is_err());
         assert!(restore(&path).is_err());
         reconcile(&path, &config, "m", Path::new(TOKEVO), false, None).unwrap();
@@ -997,7 +930,6 @@ mod reconcile_tests {
             .unwrap()
             .parse::<DocumentMut>()
             .unwrap();
-        // The baseline model comes back; the edit made since it does not.
         assert_eq!(doc["model"].as_str(), Some("original"));
         assert_eq!(doc["approval_policy"].as_str(), Some("never"));
         assert!(doc.get("model_providers").is_none());
@@ -1014,7 +946,6 @@ mod reconcile_tests {
         std::fs::write(&path, original).unwrap();
         configure(&path, &config, "m", Path::new(TOKEVO)).unwrap();
         std::fs::remove_file(dir.path().join("tokevo-app-state.json")).unwrap();
-        // Managed settings with no journal: the backup still knows the baseline.
         assert!(configure(&path, &config, "m", Path::new(TOKEVO)).is_err());
         reconcile(&path, &config, "m", Path::new(TOKEVO), false, None).unwrap();
         assert_eq!(
@@ -1097,7 +1028,6 @@ mod version_alignment_tests {
             assert_eq!(doc["otel"][key].as_bool(), Some(false), "{key}");
             assert!(OWNED.contains(&["otel", key].as_slice()));
         }
-        // Prompt capture is still the organization's decision.
         assert_eq!(doc["otel"]["log_user_prompt"].as_bool(), Some(true));
     }
 
@@ -1155,8 +1085,6 @@ mod version_alignment_tests {
 
     #[test]
     fn a_journal_from_before_these_keys_still_matches() {
-        // An older launcher wrote neither the window, the memory roles nor
-        // the content switches; its journal must not read as drift.
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
         configure(&path, &Default::default(), "m", Path::new("tokevo")).unwrap();

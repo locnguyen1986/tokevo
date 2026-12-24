@@ -1,5 +1,3 @@
-//! Organization credentials live in the existing private config, partitioned
-//! by API endpoint, account and payer. Switching never changes browser state.
 use crate::config::{self, TokevoConfig};
 use crate::http::api_get_raw;
 use crate::ui::select::{opt, prompt_select, SelectConfig};
@@ -27,8 +25,6 @@ struct Profile {
     email: String,
 }
 
-/// OS lock is released even after a crash. Hold through approval and saving so
-/// two terminals cannot race to rotate the same installation credential.
 pub fn lock() -> Result<std::fs::File, String> {
     config::ensure_config_dir()?;
     let file = std::fs::OpenOptions::new()
@@ -71,7 +67,6 @@ pub fn installation_id() -> Result<String, String> {
         &hex[16..20],
         &hex[20..]
     );
-    // The caller holds the credential lock; this contains no secret.
     std::fs::write(path, &id).map_err(|e| e.to_string())?;
     Ok(id)
 }
@@ -203,10 +198,6 @@ pub fn activate_cached(config: &mut TokevoConfig, org: i64) -> Result<bool, Stri
     {
         return Ok(false);
     }
-    // Resolve the key's identity on the server before touching the active file,
-    // so a failure here preserves the old payer.
-    // A key the server refuses is no credential at all, so the caller asks for
-    // a new one; any other failure says nothing about the key and is fatal.
     let refused = |err: &str| err.starts_with("HTTP 401") || err.starts_with("HTTP 403");
     let identity = match api_get_raw(
         &format!("{}/v1/me/identity", profile.endpoint),
@@ -249,9 +240,6 @@ pub fn display(config: &TokevoConfig) {
     println!("  {}", describe(config));
 }
 
-/// The organization line in plain words. "Payer" and "legacy credential" are
-/// our terms, not the user's: say which organization is billed, or what to do
-/// when this login never recorded one.
 fn describe(config: &TokevoConfig) -> String {
     if let Some(id) = current_id(config) {
         let name = config

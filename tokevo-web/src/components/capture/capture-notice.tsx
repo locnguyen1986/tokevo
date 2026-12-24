@@ -6,10 +6,6 @@ import { CAPTURED_DATA_HREF } from "@/components/workspace/nav-model";
 import { ORG_FEATURE_DATA_CAPTURE, orgFeatureOn, useOrgFeatures, useOrgFeaturesStore } from "@/stores/org-features-store";
 import { resolveActiveOrganization, useOrganizationStore } from "@/stores/organization-store";
 
-// Account → Preferences: the member-facing notice that the active
-// organization records what is sent through Tokevo. Every member sees it
-// (no permission needed; /v1/me/org-features is the member's own read), the
-// same notice `tokevo launch` prints. No silent capture.
 export function CaptureNotice() {
   const organizations = useOrganizationStore((s) => s.organizations);
   const activeOrganizationId = useOrganizationStore((s) => s.activeOrganizationId);

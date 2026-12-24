@@ -21,13 +21,6 @@ import (
 	"tokevo/core/internal/infra/inference"
 )
 
-// TestShadowForwardOfASameOfferingRemapCostsUnavailablePostgres: the cost half, end to end from the repository read to
-// the observation: a warm shadow replica has cached offering 1 (upstream
-// x-one, cost v1). Another replica then remaps that same offering to
-// x-one-v2 AND publishes a new sell and cost version in ONE committed
-// transaction. The warm replica's next forward still goes to x-one at the
-// legacy price, which is the cost written; the cost comparison is counted
-// unavailable, never rated at the replacement's cost version.
 func TestShadowForwardOfASameOfferingRemapCostsUnavailablePostgres(t *testing.T) {
 	dsn := os.Getenv("TOKEVO_CORE_TEST_DB_DSN")
 	if dsn == "" {
@@ -70,7 +63,6 @@ func TestShadowForwardOfASameOfferingRemapCostsUnavailablePostgres(t *testing.T)
 	cost1, err := prices.AppendCost(ctx, domainmodel.CostVersion{ProviderModelID: offering.ID, Price: tokenPrice(1000, 1000), Source: domainmodel.CostSourceManual, Reason: "v1"})
 	require.NoError(t, err)
 
-	// The warm replica: its resolution cache, read before the remap.
 	cached, err := domainmodel.NewProviderModelService(models, catalogs).FindActiveByModelKey(ctx, catalog.PublicID)
 	require.NoError(t, err)
 	require.Len(t, cached, 1)
@@ -80,7 +72,6 @@ func TestShadowForwardOfASameOfferingRemapCostsUnavailablePostgres(t *testing.T)
 	require.Equal(t, cost1.ID, *warm.Offering.CostVersionID)
 	require.False(t, warm.Offering.ProducerChanged)
 
-	// Another replica: remap and reprice in ONE committed transaction.
 	var cost2 domainmodel.CostVersion
 	require.NoError(t, txdb.WithinTransaction(ctx, func(ctx context.Context) error {
 		if err := models.SetUpstreamModelID(ctx, offering.ID, "x-one-v2"); err != nil {

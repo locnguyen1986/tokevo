@@ -10,9 +10,6 @@ import (
 	"tokevo/core/internal/handlers/inference/trafficguard"
 )
 
-// A request the model gate let skip traffic-guard must never reach an
-// upstream. If the gate and a handler ever disagree about the model, the
-// forward fails closed with the guard's 503 instead of serving it.
 func TestForward_RefusesARequestExemptedAsAnUnknownModel(t *testing.T) {
 	c, rec := newCtx(`{"model":"ghost","messages":[]}`, true)
 	trafficguard.ExemptUnknownModel(c)

@@ -20,7 +20,6 @@ func (s stubBYOK) MemberModels(context.Context, uint) (bool, orgcredential.Setti
 	return true, orgcredential.Settings{}, s.models, nil
 }
 
-// An organization's own key does not bring a voice model back onto the list.
 func TestGetModels_LeavesOrgKeyVoiceModelsOff(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	route := &ModelRoute{
@@ -37,8 +36,6 @@ func TestGetModels_LeavesOrgKeyVoiceModelsOff(t *testing.T) {
 	}
 }
 
-// Coding agents pick from /v1/models, so the voice-only models are left off
-// it; the provider-data rows admin forms read still carry them.
 func TestGetModels_LeavesVoiceModelsOffTheAgentList(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	route := &ModelRoute{modelHandler: &stubSource{models: accessible(
@@ -63,8 +60,6 @@ func TestGetModels_LeavesVoiceModelsOffTheAgentList(t *testing.T) {
 	}
 }
 
-// A platform model listed under its alias is not listed again under its own id
-// because the organization's key serves it too.
 func TestAppendBYOKModelsKnowsThePlatformAlias(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	route := &ModelRoute{byokModels: stubBYOK{models: []orgcredential.MemberModel{

@@ -13,11 +13,6 @@ import (
 	"tokevo/core/internal/domain/limits/usagelimits"
 )
 
-// Budget window adjustments: an organization's budget
-// administrators extend a member's open window by an amount of USD, or reset
-// it, and read the log of both. Same permission and containment as the rest
-// of /v1/admin/active-org/usage-limits.
-
 type windowAdjustmentRequest struct {
 	Note *string `json:"note"`
 }
@@ -27,8 +22,6 @@ type windowExtendRequest struct {
 	Note      *string         `json:"note"`
 }
 
-// bindOptionalJSON decodes the body when there is one; an empty body leaves
-// out untouched.
 func bindOptionalJSON(c *gin.Context, out any) bool {
 	if c.Request.Body == nil || c.Request.ContentLength == 0 {
 		return true
@@ -40,8 +33,6 @@ func bindOptionalJSON(c *gin.Context, out any) bool {
 	return true
 }
 
-// actorUserID is the caller who made the adjustment (callerUserID), nil when
-// none is known so the log never names user 0.
 func actorUserID(c *gin.Context) *uint {
 	if id := callerUserID(c); id > 0 {
 		return &id
@@ -63,8 +54,6 @@ func writeAdjustmentError(c *gin.Context, err error, fallback string) {
 	}
 }
 
-// ExtendOrgUsageLimitWindow adds amount_usd to one open window of a budget in
-// the caller's active organization.
 func (h *UsageHandler) ExtendOrgUsageLimitWindow(c *gin.Context) {
 	orgID, ok := requireActiveOrg(c)
 	if !ok {
@@ -87,7 +76,6 @@ func (h *UsageHandler) ExtendOrgUsageLimitWindow(c *gin.Context) {
 	c.JSON(http.StatusOK, extended)
 }
 
-// ListOrgBudgetAdjustments is a budget's extend/reset log, newest first.
 func (h *UsageHandler) ListOrgBudgetAdjustments(c *gin.Context) {
 	policy, ok := h.orgPolicy(c)
 	if !ok {

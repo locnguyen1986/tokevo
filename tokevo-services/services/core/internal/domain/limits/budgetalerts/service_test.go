@@ -20,10 +20,8 @@ type fakeRepo struct {
 	recorded      []Delivery
 	completed     map[int64]string
 	retried       map[int64]int
-	// renewals counts Renew calls; lostAfter, when > 0, makes the renewal
-	// with that number (and every later one) find the lease taken over.
-	renewals  int
-	lostAfter int
+	renewals      int
+	lostAfter     int
 }
 
 func (f *fakeRepo) ClaimDue(context.Context, time.Time, time.Time, int) ([]Pending, error) {
@@ -154,7 +152,6 @@ func TestDispatchRenewsTheLeaseBeforeEverySend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Once before reading the recipients, then once per send.
 	if repo.renewals != 3 || len(mailer.sent) != 2 || repo.completed[1] != "delivered" {
 		t.Fatalf("renewals=%d sent=%d completed=%v", repo.renewals, len(mailer.sent), repo.completed)
 	}
@@ -166,16 +163,12 @@ func TestDispatchLeavesARowItNoLongerHolds(t *testing.T) {
 	if _, err := NewService(repo, mailer, "", zerolog.Nop()).DispatchOnce(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	// The lease lapsed while earlier rows were delivered and another
-	// dispatcher claimed it: this one sends nothing and does not reschedule.
 	if len(mailer.sent) != 0 || len(repo.recorded) != 0 || len(repo.completed) != 0 || len(repo.retried) != 0 {
 		t.Fatalf("sent=%d recorded=%d completed=%v retried=%v", len(mailer.sent), len(repo.recorded), repo.completed, repo.retried)
 	}
 }
 
 func TestDispatchStopsMidRowWhenTheLeaseIsTakenOver(t *testing.T) {
-	// Renewal 1 (recipients) and 2 (first send) hold; 3 (second send) finds
-	// the row claimed by another dispatcher.
 	repo := &fakeRepo{pending: []Pending{pending()}, recipients: []Recipient{{Email: "a@corp.test"}, {Email: "b@corp.test"}, {Email: "c@corp.test"}}, completed: map[int64]string{}, retried: map[int64]int{}, lostAfter: 3}
 	mailer := &fakeMailer{}
 	if _, err := NewService(repo, mailer, "", zerolog.Nop()).DispatchOnce(context.Background()); err != nil {
@@ -184,7 +177,6 @@ func TestDispatchStopsMidRowWhenTheLeaseIsTakenOver(t *testing.T) {
 	if len(mailer.sent) != 1 || mailer.sent[0].To != "a@corp.test" {
 		t.Fatalf("sent %v, want only a@corp.test", mailer.sent)
 	}
-	// The one send is recorded, so the new holder skips a@ and reaches b@, c@.
 	if len(repo.recorded) != 1 || repo.recorded[0].Status != StatusSent || len(repo.completed) != 0 || len(repo.retried) != 0 {
 		t.Fatalf("recorded=%v completed=%v retried=%v", repo.recorded, repo.completed, repo.retried)
 	}

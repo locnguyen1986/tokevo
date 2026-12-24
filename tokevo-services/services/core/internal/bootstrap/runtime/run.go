@@ -30,19 +30,12 @@ import (
 	_ "net/http/pprof" //nolint:gosec // G108: only reachable on the opt-in PPROF_ADDR listener, never on the public routers
 )
 
-// Run is the tokevo-core bootstrap loop. Core owns the database-backed
-// application graph, business handlers, and background jobs. Other Tokevo
-// services now run their own service-local bootstraps and reach Core over
-// HTTP compatibility boundaries while domain extraction continues.
 func Run(mode Mode) {
 	if _, err := logger.New("info", "console"); err != nil {
 		log := logger.GetLogger()
 		log.Fatal().Err(err).Msg("failed to initialize default logger")
 	}
 
-	// Shared so this cfg IS the instance wire injects everywhere — admin
-	// config overrides applied below must land on the config the serving
-	// path reads.
 	cfg, err := config.Shared()
 	if err != nil {
 		log := logger.GetLogger()
@@ -54,8 +47,6 @@ func Run(mode Mode) {
 		log.Fatal().Err(err).Msg("failed to initialize logger")
 	}
 
-	// The routing-only session key is an HMAC under a secret derived
-	// from MODEL_PROVIDER_SECRET; set it before anything can serve a request.
 	if cfg.ModelProviderSecret == config.DefaultModelProviderSecret {
 		log := logger.GetLogger()
 		log.Warn().Msg("MODEL_PROVIDER_SECRET is the built-in default: provider keys and session routing keys are protected by a public value; set it on every replica")
@@ -66,9 +57,6 @@ func Run(mode Mode) {
 		mode = Mode(envMode)
 	}
 
-	// Install the W3C trace-context propagator at boot. With no SDK
-	// configured this is a no-op for span emission, but it still lets
-	// service-local HTTP clients carry traceparent headers into Core.
 	if os.Getenv("VERSION_TAG") == "" {
 		_ = os.Setenv("VERSION_TAG", config.Version)
 	}
@@ -84,22 +72,9 @@ func Run(mode Mode) {
 		Int("http_port", cfg.HTTPPort).
 		Msg("tokevo runtime starting")
 
-	// SIGINT/SIGTERM cancel ctx, which is what makes every graceful-shutdown
-	// path below reachable at all.
-	//
-	// Without this, `Application.Start`'s context was only ever cancelled when an
-	// internal component errored, so a SIGTERM from Docker or Kubernetes killed
-	// the process under the OS default disposition and none of the cancellation
-	// work ran: the billing pass was raced rather than cancelled, the HTTP server
-	// never entered its drain window, and every long-lived job was terminated
-	// mid-step. The handling existed and was unit-tested; nothing in production
-	// could reach it. `ee/services/billing` already does this in its own bootstrap.
 	ctx, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stopSignals()
 
-	// Install the real OTLP span exporter when OTEL_ENABLED is set. With
-	// it off this is a no-op and the global TracerProvider stays a no-op
-	// (propagation still works via the propagator set above).
 	shutdownTracing := serviceruntime.StartTracing(ctx, serviceName)
 	defer func() {
 		sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -107,19 +82,10 @@ func Run(mode Mode) {
 		_ = shutdownTracing(sctx)
 	}()
 
-	// Data install + admin config overrides run BEFORE CreateApplication on
-	// purpose: many wire constructors copy cfg fields into their own structs
-	// (provider clients, pricing caches, …),
-	// so overrides applied after wiring would never reach those subsystems —
-	// not even on restart. Install must precede ApplyOverrides because
-	// SyncFromConfig seeds the registry rows ApplyOverrides reads.
 	dataInitializer, err := newDataInitializer(ctx, cfg, CreateDataInitializer)
 	if err != nil {
 		log.Fatal().Err(err).Msg("create data initializer")
 	}
-	// The pristine baseline must be captured BEFORE ApplyOverrides mutates the
-	// shared config: online reloads rebuild snapshots from this baseline, and
-	// clearing an override could otherwise never restore the environment value.
 	config.CapturePristine(cfg)
 	if err := dataInitializer.Install(ctx); err != nil {
 		log.Fatal().Err(err).Msg("install data")
@@ -130,12 +96,6 @@ func Run(mode Mode) {
 	if err := cfg.ValidateStreamLifetime(); err != nil {
 		log.Fatal().Err(err).Msg("invalid effective stream and billing lifetime configuration")
 	}
-	// Publish the initial runtime snapshot for hot-reloadable settings and
-	// start the poll loop that folds in writes made on other replicas. The
-	// poller is deliberately NOT a runJob singleton: the snapshot is
-	// per-process state and every replica must converge on its own.
-	// A not-published initial rebuild is benign: Runtime() falls back to the
-	// boot config, which ApplyOverrides above has already mutated.
 	if err := dataInitializer.AdminConfigService.RebuildSnapshot(ctx); err != nil {
 		log.Warn().Err(err).Msg("platform settings: initial snapshot rebuild")
 	}
@@ -148,8 +108,6 @@ func Run(mode Mode) {
 	}
 
 	if cfg.GitHubAppID > 0 && application.OutcomeService != nil {
-		// OAUTH_FRONTEND_URL is hot-reloadable: hand the client a runtime
-		// snapshot read, not a boot-time copy.
 		client, err := githubsignals.New(cfg.GitHubAppID, cfg.GitHubPrivateKey, func() string {
 			if rc := config.Runtime(); rc != nil {
 				return rc.OAuthFrontendURL
@@ -166,8 +124,6 @@ func Run(mode Mode) {
 		Str("mode", string(mode)).
 		Msg("core dispatcher initialized")
 
-	// AcceptGatewayJWT is core's only sign-in check, so core does not start
-	// without the address of the gateway's public keys.
 	jwksURL := os.Getenv("TOKEVO_DELEGATION_JWKS_URL")
 	if jwksURL == "" {
 		log.Fatal().Msg("TOKEVO_DELEGATION_JWKS_URL is required: core accepts only requests the gateway signed. Set it to the gateway's /.well-known/tokevo-authz-jwks.json")
@@ -180,13 +136,9 @@ func Run(mode Mode) {
 	if err != nil {
 		log.Fatal().Err(err).Msg("build JWKS client")
 	}
-	// Eager refresh so the first inbound request doesn't pay the round-trip.
-	// Failure is non-fatal: the gateway may start later, and an unknown key is
-	// fetched on demand.
 	if err := keys.Refresh(ctx); err != nil {
 		log.Warn().Err(err).Str("url", jwksURL).Msg("initial JWKS refresh failed; will retry on demand")
 	}
-	// Lets tokevo_gateway_jwks_last_refresh_seconds_ago be scraped.
 	setJWKSClient(keys)
 	application.HTTPServer.MountGatewayInboundMiddleware(coremw.AcceptGatewayJWT(coremw.AcceptGatewayJWTConfig{
 		AcceptedAudience: audience,
@@ -195,14 +147,10 @@ func Run(mode Mode) {
 			contract.PurposeResponsesToolCall,
 		},
 		PublicKeys: keys,
-		// Core does not check for revoked tokens; see permissiveRevocation.
 		Revocation: permissiveRevocation{},
 	}, nil))
 	log.Info().Str("audience", audience).Str("jwks_url", jwksURL).Msg("gateway signature check mounted")
 
-	// Mount mode-specific health probes and start
-	// the dedicated metrics listener on cfg.MetricsPort. Liveness never
-	// depends on the peer; readiness does.
 	wireRuntimeMetrics(application)
 	setMode(mode)
 	wireProbes(application, mode)
@@ -211,9 +159,6 @@ func Run(mode Mode) {
 	application.Start(ctx, mode)
 }
 
-// wireProbes swaps the placeholder /healthz and /readyz handlers on
-// HTTPServer with Core-specific implementations. Core liveness checks DB
-// reachability; readiness also leaves room for migration-state enforcement.
 func wireProbes(app *Application, mode Mode) {
 	switch mode {
 	case ModeCore:
@@ -222,9 +167,6 @@ func wireProbes(app *Application, mode Mode) {
 	}
 }
 
-// dbPingFunc returns a closure that pings the global GORM database
-// handle. Uses the underlying *sql.DB so the ping respects a context
-// deadline. Returns a fast error if database.DB has not been wired.
 func dbPingFunc() func(context.Context) error {
 	return func(ctx context.Context) error {
 		if database.DB == nil {
@@ -238,12 +180,6 @@ func dbPingFunc() func(context.Context) error {
 	}
 }
 
-// newDataInitializer validates the PRICE_SOURCE × CATALOG_SYNC_MODE
-// configuration and only then builds the data initializer with create,
-// whose construction opens the database and runs AUTO_MIGRATE: a refused
-// combination creates no schema and writes nothing.
-// The checks that need the wired repositories stay in Install, after
-// construction.
 func newDataInitializer(ctx context.Context, cfg *config.Config, create func() (*DataInitializer, error)) (*DataInitializer, error) {
 	if _, _, err := validatePriceSourceConfig(ctx, cfg); err != nil {
 		return nil, err
@@ -251,8 +187,6 @@ func newDataInitializer(ctx context.Context, cfg *config.Config, create func() (
 	return create()
 }
 
-// migrationsReadyFunc reports whether the database handle is open. It does not
-// compare migration versions: with AUTO_MIGRATE on, boot has applied them.
 func migrationsReadyFunc() func(context.Context) (bool, string) {
 	return func(ctx context.Context) (bool, string) {
 		if database.DB == nil {
@@ -262,52 +196,25 @@ func migrationsReadyFunc() func(context.Context) (bool, string) {
 	}
 }
 
-// permissiveRevocation always answers "not revoked". Nothing writes
-// delegation_revocations, so there is no revocation to check for: a gateway
-// token is valid until it expires, 60 seconds after it was minted.
 type permissiveRevocation struct{}
 
 func (permissiveRevocation) IsRevoked(string) (bool, error) { return false, nil }
 
-// jobOwner names the service that owns a particular Core runtime job.
 type jobOwner string
 
 const (
 	ownerCore jobOwner = "core"
 )
 
-// shouldRun returns true when the given owner's jobs should fire in
-// the current Mode. Owner must match the mode exactly.
 func shouldRun(mode Mode, owner jobOwner) bool {
 	return string(mode) == string(owner)
 }
 
-// startable is the runtime-job contract every long-lived worker
-// satisfies. The runtime calls Start to kick off the loop and Stop to drain it
-// on shutdown.
 type startable interface {
 	Start()
 	Stop()
 }
 
-// jobIsAbsent reports whether j carries no job at all.
-//
-// A plain `j == nil` is NOT enough, and the difference is a boot panic. Every
-// caller passes a concrete pointer (*jobs.UsagePartitionJob, …), so a provider
-// that declines to build its job hands over a NIL POINTER IN A NON-NIL
-// INTERFACE: the interface value holds a type, `j == nil` is false, and runJob
-// goes on to call Start on a nil receiver, which dereferences j.log and takes
-// the process down before it ever serves a request.
-//
-// That is the mechanism by which a provider returning nil — the natural way to
-// express "this loop is switched off" — would turn a disabled feature into a
-// crash loop. Hence the reflect check.
-//
-// No provider currently relies on it: the billing jobs are always constructed
-// and decide internally whether to loop, because returning nil would have made
-// "disabled" mean "abandon durable work". The guard stays because it was broken
-// for EVERY job in the list, and the next author to reach for the obvious idiom
-// should not discover that at boot.
 func jobIsAbsent(j startable) bool {
 	if j == nil {
 		return true
@@ -317,13 +224,10 @@ func jobIsAbsent(j startable) bool {
 	case reflect.Pointer, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
 		return v.IsNil()
 	default:
-		// A value-typed job cannot be nil; treat it as present.
 		return false
 	}
 }
 
-// runJob conditionally fires a Start/Stop pair, logging the placement
-// decision so misdeployed binaries surface at boot.
 func runJob(mode Mode, owner jobOwner, name string, j startable) func() {
 	log := logger.GetLogger()
 	if jobIsAbsent(j) {
@@ -349,9 +253,6 @@ func runJob(mode Mode, owner jobOwner, name string, j startable) func() {
 	return j.Stop
 }
 
-// Start runs every long-lived loop the Core Application owns. Core-owned jobs
-// include model sync, the API-key reaper, the auth-sync dispatcher, and the
-// archive worker.
 func (application *Application) Start(parent context.Context, mode Mode) {
 	log := logger.GetLogger()
 	ctx, cancel := context.WithCancel(parent)
@@ -383,7 +284,6 @@ func (application *Application) Start(parent context.Context, mode Mode) {
 		})
 	}
 
-	// Durable intake is ready before the server can accept inference requests.
 	if application.UsageTrackingService != nil {
 		application.UsageTrackingService.ConfigureJournal(application.usageJournal(ctx, parent))
 	}
@@ -395,7 +295,6 @@ func (application *Application) Start(parent context.Context, mode Mode) {
 		return err
 	})
 
-	// Core-owned jobs.
 	if application.UsageTrackingService != nil {
 		cfg := config.GetGlobal()
 		application.UsageTrackingService.ConfigureWriter(usagetracking.WriterConfig{
@@ -459,30 +358,12 @@ func (application *Application) Start(parent context.Context, mode Mode) {
 	defer runJob(mode, ownerCore, "insights-summary", application.InsightsSummaryJob)()
 	defer runJob(mode, ownerCore, "insights-link", application.InsightsLinkJob)()
 	defer runJob(mode, ownerCore, "auth-sync-dispatcher", application.AuthSyncDispatcherJob)()
-	// Billing (plan C0). Both are behind TOKEVO_BILLING_JOBS_ENABLED, which
-	// defaults false. They are always CONSTRUCTED and decide for themselves
-	// whether to loop: with the flag off each WATCHES its durable queue on a slow
-	// tick and starts if work ever appears, because disabling production must not
-	// abandon an attempt that is still holding a customer's credit — and another
-	// pod may still be producing.
-	//
-	// The flag is deliberately independent of TOKEVO_BILLING_MODE so the wiring
-	// can be rehearsed before activation day: a job that has only ever run in
-	// production is a job nobody has seen run.
 	defer runJob(mode, ownerCore, "billing-admission-reaper", application.BillingAdmissionReaperJob)()
 	defer runJob(mode, ownerCore, "billing-lifecycle-dispatcher", application.BillingLifecycleDispatcherJob)()
-	// Billing (plan C2), the settlement half, and started for the same reason.
-	// The reconciler's own flag is checked inside its Start, so it is registered
-	// here unconditionally: a job whose registration is conditional is one whose
-	// wiring is only exercised in the deployments that already trust it.
 	defer runJob(mode, ownerCore, "billing-charge-dispatcher", application.BillingChargeDispatcherJob)()
 	defer runJob(mode, ownerCore, "billing-settlement-finalizer", application.BillingSettlementFinalizerJob)()
 	defer runJob(mode, ownerCore, "billing-settlement-reconciler", application.BillingSettlementReconcilerJob)()
 
-	// Personal-org provisioning driver. Started unconditionally so its own
-	// Start() can report whether ORG_PROVISIONING_ENABLED gated it off — a
-	// job missing from this list would be indistinguishable from one that
-	// silently declined to run.
 	defer runJob(mode, ownerCore, "org-provisioning-driver", application.OrgProvisioningDriverJob)()
 	defer runJob(mode, ownerCore, "org-domain-recheck", application.OrgDomainRecheckJob)()
 
@@ -492,8 +373,6 @@ func (application *Application) Start(parent context.Context, mode Mode) {
 	}
 }
 
-// servePprof serves the profiler until ctx ends. It closes at once: a profile
-// still being taken must not hold up the shutdown.
 func servePprof(ctx context.Context, addr string) error {
 	srv := &http.Server{Addr: addr, ReadHeaderTimeout: 10 * time.Second}
 	stop := context.AfterFunc(ctx, func() { _ = srv.Close() })
@@ -511,17 +390,6 @@ func nextOutcomeReconcileDelay(current time.Duration, failed bool) time.Duration
 	return min(current*2, 5*time.Minute)
 }
 
-// usageJournal builds durable usage intake for USAGE_JOURNAL_MODE. "db" (the
-// default) is the shared usage_journal_entries table every replica drains,
-// with the file journal under USAGE_JOURNAL_DIR as its best-effort outage
-// fallback; leftover file entries are moved into the table before intake
-// opens. "file" keeps the per-replica file journal alone. Anything else, or
-// db mode without a database, fails boot rather than silently changing where
-// usage is kept.
-//
-// signals is Run's signal context, which only SIGINT/SIGTERM cancels (ctx is
-// Start's, which a failing component also cancels): a readiness check cut
-// short by an actual shutdown exits cleanly instead of logging FTL.
 func (application *Application) usageJournal(ctx, signals context.Context) usagetracking.JournalIntake {
 	log := logger.GetLogger()
 	dir := os.Getenv("USAGE_JOURNAL_DIR")
@@ -543,9 +411,6 @@ func (application *Application) usageJournal(ctx, signals context.Context) usage
 		}
 		fallback, err := usagejournal.New(dir)
 		if err != nil {
-			// The table is the durable store; the file is only its outage
-			// fallback. Without it a database outage refuses intake (Submit
-			// returns false and the caller keeps the reservation).
 			log.Warn().Err(err).Msg("usage journal file fallback unavailable; database outages will refuse usage intake")
 			fallback = nil
 		}
@@ -576,12 +441,6 @@ func (application *Application) usageJournal(ctx, signals context.Context) usage
 	}
 }
 
-// stoppedDuringStartup reports whether err is only the shutdown signal
-// reaching a startup step. signals must be Run's signal context, cancelled by
-// SIGINT or SIGTERM and nothing else; a context an internal failure can cancel
-// would hide that failure. Kubernetes stops a pod mid-boot when a rollout is
-// reverted or scaled down; such a stop exits cleanly instead of logging FTL,
-// so it does not read as a crash.
 func stoppedDuringStartup(signals context.Context, err error) bool {
 	return signals.Err() != nil && errors.Is(err, context.Canceled)
 }

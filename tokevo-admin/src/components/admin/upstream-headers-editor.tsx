@@ -12,8 +12,6 @@ interface UpstreamHeadersEditorProps {
   disabled?: boolean;
 }
 
-// UpstreamHeadersEditor edits a provider's extra upstream headers as
-// name/value rows. Values are configuration, not secrets: they are shown.
 export function UpstreamHeadersEditor({ rows, onChange, disabled }: UpstreamHeadersEditorProps) {
   const error = upstreamHeadersError(rows);
   const update = (index: number, patch: Partial<UpstreamHeaderRow>) =>

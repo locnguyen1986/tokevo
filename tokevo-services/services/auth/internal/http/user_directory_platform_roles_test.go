@@ -8,8 +8,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// The platform-role reads answer about other people's standing, so
-// they sit behind the same service token as the rest of the directory.
 func TestPlatformRoleRoutesRequireServiceToken(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, path := range []string{

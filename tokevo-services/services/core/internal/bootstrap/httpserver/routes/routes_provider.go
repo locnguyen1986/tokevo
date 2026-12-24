@@ -54,13 +54,9 @@ import (
 )
 
 var RouteProvider = wire.NewSet(
-	// The delegation key and the JWKS document published from it.
-
-	// Handlers
 	authhandler.ProvideAuthHandler,
 	chathandler.NewChatHandler,
 	modelhandler.NewProviderHandler,
-	// Resolves a generation's model before traffic-guard.
 	modelgate.NewGate,
 	modelhandler.NewModelHandler,
 	modelhandler.NewModelCatalogHandler,
@@ -71,17 +67,8 @@ var RouteProvider = wire.NewSet(
 	adminhandler.NewAdminOrganizationHandler,
 	adminhandler.NewImpersonateHandler,
 	adminhandler.NewOrgInviteHandler,
-	// Bind the auth-side invitation client to the contract.OrgInviteDirectory
-	// interface the org-invite handler depends on — same fence as the
-	// impersonation adapter above: core handlers may not import
-	// internal/infra/auth directly.
 	infraauth.NewOrgInviteClient,
 	wire.Bind(new(contract.OrgInviteDirectory), new(*infraauth.OrgInviteClient)),
-	// Bind the TokenIssuer to the
-	// contract.ImpersonationTokenIssuer interface the handler depends
-	// on. The impersonation handler lives in the
-	// core handler tree and may not import internal/gateway/auth or
-	// internal/infra/auth directly.
 	authhandler.NewImpersonationAdapter,
 	wire.Bind(new(contract.ImpersonationTokenIssuer), new(*authhandler.ImpersonationAdapter)),
 	teamshandler.NewHandler,
@@ -93,10 +80,7 @@ var RouteProvider = wire.NewSet(
 	systemonehandler.NewHandler,
 	systemonehandler.NewRoute,
 	usage.ProvideUsageHandler,
-	// Outcome reporting (Tokenomics value link).
 	outcomeshandler.NewHandler,
-	// The generation read (C3a). It scopes on the signed billing-subject
-	// claim alone and takes no resolver.
 	generationhandler.NewHandler,
 	adminhandler.NewInviteHandler,
 	responsehandler.NewResponseHandler,
@@ -117,9 +101,6 @@ var RouteProvider = wire.NewSet(
 	mebootstrap.NewOrgFeaturesHandler,
 	otlpingesthandler.NewHandler,
 
-	// Utilities
-
-	// Routes
 	v1.NewV1Route,
 	outcomeshandler.NewRoute,
 	admin.NewAdminRoute,
@@ -142,55 +123,34 @@ var RouteProvider = wire.NewSet(
 	mebootstrap.NewRoute,
 	rbacadminhandler.NewRoute,
 	rbacadminhandler.NewHandler,
-	// Auth-backed RBAC admin client: core's admin surface forwards to
-	// auth's service-token-gated internal RBAC API (auth is the single
-	// RBAC store). The same client backs the admin People-page role toggles.
 	infraauth.NewRBACAdminClient,
 	wire.Bind(new(rbacadminhandler.RBACAdmin), new(*infraauth.RBACAdminClient)),
 	wire.Bind(new(adminhandler.RBACAdmin), new(*infraauth.RBACAdminClient)),
-	// The People directory's auth half: keys, credential leases, suspension
-	// and the batched platform-admin flag. Same client, a separate port so
-	// the handler declares only what it reads.
 	wire.Bind(new(adminhandler.AuthDirectory), new(*infraauth.RBACAdminClient)),
-	// The org Members list hides accounts auth has suspended.
 	wire.Bind(new(adminhandler.SuspendedAccounts), new(*infraauth.RBACAdminClient)),
 
-	// /v1/internal/* surface for gateway → core.
 	internalapihandler.NewHandler,
 	internalapihandler.NewRoute,
 
-	// MCP route providers
 	insightsmcp.NewRoute,
 )
 
-// The SYSTEM_ADMIN_EMAIL → platform-owner seed moved to the auth service
-// (the single RBAC store). Core no longer seeds platform grants at boot.
-
-// ProvideUsageReportsHandler serves the monthly usage reports; the feature
-// switch resolves through the organization service.
 func ProvideUsageReportsHandler(svc *usagereport.Service, orgSvc *organization.Service) *usagereports.Handler {
 	return usagereports.NewHandler(svc, orgSvc)
 }
 
-// ProvideGuardrailHandler serves the guardrail admin routes; the feature
-// switch resolves through the organization service.
 func ProvideGuardrailHandler(svc *guardrail.Service, orgSvc *organization.Service, auditLogger *audit.AdminAuditLogger) *guardrailadmin.Handler {
 	return guardrailadmin.NewHandler(svc, orgSvc, auditLogger)
 }
 
-// ProvideOrgDomainsHandler serves the verified-domain admin routes.
 func ProvideOrgDomainsHandler(svc *orgdomain.Service, auditLogger *audit.AdminAuditLogger) *orgdomains.Handler {
 	return orgdomains.NewHandler(svc, auditLogger)
 }
 
-// ProvideOrgSSOHandler serves the organization SSO admin routes; the
-// organization repository answers claim eligibility.
 func ProvideOrgSSOHandler(client *infraauth.SSOClient, domains *orgdomain.Service, repo *organizationrepo.PostgresRepository, auditLogger *audit.AdminAuditLogger) *orgsso.Handler {
 	return orgsso.NewHandler(client, domains, repo, auditLogger)
 }
 
-// ProvidePlatformStatusHandler serves /v1/admin/status and /v1/status from
-// one cached collector over the environment reports, sign-in state and probes.
 func ProvidePlatformStatusHandler(cfg *config.Config, db *gorm.DB, environment *adminconfig.Service, signIn signinsettings.Client) *platformstatushandler.Handler {
 	return platformstatushandler.NewHandler(infraplatformstatus.NewCollector(cfg, db, environment, signIn))
 }

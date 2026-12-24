@@ -9,15 +9,6 @@ import { InvitationTeamPicker } from "@/components/admin/invitation-team-picker"
 import { RoleSelect } from "./role-select";
 import { invitationDelivery, invitationStatus, organizationRoleHelp, organizationRoleLabels, PEOPLE_ROLES, type PeopleRole } from "@/components/admin/people-model";
 
-// Closed by core's organization_members CHECK and auth's invite
-// CHECK. manager was retired in both; offering it here would give
-// an admin a picker entry whose only outcome is a constraint error.
-// owner is absent because it moves through transfer, not assignment.
-
-// The API returns { message } on failure; surface that rather than a generic
-// string so "already a member" and "already invited" reach the admin verbatim.
-// The API returns a site-relative accept path; admins need something they can
-// paste into a message, so render it against this deployment's origin.
 function inviteLink(acceptURL: string): string {
   if (typeof window === "undefined") return acceptURL;
   return new URL(acceptURL, window.location.origin).toString();
@@ -31,10 +22,6 @@ function errorText(e: unknown): string {
   return e instanceof Error ? e.message : "Something went wrong";
 }
 
-// The invitations part of People › Members: the form when `open`, and the
-// invitations still waiting for an answer (all of them while the form is open).
-// It needs org.admin in the active organization; a platform grant does not
-// satisfy it, so a platform administrator sees no buttons the backend refuses.
 export function PeopleInvitations({ open, onClose }: { open: boolean; onClose: () => void }) {
   const activeOrganizationId = useOrganizationStore((s) => s.activeOrganizationId);
   const canManage = useOrgPermission(PlatformPermissions.OrgAdmin, activeOrganizationId);
@@ -51,7 +38,6 @@ export function PeopleInvitations({ open, onClose }: { open: boolean; onClose: (
   const [teamError, setTeamError] = useState<string | null>(null);
   const [editingInvite, setEditingInvite] = useState<string | null>(null);
   const [editingTeams, setEditingTeams] = useState<number[]>([]);
-  // Manual sharing fallback is displayed only after creation.
   const [freshInvite, setFreshInvite] = useState<OrgInvite | null>(null);
 
   const loadInvites = useCallback(async () => {

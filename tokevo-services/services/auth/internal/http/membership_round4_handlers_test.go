@@ -19,11 +19,6 @@ import (
 	"tokevo/auth/internal/repository/postgres"
 )
 
-// The two fields core now sends reach the store. A
-// state fact's team_ids fill a team grant's missing organization id; a team
-// transfer's organization_id locks the recipient's membership there, so a
-// recipient disabled in that organization is refused 409 member_disabled.
-// Real Postgres (TOKEVO_AUTH_TEST_DB_DSN).
 func TestMembershipSyncAndTeamTransferCarryCoresOrganization(t *testing.T) {
 	dsn := os.Getenv("TOKEVO_AUTH_TEST_DB_DSN")
 	if dsn == "" {
@@ -86,11 +81,10 @@ FROM rbac_role_definitions r WHERE r.name=$3 AND r.scope_kind='team' AND r.organ
 		c.Request = httptest.NewRequest(http.MethodPost, path, strings.NewReader(string(raw)))
 		c.Request.Header.Set("Content-Type", "application/json")
 		handle(c)
-		c.Writer.WriteHeaderNow() // a bare c.Status is not flushed to the recorder
+		c.Writer.WriteHeaderNow()
 		return rec
 	}
 
-	// A disable state fact with core's team ids: the team grants get the org.
 	rec := post("/api/auth/internal/organizations/4686/members", map[string]any{"user_id": member, "disabled": true, "team_ids": []int64{team}},
 		func(c *gin.Context) { handleSyncMembership(c, store, "4686") })
 	if rec.Code != http.StatusNoContent {
@@ -104,7 +98,6 @@ FROM rbac_role_definitions r WHERE r.name=$3 AND r.scope_kind='team' AND r.organ
 		t.Fatalf("%d team grants still lack the organization after the state fact", missing)
 	}
 
-	// A team transfer to that disabled member, naming the organization.
 	rec = post("/api/auth/internal/rbac/transfer-ownership", map[string]any{"scope_kind": "team", "scope_id": team, "organization_id": orgID,
 		"from_user_id": owner, "to_user_id": member, "granted_by": owner},
 		func(c *gin.Context) { handleInternalTransferOwnership(c, store) })

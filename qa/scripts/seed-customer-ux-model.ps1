@@ -1,4 +1,3 @@
-# Creates only a deterministic, locally routed provider and catalog prices.
 $ErrorActionPreference='Stop'
 $uxRoot=Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $uxSessions=Get-Content -Raw (Join-Path $uxRoot 'todos/ux/sessions.json') | ConvertFrom-Json
@@ -20,12 +19,6 @@ $uxRows=Invoke-UxCatalog '/v1/admin/models/provider-models'
 if($uxRows.data){$uxRows=$uxRows.data}
 $uxMatching=@($uxRows | Where-Object provider_id -eq $uxProvider.id)
 if(-not $uxMatching.Count){throw 'Local model registration produced no provider models'}
-# Prices and activation go through the catalog admin API: the price is
-# an OVERRIDE on the offering itself, because only an edit that targets an
-# offering writes its legacy billing price when that is still empty (a model
-# default is not mirrored into such an offering, which then stays unbillable).
-# The offering is activated after it is priced. An offering already on this
-# price with a populated billing price gets no new version.
 $uxPrice=@{lines=@(@{unit='per_1k_prompt_tokens';amount_micro_usd=1000000;currency='USD'},@{unit='per_1k_completion_tokens';amount_micro_usd=2000000;currency='USD'})}
 $uxReason='seed-customer-ux-model: local inference fixture'
 function Get-UxPriceKey($Price){ (@($Price.lines) | ForEach-Object { "$($_.unit)=$($_.amount_micro_usd)" } | Sort-Object) -join ';' }

@@ -21,11 +21,6 @@ func eventKinds(events []appaccess.Event) []string {
 	return out
 }
 
-// readAll reads the feed once every transaction now running has finished. The
-// feed serves nothing newer than the oldest running transaction of the whole
-// database server, so another test's transaction would otherwise hide events
-// this one committed. A test that holds a transaction open itself uses
-// readServed.
 func readAll(t *testing.T, store *Store, orgID int64, after appaccess.Cursor) ([]appaccess.Event, appaccess.Cursor) {
 	t.Helper()
 	waitForFeed(t, store)
@@ -70,9 +65,6 @@ func verifiedHuman(t *testing.T, store *Store, subject, email string) int64 {
 	return u.ID
 }
 
-// TestIdentityEventsFeed pins the change feed: every membership, role,
-// account and application change is written by trigger in the change's own
-// transaction, scoped to each organization it concerns, in commit-safe order.
 func TestIdentityEventsFeed(t *testing.T) {
 	store := openTestStore(t)
 	a := seedOrg(t, store, "feed-a", false)
@@ -118,12 +110,9 @@ func TestIdentityEventsFeed(t *testing.T) {
 	if events[0].UserID != publicID || events[2].Data["role"] != "member" || events[2].Data["previous_role"] != "admin" {
 		t.Fatalf("event payloads: %+v", events[:3])
 	}
-	// Org b sees only what concerns it: the person joined, was suspended and
-	// restored. Nothing from org a leaks.
 	if got := eventKinds(func() []appaccess.Event { e, _ := readAll(t, store, b, appaccess.Cursor{}); return e }()); !slices.Equal(got, []string{"membership.added", "user.suspended", "user.restored"}) {
 		t.Fatalf("org b events = %v", got)
 	}
-	// Paging resumes exactly after the cursor.
 	first, _, _ := store.ListEvents(ctx(), a, "org", appaccess.Cursor{}, 3)
 	rest, _ := readAll(t, store, a, mustCursor(t, first[2].Cursor))
 	if got := eventKinds(append(first, rest...)); !slices.Equal(got, want) {
@@ -133,8 +122,6 @@ func TestIdentityEventsFeed(t *testing.T) {
 		t.Fatalf("events after the end: %v", eventKinds(more))
 	}
 
-	// A change whose transaction is still open holds back every later
-	// change, so a cursor can never pass it.
 	slow, err := store.db.BeginTx(ctx(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -157,7 +144,6 @@ func TestIdentityEventsFeed(t *testing.T) {
 		t.Fatalf("after commit = %v, want the slow change first", got)
 	}
 
-	// Pruning raises the floor: a cursor below it must start again.
 	if _, err := store.db.ExecContext(ctx(), `UPDATE identity_events SET created_at = now() - interval '40 days' WHERE organization_id = $1 AND id <= $2`, a, events[3].ID); err != nil {
 		t.Fatal(err)
 	}
@@ -185,9 +171,6 @@ func mustCursor(t *testing.T, raw string) appaccess.Cursor {
 	return c
 }
 
-// TestApplicationAccessLifecycle covers enablement, directory tokens,
-// delegations and eligibility facts, and that disabling an application
-// revokes what was issued under it.
 func TestApplicationAccessLifecycle(t *testing.T) {
 	store := openTestStore(t)
 	on := seedOrg(t, store, "apps-on", false)
@@ -228,7 +211,6 @@ func TestApplicationAccessLifecycle(t *testing.T) {
 		t.Fatalf("a non-member got facts: %+v", only)
 	}
 
-	// Directory tokens: only while enabled, capped, resolvable while live.
 	newToken := func(org int64, hash string) (appaccess.DirectoryToken, error) {
 		return store.CreateDirectoryToken(ctx(), appaccess.DirectoryToken{ID: uuid.NewString(), OrganizationID: org, ApplicationID: "example-app",
 			Name: "sync", TokenHash: hash, CreatedBy: alice, CreatedAt: now, ExpiresAt: now.Add(24 * time.Hour)})
@@ -255,7 +237,6 @@ func TestApplicationAccessLifecycle(t *testing.T) {
 		t.Fatalf("revoke through another organization: %v", err)
 	}
 
-	// Delegations: members only, application enabled, one live each.
 	delegate := func(org, user int64) (appaccess.Delegation, error) {
 		return store.CreateDelegation(ctx(), appaccess.Delegation{ID: uuid.NewString(), OrganizationID: org, UserID: user, ApplicationID: "example-app",
 			Scopes: []string{"tokevo.usage.read"}, CreatedAt: now, ExpiresAt: now.Add(24 * time.Hour)})
@@ -288,7 +269,6 @@ func TestApplicationAccessLifecycle(t *testing.T) {
 		t.Fatalf("another application: %v", err)
 	}
 
-	// Disabling the application revokes its tokens and delegations at once.
 	if err := store.SetApplicationEnabled(ctx(), on, "example-app", false, alice); err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +285,6 @@ func TestApplicationAccessLifecycle(t *testing.T) {
 			t.Fatalf("missing %s in %v", k, kinds)
 		}
 	}
-	// Re-enabling does not resurrect what was revoked.
 	if err := store.SetApplicationEnabled(ctx(), on, "example-app", true, alice); err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +292,6 @@ func TestApplicationAccessLifecycle(t *testing.T) {
 		t.Fatalf("token resurrected: %v", err)
 	}
 
-	// The member snapshot: humans with an active membership, by id.
 	page, err := store.ListMembers(ctx(), on, 0, 10)
 	if err != nil || len(page) != 1 || page[0].UserID != alicePublic || page[0].AccountState != "active" || page[0].Email != "alice@apps.example" {
 		t.Fatalf("members: %+v %v", page, err)

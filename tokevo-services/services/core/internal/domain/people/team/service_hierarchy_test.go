@@ -55,7 +55,6 @@ func TestCreateTeamUnderAParentInheritsTheChainAndSuggestsAKind(t *testing.T) {
 	if created.KindID != 3 {
 		t.Fatalf("a sub-department's child defaults to team, got kind %d", created.KindID)
 	}
-	// Under a department the suggested kind is sub-department.
 	created, err = svc.CreateTeamWithStructure(context.Background(), 9, 1, CreateTeamInput{Name: "Data", ParentID: uptr(7)})
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +73,6 @@ func TestCreateTeamRefusesAParentFromAnotherOrgAndTooDeep(t *testing.T) {
 	if len(mirror.ownerCalls) != 0 {
 		t.Fatal("a refused placement must not seed RBAC")
 	}
-	// Field Tools is at depth 2; two more levels reach five; a sixth is refused.
 	l4, err := svc.CreateTeamWithStructure(context.Background(), 9, 1, CreateTeamInput{Name: "L4", ParentID: uptr(3)})
 	if err != nil {
 		t.Fatal(err)
@@ -106,7 +104,6 @@ func TestCreateTeamRefusesAKindTheOrgDoesNotOwn(t *testing.T) {
 func TestMoveTeamRewritesTheWholeSubtree(t *testing.T) {
 	svc, store, _ := newService()
 	seedTree(t, store)
-	// Platform (2) with Field Tools (3) and Basalt (4) moves under Business (7).
 	moved, err := svc.MoveTeam(context.Background(), 9, 2, uptr(7))
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +117,6 @@ func TestMoveTeamRewritesTheWholeSubtree(t *testing.T) {
 	if len(store.moveCalls) != 1 {
 		t.Fatalf("one transactional write expected, got %v", store.moveCalls)
 	}
-	// Product (5) is untouched.
 	if !equalIDs(store.teams[6].AncestorIDs, []uint{1, 5}) {
 		t.Fatal("unrelated subtree changed")
 	}
@@ -129,11 +125,10 @@ func TestMoveTeamRewritesTheWholeSubtree(t *testing.T) {
 func TestMoveTeamToTheRootAndNoOpMoves(t *testing.T) {
 	svc, store, _ := newService()
 	seedTree(t, store)
-	moved, err := svc.MoveTeam(context.Background(), 9, 6, nil) // Jan -> root
+	moved, err := svc.MoveTeam(context.Background(), 9, 6, nil)
 	if err != nil || moved.ParentID != nil || len(moved.AncestorIDs) != 0 {
 		t.Fatalf("root move: %+v %v", moved, err)
 	}
-	// Zero means root too.
 	if _, err := svc.MoveTeam(context.Background(), 9, 6, uptr(0)); err != nil || len(store.moveCalls) != 1 {
 		t.Fatalf("a no-op move must not write: %v %v", err, store.moveCalls)
 	}
@@ -165,7 +160,6 @@ func TestDeleteAndArchiveRefuseWhileChildrenExist(t *testing.T) {
 	if _, err := svc.ArchiveTeam(context.Background(), 9, 1); errType(err) != platformerrors.ErrorTypeConflict {
 		t.Fatalf("archive with children must be a conflict: %v", err)
 	}
-	// A leaf deletes fine.
 	if err := svc.DeleteTeam(context.Background(), 9, 6); err != nil {
 		t.Fatal(err)
 	}
@@ -180,10 +174,10 @@ func TestDeleteImpactCountsDistinctPeopleAcrossTheSubtree(t *testing.T) {
 	add := func(teamID, userID uint) {
 		_ = store.UpsertTeamMember(context.Background(), &Member{TeamID: teamID, UserID: userID, Role: RoleMember})
 	}
-	add(2, 100) // direct on Platform
-	add(3, 101) // Field Tools
-	add(3, 102) // Field Tools
-	add(4, 102) // Basalt — same person as above
+	add(2, 100)
+	add(3, 101)
+	add(3, 102)
+	add(4, 102)
 	impact, err := svc.DeleteImpact(context.Background(), 9, 2)
 	if err != nil {
 		t.Fatal(err)
@@ -257,7 +251,6 @@ func TestKindsLifecycle(t *testing.T) {
 	if _, err := svc.CreateKind(context.Background(), 9, "squad", "Again", "", 0); errType(err) != platformerrors.ErrorTypeConflict {
 		t.Fatalf("duplicate key must conflict: %v", err)
 	}
-	// Shadowing a system key is allowed (org label wins on resolution).
 	if _, err := svc.CreateKind(context.Background(), 9, KindKeyTeam, "Crew", "", 5); err != nil {
 		t.Fatalf("shadowing a system kind: %v", err)
 	}
@@ -269,11 +262,9 @@ func TestKindsLifecycle(t *testing.T) {
 	if u, err := svc.UpdateKind(context.Background(), 9, k.ID, &label, nil, nil); err != nil || u.Label != "Pod" {
 		t.Fatalf("update: %+v %v", u, err)
 	}
-	// System kinds are read-only for the org.
 	if _, err := svc.UpdateKind(context.Background(), 9, 1, &label, nil, nil); errType(err) != platformerrors.ErrorTypeNotFound {
 		t.Fatalf("system kind must not be editable: %v", err)
 	}
-	// An in-use kind cannot be archived.
 	if _, err := svc.UpdateTeam(context.Background(), 9, 8, nil, nil, kindPtr(k.ID)); err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +280,6 @@ func TestKindsLifecycle(t *testing.T) {
 	if store.kinds[k.ID].ArchivedAt == nil {
 		t.Fatal("not archived")
 	}
-	// An archived kind is no longer assignable.
 	if _, err := svc.UpdateTeam(context.Background(), 9, 8, nil, nil, kindPtr(k.ID)); errType(err) != platformerrors.ErrorTypeValidation {
 		t.Fatalf("archived kind must be refused: %v", err)
 	}
@@ -298,8 +288,6 @@ func TestKindsLifecycle(t *testing.T) {
 func TestUnarchiveReturnsToTheRootWhenTheParentIsGone(t *testing.T) {
 	svc, store, _ := newService()
 	seedTree(t, store)
-	// Archive Jan (leaf), then archive its parent Product (now childless), then
-	// bring Jan back: Product is archived, so Jan comes back at the root.
 	if _, err := svc.ArchiveTeam(context.Background(), 9, 6); err != nil {
 		t.Fatal(err)
 	}
@@ -315,8 +303,6 @@ func TestUnarchiveReturnsToTheRootWhenTheParentIsGone(t *testing.T) {
 	}
 }
 
-// A change is saved whole or not at all: a kind that cannot be set leaves the
-// name as it was.
 func TestUpdateTeamChecksTheKindBeforeSavingTheName(t *testing.T) {
 	svc, store, _ := newService()
 	seedTree(t, store)
@@ -333,9 +319,6 @@ func TestUpdateTeamChecksTheKindBeforeSavingTheName(t *testing.T) {
 	}
 }
 
-// An archived sub-team still names its parent through a RESTRICT foreign key,
-// so it blocks the delete before anything is purged. It does not block an
-// archive, which only has to keep live sub-teams visible.
 func TestDeleteRefusesWhileAnArchivedChildExists(t *testing.T) {
 	svc, store, mirror := newService()
 	seedTree(t, store)

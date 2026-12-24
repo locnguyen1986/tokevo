@@ -8,11 +8,6 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// TestReceiptFactsComeOnlyFromAnExpandedCharge pins the guard on
-// applyChargeReceiptFacts. An unexpanded charge is an id-only stub; the first
-// guard let one through whenever it carried a receipt URL, and then read the
-// card facts off a nil PaymentMethodDetails as empty strings — receipt facts
-// that were half a stub. Created is the discriminator, alone.
 func TestReceiptFactsComeOnlyFromAnExpandedCharge(t *testing.T) {
 	var f billing.ProviderPaymentFacts
 	applyChargeReceiptFacts(&f, &stripe.Charge{ID: "ch_stub", ReceiptURL: "https://r/1"})

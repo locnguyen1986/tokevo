@@ -116,7 +116,6 @@ func TestRewriteBody_RejectsNonObjects(t *testing.T) {
 }
 
 func TestRewriteBody_EmptyObjectGainsStreamOptionsWithoutLeadingComma(t *testing.T) {
-	// Degenerate but must stay valid JSON: no keys means no comma.
 	out, err := RewriteBody([]byte(`{}`), "", true)
 	if err != nil {
 		t.Fatal(err)
@@ -136,10 +135,6 @@ func TestParseBodyShape_ReadsModelAndStream(t *testing.T) {
 	}
 }
 
-// TestRewriteBody_FoldedIncludeUsageCannotShadowTheInjectedOne: a Go-style
-// decoder folds keys case-insensitively (including Unicode look-alikes such as
-// the long s), so any member that folds to include_usage is removed rather than
-// left to be read after the injected one.
 func TestRewriteBody_FoldedIncludeUsageCannotShadowTheInjectedOne(t *testing.T) {
 	for _, raw := range []string{
 		`{"stream":true,"stream_options":{"Include_Usage":false}}`,
@@ -162,8 +157,6 @@ func TestRewriteBody_FoldedIncludeUsageCannotShadowTheInjectedOne(t *testing.T) 
 	}
 }
 
-// TestRewriteBody_StreamOptionsMembersKeepTheirBytesAndOrder: the merge splices
-// the original member bytes back in order instead of round-tripping a map.
 func TestRewriteBody_StreamOptionsMembersKeepTheirBytesAndOrder(t *testing.T) {
 	raw := []byte(`{"stream":true,"stream_options":{"z":1.50,"a":"A","z":2,"n":null},"model":"m"}`)
 	out, err := RewriteBody(raw, "m", true)
@@ -182,8 +175,6 @@ func TestRewriteBody_StreamOptionsMembersKeepTheirBytesAndOrder(t *testing.T) {
 	}
 }
 
-// TestRewriteBody_NonStringModelIsRefused: a malformed model is the caller's
-// request; substituting a valid string would forward something they never sent.
 func TestRewriteBody_NonStringModelIsRefused(t *testing.T) {
 	for _, raw := range []string{`{"model":null}`, `{"model":7}`, `{"model":{"id":"x"}}`} {
 		if _, err := RewriteBody([]byte(raw), "m", false); err == nil {
@@ -192,9 +183,6 @@ func TestRewriteBody_NonStringModelIsRefused(t *testing.T) {
 	}
 }
 
-// TestRewriteBody_ForcesEveryTopLevelStreamOptions: duplicate top-level keys are
-// valid JSON and a provider may keep the first or the last, so every
-// stream_options occurrence is forced — the same defence `model` gets.
 func TestRewriteBody_ForcesEveryTopLevelStreamOptions(t *testing.T) {
 	raw := `{"model":"m","stream":true,"stream_options":{"include_usage":false},"messages":[],"stream_options":{"foo":"bar"}}`
 	out, err := RewriteBody([]byte(raw), "", true)
@@ -205,18 +193,12 @@ func TestRewriteBody_ForcesEveryTopLevelStreamOptions(t *testing.T) {
 	if string(out) != want {
 		t.Fatalf("\n got %s\nwant %s", out, want)
 	}
-	// Duplicate `stream` keys: any true means the body may stream, so it is
-	// metered even when the last occurrence says false.
 	out, err = RewriteBody([]byte(`{"stream":true,"stream":false}`), "", true)
 	if err != nil || !strings.Contains(string(out), `"include_usage":true`) {
 		t.Fatalf("got %s %v", out, err)
 	}
 }
 
-// TestRewriteBody_InterleavedModelAndStreamOptionsEditsStayOrdered: edits are
-// collected in two passes (model edits as seen, stream_options edits deferred
-// until `stream` is known) and must still be applied strictly from the end of
-// the body, whatever order they were collected in.
 func TestRewriteBody_InterleavedModelAndStreamOptionsEditsStayOrdered(t *testing.T) {
 	raw := `{"stream_options":{"a":1},"model":"public/x","stream":true,"stream_options":{"b":2},"model":"public/y","tail":true}`
 	out, err := RewriteBody([]byte(raw), "upstream-model", true)

@@ -2,10 +2,6 @@ package billingcontract
 
 import "testing"
 
-// TestAdmissionKindIsOrthogonalToLifecycle pins AT-1. Any admission kind may
-// occupy any lifecycle state; nothing in the type system or the tables may
-// couple them. Coupling them is what made "a shadow attempt that reached
-// PROVIDER_ACCEPTED" inexpressible in the earlier draft.
 func TestAdmissionKindIsOrthogonalToLifecycle(t *testing.T) {
 	if len(AllAdmissionKinds()) != 3 {
 		t.Fatalf("admission kinds = %v, want exactly three", AllAdmissionKinds())
@@ -13,7 +9,6 @@ func TestAdmissionKindIsOrthogonalToLifecycle(t *testing.T) {
 	if len(AllAttemptStates()) != 9 {
 		t.Fatalf("attempt states = %v, want exactly nine", AllAttemptStates())
 	}
-	// AT-3, enforced as a table CHECK in C0.
 	for _, k := range AllAdmissionKinds() {
 		want := k == AdmissionCreditAuthorized
 		if k.RequiresChargeEventID() != want {
@@ -22,9 +17,6 @@ func TestAdmissionKindIsOrthogonalToLifecycle(t *testing.T) {
 	}
 }
 
-// TestProviderContactPivot pins AT-7/AT-8: DISPATCHING is the boundary past
-// which non-contact is not provable. If a state on the wrong side of this
-// pivot ever flips, a hold can be released for a request the provider served.
 func TestProviderContactPivot(t *testing.T) {
 	preContact := map[AttemptState]bool{
 		AttemptCreated:       true,
@@ -39,15 +31,6 @@ func TestProviderContactPivot(t *testing.T) {
 	}
 }
 
-// TestNoCancellationAfterContactIsPossible pins AT-8 for v1: there is NO edge
-// into CANCELLED from any state where the provider may already have been
-// contacted. Not a guarded edge, not an edge with a prose precondition — no
-// edge at all.
-//
-// The earlier form of this test only checked that such an edge carried a
-// non-empty `Requires` string, which is exactly the assertion a
-// documentation-shaped test can pass while the hole stays open: prose is not a
-// precondition. The v1 answer is structural, so the test is structural.
 func TestNoCancellationAfterContactIsPossible(t *testing.T) {
 	for _, tr := range AttemptTransitions() {
 		if tr.To != AttemptCancelled {
@@ -60,8 +43,6 @@ func TestNoCancellationAfterContactIsPossible(t *testing.T) {
 		}
 	}
 
-	// Spelled out for the specific states, so a future edge cannot slip in by
-	// changing ProviderContactPossible instead.
 	for _, from := range []AttemptState{
 		AttemptDispatching, AttemptProviderAccepted, AttemptSettling, AttemptUncertain,
 	} {
@@ -70,8 +51,6 @@ func TestNoCancellationAfterContactIsPossible(t *testing.T) {
 		}
 	}
 
-	// The pre-contact states DO reach CANCELLED — otherwise a refused
-	// admission would have nowhere to go.
 	for _, from := range []AttemptState{AttemptCreated, AttemptLimitReserved, AttemptAdmitted} {
 		if _, ok := AllowAttemptTransition(from, AttemptCancelled); !ok {
 			t.Errorf("%q -> CANCELLED is missing; a refused admission must be able to compensate", from)
@@ -83,8 +62,6 @@ func TestNoCancellationAfterContactIsPossible(t *testing.T) {
 	}
 }
 
-// TestUncertainResolvesOnlyToSettled pins the single-final-resolution rule
-// (AT-34): once uncertain, the only exit is SETTLED with one resolution.
 func TestUncertainResolvesOnlyToSettled(t *testing.T) {
 	var exits []AttemptState
 	for _, tr := range AttemptTransitions() {
@@ -97,7 +74,6 @@ func TestUncertainResolvesOnlyToSettled(t *testing.T) {
 	}
 }
 
-// TestTerminalStatesHaveNoOutEdges pins AT-11 and AT-38.
 func TestTerminalStatesHaveNoOutEdges(t *testing.T) {
 	for _, tr := range AttemptTransitions() {
 		if tr.From.IsTerminal() {
@@ -106,10 +82,6 @@ func TestTerminalStatesHaveNoOutEdges(t *testing.T) {
 	}
 }
 
-// TestEveryStateIsReachableAndSettles asserts the graph has no orphan state and
-// no dead end other than the two terminals. A state nothing can reach is a
-// documentation error; a non-terminal state with no exit is an attempt that
-// hangs forever holding a customer's credit.
 func TestEveryStateIsReachableAndSettles(t *testing.T) {
 	inbound := map[AttemptState]int{}
 	outbound := map[AttemptState]int{}
@@ -118,8 +90,6 @@ func TestEveryStateIsReachableAndSettles(t *testing.T) {
 		outbound[tr.From]++
 	}
 	for _, s := range AllAttemptStates() {
-		// CREATED and LIMIT_RESERVED are both written by the opening
-		// transaction (AT-6), so they legitimately have no inbound edge.
 		if inbound[s] == 0 && s != AttemptCreated && s != AttemptLimitReserved {
 			t.Errorf("state %q is unreachable", s)
 		}
@@ -129,8 +99,6 @@ func TestEveryStateIsReachableAndSettles(t *testing.T) {
 	}
 }
 
-// TestResolutionMatchesAdmissionKind pins AT-18 and AT-I10: a shadow or free
-// attempt can never carry a CAPTURE, at any point in its life.
 func TestResolutionMatchesAdmissionKind(t *testing.T) {
 	cases := []struct {
 		kind AdmissionKind
@@ -154,9 +122,6 @@ func TestResolutionMatchesAdmissionKind(t *testing.T) {
 	}
 }
 
-// TestLossKindsDoNotAggregate pins AT-28/AT-29. Only REALIZED loss is
-// financial-statement eligible; an evidence-free ceiling reported as realized
-// loss would make one outage look like a nine-figure event.
 func TestLossKindsDoNotAggregate(t *testing.T) {
 	eligible := map[LossKind]bool{LossRealized: true}
 	for _, k := range []LossKind{LossNone, LossRealized, LossEstimated, LossExposureOnly} {
@@ -209,13 +174,6 @@ func TestSettlementMoneyValidate(t *testing.T) {
 			money: SettlementMoney{EvidenceKind: EvidencePartial, AuthorizedAmount: USD(2), LossKind: LossEstimated, LossAmount: USD(1)},
 			res:   ResolutionRelease, ok: false,
 		},
-		// A CAPTURE carrying an ESTIMATED loss. The review that asked for these
-		// found the CAPTURE branch bounding `loss_amount` on an overage and
-		// saying nothing about `loss_estimate` — so a capture under the ceiling
-		// could persist an arbitrary estimate and return it through the internal
-		// API. The bound is resolution-agnostic rather than a CAPTURE branch,
-		// and AT-28l makes `rated_actual_known` true for every capture, so the
-		// evidenced rated cost is always the ceiling that applies here.
 		{
 			name:  "capture with an estimated loss inside the rated cost",
 			money: SettlementMoney{RatedActualKnown: true, EvidenceKind: EvidencePartial, RatedActual: USD(1), CustomerCharge: USD(1), AuthorizedAmount: USD(2), LossKind: LossEstimated, LossEstimate: Cents(40)},
@@ -250,9 +208,6 @@ func TestSettlementMoneyValidate(t *testing.T) {
 	}
 }
 
-// TestCompensationLatticeIsComplete pins AT-32/AT-33: every crash point names
-// one recovery action derivable from the attempt row alone, and the
-// compensation is legal for every authorization state possible at that point.
 func TestCompensationLatticeIsComplete(t *testing.T) {
 	lattice := CompensationLattice()
 	if len(lattice) < 15 {
@@ -278,15 +233,12 @@ func TestCompensationLatticeIsComplete(t *testing.T) {
 			t.Errorf("%s: no rationale recorded", cp.ID)
 		}
 
-		// The recovery action must reach the attempt state it claims.
 		if cp.Recovered != cp.Resolves {
 			if _, ok := AllowAttemptTransition(cp.Recovered, cp.Resolves); !ok {
 				t.Errorf("%s: %q -> %q is not a legal attempt transition", cp.ID, cp.Recovered, cp.Resolves)
 			}
 		}
 
-		// AT-8: a compensation that cancels must only be issued from a state
-		// where non-contact is provable.
 		for _, op := range cp.Compensations() {
 			if op == OpCancel && cp.Recovered.ProviderContactPossible() {
 				t.Errorf("%s: recovery cancels from %q where provider contact was possible (AT-8)",
@@ -294,9 +246,6 @@ func TestCompensationLatticeIsComplete(t *testing.T) {
 			}
 		}
 
-		// Each action must be defined and safe against every authorization
-		// state it claims to cover. A compensation retry is by definition the
-		// same operation, so the payload relation is PayloadEqual.
 		for _, a := range cp.Actions {
 			if a.Op == "" {
 				continue
@@ -307,14 +256,10 @@ func TestCompensationLatticeIsComplete(t *testing.T) {
 					t.Errorf("%s: action %q undefined for authorization state %q", cp.ID, a.Op, as)
 					continue
 				}
-				// Redelivering against an already-terminal authorization must
-				// return the stored result, not a conflict — otherwise the
-				// dispatcher's redrive path pages on every lost ack (AZ-12).
 				if as.IsTerminal() && out.HTTPStatus >= 400 {
 					t.Errorf("%s: redelivering %q against terminal %q answers %d %q; a lost ack must be idempotent",
 						cp.ID, a.Op, as, out.HTTPStatus, out.Code)
 				}
-				// AZ-I2: no recovery path may move money twice.
 				if out.MovesMoney && as.IsTerminal() {
 					t.Errorf("%s: redelivering %q against terminal %q moved money again", cp.ID, a.Op, as)
 				}
@@ -323,7 +268,6 @@ func TestCompensationLatticeIsComplete(t *testing.T) {
 	}
 }
 
-// TestFencingIsMonotoneAndExclusive pins AT-23/AT-24.
 func TestFencingIsMonotoneAndExclusive(t *testing.T) {
 	const now = 1_700_000_000
 	held := FenceClaim{HeldToken: 7, LeaseUntilSec: now + 30, OwnerID: "f1"}
@@ -345,16 +289,6 @@ func TestFencingIsMonotoneAndExclusive(t *testing.T) {
 	}
 }
 
-// TestSettlingLeaseIsTakeoverable pins the K11 recoverability fix (AT-23a).
-//
-// The claim predicate previously listed only DISPATCHING, PROVIDER_ACCEPTED and
-// UNCERTAIN, while the crash lattice's K11 says a finalizer that died holding
-// the fence during SETTLING is replaced once its lease expires. Those two
-// statements were incompatible: with SETTLING unclaimable, K11 was
-// UNRECOVERABLE — the attempt would sit in SETTLING forever with a dead owner,
-// holding the customer's credit, and no worker able to take it. SETTLING is the
-// state a worker occupies precisely while doing out-of-process provider work,
-// so it is the state most likely to be interrupted.
 func TestSettlingLeaseIsTakeoverable(t *testing.T) {
 	const now = 1_700_000_000
 
@@ -362,8 +296,6 @@ func TestSettlingLeaseIsTakeoverable(t *testing.T) {
 		t.Fatal("SETTLING must be claimable, or K11 has no recovery path (AT-23a)")
 	}
 
-	// Every state the lattice recovers from by claiming a fence must be
-	// claimable — derived from the lattice rather than hardcoded.
 	for _, cp := range CompensationLattice() {
 		if cp.Resolves != AttemptSettled || cp.Recovered == AttemptSettled {
 			continue
@@ -374,26 +306,20 @@ func TestSettlingLeaseIsTakeoverable(t *testing.T) {
 		}
 	}
 
-	// The full K11 sequence: f1 claims from PROVIDER_ACCEPTED, moves to
-	// SETTLING, dies; f2 takes over after the lease expires.
 	f1 := FenceClaim{HeldToken: 0}
 	if !MayClaimFence(AttemptProviderAccepted, f1, 1, now) {
 		t.Fatal("f1 could not make the initial claim")
 	}
 	f1 = FenceClaim{HeldToken: 1, LeaseUntilSec: now + 30, OwnerID: "f1"}
 
-	// f1 is now in SETTLING and dies. Before its lease expires, nobody may
-	// take over.
 	if MayClaimFence(AttemptSettling, f1, 2, now+5) {
 		t.Error("took over a SETTLING attempt whose lease was still live")
 	}
-	// After expiry, f2 takes over with a higher token.
 	if !MayClaimFence(AttemptSettling, f1, 2, now+31) {
 		t.Fatal("f2 could not take over an expired SETTLING lease (AT-23a) — K11 is unrecoverable")
 	}
 	f2 := FenceClaim{HeldToken: 2, LeaseUntilSec: now + 61, OwnerID: "f2"}
 
-	// f1, if it wakes up, writes nothing and cannot commit a resolution.
 	if FenceWriteAllowed(f2, 1) {
 		t.Error("the dead owner was allowed to write after takeover")
 	}
@@ -404,9 +330,6 @@ func TestSettlingLeaseIsTakeoverable(t *testing.T) {
 		t.Error("the new owner could not commit its resolution")
 	}
 
-	// Terminal and pre-dispatch states are NOT claimable: a settled attempt
-	// must never be re-opened, and a pre-dispatch one has no provider work to
-	// finalize.
 	for _, s := range []AttemptState{
 		AttemptAbsent, AttemptCreated, AttemptLimitReserved, AttemptAdmitted,
 		AttemptSettled, AttemptCancelled,
@@ -470,9 +393,6 @@ func TestResolutionEnvelopeValidate(t *testing.T) {
 	}
 }
 
-// TestBillabilityMatrixShape asserts the AT-39 default rule holds across the
-// table: every zero-charge outcome resolves to RELEASE, and the only
-// EXPOSURE_ONLY row is the evidence-free one.
 func TestBillabilityMatrixShape(t *testing.T) {
 	exposureRows := 0
 	for _, row := range BillabilityMatrix() {
@@ -494,23 +414,12 @@ func TestBillabilityMatrixShape(t *testing.T) {
 	}
 }
 
-// TestCompensationStatesAreDerivedNotDeclared is the anti-tautology check on
-// the lattice. Rather than trusting each crash point's declared authorization
-// states, it REPLAYS the coordinator saga up to that crash point and derives
-// which authorization states are actually reachable there — then asserts the
-// declared set covers them.
-//
-// A lattice that merely declares its own inputs proves nothing; this catches a
-// crash point that forgot a state the saga can genuinely produce.
 func TestCompensationStatesAreDerivedNotDeclared(t *testing.T) {
 	for _, cp := range CompensationLattice() {
 		if cp.SagaStep < 1 || cp.SagaStep > 10 {
 			t.Errorf("%s: saga step %d is outside S1..S10", cp.ID, cp.SagaStep)
 			continue
 		}
-		// ReachableAuthorizationStates reads only the saga step, the delivery
-		// phase and the attempt state — never the declared action sets. The two
-		// are computed independently and then compared.
 		states := ReachableAuthorizationStates(cp.SagaStep, cp.Delivery, cp.Recovered)
 
 		declared := map[AuthorizationState]bool{}
@@ -520,9 +429,6 @@ func TestCompensationStatesAreDerivedNotDeclared(t *testing.T) {
 			}
 		}
 
-		// The tombstone crash points are the ones whose authorization state is
-		// NOT derived from the saga's normal progression: a cancel raced ahead
-		// of the authorize.
 		if cp.ID == "K13" || cp.ID == "K13-CREATED" {
 			if !declared[AuthorizationCancelled] {
 				t.Errorf("%s must cover the tombstone state", cp.ID)
@@ -536,7 +442,6 @@ func TestCompensationStatesAreDerivedNotDeclared(t *testing.T) {
 					cp.ID, cp.SagaStep, cp.Delivery, cp.Recovered, s)
 			}
 		}
-		// Nothing may be declared that the saga cannot produce.
 		for s := range declared {
 			var found bool
 			for _, r := range states {
@@ -552,18 +457,6 @@ func TestCompensationStatesAreDerivedNotDeclared(t *testing.T) {
 	}
 }
 
-// TestSettledCrashPointReachabilityIsPrecise pins the K8/K9/K10 distinction.
-// All three sit at SETTLED with saga step S10, so a lattice keyed on the attempt
-// state alone would give them identical oracles — and that coarse oracle is
-// wrong for two of the three.
-//
-//	K8  envelope committed, never sent  -> live holds ONLY. A terminal here
-//	                                       would claim billing acted on a
-//	                                       message it never received.
-//	K9  delivered, ack lost             -> the MATCHING terminal ONLY. A live
-//	                                       hold here would mean billing acked
-//	                                       without committing.
-//	K10 delivery in flight              -> live OR the matching terminal.
 func TestSettledCrashPointReachabilityIsPrecise(t *testing.T) {
 	byID := map[string]CrashPoint{}
 	for _, cp := range CompensationLattice() {
@@ -608,7 +501,6 @@ func TestSettledCrashPointReachabilityIsPrecise(t *testing.T) {
 		}
 	}
 
-	// K8 must declare no terminal at all.
 	for _, a := range byID["K8"].Actions {
 		for _, s := range a.AuthorizationStates {
 			if s.IsTerminal() {
@@ -616,7 +508,6 @@ func TestSettledCrashPointReachabilityIsPrecise(t *testing.T) {
 			}
 		}
 	}
-	// K9 must declare no live hold, and each branch only its own terminal.
 	for _, a := range byID["K9"].Actions {
 		for _, s := range a.AuthorizationStates {
 			if !s.IsTerminal() {
@@ -630,7 +521,6 @@ func TestSettledCrashPointReachabilityIsPrecise(t *testing.T) {
 			t.Errorf("K9's release branch declares %v, want [RELEASED] only", a.AuthorizationStates)
 		}
 	}
-	// No branch anywhere may pair an operation with the OTHER kind's terminal.
 	for _, cp := range CompensationLattice() {
 		for _, a := range cp.Actions {
 			for _, s := range a.AuthorizationStates {
@@ -645,10 +535,6 @@ func TestSettledCrashPointReachabilityIsPrecise(t *testing.T) {
 	}
 }
 
-// TestLatticeCoversEveryVariant asserts the crash-point set is complete: both
-// the CREATED and the LIMIT_RESERVED shape of every pre-admission point (AT-6
-// makes both resting states legitimate, so a lattice covering only one leaves
-// unlimited routes unrecovered), K0, and the PROVIDER_ACCEPTED shape of K15.
 func TestLatticeCoversEveryVariant(t *testing.T) {
 	seen := map[string]CrashPoint{}
 	for _, cp := range CompensationLattice() {
@@ -673,8 +559,6 @@ func TestLatticeCoversEveryVariant(t *testing.T) {
 		}
 	}
 
-	// K0 is the pre-commit case: no attempt row, no authorization, nothing to
-	// compensate.
 	k0 := seen["K0"]
 	if k0.Recovered != AttemptAbsent || k0.Resolves != AttemptAbsent {
 		t.Errorf("K0 should observe and resolve to no row, got %q -> %q", k0.Recovered, k0.Resolves)
@@ -683,7 +567,6 @@ func TestLatticeCoversEveryVariant(t *testing.T) {
 		t.Errorf("K0 needs no billing compensation, got %v", k0.Compensations())
 	}
 
-	// Every CREATED variant must mirror its LIMIT_RESERVED sibling's recovery.
 	for _, base := range []string{"K1", "K2", "K12", "K13"} {
 		lhs, rhs := seen[base], seen[base+"-CREATED"]
 		if rhs.Recovered != AttemptCreated {
@@ -701,7 +584,6 @@ func TestLatticeCoversEveryVariant(t *testing.T) {
 		}
 	}
 
-	// K15's two shapes differ only in how much evidence the finalizer has.
 	if got := seen["K15-PROVIDER_ACCEPTED"].Recovered; got != AttemptProviderAccepted {
 		t.Errorf("K15-PROVIDER_ACCEPTED observes %q, want PROVIDER_ACCEPTED", got)
 	}
@@ -710,11 +592,6 @@ func TestLatticeCoversEveryVariant(t *testing.T) {
 	}
 }
 
-// TestStrandRaceBeforeResolution covers K7 and K14 with a preceding Strand: the
-// reaper marks the hold stranded while the finalizer is mid-flight, and the
-// finalizer's resolution then lands on a STRANDED rather than an ACTIVE row.
-// Both must settle exactly as they would have, because STRANDED is ACTIVE with
-// an alarm attached (AZ-1) and not a different financial state.
 func TestStrandRaceBeforeResolution(t *testing.T) {
 	cases := []struct {
 		name         string
@@ -727,13 +604,11 @@ func TestStrandRaceBeforeResolution(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		// Without the race: ACTIVE -> resolution.
 		direct, ok := TransitionAuthorization(AuthorizationActive, tc.resolution, PayloadNA)
 		if !ok {
 			t.Fatalf("%s: no direct outcome", tc.name)
 		}
 
-		// With the race: ACTIVE -> STRANDED -> resolution.
 		stranded, ok := TransitionAuthorization(AuthorizationActive, OpStrand, PayloadNA)
 		if !ok || stranded.Next != AuthorizationStranded {
 			t.Fatalf("%s: strand did not apply", tc.name)
@@ -761,16 +636,12 @@ func TestStrandRaceBeforeResolution(t *testing.T) {
 		if direct.MovesMoney != raced.MovesMoney {
 			t.Errorf("%s: the strand race changed whether money moves", tc.name)
 		}
-		// The strand itself must never move money or reach a terminal state.
 		if stranded.MovesMoney || stranded.Next.IsTerminal() {
 			t.Errorf("%s: strand moved money or terminated the authorization", tc.name)
 		}
 	}
 }
 
-// TestResolutionIsImmutableAndFenced pins AT-19a: SETTLED, the resolution and
-// the outbox envelope commit atomically under a current-fence check, so a
-// fenced-out worker never produces an envelope at all.
 func TestResolutionIsImmutableAndFenced(t *testing.T) {
 	const now = 1_700_000_000
 	held := FenceClaim{HeldToken: 7, LeaseUntilSec: now + 30, OwnerID: "f1"}
@@ -789,37 +660,13 @@ func TestResolutionIsImmutableAndFenced(t *testing.T) {
 	}
 }
 
-// TODO(C0): once billing_attempts exists, replace the table assertions above
-// with a property test that drives the real coordinator through every crash
-// point in CompensationLattice(), kills it at that point, runs the reaper, and
-// asserts the attempt and the authorization both reach the documented terminal
-// pair. The lattice stays as the fixture.
-//
-// TODO(C1): drive AdmissionRefusals() through the four dialects and assert one
-// envelope shape per refusal, including the unknown-activation-state 503.
-//
-// TODO(C2): drive the fenced finalizer with two concurrent workers over
-// UNCERTAIN attempts and assert exactly one resolution reaches billing.
-
-// TestShadowObservationNeverTripsTheOverageBreaker pins the resolution-kind
-// branch in tripsOverageBreaker.
-//
-// Shadow mode's whole purpose is to carry a COUNTERFACTUAL rated figure for
-// traffic that is never charged, and planShadow leaves AuthorizedAmount at zero
-// (Validate's shadow case requires that). So the unconditional
-// `rated > authorized` predicate read `rated > 0` as an overage on every normal
-// shadow attempt, set TripOverageBreaker, and closed the AZ-29 breaker for the
-// whole route/provider/pricing-version — refusing real ENFORCED admissions on
-// the strength of observational traffic nobody paid for.
-//
-// A resolution with no ceiling cannot exceed one.
 func TestShadowObservationNeverTripsTheOverageBreaker(t *testing.T) {
 	shadow := SettlementMoney{
 		RatedActualKnown: true,
 		EvidenceKind:     EvidenceAuthoritative,
-		RatedActual:      USD(7), // the counterfactual figure shadow mode exists to record
+		RatedActual:      USD(7),
 		CustomerCharge:   0,
-		AuthorizedAmount: 0, // never authorized: nothing was billed
+		AuthorizedAmount: 0,
 		LossKind:         LossNone,
 	}
 	problem, obligations, ok := shadow.ValidateWithObligations(ResolutionShadowObservation)
@@ -834,8 +681,6 @@ func TestShadowObservationNeverTripsTheOverageBreaker(t *testing.T) {
 		t.Error("a shadow observation raised a platform-loss alert; nothing was charged")
 	}
 
-	// The same figures under a CAPTURE still trip it — the fix is about the
-	// resolution having no ceiling, not about tolerating an overage.
 	capture := SettlementMoney{
 		RatedActualKnown: true,
 		EvidenceKind:     EvidenceAuthoritative,

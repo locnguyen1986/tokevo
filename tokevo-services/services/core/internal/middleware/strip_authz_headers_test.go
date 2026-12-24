@@ -10,16 +10,6 @@ import (
 	"tokevo/contract"
 )
 
-// TestStripAuthzHeaders_RemovesEveryListedHeader verifies the
-// middleware strips every entry in the three lists owned by
-// internal/contract: AllAuthzHeaders, ForwardedIdentityHeaders, and
-// LegacyIdentityHeaders. The test enumerates each list explicitly.
-//
-// Application headers in the bare X-Tokevo-* namespace
-// (Dispatch-Source, Event, TaskId) MUST NOT be stripped — they are
-// part of the application contract.
-//
-// Plan §5.3 / §11 Phase 3 step 21.
 func TestStripAuthzHeaders_RemovesEveryListedHeader(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -37,7 +27,6 @@ func TestStripAuthzHeaders_RemovesEveryListedHeader(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/probe", nil)
 
-	// Spoof every header from each of the three lists.
 	for _, h := range contract.AllAuthzHeaders() {
 		req.Header.Set(h, "spoofed-"+h)
 	}
@@ -48,7 +37,6 @@ func TestStripAuthzHeaders_RemovesEveryListedHeader(t *testing.T) {
 		req.Header.Set(h, "spoofed-"+h)
 	}
 
-	// Application headers (bare X-Tokevo-* namespace) MUST survive.
 	const (
 		dispatchSourceHdr = "X-Tokevo-Dispatch-Source"
 		eventHdr          = "X-Tokevo-Event"
@@ -61,7 +49,6 @@ func TestStripAuthzHeaders_RemovesEveryListedHeader(t *testing.T) {
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 
-	// Every authz / forwarded / legacy header must be gone.
 	mustBeGone := func(name string) {
 		t.Helper()
 		canonical := canonicalHeaderName(name)
@@ -79,7 +66,6 @@ func TestStripAuthzHeaders_RemovesEveryListedHeader(t *testing.T) {
 		mustBeGone(h)
 	}
 
-	// Application headers must survive.
 	mustSurvive := func(name, want string) {
 		t.Helper()
 		canonical := canonicalHeaderName(name)
@@ -97,12 +83,6 @@ func TestStripAuthzHeaders_RemovesEveryListedHeader(t *testing.T) {
 	mustSurvive(taskIDHdr, "task-123")
 }
 
-// TestStripAuthzHeaders_NoListedHeaderOverlapsAppNamespace guards
-// against accidental drift: no header in any of the three deny-lists
-// may be in the bare X-Tokevo-* application namespace
-// (X-Tokevo-* but NOT X-Tokevo-Authz-*). If someone adds an entry
-// like "X-Tokevo-Dispatch-Source" to LegacyIdentityHeaders by mistake,
-// this catches it.
 func TestStripAuthzHeaders_NoListedHeaderOverlapsAppNamespace(t *testing.T) {
 	for _, h := range contract.LegacyIdentityHeaders() {
 		if strings.HasPrefix(h, "X-Tokevo-") && !strings.HasPrefix(h, "X-Tokevo-Authz-") {
@@ -121,14 +101,7 @@ func TestStripAuthzHeaders_NoListedHeaderOverlapsAppNamespace(t *testing.T) {
 	}
 }
 
-// canonicalHeaderName mirrors net/http/textproto's canonicalization:
-// "X-Tokevo-Authz-Principal-Id" stays as-is; "X-USER-ID" becomes
-// "X-User-Id". gin's c.Request.Header keys use canonical form.
 func canonicalHeaderName(s string) string {
-	// http.Header.Get/Set already canonicalize; for the map-iteration
-	// path we go through textproto.MIMEHeader.Set semantics — which
-	// gin uses internally — we capitalize the first letter of each
-	// hyphen-separated segment.
 	parts := strings.Split(strings.ToLower(s), "-")
 	for i, p := range parts {
 		if p == "" {

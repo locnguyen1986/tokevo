@@ -21,7 +21,6 @@ type Outcome = "form" | "dead" | "updated";
 const OTHER_SESSIONS_NOT_ENDED =
   "Your password was changed, but we could not sign out your other devices. Sign out of them yourself if you do not recognise them.";
 
-/** Opened from the "Reset your password" message. */
 function ResetPasswordPage() {
   const token = useLinkToken();
   const navigate = useNavigate();

@@ -14,7 +14,6 @@ import (
 	"tokevo/core/internal/utils/httpclients/chat"
 )
 
-// newInboxSyncPG is an inbox-mode sync service on db's real repositories.
 func newInboxSyncPG(db *gorm.DB) *domainmodel.ProviderService {
 	tdb := transaction.NewDatabase(db)
 	providers := modelrepo.NewProviderGormRepository(tdb)
@@ -29,11 +28,6 @@ func newInboxSyncPG(db *gorm.DB) *domainmodel.ProviderService {
 		})
 }
 
-// A listing whose one entry reports a price with U+0000 in a unit: the
-// reported price, marshalled into its own jsonb column apart from the
-// sanitized raw payload, would make PostgreSQL reject the whole batch, so
-// sync drops that price alone. Both models are recorded, the valid one with
-// its price.
 func TestInboxSyncRecordsAListingWithAReportedPriceJSONBCannotStorePostgres(t *testing.T) {
 	_, _, db := newCatalogAdmin(t)
 	ctx := context.Background()
@@ -63,7 +57,6 @@ func TestInboxSyncRecordsAListingWithAReportedPriceJSONBCannotStorePostgres(t *t
 	require.Equal(t, []row{{"good-one", true}, {"nul-unit", false}}, rows)
 }
 
-// cheapProvider is the provider of the shared key's cheap offering.
 func cheapProvider(t *testing.T, k sharedKey) *domainmodel.Provider {
 	t.Helper()
 	var providerID uint
@@ -73,8 +66,6 @@ func cheapProvider(t *testing.T, k sharedKey) *domainmodel.Provider {
 	return provider
 }
 
-// syncCheap runs a full inbox sync of the cheap offering's provider listing
-// another model, so cheap (missed once already) misses its second sync.
 func syncCheap(ctx context.Context, k sharedKey, provider *domainmodel.Provider) error {
 	svc := newInboxSyncPG(k.db)
 	_, err := svc.SyncProviderModelsWithOptions(ctx, provider, svc.ListingStart(), []chat.Model{{ID: "other", Raw: map[string]any{"id": "other"}}}, false)
@@ -89,10 +80,6 @@ func prepareSharedKeySync(t *testing.T, halfActive bool) sharedKey {
 	return k
 }
 
-// The bot's scenario on real repositories: cheap (1 per unit) misses its
-// second sync; model one's billable sibling costs 9, but model two's
-// prompt-only offering of the same key (5) is what inference would select
-// without cheap, so sync leaves cheap running instead of pausing it.
 func TestInboxSyncPauseChecksEveryCatalogServingTheKeyPostgres(t *testing.T) {
 	k := prepareSharedKeySync(t, true)
 	require.NoError(t, syncCheap(context.Background(), k, cheapProvider(t, k)))
@@ -102,12 +89,6 @@ func TestInboxSyncPauseChecksEveryCatalogServingTheKeyPostgres(t *testing.T) {
 	require.False(t, k.paused(t, k.cheap), "routing would select model two's prompt-only offering")
 }
 
-// Sync's group takes the lock of every model serving the key, ascending,
-// before deciding: it waits for a transaction holding model two's lock that
-// activates model two's prompt-only offering, and once that commits it sees
-// the offering and leaves cheap running. Without the second lock sync reads
-// the offering still inactive, pauses cheap (routing to the 9-rate sibling)
-// and both commit, routing the key to an offering admission refuses.
 func TestInboxSyncSerializesWithAWriteToAnotherModelOfTheKeyPostgres(t *testing.T) {
 	k := prepareSharedKeySync(t, false)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -131,12 +112,6 @@ func TestInboxSyncSerializesWithAWriteToAnotherModelOfTheKeyPostgres(t *testing.
 	require.False(t, k.paused(t, k.cheap), "after the activation routing would select model two's prompt-only offering")
 }
 
-// On real repositories: a listing naming cheap is fetched first but its
-// response is processed after a newer listing that omits cheap paused it
-// (its second miss). The delayed listing carries its fetch's start time
-// (ListingStart, read before the fetch), so under the model lock it is
-// older than the pause and neither resumes cheap nor resets its misses,
-// although it is processed last.
 func TestInboxSyncDelayedOlderListingDoesNotResumePostgres(t *testing.T) {
 	k := prepareSharedKeySync(t, false)
 	ctx := context.Background()
@@ -158,22 +133,14 @@ func TestInboxSyncDelayedOlderListingDoesNotResumePostgres(t *testing.T) {
 	require.True(t, k.paused(t, k.cheap), "nor resume the pause")
 }
 
-// The case on real repositories: a sync that plans
-// cheap's second miss waits for model one's lock; meanwhile a newer listing
-// records a row for cheap. Under the lock the freshness check reads the
-// sightings (ListSightings) with exactly the presence rule's inputs
-// (offeringListed): the trimmed stored upstream id, or, with no stored id,
-// the raw model key as an upstream id or as a suggested key. A valid newer
-// sighting voids the planned miss (missed_syncs stays 1); a same-key row of
-// another upstream id is no sighting of a stored id (it records 2).
 func TestInboxSyncNewerSightingByThePresenceRulePostgres(t *testing.T) {
 	ref := func(s string) *string { return &s }
 	for _, tc := range []struct {
 		name      string
-		stored    string  // cheap's provider_original_model_id
-		key       string  // cheap's model_public_id
-		upstream  string  // the newer row's upstream_model_id
-		suggested *string // the newer row's suggested_model_public_id
+		stored    string
+		key       string
+		upstream  string
+		suggested *string
 		missed    int
 	}{
 		{"no stored id, the raw key is listed and normalizes to another", "", "acme/M", "acme/M", ref("acme/m"), 1},
@@ -196,7 +163,6 @@ func TestInboxSyncNewerSightingByThePresenceRulePostgres(t *testing.T) {
 			go func() { done <- syncCheap(ctx, k, provider) }()
 			waitBlockedBy(t, ctx, k.db, pid, done, "the sync")
 
-			// The newer listing's row, seen after the delayed sync's start.
 			require.NoError(t, k.db.Exec(`INSERT INTO provider_discovered_models
 				(provider_id, upstream_model_id, raw, suggested_model_public_id, first_seen_at, last_seen_at)
 				VALUES (?, ?, '{}'::jsonb, ?, now() + interval '1 hour', now() + interval '1 hour')`,
@@ -211,11 +177,6 @@ func TestInboxSyncNewerSightingByThePresenceRulePostgres(t *testing.T) {
 	}
 }
 
-// An offering stored with spaces around its upstream id (" m0 ") that sync
-// paused for two misses before any discovered row was mapped to it: the
-// first full listing that names "m0" again links the new row to it (by the
-// trimmed stored id, as the presence rule reads it), resets its misses and
-// resumes the pause. The unpadded offering behaves the same.
 func TestInboxSyncLinksAndResumesAPausedOfferingStoredWithSpacesPostgres(t *testing.T) {
 	for name, stored := range map[string]string{"padded": " m0 ", "unpadded": "m0"} {
 		t.Run(name, func(t *testing.T) {

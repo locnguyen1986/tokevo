@@ -122,7 +122,6 @@ describe("useCatalogAdminStore", () => {
 
     useCatalogAdminStore.getState().applyOffering(offering(10, 1, { active: false, eligible: false }));
     expect(useCatalogAdminStore.getState().detailStatus).toBe("ready");
-    // The read was sent before the write: its pre-write offering is dropped.
     pending.resolve({ model: model(1), offerings: [offering(10, 1)] });
     await p;
     expect(useCatalogAdminStore.getState().detail?.offerings[0].active).toBe(false);

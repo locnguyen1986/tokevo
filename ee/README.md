@@ -34,5 +34,6 @@ The customer app is on `http://localhost:3001`, the console on `http://localhost
 ## Documentation
 
 - [Documentation index](docs/README.md): onboarding, billing reference, runbooks, contracts and decisions
+- [Code notes](docs/code/README.md): why the code here is the way it is
 - [Billing agent guide](services/billing/AGENTS.md): the rules for changing the billing service
 - [Architecture](../docs/architecture.md) and [deployment](../docs/deployment.md) for the whole system

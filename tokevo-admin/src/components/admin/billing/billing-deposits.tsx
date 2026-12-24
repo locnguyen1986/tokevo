@@ -21,11 +21,6 @@ import {
 import { billingAdminService, type OpsDeposit } from "@/services/billing-admin-service";
 import { age, CapNotice, Gate, minor, money, ReasonDialog, reconcileCandidateFor, StateBadge, useBillingResource, when } from "./shared";
 
-// Deposits that have not reached a terminal state, oldest first — the ones an
-// operator is asked about. Three verbs: re-read the provider (reconcile),
-// close by hand, or refund. A PARKED deposit is the machine saying it has no
-// safe automatic action left, so it is listed here on purpose.
-
 const AGE_OPTIONS: { label: string; seconds: number }[] = [
   { label: "Any age", seconds: 0 },
   { label: "Older than 10 minutes", seconds: 600 },
@@ -45,11 +40,6 @@ export function BillingDeposits() {
   const [action, setAction] = useState<{ verb: Verb; deposit: OpsDeposit } | null>(null);
   const [refundAmount, setRefundAmount] = useState("");
   const [sessionId, setSessionId] = useState("");
-  // Which PROVIDER OBJECT the operator found: a hosted checkout session or a
-  // payment intent. It follows the deposit's own anchor (a checkout deposit is
-  // session-anchored, an elements or auto top-up one intent-anchored) and can be
-  // changed for a deposit that recorded neither. It is an object KIND, never a
-  // provider: billing selects the adapter from the deposit row.
   const [candidateKind, setCandidateKind] = useState<"session" | "intent">("session");
 
   return (

@@ -10,48 +10,23 @@ import (
 	pkgdelegation "tokevo/contract/authz/delegation"
 )
 
-// PermissiveRevocation always reports "not revoked": a leaked token stays
-// valid until it expires (60 seconds by default, pkgdelegation.MaxTTLSeconds
-// at most). It is for development and CI; production configuration refuses the
-// setting that selects it.
 type PermissiveRevocation struct{}
 
 func (PermissiveRevocation) IsRevoked(string) (bool, error) { return false, nil }
 
-// AcceptGatewayJWTConfig pins the verifier at boot. AllowedPurposes is
-// the closed set of envelope purposes this service accepts.
 type AcceptGatewayJWTConfig struct {
 	AcceptedAudience string
 	AllowedPurposes  []string
 	PublicKeys       pkgdelegation.KeyResolver
 	Revocation       pkgdelegation.RevocationChecker
 
-	// SkipPath returns true for routes that must bypass the verifier —
-	// healthz/readyz and HMAC-protected webhook endpoints, typically.
-	// Returning true is equivalent to "this route handles its own auth".
 	SkipPath func(path string) bool
 
-	// LogPrefix is prepended to debug logs (e.g. "[ads/gateway-jwt]").
-	// Optional; defaults to "[serviceauth]".
 	LogPrefix string
 }
 
-// AcceptGatewayJWT returns a gin middleware that verifies inbound
-// gateway-minted delegation JWTs. Mirrors the core-side middleware
-// (services/core/internal/handlers/platform/middleware/accept_gateway_jwt.go)
-// so peer services accept the same envelope.
-//
-// Behaviour:
-//
-//   - SkipPath(path) → next() (healthz, webhooks, etc.)
-//   - missing/blank Bearer → 401 (no other auth method supported)
-//   - pkgdelegation.Verify failure → 401 (issuer/aud/purpose/exp/sig)
-//   - success → next() (claims left on the request; consumers parse if needed)
 func AcceptGatewayJWT(cfg AcceptGatewayJWTConfig) gin.HandlerFunc {
 	if cfg.AcceptedAudience == "" {
-		// Without an audience this verifier would accept tokens minted
-		// for any service. Refuse to boot a misconfigured gateway-JWT
-		// middleware — pkgdelegation.Verify enforces the same invariant.
 		panic("serviceauth.AcceptGatewayJWT: AcceptedAudience required")
 	}
 	if cfg.Revocation == nil {

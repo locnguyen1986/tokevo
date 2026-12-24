@@ -13,7 +13,6 @@ import (
 	modelresponses "tokevo/core/internal/responses/model"
 )
 
-// stubAliases is a fake modelAliasSource: a fixed rename map, or a failure.
 type stubAliases struct {
 	byModel map[string]string
 	err     error
@@ -57,7 +56,7 @@ func TestApplyModelAliases_RenamesOnlyAliasedRowsAndLeavesInputAlone(t *testing.
 	got := applyModelAliases(original, map[string]string{
 		"anthropic/claude-opus-5-5": "anthropic/claude-opus-5-5[1m]",
 		"unlisted/model":            "unlisted/alias",
-		"openai/gpt-5-4":            "", // an empty alias is no alias
+		"openai/gpt-5-4":            "",
 	})
 	if len(got) != 2 {
 		t.Fatalf("nil rows drop, others stay: %d rows", len(got))
@@ -76,9 +75,6 @@ func TestApplyModelAliases_RenamesOnlyAliasedRowsAndLeavesInputAlone(t *testing.
 	}
 }
 
-// The plain listing shows the alias IN PLACE OF the model's id, not beside it.
-// The provider-data shape feeds admin forms (usage-limit policies), so it
-// keeps the canonical id and carries the alias in its own field.
 func TestGetModels_ListsTheAliasInsteadOfTheModelID(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	route := &ModelRoute{
@@ -111,8 +107,6 @@ func TestGetModels_ListsTheAliasInsteadOfTheModelID(t *testing.T) {
 	}
 }
 
-// A broken alias table must not take /v1/models down: every OpenAI-compatible
-// client reads it, and the aliases are presentation only.
 func TestGetModels_AliasLookupFailureFallsBackToPlainIDs(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	route := &ModelRoute{

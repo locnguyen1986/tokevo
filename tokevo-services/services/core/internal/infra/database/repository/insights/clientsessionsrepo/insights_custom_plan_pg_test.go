@@ -11,8 +11,6 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// The production wrapper must not leak its planner setting to a pooled
-// connection, whether the read commits or fails.
 func TestInsightsEventsCustomPlanDoesNotLeakPostgres(test *testing.T) {
 	db := sessionsTestDB(test)
 	pool, err := db.DB()

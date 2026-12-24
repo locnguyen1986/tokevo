@@ -12,36 +12,16 @@ import (
 	"tokevo/contract/utils/platformerrors"
 )
 
-// Config is the platform-level pool configuration, from env.
 type Config struct {
-	// PlatformEnabled is TOKEVO_CLAUDE_POOL_ENABLED. Off means the pool does
-	// not exist: the selector is never consulted and the admin API answers 404.
-	PlatformEnabled bool
-	// UtilizationCeiling skips a credential whose last observed five-hour
-	// utilization is at or above this fraction while its window is open. 0
-	// disables the check.
-	UtilizationCeiling float64
-	// AffinityTTL keeps one session (org, user, model and the request's
-	// routing session key) on the same credential for this long, so
-	// Anthropic's per-account prompt cache keeps hitting.
-	AffinityTTL time.Duration
-	// AffinityStore holds the affinity. Nil is a per-process store; the
-	// runtime passes a Redis-backed one when REDIS_URL is set, so every core
-	// replica keeps a session on the same credential.
-	AffinityStore AffinityStore
-	// DefaultRateLimitBackoff is used for a real 429 that carried no
-	// retry-after.
+	PlatformEnabled         bool
+	UtilizationCeiling      float64
+	AffinityTTL             time.Duration
+	AffinityStore           AffinityStore
 	DefaultRateLimitBackoff time.Duration
-	// AllowedHosts are the only hosts a pooled secret may be sent to (HTTPS
-	// only). Default: api.anthropic.com. A provider kind is a label an admin can
-	// attach to any URL; this is the actual release gate.
-	AllowedHosts []string
-	// MaxRetries caps how many times one request may fall through the credential
-	// order after a rejection. Default 2.
-	MaxRetries int
+	AllowedHosts            []string
+	MaxRetries              int
 }
 
-// Service owns the admin operations and the request-path selector.
 type Service struct {
 	repo      Repository
 	cipher    Cipher
@@ -51,8 +31,6 @@ type Service struct {
 	affinity  AffinityStore
 }
 
-// NewService wires the pool. validator may be nil, in which case tokens are
-// stored after a shape check only (tests, offline dev stacks).
 func NewService(repo Repository, cipher Cipher, validator TokenValidator, cfg Config) *Service {
 	if cfg.AffinityTTL <= 0 {
 		cfg.AffinityTTL = 60 * time.Second
@@ -80,10 +58,8 @@ func NewService(repo Repository, cipher Cipher, validator TokenValidator, cfg Co
 	}
 }
 
-// PlatformEnabled reports the env switch.
 func (s *Service) PlatformEnabled() bool { return s != nil && s.cfg.PlatformEnabled }
 
-// Settings returns the org's effective settings (defaults when no row).
 func (s *Service) Settings(ctx context.Context, orgID uint) (*OrgSettings, error) {
 	st, err := s.repo.GetOrgSettings(ctx, orgID)
 	if err != nil {
@@ -95,14 +71,11 @@ func (s *Service) Settings(ctx context.Context, orgID uint) (*OrgSettings, error
 	return st, nil
 }
 
-// SettingsInput is the admin's enable/disable + policy write.
 type SettingsInput struct {
 	Enabled         bool
 	CredentialOrder CredentialOrder
 }
 
-// UpdateSettings writes the org's pool policy. Enabling requires the platform
-// switch; the policy fields fall back to the defaults when empty.
 func (s *Service) UpdateSettings(ctx context.Context, orgID uint, in SettingsInput, actor uint) (*OrgSettings, error) {
 	if in.Enabled && !s.PlatformEnabled() {
 		return nil, platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeValidation,
@@ -132,20 +105,13 @@ func (s *Service) UpdateSettings(ctx context.Context, orgID uint, in SettingsInp
 	return st, nil
 }
 
-// AddCredentialInput is the admin's registration.
 type AddCredentialInput struct {
-	Token string
-	Alias string
-	// UserID optionally names the member whose own requests should prefer this
-	// credential (the token's owner). Nil for a shared org credential.
+	Token  string
+	Alias  string
 	UserID *uint
-	// Shared makes the credential usable by every member. nil defaults to true;
-	// false requires UserID and limits it to that member.
 	Shared *bool
 }
 
-// AddCredential validates, encrypts and stores a token. The plaintext is
-// never persisted or returned; the response carries alias, hint and status.
 func (s *Service) AddCredential(ctx context.Context, orgID uint, in AddCredentialInput, actor uint) (*Credential, error) {
 	if !s.PlatformEnabled() {
 		return nil, platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeValidation,
@@ -203,9 +169,6 @@ func (s *Service) AddCredential(ctx context.Context, orgID uint, in AddCredentia
 	return c, nil
 }
 
-// classifyToken accepts a Claude setup-token (sk-ant-oat…) or an Anthropic API
-// key (sk-ant-api…) and refuses anything else, including Claude Code session
-// JSON — the pool does not store refresh chains.
 func classifyToken(ctx context.Context, token string) (string, error) {
 	switch {
 	case token == "":
@@ -231,7 +194,6 @@ func hint(token string) string {
 	return token[len(token)-4:]
 }
 
-// ListCredentials returns the org's credentials with ciphertext stripped.
 func (s *Service) ListCredentials(ctx context.Context, orgID uint) ([]Credential, error) {
 	rows, err := s.repo.ListCredentials(ctx, orgID)
 	if err != nil {
@@ -244,17 +206,12 @@ func (s *Service) ListCredentials(ctx context.Context, orgID uint) ([]Credential
 	return rows, nil
 }
 
-// Credential actions an admin may take.
 const (
 	ActionPause  = "pause"
 	ActionResume = "resume"
 	ActionRevoke = "revoke"
 )
 
-// SetCredentialStatus applies pause / resume / revoke with the allowed
-// transitions. Revoked is terminal; resume brings paused OR invalid back to
-// active (invalid is resumable because the upstream verdict may have been an
-// outage — the next request re-tests it).
 func (s *Service) SetCredentialStatus(ctx context.Context, orgID uint, id int64, action string) (*Credential, error) {
 	c, err := s.repo.GetCredential(ctx, orgID, id)
 	if err != nil {
@@ -292,7 +249,6 @@ func (s *Service) SetCredentialStatus(ctx context.Context, orgID uint, id int64,
 	return c, nil
 }
 
-// Summary is the admin console's per-org view.
 func (s *Service) Summary(ctx context.Context, orgID uint) (*Summary, error) {
 	st, err := s.Settings(ctx, orgID)
 	if err != nil {
@@ -323,7 +279,6 @@ func (s *Service) Summary(ctx context.Context, orgID uint) (*Summary, error) {
 	}, nil
 }
 
-// canOpen reports whether the configured cipher holds a key for keyID.
 func (s *Service) canOpen(keyID string) bool {
 	for _, id := range s.cipher.DecryptableKeyIDs() {
 		if id == keyID {
@@ -333,9 +288,6 @@ func (s *Service) canOpen(keyID string) bool {
 	return false
 }
 
-// Rekey re-encrypts up to limit credentials that are not under the current
-// key. It is the rotation path, and the path that retires LegacyKeyID rows
-// copied by the schema. Returns how many rows were rewritten.
 func (s *Service) Rekey(ctx context.Context, limit int) (int, error) {
 	if s.cipher == nil {
 		return 0, nil
@@ -349,11 +301,6 @@ func (s *Service) Rekey(ctx context.Context, limit int) (int, error) {
 	for _, r := range rows {
 		plain, derr := s.cipher.Decrypt(r.KeyID, r.Ciphertext, AAD(r.OrganizationID))
 		if derr != nil {
-			// NOT invalidated. The rekey job is a background sweep with no request
-			// behind it; a wrong or stale MODEL_PROVIDER_SECRET on one pod would
-			// otherwise retire every migrated row in a single pass. The row stays as
-			// it is and is retried next sweep; the request path decides on rows it
-			// actually needs (Session.advance).
 			log.Error().Err(derr).Int64("credential_id", r.ID).Str("key_id", r.KeyID).
 				Msg("[claudepool] rekey: cannot decrypt credential; left unchanged for the next sweep")
 			continue

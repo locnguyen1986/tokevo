@@ -17,9 +17,6 @@ func unmatchedCtx(t *testing.T, path string) (*gin.Context, *httptest.ResponseRe
 	return c, w
 }
 
-// The historical behaviour: a path with no policy row is forwarded as
-// authenticated-only. It is fail-OPEN, so it stays the default and the
-// change is opt-in.
 func TestUnmatchedPolicy_AuthenticatedModeForwards(t *testing.T) {
 	p := &coreProxy{cfg: Config{PolicyUnmatched: unmatchedAuthenticated}.normalize()}
 	c, w := unmatchedCtx(t, "/v1/definitely-not-in-the-table")
@@ -50,7 +47,6 @@ func TestUnmatchedPolicy_DenyModeRefuses(t *testing.T) {
 	}
 }
 
-// A path that IS in the table must pass every mode, including deny.
 func TestUnmatchedPolicy_KnownRoutesAlwaysPass(t *testing.T) {
 	for _, mode := range []unmatchedMode{unmatchedAuthenticated, unmatchedWarn, unmatchedDeny} {
 		p := &coreProxy{cfg: Config{PolicyUnmatched: mode}.normalize()}
@@ -63,8 +59,6 @@ func TestUnmatchedPolicy_KnownRoutesAlwaysPass(t *testing.T) {
 	}
 }
 
-// The /api/core alias must resolve through the same normalisation the
-// authorization path uses, or deny mode would refuse the whole alias.
 func TestUnmatchedPolicy_ResolvesAPICoreAlias(t *testing.T) {
 	p := &coreProxy{cfg: Config{PolicyUnmatched: unmatchedDeny}.normalize()}
 	c, _ := unmatchedCtx(t, "/api/core/models")

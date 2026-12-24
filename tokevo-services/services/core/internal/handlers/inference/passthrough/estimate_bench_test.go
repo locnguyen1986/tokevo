@@ -26,8 +26,6 @@ func estimateBenchBody(size int) []byte {
 	return []byte(sb.String())
 }
 
-// BenchmarkEstimateBodyTokens measures the per-request prompt estimate the
-// chat, messages and responses handlers compute from the captured raw body.
 func BenchmarkEstimateBodyTokens(b *testing.B) {
 	gin.SetMode(gin.TestMode)
 	for _, size := range []int{4 << 10, 50 << 10, 118 << 10, 256 << 10} {

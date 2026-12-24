@@ -12,17 +12,11 @@ import (
 	"tokevo/core/internal/domain/routing/sessionrouting"
 )
 
-// RealtimeUpstream is what a realtime session needs to reach its provider: the
-// HTTP base URL (the WebSocket URL is the same with the scheme switched) and
-// the header that authenticates the provider's own key. The key never leaves
-// core; the handler puts the header on its upstream dial only.
 type RealtimeUpstream struct {
 	BaseURL string
 	Header  http.Header
 }
 
-// ResolveRealtimeUpstream picks the provider's endpoint and resolves its key,
-// the same two steps ForwardPassthrough takes for an HTTP forward.
 func (ip *InferenceProvider) ResolveRealtimeUpstream(ctx context.Context, provider *domainmodel.Provider) (RealtimeUpstream, error) {
 	if provider == nil {
 		return RealtimeUpstream{}, platformerrors.NewError(ctx, platformerrors.LayerInfrastructure, platformerrors.ErrorTypeValidation,
@@ -49,7 +43,6 @@ func (ip *InferenceProvider) ResolveRealtimeUpstream(ctx context.Context, provid
 	return RealtimeUpstream{BaseURL: strings.TrimRight(base, "/"), Header: h}, nil
 }
 
-// ChainFilters runs first, then second, on an answer. Either may be nil.
 func ChainFilters(first, second ResponseFilter) ResponseFilter {
 	switch {
 	case first == nil:
@@ -74,7 +67,6 @@ func (f chainedFilter) Stream(dst io.Writer) io.WriteCloser {
 
 func (f chainedFilter) Unfilterable() (int, []byte, bool) { return f.second.Unfilterable() }
 
-// ContentType is the first filter's, when it declares one.
 func (f chainedFilter) ContentType() string {
 	if t, ok := f.first.(interface{ ContentType() string }); ok {
 		return t.ContentType()

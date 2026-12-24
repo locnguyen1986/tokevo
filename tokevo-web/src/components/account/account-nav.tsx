@@ -5,10 +5,6 @@ import { useAuth } from "@/stores/auth-store";
 import { useOrgFeatures } from "@/stores/org-features-store";
 import { resolveActiveOrganization, useOrganizationStore } from "@/stores/organization-store";
 
-// AccountNav heads every page of the Account area: whose pages these are, then
-// their sections. It names the person rather than the organization because
-// nothing here is the organization's — keys, profile and preferences follow
-// the person into every organization they belong to.
 export function AccountNav() {
   const { pathname } = useLocation();
   const user = useAuth((s) => s.user);

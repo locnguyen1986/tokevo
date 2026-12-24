@@ -1,10 +1,3 @@
-// Package guardrailadmin is the HTTP surface of guardrails: an organization's
-// admins manage their own policies, key bindings, settings and matches
-// (/v1/admin/active-org/guardrail*), and platform admins see a content-free
-// summary per organization and hold the platform-wide enforcement switch
-// (/v1/admin/organizations/:id/guardrails, /v1/admin/guardrails/*). Rule
-// definitions and matched content never reach the platform side. Every write
-// is audit-logged.
 package guardrailadmin
 
 import (
@@ -24,14 +17,12 @@ import (
 	"tokevo/core/internal/domain/content/guardrail"
 )
 
-// Handler serves the guardrail routes.
 type Handler struct {
 	svc   *guardrail.Service
 	audit *audit.AdminAuditLogger
 	orgs  guardrail.FeatureSource
 }
 
-// NewHandler wires the handler; audit may be nil.
 func NewHandler(svc *guardrail.Service, orgs guardrail.FeatureSource, auditLogger *audit.AdminAuditLogger) *Handler {
 	return &Handler{svc: svc, audit: auditLogger, orgs: orgs}
 }
@@ -77,8 +68,6 @@ func fail(c *gin.Context, err error) {
 	}
 }
 
-// orgFor resolves the active organization and requires the feature for
-// writes. Reads answer with feature_enabled so the page can explain.
 func (h *Handler) orgFor(c *gin.Context, requireFeature bool) (uint, bool) {
 	orgID := activeOrg(c)
 	if orgID == 0 {
@@ -98,8 +87,6 @@ func (h *Handler) featureOn(c *gin.Context, orgID uint) bool {
 	return err == nil && on
 }
 
-// ── DTOs ────────────────────────────────────────────────────────────────────
-
 type policyDTO struct {
 	guardrail.Policy
 	BoundKeys  int   `json:"bound_keys"`
@@ -108,16 +95,14 @@ type policyDTO struct {
 }
 
 type policyInput struct {
-	Name        string           `json:"name"`
-	Description string           `json:"description"`
-	Enabled     *bool            `json:"enabled"`
-	IsDefault   bool             `json:"is_default"`
-	Rules       []guardrail.Rule `json:"rules"`
-	// AllowUnscreenedVoice defaults to false when omitted: a PUT that leaves
-	// it out turns unscreened voice off, the safe direction.
-	AllowUnscreenedVoice bool   `json:"allow_unscreened_voice"`
-	Version              int    `json:"version"`
-	Note                 string `json:"note"`
+	Name                 string           `json:"name"`
+	Description          string           `json:"description"`
+	Enabled              *bool            `json:"enabled"`
+	IsDefault            bool             `json:"is_default"`
+	Rules                []guardrail.Rule `json:"rules"`
+	AllowUnscreenedVoice bool             `json:"allow_unscreened_voice"`
+	Version              int              `json:"version"`
+	Note                 string           `json:"note"`
 }
 
 func (in policyInput) toPolicy() guardrail.Policy {
@@ -139,8 +124,6 @@ func bind(c *gin.Context, v any) bool {
 	}
 	return true
 }
-
-// ── organization routes ─────────────────────────────────────────────────────
 
 // Overview godoc
 // @Summary      Guardrails overview for the active organization
@@ -505,8 +488,6 @@ func (h *Handler) Unbind(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// queryInt reads a whole-number query parameter; an absent one is 0. It writes
-// the 400 and returns false for anything else.
 func queryInt(c *gin.Context, name string) (int64, bool) {
 	raw := c.Query(name)
 	if raw == "" {
@@ -586,7 +567,6 @@ func (h *Handler) Stats(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": st})
 }
 
-// An export holds the newest exportPageRows x exportMaxPages matches.
 const (
 	exportPageRows = 200
 	exportMaxPages = 50
@@ -609,8 +589,6 @@ func (h *Handler) Export(c *gin.Context) {
 		return
 	}
 	f.Limit = exportPageRows
-	// The file is built before anything is written, so a page that fails is an
-	// error and never a shorter file.
 	var file bytes.Buffer
 	w := csv.NewWriter(&file)
 	_ = w.Write([]string{"time", "policy", "policy_version", "rule", "rule_type", "entity", "action", "stage", "path", "route",
@@ -640,7 +618,6 @@ func (h *Handler) Export(c *gin.Context) {
 	c.Data(http.StatusOK, "text/csv; charset=utf-8", file.Bytes())
 }
 
-// csvSafe keeps a spreadsheet from evaluating a cell as a formula.
 func csvSafe(s string) string {
 	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
 		return "'" + s
@@ -745,8 +722,6 @@ func (h *Handler) RotateCloakKey(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"data": s})
 }
-
-// ── platform routes (content-free) ─────────────────────────────────────────
 
 func platformOrg(c *gin.Context) (uint, bool) {
 	id, err := strconv.ParseUint(c.Param("id"), 10, 64)

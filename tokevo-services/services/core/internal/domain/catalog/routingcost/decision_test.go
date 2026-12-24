@@ -7,7 +7,6 @@ import (
 )
 
 func TestRequestQuoteObservesUntilWorkloadApproval(t *testing.T) {
-	// The legacy minimum rate prefers a; the request mix makes b cheaper overall.
 	a := &model.ProviderModel{ID: 1, ModelPublicID: "m", Pricing: model.Pricing{Lines: []model.PriceLine{{Unit: model.Per1KPromptTokens, Amount: 1}, {Unit: model.Per1KCompletionTokens, Amount: 100}}}}
 	b := &model.ProviderModel{ID: 2, ModelPublicID: "m", Pricing: model.Pricing{Lines: []model.PriceLine{{Unit: model.Per1KPromptTokens, Amount: 10}, {Unit: model.Per1KCompletionTokens, Amount: 10}}}}
 	for _, candidates := range [][]*model.ProviderModel{{nil, b, a}, {a, b}} {

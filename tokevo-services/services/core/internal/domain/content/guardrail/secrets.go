@@ -14,17 +14,11 @@ import (
 	"github.com/pelletier/go-toml/v2"
 )
 
-// The secret rules are gitleaks' default ruleset (MIT, vendored unmodified from
-// the tag below — see rules/GITLEAKS_LICENSE) parsed by this package's own
-// engine, plus Tokevo's additions in tokevoRules. Bumping the tag is an
-// ordinary reviewed change; RulesetVersion is recorded on every event.
-//
 //go:embed rules/gitleaks.toml
 var gitleaksTOML []byte
 
 const gitleaksTag = "v8.30.1"
 
-// RulesetVersion identifies the detection ruleset on events and in the UI.
 const RulesetVersion = "tokevo-2026.10.1+gitleaks-" + gitleaksTag
 
 type gitleaksFile struct {
@@ -54,7 +48,7 @@ type gitleaksRule struct {
 
 type allowlist struct {
 	and       bool
-	target    string // secret | match | line
+	target    string
 	regexes   []*regexp.Regexp
 	stopwords []string
 }
@@ -65,31 +59,21 @@ type secretRule struct {
 	secretGroup int
 	entropy     float64
 	multiline   bool
-	// anchored is the rule's regex with its lazy identifier prefix removed and
-	// anchored at the keyword: run once per keyword occurrence instead of being
-	// searched from every position (the prefix carries no capture group).
-	anchored *regexp.Regexp
-	// wordStart: the original regex began with \b, which an anchored run at a
-	// substring start cannot see; it is checked by hand.
-	wordStart bool
-	// wideWindow: a multi-line rule whose whole match fits in a few lines.
-	wideWindow bool
-	// required are lower-cased literals every match contains; a window
-	// without all of them cannot match and is skipped.
-	required []string
-	allow    []allowlist
-	tag      string
-	// tracker follows the rule over a streamed answer; nil when its masked
-	// value always fits in the holdback.
-	tracker *tracker
+	anchored    *regexp.Regexp
+	wordStart   bool
+	wideWindow  bool
+	required    []string
+	allow       []allowlist
+	tag         string
+	tracker     *tracker
 }
 
 type secretEngine struct {
 	rules       []*secretRule
-	always      []int // rules with no keywords: run over the whole text
-	searched    []int // rules with a tracker that are not anchored at a keyword
+	always      []int
+	searched    []int
 	ac          *acMachine
-	kwRules     [][]int // keyword index -> rule indexes
+	kwRules     [][]int
 	globalAllow []allowlist
 	maxLen      int
 }
@@ -100,13 +84,11 @@ var (
 	secretsErr  error
 )
 
-// loadSecrets compiles the ruleset once per process.
 func loadSecrets() (*secretEngine, error) {
 	secretsOnce.Do(func() { secrets, secretsErr = buildSecretEngine() })
 	return secrets, secretsErr
 }
 
-// SecretRuleCount is the number of secret rules loaded (for the catalog).
 func SecretRuleCount() int {
 	e, err := loadSecrets()
 	if err != nil {
@@ -142,7 +124,7 @@ func buildSecretEngine() (*secretEngine, error) {
 	globals := append([]gitleaksAllowlist{f.Allowlist}, f.Allowlists...)
 	for _, g := range globals {
 		if len(g.Regexes) == 0 && len(g.Stopwords) == 0 {
-			continue // path-only allowlists do not apply to request text
+			continue
 		}
 		al, err := compileAllowlist(g)
 		if err != nil {
@@ -155,7 +137,7 @@ func buildSecretEngine() (*secretEngine, error) {
 	kwIndex := map[string]int{}
 	for _, gr := range all {
 		if gr.Regex == "" {
-			continue // path-only rules (file names) do not apply to request text
+			continue
 		}
 		re, err := regexp.Compile(gr.Regex)
 		if err != nil {
@@ -231,14 +213,10 @@ func buildSecretEngine() (*secretEngine, error) {
 	return e, nil
 }
 
-// DefaultAPIKeyPrefix is the API key prefix when none is configured.
 const DefaultAPIKeyPrefix = "sk_live"
 
-var apiKeyPrefix atomic.Value // string
+var apiKeyPrefix atomic.Value
 
-// SetAPIKeyPrefix sets the deployment's API key prefix (API_KEY_PREFIX) for
-// the tokevo-api-key rule. Call it while wiring, before the first request:
-// the secret engine is built once, on first use.
 func SetAPIKeyPrefix(prefix string) {
 	if prefix = strings.TrimSpace(prefix); prefix != "" {
 		apiKeyPrefix.Store(prefix)
@@ -252,9 +230,6 @@ func currentAPIKeyPrefix() string {
 	return DefaultAPIKeyPrefix
 }
 
-// tokevoRules are secrets gitleaks does not cover in request text. The
-// Tokevo key rule follows the deployment's key prefix (auth mints
-// prefix + "_" + hex).
 func tokevoRules(keyPrefix string) []gitleaksRule {
 	keyword := keyPrefix + "_"
 	return append(append([]gitleaksRule(nil), tokevoStaticRules...), gitleaksRule{
@@ -292,10 +267,6 @@ func isASCIIWord(c byte) bool {
 	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
-// startsAtKeyword reports whether every match of pattern must begin with a
-// literal that itself begins with one of the rule's keywords — then the regex
-// only ever needs to run anchored at keyword occurrences. It also reports
-// whether the pattern opens with \b.
 func startsAtKeyword(pattern string, keywords []string) (wordStart bool, ok bool) {
 	re, err := syntax.Parse(pattern, syntax.Perl)
 	if err != nil {
@@ -322,8 +293,6 @@ func startsAtKeyword(pattern string, keywords []string) (wordStart bool, ok bool
 	return ws, true
 }
 
-// requiredLiterals returns literals (3+ bytes, lower-cased) that every match of
-// pattern contains — a cheap substring prefilter for the regex.
 func requiredLiterals(pattern string) []string {
 	re, err := syntax.Parse(pattern, syntax.Perl)
 	if err != nil {
@@ -376,12 +345,10 @@ func mustContain(re *syntax.Regexp) map[string]bool {
 		}
 		return common
 	default:
-		// values not listed above need no handling here
 	}
 	return map[string]bool{}
 }
 
-// firstLiterals is the set of literal strings every match starts with.
 func firstLiterals(re *syntax.Regexp) ([]string, bool, bool) {
 	switch re.Op {
 	case syntax.OpLiteral:
@@ -402,7 +369,6 @@ func firstLiterals(re *syntax.Regexp) ([]string, bool, bool) {
 			if !ok {
 				return nil, false, false
 			}
-			// a literal followed by more literal text: extend the prefix
 			if len(lits) == 1 && i+1 < len(re.Sub) && re.Sub[i+1].Op == syntax.OpLiteral && sub.Op == syntax.OpLiteral {
 				lits = []string{lits[0] + string(re.Sub[i+1].Rune)}
 			}
@@ -422,18 +388,16 @@ func firstLiterals(re *syntax.Regexp) ([]string, bool, bool) {
 		}
 		return out, ws, true
 	default:
-		// values not listed above need no handling here
 	}
 	return nil, false, false
 }
 
-// detect returns every secret in text. lower is asciiLower(text).
 func (e *secretEngine) detect(text, lower string, exclude map[string]bool) []hit {
 	byRule := map[int][]int{}
 	e.ac.scan(lower, func(kw, end int) {
 		for _, r := range e.kwRules[kw] {
 			if e.rules[r].anchored != nil {
-				end -= e.ac.lens[kw] // anchored rules run from the keyword's start
+				end -= e.ac.lens[kw]
 			}
 			byRule[r] = append(byRule[r], end)
 			if e.rules[r].anchored != nil {
@@ -506,9 +470,6 @@ func (e *secretEngine) detect(text, lower string, exclude map[string]bool) []hit
 		}
 		sort.Ints(ends)
 		multiline := e.rules[idx].multiline
-		// Small windows around each keyword keep Go's regexp on its fast
-		// bounded backtracker; overlapping windows merge up to a cap and the
-		// hits are de-duplicated by absolute span.
 		curFrom, curTo := -1, -1
 		for _, end := range ends {
 			from, to := keywordWindow(text, end, multiline)
@@ -554,9 +515,6 @@ func dedupeHits(hits []hit) []hit {
 	return out
 }
 
-// keywordWindow is the slice of text a rule's regex runs over for one keyword
-// occurrence ending at end: a bounded neighbourhood, widened back to a word
-// boundary so a \b at the window edge is a real one.
 func keywordWindow(text string, end int, multiline bool) (int, int) {
 	from := end - windowBefore
 	if from < 0 {
@@ -583,8 +541,6 @@ func isWordByte(c byte) bool {
 	return c == '_' || c == '-' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80
 }
 
-// reMaskTag is a tag this engine itself writes ([AWS_ACCESS_TOKEN], …): an
-// answer that repeats a masked prompt must not be re-detected as a secret.
 var reMaskTag = regexp.MustCompile(`^\[[A-Z0-9_]{2,64}\]$`)
 
 func (e *secretEngine) allowed(r *secretRule, secret, match, line string) bool {
@@ -695,7 +651,6 @@ func maxInt(a, b int) int {
 	return b
 }
 
-// clampUTF8 moves i back to the start of a UTF-8 sequence.
 func clampUTF8(s string, i int) int {
 	for i > 0 && i < len(s) && s[i]&0xC0 == 0x80 {
 		i--
@@ -703,7 +658,6 @@ func clampUTF8(s string, i int) int {
 	return i
 }
 
-// clampUTF8End moves i forward to the end of a UTF-8 sequence.
 func clampUTF8End(s string, i int) int {
 	for i < len(s) && s[i]&0xC0 == 0x80 {
 		i++
@@ -711,7 +665,6 @@ func clampUTF8End(s string, i int) int {
 	return i
 }
 
-// asciiLower lowercases ASCII letters only, so byte offsets are preserved.
 func asciiLower(s string) string {
 	b := []byte(s)
 	changed := false

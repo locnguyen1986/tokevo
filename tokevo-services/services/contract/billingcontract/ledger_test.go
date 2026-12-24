@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// assertBalanced runs every ADR-0003 invariant over a snapshot and reports each
-// violation with its rule id and the arithmetic that failed.
 func assertBalanced(t *testing.T, label string, w WalletSnapshot) {
 	t.Helper()
 	for _, v := range w.CheckInvariants() {
@@ -14,9 +12,6 @@ func assertBalanced(t *testing.T, label string, w WalletSnapshot) {
 	}
 }
 
-// assertViolates asserts the checker CATCHES a specific broken rule. Without
-// these, every invariant test is vacuous: a checker that returns nil
-// unconditionally would pass all the assertBalanced calls in this file.
 func assertViolates(t *testing.T, label, rule string, w WalletSnapshot) {
 	t.Helper()
 	for _, v := range w.CheckInvariants() {
@@ -101,8 +96,6 @@ func assertEq(t *testing.T, label string, got, want Amount) {
 }
 
 func TestGrantRemainingEquation(t *testing.T) {
-	// LG-2. Restorations are additive, so remaining may exceed original —
-	// every reader must expect that.
 	g := lot("g", USD(100), USD(30), USD(5), USD(2), USD(10), USD(20))
 	want := USD(100) - USD(30) - USD(5) - USD(2) - USD(10) + USD(20)
 	assertEq(t, "Remaining()", mustRemaining(t, g), want)
@@ -110,7 +103,6 @@ func TestGrantRemainingEquation(t *testing.T) {
 	over := lot("over", USD(10), USD(10), 0, 0, 0, USD(5))
 	assertEq(t, "restorations lift remaining after a full spend", mustRemaining(t, over), USD(5))
 
-	// Overflow is reported, not wrapped.
 	huge := GrantLot{ID: "huge", Original: MaxAmount, Restorations: MaxAmount}
 	if _, err := huge.Remaining(); !errors.Is(err, ErrAmountOverflow) {
 		t.Errorf("Remaining() on an overflowing lot = %v, want ErrAmountOverflow", err)
@@ -121,7 +113,6 @@ func TestGrantRemainingEquation(t *testing.T) {
 }
 
 func TestAvailableIsNeverNegative(t *testing.T) {
-	// LG-4.
 	w := WalletSnapshot{
 		Lots:            []GrantLot{lot("g1", USD(10), USD(10), 0, 0, 0, 0)},
 		OutstandingDebt: USD(30),
@@ -161,15 +152,11 @@ func TestEffectSignsAreConstrained(t *testing.T) {
 	if !(Effect{EffectManualAdjustment, "a", -USD(1)}).ValidateSign() {
 		t.Error("a negative manual_adjustment was rejected")
 	}
-	// A zero-amount effect breaks one-effect-per-economic-event.
 	if (Effect{EffectDepositCredit, "z", 0}).ValidateSign() {
 		t.Error("a zero-amount effect was accepted")
 	}
 }
 
-// TestInvariantCheckerCatchesStructuralCorruption is the anti-vacuity test: an
-// identity that "holds" over duplicate lots, unknown effect types or wrapped
-// totals is not evidence of anything.
 func TestInvariantCheckerCatchesStructuralCorruption(t *testing.T) {
 	base := WalletSnapshot{
 		Lots:    []GrantLot{{ID: "g", Original: USD(10)}},
@@ -225,21 +212,7 @@ func TestInvariantCheckerCatchesStructuralCorruption(t *testing.T) {
 	assertViolates(t, "reserved exceeds grants", "LG-I3", overReserved)
 }
 
-// TestDebtHistoryInvariantSign pins the LG-I7 correction. The invariant is
-//
-//	P + C = I − D
-//
-// A compensation REDUCES debt, so it sits on the same side as a repayment. The
-// earlier P − C = I − D form let a compensated dispute leave the account
-// looking short by twice the compensation.
 func TestDebtHistoryInvariantSign(t *testing.T) {
-	// Increase 30, repay 10, compensate the outstanding 20 -> debt 0.
-	// I = 30, P = 10, C = 20, D = 0.  P + C = 30 = I − D.
-	//
-	// Note g3: LG-13 step 3 restitutes the 10 the customer actually paid as a
-	// grant. Building this fixture without it is what surfaced the omission —
-	// the identity came out 10 short, which is exactly the customer-visible
-	// loss the restitution rule exists to prevent.
 	w := WalletSnapshot{
 		Lots: []GrantLot{
 			lot("g1", USD(100), USD(30), 0, 0, USD(70), USD(70)),
@@ -260,36 +233,28 @@ func TestDebtHistoryInvariantSign(t *testing.T) {
 			{EffectReversalCompensation, "dis-1", USD(100)},
 		},
 	}
-	// Verify the sign convention explicitly: under the WRONG P − C form the
-	// expected debt would be 30 − 10 + 20 = 40, not 0.
 	assertBalanced(t, "compensated debt history", w)
 
-	// A history that does not sum to the stored account is caught.
 	bad := w
 	bad.OutstandingDebt = USD(5)
 	assertViolates(t, "debt account disagrees with history", "LG-I7", bad)
 
-	// A negative movement amount is caught: the kind carries the direction.
 	negMove := w
 	negMove.DebtHistory = append([]DebtMovement{}, w.DebtHistory...)
 	negMove.DebtHistory[1].Amount = -USD(10)
 	assertViolates(t, "negative debt movement", "LG-I7", negMove)
 
-	// Debt with no history at all is caught.
 	orphan := WalletSnapshot{OutstandingDebt: USD(5)}
 	assertViolates(t, "debt with no history", "LG-I7", orphan)
 }
 
-// TestAllocationOrderIsTotal pins LG-10 and LG-I13: the tuple must be a total
-// order, so two concurrent allocations under the wallet lock produce identical
-// plans.
 func TestAllocationOrderIsTotal(t *testing.T) {
 	lots := []GrantLot{
 		{ID: "d", SpendPriority: 1, ExpiresAtUnix: 100, CreatedAtUnix: 1},
-		{ID: "b", SpendPriority: 0, ExpiresAtUnix: 0, CreatedAtUnix: 1}, // never expires -> last within its priority
+		{ID: "b", SpendPriority: 0, ExpiresAtUnix: 0, CreatedAtUnix: 1},
 		{ID: "a", SpendPriority: 0, ExpiresAtUnix: 50, CreatedAtUnix: 1},
-		{ID: "c", SpendPriority: 0, ExpiresAtUnix: 50, CreatedAtUnix: 0}, // earlier created
-		{ID: "e", SpendPriority: 0, ExpiresAtUnix: 50, CreatedAtUnix: 0}, // tie broken by id
+		{ID: "c", SpendPriority: 0, ExpiresAtUnix: 50, CreatedAtUnix: 0},
+		{ID: "e", SpendPriority: 0, ExpiresAtUnix: 50, CreatedAtUnix: 0},
 	}
 	got := AllocationOrder(lots)
 	want := []string{"c", "e", "a", "b", "d"}
@@ -299,13 +264,10 @@ func TestAllocationOrderIsTotal(t *testing.T) {
 		}
 	}
 
-	// The input must not be mutated — the planner reads a snapshot.
 	if lots[0].ID != "d" {
 		t.Error("AllocationOrder mutated its input")
 	}
 
-	// Totality: the comparator must be antisymmetric for every pair, or two
-	// concurrent planners can disagree.
 	for i := range lots {
 		for j := range lots {
 			a, b := lots[i], lots[j]
@@ -331,7 +293,6 @@ func ids(lots []GrantLot) []string {
 }
 
 func TestSplitDepositRepaysDebtFirst(t *testing.T) {
-	// LG-11.
 	cases := []struct {
 		principal, debt       Amount
 		wantRepaid, wantSpend Amount
@@ -355,8 +316,6 @@ func TestSplitDepositRepaysDebtFirst(t *testing.T) {
 		}
 	}
 
-	// Negative input errors rather than clamping: clamping turns a caller's
-	// sign error into a silently smaller deposit.
 	if _, err := SplitDeposit(-USD(1), 0); !errors.Is(err, ErrNegativeInput) {
 		t.Errorf("SplitDeposit with a negative principal = %v, want ErrNegativeInput", err)
 	}
@@ -364,8 +323,6 @@ func TestSplitDepositRepaysDebtFirst(t *testing.T) {
 		t.Errorf("SplitDeposit with negative debt = %v, want ErrNegativeInput", err)
 	}
 
-	// LG-9: a split that repays debt renders two effects so provenance lives
-	// in the ledger itself.
 	split, _ := SplitDeposit(USD(50), USD(30))
 	effects := split.Effects("dep-2")
 	if len(effects) != 2 {
@@ -385,10 +342,6 @@ func TestSplitDepositRepaysDebtFirst(t *testing.T) {
 	}
 }
 
-// TestSplitDepositAcrossMultipleDebtSources pins LG-11a. A wallet can owe
-// against several disputes at once, so "repay debt first" needs a total order —
-// and the attribution matters, because only some obligations may later be
-// disputed successfully.
 func TestSplitDepositAcrossMultipleDebtSources(t *testing.T) {
 	sources := []DebtSource{
 		{SourceID: "dis-b", Outstanding: USD(20), IncurredAtUnix: 200},
@@ -396,7 +349,6 @@ func TestSplitDepositAcrossMultipleDebtSources(t *testing.T) {
 		{SourceID: "dis-c", Outstanding: USD(10), IncurredAtUnix: 200},
 	}
 
-	// Order is oldest-first, then source_id.
 	ordered := DebtRepaymentOrder(sources)
 	wantOrder := []string{"dis-a", "dis-b", "dis-c"}
 	for i, id := range wantOrder {
@@ -404,12 +356,10 @@ func TestSplitDepositAcrossMultipleDebtSources(t *testing.T) {
 			t.Fatalf("DebtRepaymentOrder = %v, want %v", ordered, wantOrder)
 		}
 	}
-	// The input is not mutated.
 	if sources[0].SourceID != "dis-b" {
 		t.Error("DebtRepaymentOrder mutated its input")
 	}
 
-	// A 45 deposit clears dis-a (30) then partially dis-b (15).
 	split, err := SplitDepositAcrossSources(USD(45), sources)
 	if err != nil {
 		t.Fatalf("SplitDepositAcrossSources: %v", err)
@@ -426,8 +376,6 @@ func TestSplitDepositAcrossMultipleDebtSources(t *testing.T) {
 		t.Errorf("second repayment = %+v, want dis-b/15", split.Repayments[1])
 	}
 
-	// Determinism: the plan is a pure function of (amount, sources), whatever
-	// order the caller happened to hold them in.
 	shuffled := []DebtSource{sources[2], sources[0], sources[1]}
 	again, err := SplitDepositAcrossSources(USD(45), shuffled)
 	if err != nil {
@@ -442,15 +390,11 @@ func TestSplitDepositAcrossMultipleDebtSources(t *testing.T) {
 		}
 	}
 
-	// Over-payment leaves the remainder spendable.
 	big, _ := SplitDepositAcrossSources(USD(100), sources)
 	assertEq(t, "repaid all debt", big.DebtRepaid, USD(60))
 	assertEq(t, "remainder spendable", big.Spendable, USD(40))
 }
 
-// TestCompensationNeverDrivesDebtNegative pins LG-13. The naive alternative —
-// reversing the debt increase unconditionally — sets outstanding_debt to -30 in
-// the post-repayment case and silently keeps money the customer paid.
 func TestCompensationNeverDrivesDebtNegative(t *testing.T) {
 	const now = 1_700_000_000
 	const restitutionLife = 365 * 24 * 3600
@@ -513,7 +457,6 @@ func TestCompensationNeverDrivesDebtNegative(t *testing.T) {
 		if restituted != tc.wantRestituted {
 			t.Errorf("%s: restituted %s, want %s", tc.name, restituted, tc.wantRestituted)
 		}
-		// LG-I9: restorations equal the exact per-lot revocations.
 		for id, revoked := range tc.in.Provenance.Revoked {
 			if got := plan.TotalRestored(id); got != revoked {
 				t.Errorf("%s: lot %s restored %s, want the exact revocation %s", tc.name, id, got, revoked)
@@ -522,8 +465,6 @@ func TestCompensationNeverDrivesDebtNegative(t *testing.T) {
 		if plan.Effect.Amount != tc.in.Provenance.Amount {
 			t.Errorf("%s: compensation effect = %s, want %s", tc.name, plan.Effect.Amount, tc.in.Provenance.Amount)
 		}
-		// LG-13: reduction plus restitution equal the debt created — nothing
-		// is invented and nothing is lost.
 		if plan.DebtReduction+restituted != tc.in.Provenance.DebtCreated {
 			t.Errorf("%s: reduction %s + restitution %s != debt created %s",
 				tc.name, plan.DebtReduction, restituted, tc.in.Provenance.DebtCreated)
@@ -531,12 +472,7 @@ func TestCompensationNeverDrivesDebtNegative(t *testing.T) {
 	}
 }
 
-// TestCompensationRejectsCorruptProvenance pins LG-13a. StillOutstanding must
-// ERROR rather than clamp: a clamp hides the corruption and then hands the
-// customer a restitution larger than the debt that ever existed — a wrong
-// balance that balances.
 func TestCompensationRejectsCorruptProvenance(t *testing.T) {
-	// repaid > debt created.
 	p := ReversalProvenance{
 		DisputeID: "dis-1", Amount: USD(100),
 		Revoked: map[string]Amount{"g1": USD(70)}, DebtCreated: USD(30),
@@ -549,10 +485,9 @@ func TestCompensationRejectsCorruptProvenance(t *testing.T) {
 		t.Error("PlanCompensation accepted a provenance whose repayments exceed the debt")
 	}
 
-	// A = Σrevoked + debt_created must hold.
 	mismatched := ReversalProvenance{
 		DisputeID: "dis-2", Amount: USD(100),
-		Revoked: map[string]Amount{"g1": USD(70)}, DebtCreated: USD(20), // sums to 90, not 100
+		Revoked: map[string]Amount{"g1": USD(70)}, DebtCreated: USD(20),
 	}
 	if err := mismatched.Validate(); !errors.Is(err, ErrProvenanceInconsistent) {
 		t.Errorf("Validate on a provenance that does not sum to A = %v, want ErrProvenanceInconsistent", err)
@@ -561,16 +496,12 @@ func TestCompensationRejectsCorruptProvenance(t *testing.T) {
 		t.Error("PlanCompensation accepted a provenance that does not sum to the reversed amount")
 	}
 
-	// Negative components are rejected.
 	neg := ReversalProvenance{DisputeID: "d", Amount: -USD(1)}
 	if err := neg.Validate(); !errors.Is(err, ErrNegativeInput) {
 		t.Errorf("Validate on a negative reversal = %v, want ErrNegativeInput", err)
 	}
 }
 
-// TestRestitutionExpiryTerms pins LG-13's terms handling: a future or absent
-// expiry is preserved exactly, and an already-elapsed one gets an explicit
-// restitution lifetime, because restituting expired money is not restitution.
 func TestRestitutionExpiryTerms(t *testing.T) {
 	const now = 1_700_000_000
 	const life = 30 * 24 * 3600
@@ -611,9 +542,6 @@ func TestRestitutionExpiryTerms(t *testing.T) {
 	}
 }
 
-// TestCompensationRedirectsUnavailableLots resolves the LG-13/LG-14 conflict:
-// restore the exact revocation, but never into a lot that can no longer hold
-// value. Per-lot exactness (LG-I9) is preserved across the redirect.
 func TestCompensationRedirectsUnavailableLots(t *testing.T) {
 	in := CompensationInput{
 		Provenance: ReversalProvenance{
@@ -642,9 +570,6 @@ func TestCompensationRedirectsUnavailableLots(t *testing.T) {
 	if rg.OriginalLotID != "g2" || rg.Amount != USD(60) {
 		t.Errorf("replacement grant = %+v, want g2/60", rg)
 	}
-	// LG-14b: a replacement grant is a full specification, not a bare amount —
-	// a lot with no kind, no lifetime and no link to what it replaces is a lot
-	// no reconciliation can trace.
 	if problem, ok := rg.Validate(); !ok {
 		t.Errorf("replacement grant is incomplete: %s", problem)
 	}
@@ -655,7 +580,6 @@ func TestCompensationRedirectsUnavailableLots(t *testing.T) {
 		t.Error("a replacement grant must not be refundable (LG-14)")
 	}
 
-	// LG-I9 still holds per lot across the redirect.
 	for id, revoked := range in.Provenance.Revoked {
 		if got := plan.TotalRestored(id); got != revoked {
 			t.Errorf("lot %s total restored %s, want the exact revocation %s", id, got, revoked)
@@ -663,9 +587,6 @@ func TestCompensationRedirectsUnavailableLots(t *testing.T) {
 	}
 }
 
-// TestRefundEligibility exercises LG-22 and, in particular, LG-23 — the
-// refund-after-debt rule, which is the condition most likely to be dropped
-// because it looks like an edge case.
 func TestRefundEligibility(t *testing.T) {
 	const now = 1_700_000_000
 	base := RefundRequest{
@@ -700,8 +621,6 @@ func TestRefundEligibility(t *testing.T) {
 		}
 	}
 
-	// R2 reads the LOT's own SpendAllocations column. A caller that could
-	// supply its own "settled spend" figure could supply zero.
 	spent := base
 	spent.Lot.SpendAllocations = Cents(1)
 	spent.RequestedAmount = mustRemaining(t, spent.Lot)
@@ -710,22 +629,18 @@ func TestRefundEligibility(t *testing.T) {
 		t.Errorf("a partially spent lot was not refused: %v", failed)
 	}
 
-	// LG-24: a reservation is caught by R3, not R2 — a reservation may still
-	// be released, whereas a settled allocation never un-settles.
 	held := base
 	held.ActiveAuthorizationHolds = Cents(1)
 	if contains(CheckRefundEligibility(held), RefundR2NoSettledSpend) {
 		t.Error("a live hold was reported as a settled allocation; LG-24 keeps them separate")
 	}
 
-	// An un-computable lot fails closed rather than falling through.
 	broken := base
 	broken.Lot = GrantLot{ID: "x", Original: MaxAmount, Restorations: MaxAmount, RefundableUntilUnix: now + 10}
 	if got := CheckRefundEligibility(broken); !contains(got, RefundArithmetic) {
 		t.Errorf("an overflowing lot was not refused: %v", got)
 	}
 
-	// All eight reasons are reported at once so support can name every one.
 	all := RefundRequest{
 		NowUnix: now,
 		Lot: GrantLot{ID: "g", Original: USD(5), SpendAllocations: USD(1),
@@ -749,17 +664,12 @@ func contains(xs []string, want string) bool {
 	return false
 }
 
-// TestPlanDownwardCorrection pins LG-18/LG-19: restore the original lots in
-// reverse of the STORED original allocation order, capped per lot, cumulatively
-// across prior corrections.
 func TestPlanDownwardCorrection(t *testing.T) {
-	// The stored order the charge actually consumed: g5 then g6.
 	order := []ChargeAllocation{
 		{GrantID: "g5", Amount: USD(40)},
 		{GrantID: "g6", Amount: USD(15)},
 	}
 
-	// Example 5: correction of 20 refills g6 (15) then g5 (5).
 	plan, err := PlanDownwardCorrection(order, nil, USD(20))
 	if err != nil {
 		t.Fatalf("a correction within the charge's allocations was rejected: %v", err)
@@ -770,12 +680,10 @@ func TestPlanDownwardCorrection(t *testing.T) {
 		t.Fatalf("plan = %+v, want g6:15 then g5:5", plan)
 	}
 
-	// LG-19: a correction may not exceed the original charge.
 	if _, err := PlanDownwardCorrection(order, nil, USD(56)); !errors.Is(err, ErrCorrectionExceedsCharge) {
 		t.Errorf("a correction larger than the charge = %v, want ErrCorrectionExceedsCharge", err)
 	}
 
-	// A full correction returns everything, in reverse order.
 	plan, err = PlanDownwardCorrection(order, nil, USD(55))
 	if err != nil {
 		t.Fatalf("a full correction was rejected: %v", err)
@@ -786,8 +694,6 @@ func TestPlanDownwardCorrection(t *testing.T) {
 	}
 	assertEq(t, "full correction restored", total, USD(55))
 
-	// LG-19 cumulative cap: evidence genuinely arrives twice, so a second
-	// correction must be capped against what the first already restored.
 	corrected := []ChargeAllocation{
 		{GrantID: "g5", Amount: USD(40), AlreadyCorrected: USD(5)},
 		{GrantID: "g6", Amount: USD(15), AlreadyCorrected: USD(15)},
@@ -799,13 +705,10 @@ func TestPlanDownwardCorrection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a correction within the cumulative cap was rejected: %v", err)
 	}
-	// g6 is exhausted, so everything must land on g5.
 	if len(plan) != 1 || plan[0].GrantID != "g5" || plan[0].Amount != USD(35) {
 		t.Fatalf("plan = %+v, want g5:35 only (g6 already fully corrected)", plan)
 	}
 
-	// LG-14: an unavailable lot routes to a replacement grant rather than
-	// silently losing the customer's money.
 	plan, err = PlanDownwardCorrection(order, map[string]bool{"g5": true}, USD(20))
 	if err != nil {
 		t.Fatalf("correction with an unavailable lot was rejected: %v", err)
@@ -819,7 +722,6 @@ func TestPlanDownwardCorrection(t *testing.T) {
 		}
 	}
 
-	// Corrupt input is rejected, not clamped.
 	if _, err := PlanDownwardCorrection(order, nil, -USD(1)); !errors.Is(err, ErrNegativeInput) {
 		t.Errorf("a negative correction = %v, want ErrNegativeInput", err)
 	}
@@ -828,19 +730,12 @@ func TestPlanDownwardCorrection(t *testing.T) {
 		t.Errorf("already-corrected exceeding the allocation = %v, want ErrProvenanceInconsistent", err)
 	}
 
-	// A zero correction is a no-op, not an error.
 	if p, err := PlanDownwardCorrection(order, nil, 0); err != nil || len(p) != 0 {
 		t.Errorf("zero correction = %v, %v; want empty, nil", p, err)
 	}
 }
 
-// TestPlanDownwardCorrectionUsesStoredOrder pins LG-18a. Recomputing the order
-// from the current lots would refill lots the charge never touched, because
-// expiry, refunds and later deposits all change what AllocationOrder returns
-// today.
 func TestPlanDownwardCorrectionUsesStoredOrder(t *testing.T) {
-	// The charge consumed g_old then g_new. Since then a lot with an even
-	// earlier expiry arrived, so today's AllocationOrder would put it first.
 	stored := []ChargeAllocation{
 		{GrantID: "g_old", Amount: USD(10)},
 		{GrantID: "g_new", Amount: USD(10)},
@@ -852,7 +747,6 @@ func TestPlanDownwardCorrectionUsesStoredOrder(t *testing.T) {
 	if len(plan) != 1 || plan[0].GrantID != "g_new" {
 		t.Fatalf("plan = %+v, want the last lot consumed refilled first", plan)
 	}
-	// A lot that was never part of the charge can never receive a restoration.
 	for _, p := range plan {
 		if p.GrantID != "g_old" && p.GrantID != "g_new" {
 			t.Errorf("restoration landed on %s, which the charge never consumed", p.GrantID)
@@ -869,15 +763,11 @@ func TestLedgerOpsAreClosedAndKeyed(t *testing.T) {
 		if op.Name == "" || op.IdempotencyKey == "" {
 			t.Errorf("op %+v is missing a name or an idempotency key (LG-20)", op)
 		}
-		// LG-27/LG-28: an operation that writes a signed effect and states no
-		// balancing lot/debt movement cannot satisfy LG-1.
 		if op.BalancingMutation == "" {
 			t.Errorf("op %q states no balancing mutation", op.Name)
 		}
 	}
 
-	// Every effect type must be reachable through some typed operation —
-	// otherwise it is a row nothing can legitimately write.
 	reachable := map[EffectType]bool{}
 	for _, op := range ops {
 		for _, e := range op.Effects {
@@ -891,7 +781,6 @@ func TestLedgerOpsAreClosedAndKeyed(t *testing.T) {
 	}
 }
 
-// TestManualAdjustmentRequiresBalancingMutation pins LG-27.
 func TestManualAdjustmentRequiresBalancingMutation(t *testing.T) {
 	good := ManualAdjustmentPlan{
 		AdjustmentID: "adj-1", SignedAmount: USD(10), GrantCreated: USD(10),
@@ -919,14 +808,7 @@ func TestManualAdjustmentRequiresBalancingMutation(t *testing.T) {
 	}
 }
 
-// TestMergeMovesValueAndDebtIndependently pins LG-28, and asserts LG-1 on BOTH
-// wallets. A merge modelled as one symmetric debit/credit pair mis-signs every
-// merge of a subject that owes money — which is exactly the merge most likely
-// to happen, since consolidating a delinquent org into a healthy one is a
-// common reason to merge at all.
 func TestMergeMovesValueAndDebtIndependently(t *testing.T) {
-	// A pure debtor merge: the losing subject holds no spendable value and
-	// owes 30 against one dispute.
 	plan := MergePlan{
 		MergeID: "mrg-1", FromSubject: "org_a", IntoSubject: "org_b",
 		DebtShares: []MergeDebtShare{{DebtSourceID: "dis-1", Amount: USD(30), IncurredAtUnix: 100}},
@@ -957,7 +839,6 @@ func TestMergeMovesValueAndDebtIndependently(t *testing.T) {
 	}
 	assertBalanced(t, "into before merge", into)
 
-	// Apply the plan to both wallets.
 	from.Effects = append(from.Effects, mustEffectsFrom(t, plan)...)
 	from.OutstandingDebt = 0
 	from.DebtBySource = map[string]Amount{"dis-1": 0}
@@ -974,8 +855,6 @@ func TestMergeMovesValueAndDebtIndependently(t *testing.T) {
 	assertEq(t, "into balance after", mustBalance(t, into), USD(20))
 	assertEq(t, "into debt after", into.OutstandingDebt, USD(30))
 
-	// LG-28a: the obligation keeps its identity across the subject boundary, so
-	// a later won dispute on dis-1 can still compute its compensation.
 	if got := into.DebtBySource["dis-1"]; got != USD(30) {
 		t.Errorf("obligation dis-1 arrived as %s, want 30 attributed to its own source", got)
 	}
@@ -988,8 +867,6 @@ func TestMergeMovesValueAndDebtIndependently(t *testing.T) {
 		}
 	}
 
-	// The signs are the point: debt leaving RAISES the loser's balance and debt
-	// arriving LOWERS the gainer's. A symmetric pair would move both the same way.
 	fromEffects := mustEffectsFrom(t, plan)
 	intoEffects := mustEffectsInto(t, plan)
 	if len(fromEffects) != 1 || fromEffects[0].Amount <= 0 {
@@ -999,7 +876,6 @@ func TestMergeMovesValueAndDebtIndependently(t *testing.T) {
 		t.Errorf("debt arriving at the gaining subject must be a negative effect, got %+v", intoEffects)
 	}
 
-	// A pure value merge moves in the opposite directions.
 	valuePlan := MergePlan{
 		MergeID: "mrg-2", FromSubject: "org_c", IntoSubject: "org_d",
 		ValueTransfers: []MergeValueTransfer{{SourceLotID: "gc", Amount: USD(40), ExpiresAtUnix: 500}},
@@ -1014,8 +890,6 @@ func TestMergeMovesValueAndDebtIndependently(t *testing.T) {
 		t.Errorf("value arriving must be a positive effect, got %+v", got)
 	}
 
-	// Preconditions. Note that "value AND debt together" is NOT here — see
-	// TestMergeCarriesValueAndDebtTogether.
 	for _, tc := range []struct {
 		name string
 		p    MergePlan
@@ -1050,16 +924,6 @@ func TestMergeMovesValueAndDebtIndependently(t *testing.T) {
 	}
 }
 
-// TestMergeCarriesValueAndDebtTogether pins the removal of the V>0 && D>0
-// refusal, and is the reason the four-effect decomposition exists.
-//
-// The refused state is REACHABLE: revocation is scoped to the reversed
-// deposit's own lots (LG-12), so a chargeback on one deposit creates debt while
-// an entirely unrelated healthy deposit still holds spendable value — exactly
-// the wallet in worked example 4. Refusing that combination left those subjects
-// permanently unmergeable, and the "settle the debt from the value first"
-// rationale does not hold either, because LG-11 repays debt from DEPOSITS, not
-// by liquidating existing grants.
 func TestMergeCarriesValueAndDebtTogether(t *testing.T) {
 	plan := MergePlan{
 		MergeID: "mrg-3", FromSubject: "org_e", IntoSubject: "org_f",
@@ -1087,7 +951,6 @@ func TestMergeCarriesValueAndDebtTogether(t *testing.T) {
 	assertEq(t, "transferred value", value, USD(25))
 	assertEq(t, "transferred debt", debt, USD(35))
 
-	// All FOUR effects appear, two per wallet, with opposite signs per quantity.
 	if got := mustEffectsFrom(t, plan); len(got) != 2 {
 		t.Fatalf("losing subject effects = %+v, want value_out and debt_out", got)
 	}
@@ -1095,7 +958,6 @@ func TestMergeCarriesValueAndDebtTogether(t *testing.T) {
 		t.Fatalf("gaining subject effects = %+v, want value_in and debt_in", got)
 	}
 
-	// The losing wallet: a healthy 25 lot plus 35 of debt from two disputes.
 	from := WalletSnapshot{
 		BillingSubjectID: "org_e",
 		Lots: []GrantLot{
@@ -1127,13 +989,9 @@ func TestMergeCarriesValueAndDebtTogether(t *testing.T) {
 	}
 	assertBalanced(t, "mixed merge: into before", into)
 
-	// Apply. The losing subject's lot is zeroed by the value allocation; the
-	// gaining subject receives one transfer lot.
 	fromAfter := from
 	fromAfter.Lots = []GrantLot{
 		lot("g_charged_back", USD(100), USD(65), 0, 0, USD(35), 0),
-		// The transferred value leaves via merge_transfers_out, NOT expiries:
-		// the money still exists on the gaining subject (LG-28c).
 		{ID: "g_healthy", Original: USD(25), MergeTransfersOut: USD(25),
 			ExpiresAtUnix: 9_000, SpendPriority: 1},
 	}
@@ -1155,7 +1013,6 @@ func TestMergeCarriesValueAndDebtTogether(t *testing.T) {
 		plan.DebtMovementsForInto()...)
 	intoAfter.Effects = append(append([]Effect{}, into.Effects...), mustEffectsInto(t, plan)...)
 
-	// LG-I15: the identity holds independently on BOTH wallets.
 	assertBalanced(t, "mixed merge: from after", fromAfter)
 	assertBalanced(t, "mixed merge: into after", intoAfter)
 
@@ -1167,15 +1024,12 @@ func TestMergeCarriesValueAndDebtTogether(t *testing.T) {
 	assertEq(t, "into debt after", intoAfter.OutstandingDebt, USD(35))
 	assertEq(t, "into balance after", mustBalance(t, intoAfter), USD(190))
 
-	// LG-28a: BOTH obligations arrive with their own identities intact, not as
-	// one 35 aggregate. This is what lets dis-a be won independently of dis-b.
 	if len(intoAfter.DebtBySource) != 2 {
 		t.Errorf("obligations were aggregated on merge: %v", intoAfter.DebtBySource)
 	}
 	assertEq(t, "dis-a preserved", intoAfter.DebtBySource["dis-a"], USD(30))
 	assertEq(t, "dis-b preserved", intoAfter.DebtBySource["dis-b"], USD(5))
 
-	// And a later won dispute on dis-a alone computes against 30, not 35.
 	prov := ReversalProvenance{
 		DisputeID: "dis-a", DepositID: "dep-cb", Amount: USD(65),
 		Revoked: map[string]Amount{"g_charged_back": USD(35)}, DebtCreated: USD(30),
@@ -1190,9 +1044,6 @@ func TestMergeCarriesValueAndDebtTogether(t *testing.T) {
 	assertEq(t, "dis-a still outstanding", out, USD(30))
 }
 
-// TestMalformedDebtMovementsAreRejected pins LG-6a: a movement missing its kind,
-// amount or either provenance id cannot be attributed to an obligation, so it
-// vanishes from the per-source LG-I7 reconciliation that would have caught it.
 func TestMalformedDebtMovementsAreRejected(t *testing.T) {
 	good := DebtMovement{DebtIncrease, "dis-1", USD(30), "dis-1"}
 	if problem, ok := good.Validate(); !ok {
@@ -1215,7 +1066,6 @@ func TestMalformedDebtMovementsAreRejected(t *testing.T) {
 		}
 	}
 
-	// A malformed movement inside a wallet is an LG-I7 violation.
 	w := WalletSnapshot{
 		Lots:            []GrantLot{lot("g", USD(10), USD(10), 0, 0, 0, 0)},
 		OutstandingDebt: USD(30),
@@ -1230,10 +1080,6 @@ func TestMalformedDebtMovementsAreRejected(t *testing.T) {
 	assertViolates(t, "movement with no obligation id", "LG-I7", w)
 }
 
-// TestDebtIsReconciledPerSource pins the LG-I7 per-source rule. Two obligations
-// whose errors cancel out satisfy an aggregate check while making LG-13 compute
-// the wrong compensation for each of them — so the aggregate check alone is not
-// enough.
 func TestDebtIsReconciledPerSource(t *testing.T) {
 	base := WalletSnapshot{
 		Lots:            []GrantLot{lot("g", USD(100), USD(100), 0, 0, 0, 0)},
@@ -1252,26 +1098,20 @@ func TestDebtIsReconciledPerSource(t *testing.T) {
 	}
 	assertBalanced(t, "two obligations", base)
 
-	// Errors that CANCEL in aggregate: dis-a over-declared by 10, dis-b
-	// under-declared by 10. Total is still 50, so an aggregate-only check
-	// passes and every per-source compensation is wrong.
 	cancelling := base
 	cancelling.DebtBySource = map[string]Amount{"dis-a": USD(40), "dis-b": USD(10)}
 	assertViolates(t, "per-source errors that cancel in aggregate", "LG-I7", cancelling)
 
-	// An obligation in the history but absent from the declared breakdown.
 	missing := base
 	missing.DebtBySource = map[string]Amount{"dis-a": USD(30)}
 	assertViolates(t, "obligation missing from the breakdown", "LG-I7", missing)
 
-	// An obligation declared with no history at all.
 	invented := base
 	invented.DebtBySource = map[string]Amount{
 		"dis-a": USD(30), "dis-b": USD(20), "dis-ghost": USD(5),
 	}
 	assertViolates(t, "obligation with no history", "LG-I7", invented)
 
-	// Over-repaying one obligation is caught even when the total still matches.
 	over := base
 	over.DebtHistory = append(append([]DebtMovement{}, base.DebtHistory...),
 		DebtMovement{DebtRepayment, "dep-2", USD(40), "dis-a"},
@@ -1281,10 +1121,6 @@ func TestDebtIsReconciledPerSource(t *testing.T) {
 	assertViolates(t, "obligation repaid past zero", "LG-I7", over)
 }
 
-// TestManualAdjustmentArithmetic pins LG-27a. Checking only "credit xor debit"
-// let the signed effect and the balancing mutation disagree on the AMOUNT, so an
-// adjustment could write a +100 effect while creating a 10 lot — breaking LG-1
-// directly, on the one operation with no upstream event to reconcile against.
 func TestManualAdjustmentArithmetic(t *testing.T) {
 	credit := ManualAdjustmentPlan{
 		AdjustmentID: "adj-1", SignedAmount: USD(10), GrantCreated: USD(10),
@@ -1321,7 +1157,6 @@ func TestManualAdjustmentArithmetic(t *testing.T) {
 		{"both credit and debit", ManualAdjustmentPlan{AdjustmentID: "a", SignedAmount: USD(10),
 			GrantCreated: USD(10), DebtIncrease: USD(1), Reason: "r", Actor: "a", Approver: "b"}},
 
-		// The arithmetic cases LG-27a adds.
 		{"credit amount mismatch", ManualAdjustmentPlan{AdjustmentID: "a", SignedAmount: USD(100),
 			GrantCreated: USD(10), Reason: "r", Actor: "a", Approver: "b"}},
 		{"positive effect with a debit mutation", ManualAdjustmentPlan{AdjustmentID: "a",
@@ -1348,9 +1183,6 @@ func TestManualAdjustmentArithmetic(t *testing.T) {
 	}
 }
 
-// baseCorrectionState is the ADR-0002 §8 worked baseline: a CAPPED settlement.
-// Rated 80 against a ceiling of 60, so the charge was 60 and 20 of platform loss
-// was booked at settlement time.
 func baseCorrectionState() ChargeCorrectionState {
 	return ChargeCorrectionState{
 		ChargeEventID: "ce-1", ExecutionID: "exec-1",
@@ -1360,25 +1192,13 @@ func baseCorrectionState() ChargeCorrectionState {
 	}
 }
 
-// TestLateEvidenceWorkedReductions pins the two cases the ruling requires, both
-// on the capped baseline above (charge 60, rated 80, booked loss 20).
-//
-//	revised 70 -> reduce booked loss 20 -> 10
-//	revised 45 -> reduce booked loss to zero AND issue a 15 customer credit
-//
-// Both are DOWNWARD against the settled RATED amount (AT-37a). Measured against
-// the settled CHARGE instead, 70 > 60 reads as upward and books a fictional new
-// loss on a revision that actually shrank it.
 func TestLateEvidenceWorkedReductions(t *testing.T) {
 	st := baseCorrectionState()
 
-	// ── Case 1: revised to 70. Loss shrinks 20 -> 10, no credit owed. ──
 	res, outcome := ProcessLateEvidence(st, LateEvidenceRecord{
 		EvidenceID: "ev-1", ExecutionID: "exec-1", ChargeEventID: "ce-1",
 		RevisedRated: USD(70),
-		// Cumulative loss is still positive, so the classification is REALIZED,
-		// not NONE (AT-37i): the loss is smaller, not absent.
-		LossKind: LossRealized, LossAmount: USD(10),
+		LossKind:     LossRealized, LossAmount: USD(10),
 	})
 	if outcome.HTTPStatus != 200 {
 		t.Fatalf("case 1 refused: %s", outcome.Problem)
@@ -1395,15 +1215,10 @@ func TestLateEvidenceWorkedReductions(t *testing.T) {
 		t.Errorf("case 1 owes no credit — the customer paid 60 for a 70 cost — got %s",
 			res.Obligations.IssueCustomerCredit)
 	}
-	// 70 still exceeds the 60 ceiling, so the pricing version is still wrong for
-	// this route and the breaker still owes a trip. The mispricing shrank; it
-	// did not go away. (The trip is idempotent in effect — re-invalidating an
-	// already-invalid pricing version is a no-op.)
 	if !res.Obligations.TripOverageBreaker {
 		t.Error("case 1: a revision still above the ceiling must still trip the breaker")
 	}
 
-	// ── Case 2: revised to 45. Loss to zero AND a 15 credit. ──
 	res2, outcome2 := ProcessLateEvidence(st, LateEvidenceRecord{
 		EvidenceID: "ev-2", ExecutionID: "exec-1", ChargeEventID: "ce-1",
 		RevisedRated: USD(45),
@@ -1421,16 +1236,12 @@ func TestLateEvidenceWorkedReductions(t *testing.T) {
 		t.Error("case 2 booked new loss on a downward revision")
 	}
 
-	// A reduction and a new booking are mutually exclusive on one record: a
-	// single revision moves the cumulative loss in exactly one direction.
 	for _, r := range []LateEvidenceResult{res, res2} {
 		if r.Obligations.RecordRealizedLoss != 0 && r.Obligations.ReduceBookedLoss != 0 {
 			t.Errorf("one revision both booked and reduced loss: %+v", r.Obligations)
 		}
 	}
 
-	// Upward still works on the same baseline: revised 90 -> cumulative loss 30,
-	// already booked 20, so a +10 increment.
 	res3, outcome3 := ProcessLateEvidence(st, LateEvidenceRecord{
 		EvidenceID: "ev-3", ExecutionID: "exec-1", ChargeEventID: "ce-1",
 		RevisedRated: USD(90), LossKind: LossRealized, LossAmount: USD(30),
@@ -1447,12 +1258,6 @@ func TestLateEvidenceWorkedReductions(t *testing.T) {
 	}
 }
 
-// TestLateEvidenceIsStateOwnedAndIdempotent pins AT-37f/AT-37g.
-//
-// The previous version of this test varied PriorBookedLoss between the first
-// submission and the "replay", so it never tested a replay at all — it described
-// two different corrections. Baselines and prior totals now come from
-// billing-owned state, and the replay resubmits the IDENTICAL record.
 func TestLateEvidenceIsStateOwnedAndIdempotent(t *testing.T) {
 	st := ChargeCorrectionState{
 		ChargeEventID: "ce-2", ExecutionID: "exec-2",
@@ -1464,21 +1269,18 @@ func TestLateEvidenceIsStateOwnedAndIdempotent(t *testing.T) {
 		RevisedRated: USD(60), LossKind: LossRealized, LossAmount: USD(10),
 	}
 
-	// First application: cumulative loss 10, nothing booked yet, increment 10.
 	res, outcome := ProcessLateEvidence(st, ev)
 	if outcome.HTTPStatus != 200 || outcome.Code != CodeEvidenceApplied {
 		t.Fatalf("first application: %+v (%s)", outcome, outcome.Problem)
 	}
 	assertEq(t, "first increment", res.Obligations.RecordRealizedLoss, USD(10))
 
-	// Commit it — the atomic write of AT-37g.
 	st2, err := st.Apply(res)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
 	assertEq(t, "committed booked loss", st2.BookedLoss, USD(10))
 
-	// TRUE replay: the byte-identical record against the committed state.
 	replayRes, replayOutcome := ProcessLateEvidence(st2, ev)
 	if replayOutcome.Code != CodeEvidenceStored || !replayOutcome.Stored {
 		t.Fatalf("a true replay returned %+v, want the stored result (AT-37g)", replayOutcome)
@@ -1489,7 +1291,6 @@ func TestLateEvidenceIsStateOwnedAndIdempotent(t *testing.T) {
 	if replayRes.Obligations.RecordRealizedLoss != USD(10) {
 		t.Errorf("the stored result changed on replay: %+v", replayRes.Obligations)
 	}
-	// Re-applying the stored result is a no-op on the totals.
 	st3, err := st2.Apply(replayRes)
 	if err != nil {
 		t.Fatalf("Apply(replay): %v", err)
@@ -1497,7 +1298,6 @@ func TestLateEvidenceIsStateOwnedAndIdempotent(t *testing.T) {
 	assertEq(t, "booked loss unchanged by replay", st3.BookedLoss, USD(10))
 	assertEq(t, "issued credit unchanged by replay", st3.IssuedCredit, 0)
 
-	// DIVERGENT retry: the same evidence id asserting a different rated cost.
 	divergent := ev
 	divergent.RevisedRated = USD(75)
 	divergent.LossAmount = USD(25)
@@ -1509,8 +1309,6 @@ func TestLateEvidenceIsStateOwnedAndIdempotent(t *testing.T) {
 		t.Errorf("a divergent evidence conflict must page, got %q", conflict.Alert)
 	}
 
-	// A genuinely NEW evidence id with the same assertion is applied, and the
-	// increment is computed from committed state — not re-booked in full.
 	second := ev
 	second.EvidenceID = "ev-2"
 	second.RevisedRated = USD(75)
@@ -1522,13 +1320,9 @@ func TestLateEvidenceIsStateOwnedAndIdempotent(t *testing.T) {
 	assertEq(t, "second increment against committed state", res2.Obligations.RecordRealizedLoss, USD(15))
 }
 
-// TestLateEvidenceUpwardAfterCreditIsPlatformLoss pins AT-37c. Once a credit is
-// issued it is never clawed back, so later upward evidence is absorbed entirely
-// by the platform.
 func TestLateEvidenceUpwardAfterCreditIsPlatformLoss(t *testing.T) {
 	st := baseCorrectionState()
 
-	// First: revised 45 issues a 15 credit and clears the loss.
 	res, outcome := ProcessLateEvidence(st, LateEvidenceRecord{
 		EvidenceID: "ev-1", ExecutionID: "exec-1", ChargeEventID: "ce-1",
 		RevisedRated: USD(45), LossKind: LossNone,
@@ -1543,10 +1337,6 @@ func TestLateEvidenceUpwardAfterCreditIsPlatformLoss(t *testing.T) {
 	assertEq(t, "issued credit", st.IssuedCredit, USD(15))
 	assertEq(t, "booked loss cleared", st.BookedLoss, 0)
 
-	// Then: later evidence says the rated cost was really 70.
-	//
-	// The customer's effective net payment stays 45 — the 15 credit is NOT
-	// clawed back — so the whole 70 − 45 = 25 is platform loss.
 	res2, outcome2 := ProcessLateEvidence(st, LateEvidenceRecord{
 		EvidenceID: "ev-2", ExecutionID: "exec-1", ChargeEventID: "ce-1",
 		RevisedRated: USD(70), LossKind: LossRealized, LossAmount: USD(25),
@@ -1565,7 +1355,6 @@ func TestLateEvidenceUpwardAfterCreditIsPlatformLoss(t *testing.T) {
 		t.Error("upward evidence reduced booked loss")
 	}
 
-	// Committing it never lowers the issued credit.
 	st2, err := st.Apply(res2)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
@@ -1573,7 +1362,6 @@ func TestLateEvidenceUpwardAfterCreditIsPlatformLoss(t *testing.T) {
 	assertEq(t, "credit still held", st2.IssuedCredit, USD(15))
 	assertEq(t, "loss now booked", st2.BookedLoss, USD(25))
 
-	// A hand-built result that would claw the credit back is refused by Apply.
 	clawback := res2
 	clawback.CumulativeCredit = USD(5)
 	if _, err := st.Apply(clawback); err == nil {
@@ -1586,8 +1374,6 @@ func TestLateEvidenceUpwardAfterCreditIsPlatformLoss(t *testing.T) {
 	}
 }
 
-// TestLateEvidenceRequiredFields pins the identity fields and the baseline
-// sanity checks, all read from owned state.
 func TestLateEvidenceRequiredFields(t *testing.T) {
 	st := ChargeCorrectionState{
 		ChargeEventID: "ce-1", ExecutionID: "exec-1",
@@ -1620,8 +1406,6 @@ func TestLateEvidenceRequiredFields(t *testing.T) {
 		}
 	}
 
-	// Corrupt owned state is refused too — a wrong baseline makes every derived
-	// figure meaningless.
 	for _, tc := range []struct {
 		name  string
 		state ChargeCorrectionState
@@ -1643,7 +1427,6 @@ func TestLateEvidenceRequiredFields(t *testing.T) {
 		}
 	}
 
-	// The asserted classification must match the derived cumulative loss.
 	wrongKind := good
 	wrongKind.LossKind = LossRealized
 	wrongKind.LossAmount = USD(5)
@@ -1651,8 +1434,6 @@ func TestLateEvidenceRequiredFields(t *testing.T) {
 		t.Error("a record claiming loss where the arithmetic derives none was accepted")
 	}
 
-	// AT-37i: a downward revision that still leaves cumulative loss is REALIZED,
-	// not NONE.
 	capped := baseCorrectionState()
 	stillLossy := LateEvidenceRecord{
 		EvidenceID: "ev-1", ExecutionID: "exec-1", ChargeEventID: "ce-1",
@@ -1663,9 +1444,6 @@ func TestLateEvidenceRequiredFields(t *testing.T) {
 	}
 }
 
-// TestMergePreservesSourceLotTerms pins LG-28c/LG-28d. Transferred value leaves
-// via merge_transfers_out — never expiries — and each source lot produces its
-// own destination lot so its terms survive.
 func TestMergePreservesSourceLotTerms(t *testing.T) {
 	const soon, later = int64(1_000), int64(9_000)
 	plan := MergePlan{
@@ -1685,7 +1463,6 @@ func TestMergePreservesSourceLotTerms(t *testing.T) {
 	}
 	assertEq(t, "transferred value", value, USD(55))
 
-	// One destination lot per source lot — never one aggregate.
 	dest := plan.DestinationLots()
 	if len(dest) != 3 {
 		t.Fatalf("destination lots = %d, want one per source lot (LG-28c)", len(dest))
@@ -1720,15 +1497,11 @@ func TestMergePreservesSourceLotTerms(t *testing.T) {
 		if l.Kind != GrantKindMergeTransfer || l.ProvenanceKind != GrantKindMergeTransfer {
 			t.Errorf("%s destination lot lacks the merge-transfer kind: %+v", tc.src, l)
 		}
-		// LG-28d: a transferred lot is not an unused purchase on the receiving
-		// subject, so its refund window does not travel.
 		if l.RefundableUntilUnix != 0 {
 			t.Errorf("%s destination lot is refundable on the gaining subject (LG-28d)", tc.src)
 		}
 	}
 
-	// Never one never-expiring aggregate: that would convert the expiring
-	// promo credit into permanent credit.
 	perpetualLots := 0
 	for _, l := range dest {
 		if l.ExpiresAtUnix == 0 {
@@ -1739,7 +1512,6 @@ func TestMergePreservesSourceLotTerms(t *testing.T) {
 		t.Errorf("%d never-expiring destination lots; only the genuinely perpetual source lot may be one", perpetualLots)
 	}
 
-	// The losing side debits merge_transfers_out, and LG-1 holds on both.
 	debits := plan.SourceLotDebits()
 	assertEq(t, "promo debit", debits["promo"], USD(10))
 	assertEq(t, "purchased debit", debits["purchased"], USD(40))
@@ -1760,8 +1532,6 @@ func TestMergePreservesSourceLotTerms(t *testing.T) {
 	}
 	assertBalanced(t, "merge source wallet", from)
 	assertEq(t, "source value emptied", mustGrantTotal(t, from), 0)
-	// The transfer is NOT an expiry: nothing landed in the expiry column, which
-	// is what finance measures lapsed customer money with.
 	for _, l := range from.Lots {
 		if l.Expiries != 0 {
 			t.Errorf("lot %s recorded a transfer as an expiry (LG-28c)", l.ID)
@@ -1779,14 +1549,12 @@ func TestMergePreservesSourceLotTerms(t *testing.T) {
 	assertBalanced(t, "merge destination wallet", into)
 	assertEq(t, "destination value", mustGrantTotal(t, into), USD(155))
 
-	// A duplicated source lot is refused.
 	dup := plan
 	dup.ValueTransfers = append(append([]MergeValueTransfer{}, plan.ValueTransfers...),
 		MergeValueTransfer{SourceLotID: "promo", Amount: USD(1)})
 	if _, ok := dup.Validate(); ok {
 		t.Error("a merge listing the same source lot twice was accepted (LG-28c)")
 	}
-	// A transfer with no source lot id cannot be traced.
 	untraceable := plan
 	untraceable.ValueTransfers = []MergeValueTransfer{{Amount: USD(1)}}
 	if _, ok := untraceable.Validate(); ok {
@@ -1794,15 +1562,9 @@ func TestMergePreservesSourceLotTerms(t *testing.T) {
 	}
 }
 
-// TestCompensationRequiresPositiveLifetimes pins LG-13d/LG-14c. The guard this
-// replaces read `if lifetime <= 0 { lifetime = 0 }` — a no-op that looked like a
-// default, so an omitted lifetime produced grants expiring at now+0: money
-// handed back already worthless, with the ledger identity intact throughout.
 func TestCompensationRequiresPositiveLifetimes(t *testing.T) {
 	const now = int64(1_700_000_000)
 
-	// A restitution whose original term has ALREADY ELAPSED needs a positive
-	// restitution lifetime.
 	elapsed := CompensationInput{
 		Provenance: ReversalProvenance{
 			DisputeID: "dis-1", Amount: USD(30), DebtCreated: USD(30),
@@ -1828,7 +1590,6 @@ func TestCompensationRequiresPositiveLifetimes(t *testing.T) {
 		t.Error("restitution grant expires at or before now")
 	}
 
-	// A FUTURE term needs no lifetime, because nothing is being replaced.
 	future := CompensationInput{
 		Provenance: ReversalProvenance{
 			DisputeID: "dis-2", Amount: USD(30), DebtCreated: USD(30),
@@ -1842,8 +1603,6 @@ func TestCompensationRequiresPositiveLifetimes(t *testing.T) {
 		t.Errorf("a future term needs no lifetime, but was rejected: %v", err)
 	}
 
-	// A REPLACEMENT grant needs the separately named standard-credit lifetime;
-	// the restitution knob does not satisfy it.
 	replacement := CompensationInput{
 		Provenance: ReversalProvenance{
 			DisputeID: "dis-3", Amount: USD(40),
@@ -1867,8 +1626,6 @@ func TestCompensationRequiresPositiveLifetimes(t *testing.T) {
 			rg.ExpiresAtUnix, now+replacement.StandardCreditLifetimeSeconds)
 	}
 
-	// Timestamp addition is overflow-checked: an absurd lifetime must error
-	// rather than wrap to a negative "expired in 1969" timestamp.
 	overflowing := replacement
 	overflowing.StandardCreditLifetimeSeconds = int64(1) << 62
 	overflowing.NowUnix = int64(1) << 62
@@ -1877,9 +1634,6 @@ func TestCompensationRequiresPositiveLifetimes(t *testing.T) {
 	}
 }
 
-// TestApplyIsASafeCommitBoundary pins AT-37j and AT-37k — the four properties
-// that make Apply usable as a commit boundary rather than a last-writer-wins
-// assignment.
 func TestApplyIsASafeCommitBoundary(t *testing.T) {
 	base := ChargeCorrectionState{
 		ChargeEventID: "ce-1", ExecutionID: "exec-1",
@@ -1896,13 +1650,6 @@ func TestApplyIsASafeCommitBoundary(t *testing.T) {
 		RevisedRated: USD(75), LossKind: LossRealized, LossAmount: USD(25),
 	}
 
-	// ── ev1 → ev2 → replay(ev1): the rewind bug. ───────────────────────────
-	//
-	// The old Apply re-assigned the cumulative totals from whatever result it
-	// was handed. Replaying ev1 after ev2 had committed therefore rewound
-	// BookedLoss from 25 back to 10 — silently UN-BOOKING 15 of real platform
-	// loss, with no ReduceBookedLoss effect to account for it and no error to
-	// notice. A replay must change nothing at all.
 	st1, res1, out1 := ApplyLateEvidence(base, ev1)
 	if out1.HTTPStatus != 200 {
 		t.Fatalf("ev1: %s", out1.Problem)
@@ -1919,7 +1666,6 @@ func TestApplyIsASafeCommitBoundary(t *testing.T) {
 	assertEq(t, "after ev2: booked loss", st2.BookedLoss, USD(25))
 	assertEq(t, "after ev2: version", Amount(st2.Version), Amount(base.Version+2))
 
-	// Replay ev1 through the combined operation.
 	st3, replayRes, out3 := ApplyLateEvidence(st2, ev1)
 	if out3.Code != CodeEvidenceStored {
 		t.Fatalf("replaying ev1 returned %+v, want the stored result", out3)
@@ -1928,23 +1674,14 @@ func TestApplyIsASafeCommitBoundary(t *testing.T) {
 	assertEq(t, "replay must not rewind issued credit", st3.IssuedCredit, st2.IssuedCredit)
 	assertEq(t, "replay must not advance the version", Amount(st3.Version), Amount(st2.Version))
 
-	// The same through the two-step path: Apply of a stored result is an
-	// unconditional no-op, whatever totals that stored result carries.
 	st4, err := st2.Apply(replayRes)
 	if err != nil {
 		t.Fatalf("Apply(stored result): %v", err)
 	}
 	assertEq(t, "two-step replay must not rewind", st4.BookedLoss, USD(25))
 	assertEq(t, "two-step replay must not advance the version", Amount(st4.Version), Amount(st2.Version))
-	// Explicitly: the stored result's own cumulative figure is the OLD one, and
-	// applying it must not write that figure back.
 	assertEq(t, "the stored result still carries its own old total", replayRes.CumulativeLoss, USD(10))
 
-	// ── Two results derived from the SAME version: one must lose. ──────────
-	//
-	// Both workers read st1 (version 1) and derive against BookedLoss = 10, so
-	// both emit a +15 delta. Committing both would book 30 in total while the
-	// cumulative figure only ever reached 25.
 	first, outA := ProcessLateEvidence(st1, ev2)
 	if outA.HTTPStatus != 200 {
 		t.Fatalf("worker A derive: %s", outA.Problem)
@@ -1968,18 +1705,12 @@ func TestApplyIsASafeCommitBoundary(t *testing.T) {
 			"without the check both +15 deltas commit and 30 is booked where the cumulative figure is 25", err)
 	}
 
-	// ── Divergent overwrite of an applied evidence id. ────────────────────
 	divergent := res1
 	divergent.RevisedRated = USD(99)
 	if _, err := st2.Apply(divergent); !errors.Is(err, ErrCorrectionDivergent) {
 		t.Errorf("overwriting an applied evidence id with a different assertion = %v, want ErrCorrectionDivergent", err)
 	}
 
-	// Divergence covers the WHOLE assertion, not just the rated figure. A
-	// resubmission that keeps revised_rated while changing the classification is
-	// a different claim about the same charge; answering it 200 with the stored
-	// result suppresses the page AT-37g requires and lets the sender believe its
-	// new claim was accepted.
 	reclassified := ev1
 	reclassified.LossKind = LossNone
 	reclassified.LossAmount = 0
@@ -1991,14 +1722,12 @@ func TestApplyIsASafeCommitBoundary(t *testing.T) {
 	if _, out := ProcessLateEvidence(st2, restated); out.Code != CodeEvidenceConflict {
 		t.Errorf("a replay restating the cumulative amount = %+v, want a conflict", out)
 	}
-	// The genuinely identical assertion is still a clean stored replay.
 	if _, out := ProcessLateEvidence(st2, ev1); out.Code != CodeEvidenceStored {
 		t.Errorf("an identical resubmission = %+v, want the stored result", out)
 	}
 
-	// ── Totals must match the emitted obligations exactly (AT-37k). ───────
 	tampered, _ := ProcessLateEvidence(st1, ev2)
-	tampered.Obligations.RecordRealizedLoss = USD(1) // real delta is 15
+	tampered.Obligations.RecordRealizedLoss = USD(1)
 	if _, err := st1.Apply(tampered); !errors.Is(err, ErrCorrectionObligationMismatch) {
 		t.Errorf("a result whose obligations understate its delta = %v, want ErrCorrectionObligationMismatch", err)
 	}
@@ -2009,13 +1738,11 @@ func TestApplyIsASafeCommitBoundary(t *testing.T) {
 		t.Errorf("a result booking a rise as a reduction = %v, want ErrCorrectionObligationMismatch", err)
 	}
 	creditTampered, _ := ProcessLateEvidence(st1, ev2)
-	creditTampered.Obligations.IssueCustomerCredit = USD(5) // real delta is 0
+	creditTampered.Obligations.IssueCustomerCredit = USD(5)
 	if _, err := st1.Apply(creditTampered); !errors.Is(err, ErrCorrectionObligationMismatch) {
 		t.Errorf("a result inventing a credit obligation = %v, want ErrCorrectionObligationMismatch", err)
 	}
 
-	// A reduction commits when its obligations DO match: derive a downward
-	// revision from the ev2 state (booked 25) and check the delta lands.
 	reduction := LateEvidenceRecord{
 		EvidenceID: "ev-3", ExecutionID: "exec-1", ChargeEventID: "ce-1",
 		RevisedRated: USD(60), LossKind: LossRealized, LossAmount: USD(10),
@@ -2031,10 +1758,6 @@ func TestApplyIsASafeCommitBoundary(t *testing.T) {
 	}
 }
 
-// TestApplyRederivesRatherThanTrusting pins the second half of AT-37j: the
-// commit must reject figures this charge does not actually produce, not merely
-// figures that disagree with themselves. LateEvidenceResult is exported, so
-// totals can reach Apply without ever having passed through DeriveCorrection.
 func TestApplyRederivesRatherThanTrusting(t *testing.T) {
 	st := ChargeCorrectionState{
 		ChargeEventID: "ce-1", ExecutionID: "exec-1",
@@ -2042,10 +1765,6 @@ func TestApplyRederivesRatherThanTrusting(t *testing.T) {
 		Applied: map[string]LateEvidenceResult{},
 	}
 
-	// A fabricated loss paired with a MATCHING fabricated obligation is
-	// self-consistent: the delta check sees a rise of 40 and an obligation of
-	// 40 and is satisfied. Only re-derivation knows that revised_rated 50
-	// against this baseline produces no loss at all.
 	fabricated := LateEvidenceResult{
 		ChargeEventID: "ce-1", EvidenceID: "ev-fab", RevisedRated: USD(50),
 		StateVersion: st.Version, CumulativeCredit: 0, EffectiveNetPayment: USD(50),
@@ -2057,9 +1776,6 @@ func TestApplyRederivesRatherThanTrusting(t *testing.T) {
 			"it books 40 of loss the evidence does not support", err)
 	}
 
-	// The non-monetary obligations are obligations too. Dropping the breaker
-	// trip leaves a mispriced route serving; dropping the alert books a loss
-	// nobody is told about. Neither is visible to the delta comparison.
 	overage, err := DeriveCorrection(st, USD(120))
 	if err != nil {
 		t.Fatalf("derive overage: %v", err)
@@ -2078,10 +1794,6 @@ func TestApplyRederivesRatherThanTrusting(t *testing.T) {
 		t.Errorf("the intact overage result was refused: %v", err)
 	}
 
-	// Both halves of the key must be NAMED. DeriveCorrection stamps the charge
-	// but cannot know the evidence id, so a raw derived result is unkeyed — and
-	// every unkeyed result would collide on the same empty map entry, the second
-	// silently replaying the first.
 	unkeyed, err := DeriveCorrection(st, USD(60))
 	if err != nil {
 		t.Fatalf("derive: %v", err)
@@ -2093,10 +1805,6 @@ func TestApplyRederivesRatherThanTrusting(t *testing.T) {
 		t.Errorf("committing a result with no evidence id = %v, want ErrCorrectionUnkeyed", err)
 	}
 
-	// A negative rated figure is not an assertion anything can be derived from:
-	// it manufactures a credit larger than the charge that was collected. The
-	// derivation refuses it at the source, and the commit refuses a hand-built
-	// result carrying it.
 	if _, err := DeriveCorrection(st, -USD(10)); !errors.Is(err, ErrCorrectionMalformed) {
 		t.Errorf("deriving from a negative revised_rated = %v, want ErrCorrectionMalformed", err)
 	}
@@ -2109,8 +1817,6 @@ func TestApplyRederivesRatherThanTrusting(t *testing.T) {
 		t.Errorf("committing a negative revised_rated = %v, want ErrCorrectionMalformed", err)
 	}
 
-	// The CAS token must stay monotonic: wrapping would send the version
-	// backwards and make an ancient result current again.
 	exhausted := st
 	exhausted.Version = maxCorrectionVersion
 	last, err := DeriveCorrection(exhausted, USD(60))
@@ -2123,46 +1829,35 @@ func TestApplyRederivesRatherThanTrusting(t *testing.T) {
 	}
 }
 
-// TestRatedFigurePresenceIsExplicit pins AT-28l. The three cases the reviewer
-// named are genuinely different facts, and before RatedActualKnown existed the
-// first two were indistinguishable — both leave RatedActual at zero.
 func TestRatedFigurePresenceIsExplicit(t *testing.T) {
-	// ── 1. KNOWN ZERO: the provider reported the interaction was free. ────
 	knownZero := releaseMoney(true, 0, EvidenceAuthoritative, LossNone)
 	if problem, _, ok := knownZero.ValidateWithObligations(ResolutionRelease); !ok {
 		t.Fatalf("a known-zero release was rejected: %s", problem)
 	}
-	// Claiming an estimated loss over a known-zero cost invents a loss on an
-	// interaction we were told was free. This is the case that used to pass.
 	inventedLoss := releaseMoney(true, 0, EvidencePartial, LossEstimated, Cents(50))
 	if _, _, ok := inventedLoss.ValidateWithObligations(ResolutionRelease); ok {
 		t.Error("a positive estimate over a KNOWN-ZERO rated cost was accepted — it invents a loss (AT-28l)")
 	}
-	// Nor can a known-zero be dressed as evidence-free exposure.
 	fakeExposure := releaseMoney(true, 0, EvidenceAuthoritative, LossExposureOnly, USD(2))
 	if _, _, ok := fakeExposure.ValidateWithObligations(ResolutionRelease); ok {
 		t.Error("EXPOSURE_ONLY was accepted alongside authoritative evidence (AT-28l)")
 	}
 
-	// ── 2. ABSENT but heuristically estimated: partial evidence, no figure. ─
 	estimated := releaseMoney(false, 0, EvidencePartial, LossEstimated, USD(1))
 	if problem, obs, ok := estimated.ValidateWithObligations(ResolutionRelease); !ok {
 		t.Fatalf("a heuristic estimate with no rated figure was rejected: %s", problem)
 	} else if obs.RecordRealizedLoss != 0 {
 		t.Error("an ESTIMATED loss is not a realized one (AT-29)")
 	}
-	// Bounded by the ceiling, since there is no rated figure to bound it.
 	overCeiling := releaseMoney(false, 0, EvidencePartial, LossEstimated, USD(3))
 	if _, _, ok := overCeiling.ValidateWithObligations(ResolutionRelease); ok {
 		t.Error("an estimate above the ceiling was accepted (AT-28k)")
 	}
-	// ESTIMATED is the heuristic-evidence outcome, so it requires PARTIAL.
 	if _, _, ok := releaseMoney(false, 0, EvidenceAbsent, LossEstimated, USD(1)).
 		ValidateWithObligations(ResolutionRelease); ok {
 		t.Error("ESTIMATED was accepted with ABSENT evidence — nothing was observed to estimate from (AT-28l)")
 	}
 
-	// ── 3. Genuinely evidence-free: nothing observed at all. ──────────────
 	exposure := releaseMoney(false, 0, EvidenceAbsent, LossExposureOnly, USD(2))
 	if problem, obs, ok := exposure.ValidateWithObligations(ResolutionRelease); !ok {
 		t.Fatalf("an evidence-free release was rejected: %s", problem)
@@ -2174,13 +1869,11 @@ func TestRatedFigurePresenceIsExplicit(t *testing.T) {
 			t.Error("an evidence-free release must be alerted")
 		}
 	}
-	// "We do not know the cost" is not "there was no cost".
 	unknownButNone := releaseMoney(false, 0, EvidenceAbsent, LossNone)
 	if _, _, ok := unknownButNone.ValidateWithObligations(ResolutionRelease); ok {
 		t.Error("a RELEASE with no rated figure claimed loss_kind NONE (AT-28l)")
 	}
 
-	// ── Coherence rules that hold regardless of the three cases. ──────────
 	for _, tc := range []struct {
 		name  string
 		money SettlementMoney
@@ -2208,7 +1901,6 @@ func TestRatedFigurePresenceIsExplicit(t *testing.T) {
 		}
 	}
 
-	// A capture always has a rated figure and makes no evidence statement.
 	capture := SettlementMoney{
 		RatedActualKnown: true, RatedActual: Cents(40), CustomerCharge: Cents(40),
 		AuthorizedAmount: USD(2), LossKind: LossNone,
@@ -2223,8 +1915,6 @@ func TestRatedFigurePresenceIsExplicit(t *testing.T) {
 	if _, _, ok := noFigure.ValidateWithObligations(ResolutionCapture); ok {
 		t.Error("a capture with no rated figure was accepted — you rated it in order to charge it")
 	}
-	// The capture rule holds for every evidence kind, not only an unspecified
-	// one — no kind may smuggle an unknown figure past it (AT-28l).
 	for _, kind := range []EvidenceKind{EvidencePartial, EvidenceAbsent} {
 		unknownFigure := noFigure
 		unknownFigure.EvidenceKind = kind
@@ -2233,17 +1923,12 @@ func TestRatedFigurePresenceIsExplicit(t *testing.T) {
 		}
 	}
 
-	// The evidence facts are part of the compared semantic core, so a retry
-	// differing only in them diverges (AZ-20e).
 	core := SemanticCoreFor(OpRelease)
 	if !contains(core, "evidence_kind") || !contains(core, "rated_actual_known") {
 		t.Error("the evidence facts must be part of the semantic core")
 	}
 }
 
-// TestEvidenceIDIsScopedPerCharge pins the AT-37g key definition: the
-// idempotency key is the PAIR (charge_event_id, evidence_id), not a global
-// evidence_id.
 func TestEvidenceIDIsScopedPerCharge(t *testing.T) {
 	mk := func(chargeID, execID string) ChargeCorrectionState {
 		return ChargeCorrectionState{
@@ -2253,9 +1938,6 @@ func TestEvidenceIDIsScopedPerCharge(t *testing.T) {
 		}
 	}
 
-	// The SAME evidence id against two DIFFERENT charges is two independent
-	// corrections, not a replay. Two providers numbering their evidence
-	// independently would otherwise collide across unrelated charges.
 	stA := mk("ce-A", "exec-A")
 	stB := mk("ce-B", "exec-B")
 	evA := LateEvidenceRecord{
@@ -2281,7 +1963,6 @@ func TestEvidenceIDIsScopedPerCharge(t *testing.T) {
 		t.Error("the two charges' corrections should differ")
 	}
 
-	// Within ONE charge the id is still unique: a divergent reuse conflicts.
 	sameChargeDivergent := evA
 	sameChargeDivergent.RevisedRated = USD(80)
 	sameChargeDivergent.LossAmount = USD(30)
@@ -2289,19 +1970,12 @@ func TestEvidenceIDIsScopedPerCharge(t *testing.T) {
 		t.Errorf("a divergent reuse within one charge = %+v, want a conflict", out)
 	}
 
-	// And a record whose charge id does not match the loaded state is refused
-	// outright — the pair is the key, so both halves must agree.
 	crossed := evA
 	crossed.ChargeEventID = "ce-B"
 	if _, out := ProcessLateEvidence(stA, crossed); out.HTTPStatus == 200 {
 		t.Error("a record naming a different charge than the loaded state was accepted")
 	}
 
-	// The COMMIT half must check the charge too. On the split path the result is
-	// derived against one state and committed against another, so if the result
-	// does not carry its charge, charge A's correction can be booked onto charge
-	// B: same evidence id, identical fresh baselines, so the version check and
-	// the AT-37k delta check both pass and the money lands on the wrong charge.
 	freshA, freshB := mk("ce-A", "exec-A"), mk("ce-B", "exec-B")
 	derivedForA, out := ProcessLateEvidence(freshA, evA)
 	if out.HTTPStatus != 200 {
@@ -2310,15 +1984,10 @@ func TestEvidenceIDIsScopedPerCharge(t *testing.T) {
 	if _, err := freshB.Apply(derivedForA); !errors.Is(err, ErrCorrectionForeignCharge) {
 		t.Errorf("committing charge A's result onto charge B = %v, want ErrCorrectionForeignCharge", err)
 	}
-	// The same result still commits onto the charge it was derived from.
 	if _, err := freshA.Apply(derivedForA); err != nil {
 		t.Errorf("committing onto its own charge: %v", err)
 	}
 
-	// Both sides must NAME the charge. A state loaded without its charge id
-	// stamps every result it derives with a blank one, so a bare equality check
-	// would pass for any two unattributed states — the cross-charge write again,
-	// with the guard nominally in place.
 	blank := mk("", "exec-A")
 	blankRes, _ := DeriveCorrection(blank, USD(60))
 	if _, err := blank.Apply(blankRes); !errors.Is(err, ErrCorrectionForeignCharge) {
@@ -2326,16 +1995,6 @@ func TestEvidenceIDIsScopedPerCharge(t *testing.T) {
 	}
 }
 
-// ── The ADR-0003 §8 worked examples ─────────────────────────────────────────
-//
-// Each example encodes the document's own before/after tables. The assertion is
-// the ledger identity (LG-I1) plus the stated per-account values. If a document
-// table and this fixture disagree, one of them is wrong and the test says which
-// number does not add up.
-
-// TestExample1PartialSpendChargeback: deposit 100, spend 30, chargeback 100.
-// The chargeback revokes the deposit's own unspent 70; only the spent 30
-// becomes debt.
 func TestExample1PartialSpendChargeback(t *testing.T) {
 	depositCredit := Effect{EffectDepositCredit, "dep-1", USD(100)}
 	capture := Effect{EffectSpendCapture, "ce-1", -USD(30)}
@@ -2371,12 +2030,9 @@ func TestExample1PartialSpendChargeback(t *testing.T) {
 	assertEq(t, "ex1 T3 balance", mustBalance(t, t3), -USD(30))
 	assertEq(t, "ex1 T3 available", mustAvailable(t, t3), 0)
 
-	// The revocation was scoped to the reversed deposit's own lot (LG-12).
 	assertEq(t, "ex1 T3 revocation", t3.Lots[0].RevocationAllocations, USD(70))
 }
 
-// TestExample2DepositAfterDebt: a 50 deposit against a 30 debt splits 30/20 and
-// is permanently refund-ineligible.
 func TestExample2DepositAfterDebt(t *testing.T) {
 	const now = 1_700_000_000
 	prior := []Effect{
@@ -2414,8 +2070,6 @@ func TestExample2DepositAfterDebt(t *testing.T) {
 	assertEq(t, "ex2 remaining", mustGrantTotal(t, after), USD(20))
 	assertEq(t, "ex2 debt", after.OutstandingDebt, 0)
 
-	// LG-23: dep-2 repaid debt, so it can never take the 24h unused refund —
-	// even though g2 is entirely untouched and inside its window.
 	failed := CheckRefundEligibility(RefundRequest{
 		NowUnix:                 now,
 		Lot:                     after.Lots[1],
@@ -2427,8 +2081,6 @@ func TestExample2DepositAfterDebt(t *testing.T) {
 	}
 }
 
-// TestExample3aDisputeWonBeforeRepayment: restores the exact revocation and
-// clears the debt it created.
 func TestExample3aDisputeWonBeforeRepayment(t *testing.T) {
 	in := CompensationInput{
 		Provenance: ReversalProvenance{
@@ -2461,14 +2113,9 @@ func TestExample3aDisputeWonBeforeRepayment(t *testing.T) {
 	assertEq(t, "ex3a debt", after.OutstandingDebt, 0)
 	assertEq(t, "ex3a balance", mustBalance(t, after), USD(70))
 
-	// The round trip left no residue: the customer is exactly where the spend
-	// of 30 out of 100 left them.
 	assertEq(t, "ex3a net position", mustGrantTotal(t, after), USD(100)-USD(30))
 }
 
-// TestExample3bDisputeWonAfterRepayment is the case the explicit-debt-account
-// design exists for: the repaid 30 comes back as a restitution grant instead of
-// driving the debt account negative.
 func TestExample3bDisputeWonAfterRepayment(t *testing.T) {
 	const now = 1_700_000_000
 	in := CompensationInput{
@@ -2527,10 +2174,8 @@ func TestExample3bDisputeWonAfterRepayment(t *testing.T) {
 	assertEq(t, "ex3b remaining", mustGrantTotal(t, after), USD(120))
 	assertEq(t, "ex3b debt", after.OutstandingDebt, 0)
 
-	// Independent check: 150 paid in, 30 spent, so 120 must be held.
 	assertEq(t, "ex3b independent check", mustGrantTotal(t, after), (USD(100)+USD(50))-USD(30))
 
-	// The restitution grant is not refundable (LG-13 step 3).
 	failed := CheckRefundEligibility(RefundRequest{
 		NowUnix: now, Lot: after.Lots[2], RequestedAmount: USD(30),
 	})
@@ -2539,9 +2184,6 @@ func TestExample3bDisputeWonAfterRepayment(t *testing.T) {
 	}
 }
 
-// TestExample4RefundAndExpiryWhileDebtExists: the refund is refused on
-// wallet-level conditions even though the lot itself is spotless; the expiry
-// applies and does not forgive the debt.
 func TestExample4RefundAndExpiryWhileDebtExists(t *testing.T) {
 	const now = 1_700_000_000
 	g0 := lot("g0", USD(100), USD(30), 0, 0, USD(70), 0)
@@ -2564,7 +2206,6 @@ func TestExample4RefundAndExpiryWhileDebtExists(t *testing.T) {
 	assertEq(t, "ex4 before balance", mustBalance(t, before), -USD(5))
 	assertEq(t, "ex4 before remaining", mustGrantTotal(t, before), USD(25))
 
-	// 4a — the refund is refused, and nothing changes.
 	failed := CheckRefundEligibility(RefundRequest{
 		NowUnix:         now,
 		Lot:             g4,
@@ -2575,7 +2216,6 @@ func TestExample4RefundAndExpiryWhileDebtExists(t *testing.T) {
 	if !contains(failed, RefundR7NoDebt) || !contains(failed, RefundR6NotFrozen) {
 		t.Errorf("refund with debt on a frozen wallet was not refused for both reasons: %v", failed)
 	}
-	// The lot itself is spotless — the refusal is purely wallet-level.
 	for _, lotLevel := range []string{RefundR1WithinWindow, RefundR2NoSettledSpend, RefundR5FullOnly} {
 		if contains(failed, lotLevel) {
 			t.Errorf("lot-level condition %s failed unexpectedly: %v", lotLevel, failed)
@@ -2583,7 +2223,6 @@ func TestExample4RefundAndExpiryWhileDebtExists(t *testing.T) {
 	}
 	assertBalanced(t, "ex4a unchanged", before)
 
-	// 4b — the expiry applies. Debt survives it (LG-15).
 	expired := g4
 	expired.Expiries = USD(25)
 	after := WalletSnapshot{
@@ -2600,7 +2239,6 @@ func TestExample4RefundAndExpiryWhileDebtExists(t *testing.T) {
 	assertEq(t, "ex4b balance", mustBalance(t, after), -USD(30))
 	assertEq(t, "ex4b available", mustAvailable(t, after), 0)
 
-	// A later deposit still repays the debt first.
 	next, err := SplitDeposit(USD(40), after.OutstandingDebt)
 	if err != nil {
 		t.Fatalf("split: %v", err)
@@ -2608,8 +2246,6 @@ func TestExample4RefundAndExpiryWhileDebtExists(t *testing.T) {
 	assertEq(t, "ex4b next deposit repays debt", next.DebtRepaid, USD(30))
 }
 
-// TestExample5DownwardCorrectionRestoresOriginalLots: 140 in, authorize 60,
-// capture 55, correct down to 35. g6 returns to exactly its original 100.
 func TestExample5DownwardCorrectionRestoresOriginalLots(t *testing.T) {
 	const now = 1_700_000_000
 	g5 := GrantLot{ID: "g5", Original: USD(40), ExpiresAtUnix: now + 3600}
@@ -2624,20 +2260,16 @@ func TestExample5DownwardCorrectionRestoresOriginalLots(t *testing.T) {
 	assertBalanced(t, "ex5 T0", t0)
 	assertEq(t, "ex5 T0 balance", mustBalance(t, t0), USD(140))
 
-	// Allocation order puts g5 (sooner expiry) first.
 	if ordered := AllocationOrder(t0.Lots); ordered[0].ID != "g5" {
 		t.Fatalf("allocation order = %v, want g5 first (soonest expiry)", ids(ordered))
 	}
 
-	// T1 — a hold of 60 moves `available` but writes NO ledger effect.
 	t1 := t0
 	t1.ReservedAuthorizations = USD(60)
 	assertBalanced(t, "ex5 T1", t1)
 	assertEq(t, "ex5 T1 balance unchanged by the hold", mustBalance(t, t1), USD(140))
 	assertEq(t, "ex5 T1 available", mustAvailable(t, t1), USD(80))
 
-	// T2 — capture 55: 40 from g5, 15 from g6; the residual 5 is released.
-	// This is the order the charge actually consumed, stored with the charge.
 	storedOrder := []ChargeAllocation{
 		{GrantID: "g5", Amount: USD(40)},
 		{GrantID: "g6", Amount: USD(15)},
@@ -2656,7 +2288,6 @@ func TestExample5DownwardCorrectionRestoresOriginalLots(t *testing.T) {
 	assertEq(t, "ex5 T2 g5 remaining", mustRemaining(t, t2.Lots[0]), 0)
 	assertEq(t, "ex5 T2 g6 remaining", mustRemaining(t, t2.Lots[1]), USD(85))
 
-	// T3 — the true cost was 35, so correct down by 20 in reverse order.
 	plan, err := PlanDownwardCorrection(storedOrder, nil, USD(20))
 	if err != nil {
 		t.Fatalf("the correction plan was rejected: %v", err)
@@ -2683,15 +2314,11 @@ func TestExample5DownwardCorrectionRestoresOriginalLots(t *testing.T) {
 	assertBalanced(t, "ex5 T3", t3)
 	assertEq(t, "ex5 T3 balance", mustBalance(t, t3), USD(105))
 	assertEq(t, "ex5 T3 g5 remaining", mustRemaining(t, t3.Lots[0]), USD(5))
-	// The whole point of restoring the original lots: g6 is back to 100.
 	assertEq(t, "ex5 T3 g6 restored to original", mustRemaining(t, t3.Lots[1]), g6.Original)
 
-	// Independent check: 140 in, true cost 35 => 105 remains.
 	assertEq(t, "ex5 independent check", mustGrantTotal(t, t3), USD(140)-USD(35))
 }
 
-// TestExample6LateUpwardEvidenceMovesNoMoney: v1 records platform loss on the
-// attempt and touches the ledger not at all (LG-17).
 func TestExample6LateUpwardEvidenceMovesNoMoney(t *testing.T) {
 	const now = 1_700_000_000
 	before := WalletSnapshot{
@@ -2707,8 +2334,6 @@ func TestExample6LateUpwardEvidenceMovesNoMoney(t *testing.T) {
 	}
 	assertBalanced(t, "ex6 before", before)
 
-	// The settlement itself: rated 55, charged 55, ceiling 60. Under AT-28d the
-	// charge must equal min(rated, ceiling) exactly, and it does.
 	settled := SettlementMoney{
 		RatedActualKnown: true,
 		RatedActual:      USD(55),
@@ -2724,12 +2349,6 @@ func TestExample6LateUpwardEvidenceMovesNoMoney(t *testing.T) {
 		t.Errorf("a clean capture owes no obligations, got %+v", obligations)
 	}
 
-	// Late evidence: the true cost was 62. This is a LateEvidenceRecord, NOT a
-	// revised settlement — the resolution is immutable (AT-38), and forcing the
-	// revision into a SettlementMoney would break AT-28d, since the charge was
-	// correct for the rated amount known at the time.
-	// The baselines are billing-owned state, not fields on the assertion
-	// (AT-37f).
 	state := ChargeCorrectionState{
 		ChargeEventID: "ce-9", ExecutionID: "exec-9",
 		SettledRated: USD(55), SettledCharge: USD(55), AuthorizedAmount: USD(60),
@@ -2754,13 +2373,11 @@ func TestExample6LateUpwardEvidenceMovesNoMoney(t *testing.T) {
 		t.Error("platform loss must be alerted, not merely counted")
 	}
 
-	// The loss amount is pinned to the arithmetic, not free-form.
 	wrong := late
 	wrong.LossAmount = USD(3)
 	if _, outcome := ProcessLateEvidence(state, wrong); outcome.HTTPStatus == 200 {
 		t.Error("a late-evidence record with the wrong loss amount was accepted")
 	}
-	// Upward evidence recorded as anything but a realized loss is refused.
 	misclassified := late
 	misclassified.LossKind = LossEstimated
 	misclassified.LossAmount = 0
@@ -2768,7 +2385,7 @@ func TestExample6LateUpwardEvidenceMovesNoMoney(t *testing.T) {
 		t.Error("upward late evidence misclassified as ESTIMATED was accepted (AT-28b)")
 	}
 
-	after := before // no effect appended, no lot touched, no debt created
+	after := before
 	assertBalanced(t, "ex6 after", after)
 	assertEq(t, "ex6 balance unchanged", mustBalance(t, after), mustBalance(t, before))
 	assertEq(t, "ex6 debt unchanged", after.OutstandingDebt, 0)
@@ -2777,17 +2394,6 @@ func TestExample6LateUpwardEvidenceMovesNoMoney(t *testing.T) {
 	}
 }
 
-// TestCompensationPlanValidatesRestorationKeys pins the half of
-// CompensationPlan.Validate that was missing.
-//
-// It validated RestitutionGrants and ReplacementGrants and skipped the in-place
-// Restorations entirely, so `ReversalProvenance{Revoked: {"": amount}}` produced
-// an untraceable `Restorations[""]`: an entry that names no lot, satisfies every
-// total, and can be reconciled against no revocation. That was inconsistent on
-// its face — ReplacementGrant.Validate refuses an empty OriginalLotID for
-// exactly the same reason — and LG-I9's per-lot exactness is asserted over
-// `restored_in_place + redirected` PER LOT, which an unkeyed entry has no lot to
-// belong to.
 func TestCompensationPlanValidatesRestorationKeys(t *testing.T) {
 	good := CompensationPlan{Restorations: map[string]Amount{"g1": USD(70)}}
 	if problem, ok := good.Validate(); !ok {
@@ -2810,9 +2416,6 @@ func TestCompensationPlanValidatesRestorationKeys(t *testing.T) {
 		t.Error("a negative restoration was accepted")
 	}
 
-	// The message is stable across runs even when several lots are bad, because
-	// the keys are walked in sorted order. A message that varies run to run is
-	// one nobody can write a test against.
 	multi := CompensationPlan{Restorations: map[string]Amount{"g9": -USD(1), "g2": 0}}
 	first, _ := multi.Validate()
 	for i := 0; i < 20; i++ {
@@ -2822,15 +2425,6 @@ func TestCompensationPlanValidatesRestorationKeys(t *testing.T) {
 	}
 }
 
-// TestMergeEffectsPropagateArithmeticErrors pins that the two merge effect
-// renderers FAIL rather than truncate.
-//
-// They used to gate each effect on `err == nil && amount > 0`, discarding the
-// error: an overflowed or malformed share produced a SHORTER effect list instead
-// of a failure. A merge whose value total overflowed would have emitted only its
-// debt pair, LG-1 would have been asserted against a wallet whose value never
-// moved, and the identity would have held on both sides of a transfer that lost
-// the customer's money. Every other aggregation in this file fails loudly.
 func TestMergeEffectsPropagateArithmeticErrors(t *testing.T) {
 	overflowing := MergePlan{
 		MergeID: "mrg-of", FromSubject: "org_x", IntoSubject: "org_y",
@@ -2850,8 +2444,6 @@ func TestMergeEffectsPropagateArithmeticErrors(t *testing.T) {
 		t.Errorf("EffectsForInto swallowed an overflow and returned %+v", out)
 	}
 
-	// A share that names no source lot is equally uncomputable, and equally
-	// must not silently disappear from the effect list.
 	unattributed := MergePlan{
 		MergeID: "mrg-un", FromSubject: "org_x", IntoSubject: "org_y",
 		ValueTransfers: []MergeValueTransfer{{SourceLotID: "", Amount: USD(10)}},
@@ -2864,9 +2456,6 @@ func TestMergeEffectsPropagateArithmeticErrors(t *testing.T) {
 		t.Error("EffectsForInto accepted a value transfer with no source lot")
 	}
 
-	// A DEBT share that does not reduce must fail BOTH renderers too — not just
-	// the one whose quantity it belongs to. A merge is one operation; the two
-	// sides cannot disagree about whether the plan was computable.
 	badDebt := MergePlan{
 		MergeID: "mrg-bd", FromSubject: "org_x", IntoSubject: "org_y",
 		ValueTransfers: []MergeValueTransfer{{SourceLotID: "g1", Amount: USD(10)}},
@@ -2879,21 +2468,3 @@ func TestMergeEffectsPropagateArithmeticErrors(t *testing.T) {
 		t.Error("EffectsForInto accepted an unattributed obligation")
 	}
 }
-
-// TODO(B2): replace the snapshot fixtures above with the real typed operations.
-// Each worked example becomes: build the wallet, run the operation sequence
-// through the service, and assert CheckInvariants() after every commit plus the
-// documented per-account values. The numbers in this file are the oracle.
-//
-// TODO(B2): add a concurrency property test — N goroutines issuing
-// ReserveAuthorization/Capture/Release against one wallet, asserting LG-I1
-// through LG-I7 after every commit and that reserved never exceeds
-// Σ grant_remaining.
-//
-// TODO(B4a): drive dispute ingestion end to end and assert the LG-13
-// provenance for both the pre- and post-repayment win, including a wallet with
-// debt from two disputes repaid by three deposits.
-//
-// TODO(B4b): drive the refund saga and assert that a grant which becomes
-// ineligible between reservation and settlement aborts the saga rather than
-// producing a partial refund (LG-26).

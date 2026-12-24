@@ -1,6 +1,3 @@
-//! `tokevo config set`: the persistent Claude Code nonessential-traffic
-//! opt-in. It writes only the saved file, under the credentials lock, and
-//! never creates or rewrites a config it cannot read.
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -67,7 +64,6 @@ fn set_writes_the_saved_file_and_survives_a_reload() {
         );
         let saved = saved(home.path());
         assert_eq!(saved[KEY], json!(expected));
-        // Nothing else in the file moves.
         assert_eq!(saved["api_key"], "saved-fixture");
         assert_eq!(saved["claude_timeout_ms"], 1234);
         assert_eq!(saved["custom_setting"], "preserve");
@@ -97,7 +93,6 @@ fn set_under_the_env_login_still_writes_only_the_saved_file() {
     assert!(output.status.success());
     let saved = saved(home.path());
     assert_eq!(saved[KEY], true);
-    // The env-synthesized config never reaches disk.
     assert_eq!(saved["api_key"], "saved-fixture");
     assert_eq!(saved["api_endpoint"], "https://api.example.invalid");
     let printed = format!(
@@ -135,7 +130,6 @@ fn set_without_a_saved_config_creates_none() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("run `tokevo auth` first"));
     assert!(!config_path(home.path()).exists());
-    // The lock itself creates the directory and its lock file; nothing else.
     let mut entries: Vec<String> = std::fs::read_dir(home.path().join(".tokevo"))
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())

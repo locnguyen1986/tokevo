@@ -7,9 +7,6 @@ import { searchAsStrings, tidySearch, validateSearchRecord, type SearchRecord } 
 import { useAuth } from "@/stores/auth-store";
 import { useOrganizationStore } from "@/stores/organization-store";
 
-// /insights/captures/sessions — captured requests grouped into sessions, with
-// their labels (org.admin, `data_capture` on). A sibling file of
-// insights_.captures.tsx because that route is a page, not a layout.
 export const Route = createFileRoute("/insights_/captures_/sessions")({
   validateSearch: (search: Record<string, unknown>): SearchRecord => validateSearchRecord(search),
   component: CaptureSessionsRoute,

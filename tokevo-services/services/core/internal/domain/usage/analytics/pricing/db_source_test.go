@@ -42,10 +42,10 @@ func TestDBSource_LookupRoundTrip(t *testing.T) {
 	stub := &stubLookup{
 		rows: map[string][]*domainmodel.ProviderModel{
 			"claude-opus-4-6": {activeRow("claude-opus-4-6",
-				line(domainmodel.Per1KPromptTokens, 15000),        // $15/M
-				line(domainmodel.Per1KCompletionTokens, 75000),    // $75/M
-				line(domainmodel.Per1KCacheCreationTokens, 18750), // $18.75/M
-				line(domainmodel.Per1KCacheReadTokens, 1500),      // $1.50/M
+				line(domainmodel.Per1KPromptTokens, 15000),
+				line(domainmodel.Per1KCompletionTokens, 75000),
+				line(domainmodel.Per1KCacheCreationTokens, 18750),
+				line(domainmodel.Per1KCacheReadTokens, 1500),
 			)},
 		},
 	}
@@ -55,7 +55,6 @@ func TestDBSource_LookupRoundTrip(t *testing.T) {
 	if !ok {
 		t.Fatal("expected ok=true for DB-seeded model")
 	}
-	// 15000 µUSD per 1K = 0.000015 USD per token
 	wantPrompt := decimal.NewFromFloat(0.000015)
 	if !got.PromptPrice.Equal(wantPrompt) {
 		t.Errorf("PromptPrice = %s; want %s", got.PromptPrice, wantPrompt)
@@ -66,8 +65,6 @@ func TestDBSource_LookupRoundTrip(t *testing.T) {
 	}
 }
 
-// TestDBSource_MissIsUnpriced: no hardcoded table stands behind the catalog,
-// so a well-known model with no catalog row is unpriced.
 func TestDBSource_MissIsUnpriced(t *testing.T) {
 	stub := &stubLookup{rows: map[string][]*domainmodel.ProviderModel{}}
 	src := NewDBSource(stub, time.Minute)
@@ -81,8 +78,6 @@ func TestDBSource_MissIsUnpriced(t *testing.T) {
 	}
 }
 
-// TestDBSource_NilServicePricesNothing: a build with no catalog wired answers
-// unpriced instead of panicking.
 func TestDBSource_NilServicePricesNothing(t *testing.T) {
 	if _, ok := NewDBSource(nil, time.Minute).Lookup("gpt-4o"); ok {
 		t.Fatal("a DBSource with no service must price nothing")
@@ -96,9 +91,6 @@ func (f *failingLookup) FindByModelKey(context.Context, string) ([]*domainmodel.
 	return nil, errors.New("connection refused")
 }
 
-// TestDBSource_ReadFailureIsNotCached: a failed catalog read estimates at the
-// fallback rate for that call only. Caching it would misprice every model for
-// the whole TTL after a momentary blip.
 func TestDBSource_ReadFailureIsNotCached(t *testing.T) {
 	stub := &failingLookup{}
 	src := NewDBSource(stub, time.Minute)
@@ -117,8 +109,8 @@ func TestDBSource_CachesLookups(t *testing.T) {
 	stub := &stubLookup{
 		rows: map[string][]*domainmodel.ProviderModel{
 			"claude-haiku-4-5": {activeRow("claude-haiku-4-5",
-				line(domainmodel.Per1KPromptTokens, 1000),     // $1/M
-				line(domainmodel.Per1KCompletionTokens, 5000), // $5/M
+				line(domainmodel.Per1KPromptTokens, 1000),
+				line(domainmodel.Per1KCompletionTokens, 5000),
 			)},
 		},
 	}
@@ -138,9 +130,6 @@ func TestDBSource_CachesLookups(t *testing.T) {
 	}
 }
 
-// TestDBSource_CachedInputWithoutALineCarriesThePromptRate keeps the estimate in
-// step with a billed charge: no cache line means the prompt rate, a zero line
-// means free.
 func TestDBSource_CachedInputWithoutALineCarriesThePromptRate(t *testing.T) {
 	src := NewDBSource(&stubLookup{rows: map[string][]*domainmodel.ProviderModel{
 		"plain": {activeRow("plain",
@@ -172,13 +161,11 @@ func TestDBSource_InactiveRowsAreSkipped(t *testing.T) {
 	src := NewDBSource(stub, time.Minute)
 
 	got, _ := src.Lookup("x")
-	// Inactive row ignored, so the model is unpriced: tokenusage.FallbackPrice.
 	if !got.PromptPrice.Equal(tokenusage.FallbackPrice.PromptPrice) {
 		t.Errorf("expected fallback rate, got %s", got.PromptPrice)
 	}
 }
 
-// A second registration replaces the first.
 func TestSetCacheInvalidatorReplacesTheCallback(t *testing.T) {
 	t.Cleanup(func() { SetCacheInvalidator(nil) })
 	var first, second int
@@ -191,8 +178,6 @@ func TestSetCacheInvalidatorReplacesTheCallback(t *testing.T) {
 	}
 }
 
-// With nothing registered OnPricingUpdated stays nil, so callers' nil checks
-// keep working.
 func TestOnPricingUpdatedNilWithNothingRegistered(t *testing.T) {
 	t.Cleanup(func() { SetCacheInvalidator(nil) })
 	SetCacheInvalidator(nil)

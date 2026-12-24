@@ -12,19 +12,16 @@ import (
 	"tokevo/core/internal/responses"
 )
 
-// DomainMappingService defines the domain operations required by this handler.
 type DomainMappingService interface {
 	Create(ctx context.Context, sourceDomain, targetDomain string, createdByUserID uint) (*domainmapping.DomainMapping, error)
 	Delete(ctx context.Context, id uint) error
 	List(ctx context.Context) ([]*domainmapping.DomainMapping, error)
 }
 
-// Handler handles HTTP requests for domain mapping management.
 type Handler struct {
 	service DomainMappingService
 }
 
-// NewHandler constructs a new domain mapping handler.
 func NewHandler(service DomainMappingService) *Handler {
 	return &Handler{service: service}
 }

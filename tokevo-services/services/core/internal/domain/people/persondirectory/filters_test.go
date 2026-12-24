@@ -22,8 +22,6 @@ func sortedIDs(f PlatformRoleFilter) []uint {
 	return out
 }
 
-// holders is auth's complete map. 4 holds nothing and is absent, as auth
-// leaves people with no platform role out of the answer.
 var holders = map[uint][]string{
 	1: {"owner"},
 	2: {"admin", "member"},
@@ -38,7 +36,6 @@ func TestResolvePlatformRoleFilterRolesOnly(t *testing.T) {
 }
 
 func TestResolvePlatformRoleFilterNoneOnly(t *testing.T) {
-	// "none" is everybody who is NOT a holder: exclude every holder.
 	f := ResolvePlatformRoleFilter([]string{"none"}, holders)
 	if !f.Exclude || !reflect.DeepEqual(sortedIDs(f), []uint{1, 2, 3}) {
 		t.Fatalf("none = %+v, want NOT IN [1 2 3]", f)
@@ -46,7 +43,6 @@ func TestResolvePlatformRoleFilterNoneOnly(t *testing.T) {
 }
 
 func TestResolvePlatformRoleFilterRolesAndNone(t *testing.T) {
-	// owner OR none: exclude only holders of other roles (2 and 3).
 	f := ResolvePlatformRoleFilter([]string{"owner", "none"}, holders)
 	if !f.Exclude || !reflect.DeepEqual(sortedIDs(f), []uint{2, 3}) {
 		t.Fatalf("owner,none = %+v, want NOT IN [2 3]", f)
@@ -60,8 +56,6 @@ func TestResolvePlatformRoleFilterNobodyMatches(t *testing.T) {
 	}
 }
 
-// OrgTeams are fetched only when the list is narrowed to one organization,
-// and only for that organization.
 func TestListAddsOrgTeamsOnlyWithOrgFilter(t *testing.T) {
 	repo := &fakeRepo{
 		listResult: ListResult{People: []Person{{ID: 5}}, Total: 1},

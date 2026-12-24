@@ -3,12 +3,6 @@ import { useEffect } from "react";
 import { useCatalogAdminStore } from "@/stores/catalog-admin-store";
 import { modelsAccess, usePlatformRbacStore, type SettingsAccess } from "@/stores/platform-rbac-store";
 
-// Whether this operator may use the Models area. The server is the
-// authority: the gateway checks admin.models.manage on every manage call.
-// The permission projection answers first; when it lacks the permission, the
-// manage API's own read (GET /v1/admin/models/manage/models) decides: 200
-// shows the area (an operator the server admits, such as an allowlisted
-// administrator whose projection has no grant yet), 403 the permission screen.
 export function useModelsAccess(): { access: SettingsAccess; error: string | null; retry: () => void } {
   const loadPlatformAccess = usePlatformRbacStore((s) => s.loadPlatformAccess);
   const projected = usePlatformRbacStore(modelsAccess);

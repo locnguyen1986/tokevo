@@ -59,8 +59,6 @@ func TestMint_SingleAudience(t *testing.T) {
 	}
 }
 
-// Core and billing read the principal's organization as authenticated, so a
-// scope the caller may have named must never fill it in.
 func TestMint_ScopeNeverBecomesThePrincipalOrganization(t *testing.T) {
 	req := baseReq()
 	req.ScopeKind = "org"

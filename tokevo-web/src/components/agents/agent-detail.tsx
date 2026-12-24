@@ -26,14 +26,10 @@ import { useUIPreferences } from "@/stores/ui-preferences-store";
 import { DetailModeToggle } from "@/components/workspace/detail-mode-toggle";
 import { agentLabelFrom, inactiveKeyCount, inactiveKeySummary, useAgentAssignments } from "./agents-data";
 
-// One agent: the keys that currently carry it (as far as the caller may see
-// them) and the usage recorded under it — two facts kept apart on purpose.
 export function AgentDetailPage() {
   const userId = useAuth((s) => s.user?.id);
   const orgId = useOrganizationStore((s) => s.activeOrganizationId);
   const params = useParams({ strict: false }) as { agentId?: string };
-  // Keyed by the agent too, so per-page state (the inactive-keys disclosure)
-  // starts closed on every agent rather than carrying over between them.
   return <ScopedAgentDetail key={`${userId}:${orgId}:${params.agentId ?? ""}`} />;
 }
 
@@ -55,17 +51,12 @@ function ScopedAgentDetail() {
 
   const orgAllowed = authority.rbacReady && authority.canViewOrgUsage;
   const scope: "me" | "org" = search.scope === "org" && orgAllowed ? "org" : search.scope === "me" ? "me" : orgAllowed ? "org" : "me";
-  // Inactive keys (expired, disabled, revoked) are fetched only when asked
-  // for: a production organization carries thousands of dead CLI keys, and
-  // the page is about the assignment that can still call.
   const [showInactive, setShowInactive] = useState(false);
   const assignments = useAgentAssignments(scope, org?.id, authority.rbacReady, showInactive);
   const agentLabel = useMemo(() => agentLabelFrom(assignments.data), [assignments.data]);
   const group = agentId === "none" ? assignments.data?.unassigned : assignments.data?.agents.find((g) => g.agent_id === agentId);
   const inactiveTotal = inactiveKeyCount(group);
   const activeShown = group ? group.keys.filter((k) => k.status === "active").length : 0;
-  // Active keys the caller may not see by name (no org.admin): the complete
-  // count minus what is listed and what the cap left out.
   const hiddenActive = group ? Math.max(0, group.linked_keys - activeShown - group.keys_omitted) : 0;
   const historical = assignments.data?.historical.find((h) => h.agent_id === agentId);
   const label = agentId === "none" ? "Unassigned" : group?.label ?? historical?.label ?? agentLabel(agentId) ?? agentId;

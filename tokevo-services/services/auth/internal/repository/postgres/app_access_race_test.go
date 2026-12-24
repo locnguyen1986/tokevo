@@ -13,8 +13,6 @@ import (
 	"tokevo/auth/internal/domain/mcpgrant"
 )
 
-// TestLeavingAnOrganizationEndsConsent: a delegation does not survive its
-// member leaving, by any path, so being restored later needs fresh consent.
 func TestLeavingAnOrganizationEndsConsent(t *testing.T) {
 	store := openTestStore(t)
 	org := seedOrg(t, store, "leave-org", false)
@@ -46,8 +44,6 @@ func TestLeavingAnOrganizationEndsConsent(t *testing.T) {
 		return gone
 	}
 
-	// Removed by the core mirror, then restored by it before the consent
-	// would have expired: the application may not act for her again.
 	first := delegate()
 	if err := store.SyncOrgMemberRemoval(ctx(), org, alice); err != nil {
 		t.Fatal(err)
@@ -62,7 +58,6 @@ func TestLeavingAnOrganizationEndsConsent(t *testing.T) {
 		t.Fatalf("restored member acted for without fresh consent: %v", err)
 	}
 
-	// A soft removal (status or deleted_at) ends it too.
 	second := delegate()
 	if _, err := store.db.ExecContext(ctx(), `UPDATE memberships SET status = 'suspended' WHERE organization_id = $1 AND user_id = $2`, org, alice); err != nil {
 		t.Fatal(err)
@@ -72,9 +67,6 @@ func TestLeavingAnOrganizationEndsConsent(t *testing.T) {
 	}
 }
 
-// TestRoleAssignmentUpdatesAreEvents: renewing an assignment (Store.Assign
-// upserts expires_at) and moving its expiry into the past are role changes
-// in the feed; an update that changes nothing about the role is not.
 func TestRoleAssignmentUpdatesAreEvents(t *testing.T) {
 	store := openTestStore(t)
 	org := seedOrg(t, store, "roles-org", false)
@@ -96,9 +88,9 @@ func TestRoleAssignmentUpdatesAreEvents(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	update(`expires_at = now() + interval '1 day'`)  // renewed after it lapsed
-	update(`granted_at = now()`)                     // nothing about the role
-	update(`expires_at = now() + interval '2 days'`) // expiry moved
+	update(`expires_at = now() + interval '1 day'`)
+	update(`granted_at = now()`)
+	update(`expires_at = now() + interval '2 days'`)
 	update(`expires_at = now() - interval '1 minute'`)
 	update(`expires_at = NULL`)
 
@@ -112,11 +104,6 @@ func TestRoleAssignmentUpdatesAreEvents(t *testing.T) {
 	}
 }
 
-// TestIssuanceSeesTheDisableItWaitedFor: a directory token or a delegation
-// requested while the application is being disabled waits for the
-// organization lock and then sees the application disabled. Checked in the
-// statement that waited, it saw the enablement as of before the wait and
-// left a live credential behind the revocation sweep.
 func TestIssuanceSeesTheDisableItWaitedFor(t *testing.T) {
 	store := openTestStore(t)
 	org := seedOrg(t, store, "race-org", false)
@@ -128,12 +115,10 @@ func TestIssuanceSeesTheDisableItWaitedFor(t *testing.T) {
 		if err := store.SetApplicationEnabled(ctx(), org, "example-app", true, alice); err != nil {
 			t.Fatal(err)
 		}
-		// The disable, held open: SetApplicationEnabled's own statements.
 		disable, err := store.db.BeginTx(ctx(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		// A failure below must not leave the lock held under cleanup.
 		t.Cleanup(func() { _ = disable.Rollback() })
 		for _, q := range []string{
 			`SELECT 1 FROM organizations WHERE id = $1 FOR UPDATE`,
@@ -176,9 +161,6 @@ func TestIssuanceSeesTheDisableItWaitedFor(t *testing.T) {
 	}
 }
 
-// TestConsentRacingARemoval: a delegation requested while the member is being
-// removed waits for the removal and is refused; it is never inserted after the
-// removal's revocation ran.
 func TestConsentRacingARemoval(t *testing.T) {
 	store := openTestStore(t)
 	org := seedOrg(t, store, "consent-org", false)

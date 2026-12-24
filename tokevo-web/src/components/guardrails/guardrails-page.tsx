@@ -14,14 +14,6 @@ import { PoliciesTab, PresetDialog } from "./policies-tab";
 import { SettingsTab } from "./settings-tab";
 import { TestTab } from "./test-tab";
 
-// Organization settings → Guardrails (/admin/organization/guardrails), for the
-// organization's owners and administrators (org.admin) once the platform
-// operator switched the `guardrails` feature on. Named policies screen what
-// members and keys send to models: one is the default for every key, and a key
-// may carry its own. The section rides `?tab=` so each is a link; the sandbox
-// takes `?policy=` to preselect a policy. Contract: /v1/admin/active-org/
-// guardrails* and …/guardrail-settings* (tokevo-services core).
-
 const TAB_ICON: Record<GuardrailTab, typeof ShieldCheck> = {
   policies: ShieldCheck,
   matches: ListFilter,
@@ -32,7 +24,6 @@ const TAB_ICON: Record<GuardrailTab, typeof ShieldCheck> = {
 
 interface GuardrailsPageProps {
   tab: GuardrailTab;
-  /** The policy the sandbox opens with. */
   policy?: string;
   onTab: (tab: GuardrailTab, policy?: string) => void;
 }

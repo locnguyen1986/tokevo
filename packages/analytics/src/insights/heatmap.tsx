@@ -3,10 +3,6 @@ import { cn } from "../lib/cn";
 import { formatInt } from "../lib/format";
 import type { InsightsCell, InsightsHeatmap, InsightsMemberRow } from "./types";
 
-// Sequential encoding: ONE hue (the brand primary), light -> dark, six steps.
-// Cells read as magnitude, never identity, so no categorical palette is used
-// here. Step 0 is "nothing recorded", drawn as a muted surface rather than a
-// pale tint so an empty hour reads as empty, not as a small value.
 const STEPS = [
   "bg-muted",
   "bg-primary/15",
@@ -35,7 +31,6 @@ function cellTitle(prefix: string, c: InsightsCell): string {
 const CELL_BASE =
   "block rounded-[3px] outline-offset-1 hover:outline hover:outline-2 hover:outline-foreground/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-foreground";
 
-/** One focusable, titled cell. A button so it is reachable without a pointer. */
 function Cell({ title, step, className }: { title: string; step: number; className?: string }) {
   return <button type="button" title={title} aria-label={title} className={cn(CELL_BASE, STEPS[step], className)} />;
 }
@@ -54,7 +49,6 @@ function HourHeaderRow({ leading, trailing }: { leading?: string; trailing?: str
   );
 }
 
-/** Legend for every Insights heat map: fewer -> more, in the map's own steps. */
 export function HeatLegend({ className }: { className?: string }) {
   return (
     <div className={cn("flex items-center gap-1.5 text-[11px] text-muted-foreground", className)} aria-hidden>
@@ -67,10 +61,6 @@ export function HeatLegend({ className }: { className?: string }) {
   );
 }
 
-/**
- * Hour-of-day × weekday grid: when the scope works. Rows are weekdays (Monday
- * first), columns the 24 local hours after the caller's offset.
- */
 export function HourWeekdayHeatmap({ heatmap, className }: { heatmap: InsightsHeatmap; className?: string }) {
   const grid = useMemo(() => {
     const byKey = new Map<string, InsightsCell>();
@@ -107,11 +97,6 @@ function RowCells({ label, cells, labelFor }: { label: string; cells: InsightsCe
   );
 }
 
-/**
- * Member × hour grid: who works when. Rows with no telemetry are drawn but
- * labelled, never painted as zero activity. Members are already ordered by
- * the server (active first, then by minutes, then by name).
- */
 export function MemberHourHeatmap({ heatmap, onMemberClick, className }: {
   heatmap: InsightsHeatmap;
   onMemberClick?: (member: InsightsMemberRow) => void;
@@ -171,16 +156,11 @@ interface CalendarSlot {
   cell: InsightsCell | null;
 }
 
-/**
- * Contribution calendar: one cell per local day, weeks as columns. Used on a
- * member's page (their 92-day rhythm) and as the compact org calendar.
- */
 export function DayCalendar({ heatmap, className }: { heatmap: InsightsHeatmap; className?: string }) {
   const [hover, setHover] = useState<InsightsCell | null>(null);
   const weeks = useMemo(() => {
     const cells = [...(heatmap.cells ?? [])].sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""));
     if (cells.length === 0) return [] as { key: string; slots: CalendarSlot[] }[];
-    // Pad the first week so Monday is always row 0.
     const first = new Date(`${cells[0].date}T00:00:00Z`);
     const lead = (first.getUTCDay() + 6) % 7;
     const slots: CalendarSlot[] = [];

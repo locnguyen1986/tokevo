@@ -10,13 +10,8 @@ import (
 	"time"
 )
 
-// EnvelopeVersion is the capture record schema version.
 const EnvelopeVersion = 1
 
-// Event is everything the request path hands over: buffers that already
-// exist (the raw body, the captured response head, the usage figures) and
-// the labels usagemeta stamped. Building the stored record from it happens in
-// the writer goroutine, never on the request path.
 type Event struct {
 	ExecutionID    string
 	OrganizationID uint
@@ -43,8 +38,6 @@ type Event struct {
 	Provider         string
 	CredentialSource string
 
-	// Request is the caller's body as sent. ForwardedModel/IncludeUsageForced
-	// are the only two edits a forward may make, recorded as a diff.
 	Request            []byte
 	ForwardedModel     string
 	IncludeUsageForced bool
@@ -58,10 +51,8 @@ type Event struct {
 	Response          []byte
 	ResponseSSE       bool
 	ResponseTruncated bool
-	// ResponseOmitted is set when the memory budget was exhausted and only a
-	// preview head was kept.
-	ResponseOmitted bool
-	ResponseHeaders map[string]string
+	ResponseOmitted   bool
+	ResponseHeaders   map[string]string
 
 	PromptTokens        int
 	CompletionTokens    int
@@ -75,13 +66,10 @@ type Event struct {
 	StartedAt  time.Time
 	EndedAt    time.Time
 
-	Decision Decision
-	// ReservedBytes is the memory-budget weight this event holds until the
-	// writer has built it.
+	Decision      Decision
 	ReservedBytes int64
 }
 
-// IndexRow is one capture_records row (no body bytes).
 type IndexRow struct {
 	ExecutionID         string    `json:"execution_id"`
 	OrganizationID      uint      `json:"organization_id"`
@@ -127,53 +115,42 @@ type IndexRow struct {
 	PreviewText         string    `json:"preview_text,omitempty"`
 	CreatedAt           time.Time `json:"created_at"`
 	ExpiresAt           time.Time `json:"expires_at"`
-	// UploadedAt is when the record's row was written; set on rows read back.
-	UploadedAt time.Time `json:"-"`
+	UploadedAt          time.Time `json:"-"`
 }
 
-// Built is a record ready for the outbox.
 type Built struct {
 	ExecutionID    string
 	OrganizationID uint
 	Destination    string
 	ObjectKey      string
-	// Payload is the gzip'd envelope JSON.
-	Payload []byte
-	// Sidecar is the gzip'd JSON of the blocks and blobs the record references
-	// (nil when it references none).
-	Sidecar []byte
-	Index   IndexRow
+	Payload        []byte
+	Sidecar        []byte
+	Index          IndexRow
 }
 
-// Sidecar is what Built.Sidecar decodes to.
 type Sidecar struct {
 	Blocks map[string]json.RawMessage `json:"blocks,omitempty"`
 	Blobs  map[string]SidecarBlob     `json:"blobs,omitempty"`
 }
 
-// SidecarBlob is one hoisted media object.
 type SidecarBlob struct {
 	MediaType string `json:"media_type"`
 	Data      string `json:"data"`
 }
 
-// ObjectKey is the org-first, Hive-partitioned key of a record.
 func ObjectKey(prefix string, orgID uint, at time.Time, executionID string) string {
 	at = at.UTC()
 	return joinKey(prefix, fmt.Sprintf("org=%d/dt=%s/hour=%02d/%s.json.gz", orgID, at.Format("2006-01-02"), at.Hour(), executionID))
 }
 
-// BlockKey is where a prompt block lives in its organization's bucket.
 func BlockKey(prefix string, orgID uint, sha string) string {
 	return joinKey(prefix, fmt.Sprintf("org=%d/blocks/%s/%s.json.gz", orgID, sha[:2], sha))
 }
 
-// BlobKey is where a hoisted image or document lives.
 func BlobKey(prefix string, orgID uint, sha string) string {
 	return joinKey(prefix, fmt.Sprintf("org=%d/blobs/%s/%s", orgID, sha[:2], sha))
 }
 
-// ManifestKey is where a session's manifest lives.
 func ManifestKey(prefix string, orgID uint, sessionKey string) string {
 	return joinKey(prefix, fmt.Sprintf("org=%d/sessions/%s.manifest.json", orgID, Hash([]byte(sessionKey))[:32]))
 }
@@ -186,9 +163,6 @@ func joinKey(prefix, rest string) string {
 	return prefix + "/" + rest
 }
 
-// Build turns an event into its stored form: reassemble, redact, split into
-// blocks, hoist media, gzip. prefix is the destination's key prefix, bucket
-// its name (both for the index row).
 func Build(ev Event, prefix, bucket string) (Built, error) {
 	dialect := DialectForRoute(ev.Route)
 	if ev.ModelRequested == "" {
@@ -261,8 +235,6 @@ func Build(ev Event, prefix, bucket string) (Built, error) {
 			final = f
 		}
 	}
-	// Nothing lost when the folder did not understand the stream: the raw
-	// text is kept for this record even when raw_sse is off.
 	if full && (settings.RawSSE || asm.Error != "") && ev.ResponseSSE && len(ev.Response) > 0 {
 		rawSSE = string(ev.Response)
 		if settings.Redact {
@@ -289,9 +261,6 @@ func Build(ev Event, prefix, bucket string) (Built, error) {
 		previewText = p
 	}
 
-	// The hash is over the body as redacted (when redaction is on): a digest
-	// of the raw bytes would let anyone holding the record confirm a guessed
-	// secret. It identifies the stored request, not the wire bytes.
 	requestHash := ev.Request
 	if settings.Redact && len(ev.Request) > 0 {
 		redacted, _ := RedactString(string(ev.Request))
@@ -404,7 +373,6 @@ func Build(ev Event, prefix, bucket string) (Built, error) {
 		ObjectKey: key, Payload: payload, Sidecar: sidecar, Index: idx}, nil
 }
 
-// firstUserText finds the first user turn's text, for the search preview.
 func firstUserText(req map[string]any) string {
 	for _, key := range []string{"messages", "input"} {
 		switch v := req[key].(type) {
@@ -437,9 +405,6 @@ func firstUserText(req map[string]any) string {
 	return ""
 }
 
-// injectedContext reports a user text block a coding agent adds around the
-// person's prompt (Claude Code's <system-reminder> blocks and its environment
-// preamble), which must not become the search preview or session title.
 func injectedContext(t string) bool {
 	t = strings.TrimSpace(t)
 	return strings.HasPrefix(t, "<system-reminder>") || strings.HasPrefix(t, "<environment") ||
@@ -460,12 +425,6 @@ func gzipJSON(v any) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// Gunzip decodes a stored object. Objects are written gzipped, but a proxy in
-// front of an organization's bucket can hand back the decoded bytes: Cloudflare
-// in front of an S3-compatible origin decompresses a Content-Encoding: gzip
-// body for a client that does not accept gzip, which is what the AWS SDK
-// declares on every GetObject. Bytes that are not a gzip member are therefore
-// taken as the already-decoded object rather than rejected.
 func Gunzip(b []byte) ([]byte, error) {
 	if !IsGzip(b) {
 		return b, nil
@@ -482,7 +441,6 @@ func Gunzip(b []byte) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// IsGzip reports whether b starts with the gzip magic number.
 func IsGzip(b []byte) bool { return len(b) >= 2 && b[0] == 0x1f && b[1] == 0x8b }
 
 func nz(s string) any {

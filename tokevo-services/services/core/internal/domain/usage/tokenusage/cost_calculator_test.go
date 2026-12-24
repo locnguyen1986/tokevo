@@ -6,19 +6,13 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// perM converts a published $/1M token rate into the per-token decimal the
-// calculator works in.
 func perM(dollars float64) decimal.Decimal {
 	return decimal.NewFromFloat(dollars).Div(decimal.NewFromInt(1_000_000))
 }
 
-// fixturePrices is a stand-in catalog. The calculator has no price table of its
-// own, so every test that needs a known rate names it here.
 func fixturePrices() *stubLookup {
 	return &stubLookup{rates: map[string]ModelPrice{
-		// No cache lines: cache tokens contribute nothing.
 		"flat-model": {PromptPrice: perM(5), CompletionPrice: perM(15)},
-		// Anthropic-style cache lines: write 1.25x prompt, read 0.10x prompt.
 		"cached-model": {
 			PromptPrice:        perM(15),
 			CompletionPrice:    perM(75),
@@ -41,16 +35,14 @@ func TestEstimateCost_KnownModel(t *testing.T) {
 			model:            "flat-model",
 			promptTokens:     1000,
 			completionTokens: 500,
-			// 1000 * 0.000005 + 500 * 0.000015 = 0.005 + 0.0075 = 0.0125
-			want: decimal.NewFromFloat(0.0125),
+			want:             decimal.NewFromFloat(0.0125),
 		},
 		{
 			name:             "cached model per 1M tokens",
 			model:            "cached-model",
 			promptTokens:     1_000_000,
 			completionTokens: 1_000_000,
-			// 1M * 0.000015 + 1M * 0.000075 = 15 + 75 = 90
-			want: decimal.NewFromInt(90),
+			want:             decimal.NewFromInt(90),
 		},
 		{
 			name:             "zero tokens returns zero",
@@ -64,7 +56,6 @@ func TestEstimateCost_KnownModel(t *testing.T) {
 	prices := fixturePrices()
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Call with zero cache tokens — these tests verify prompt+completion math
 			got := EstimateCost(prices, []string{tt.model}, Tokens{Prompt: tt.promptTokens, Completion: tt.completionTokens})
 			if !got.Equal(tt.want) {
 				t.Errorf("EstimateCost(%s, %d, %d) = %s; want %s",
@@ -77,16 +68,12 @@ func TestEstimateCost_KnownModel(t *testing.T) {
 func TestEstimateCost_UnknownModelFallback(t *testing.T) {
 	prices := fixturePrices()
 	got := EstimateCost(prices, []string{"not-a-real-model-id"}, Tokens{Prompt: 1_000_000, Completion: 1_000_000})
-	// Fallback is $3/$6 per 1M tokens = 3 + 6 = 9
 	want := decimal.NewFromInt(9)
 	if !got.Equal(want) {
 		t.Errorf("EstimateCost(unknown) = %s; want %s (fallback $3/$6 per 1M)", got, want)
 	}
 }
 
-// TestDefaultLookup_PricesNothingBeforeBootstrap pins the removal of the
-// hardcoded price table: until bootstrap registers the DB catalog, even a
-// well-known model id is unpriced and costs the fallback rate.
 func TestDefaultLookup_PricesNothingBeforeBootstrap(t *testing.T) {
 	SetDefaultPriceLookup(nil)
 	for _, model := range []string{"gpt-4o", "claude-opus-4-6", "claude-sonnet-4-6", "tokevo-1-preview"} {
@@ -99,17 +86,9 @@ func TestDefaultLookup_PricesNothingBeforeBootstrap(t *testing.T) {
 	}
 }
 
-// TestEstimateCost_CacheTokens verifies that cache writes and reads
-// are charged at the model's own cache rates.
 func TestEstimateCost_CacheTokens(t *testing.T) {
 	prices := fixturePrices()
 
-	// cached-model ($15/$75 per 1M) with cache:
-	//   prompt:        1M  × $15.00 = $15.00
-	//   completion:    1M  × $75.00 = $75.00
-	//   cache-create:  1M  × $18.75 = $18.75
-	//   cache-read:    10M ×  $1.50 = $15.00
-	//   total: $123.75
 	got := EstimateCost(prices, []string{"cached-model"}, Tokens{Prompt: 1_000_000, Completion: 1_000_000, CacheCreation: 1_000_000, CacheRead: 10_000_000})
 	want := decimal.NewFromFloat(123.75)
 	if !got.Equal(want) {
@@ -117,21 +96,15 @@ func TestEstimateCost_CacheTokens(t *testing.T) {
 	}
 }
 
-// TestEstimateCost_CacheTokens_NoCachePricing verifies that models
-// without configured cache rates don't accrue cache cost even if cache token
-// counts are reported — matches the legacy ignore behavior.
 func TestEstimateCost_CacheTokens_NoCachePricing(t *testing.T) {
 	prices := fixturePrices()
 	got := EstimateCost(prices, []string{"flat-model"}, Tokens{Prompt: 1_000_000, Completion: 1_000_000, CacheCreation: 1_000_000, CacheRead: 1_000_000})
-	// 1M × $5 + 1M × $15 = $20. Cache tokens contribute zero (no cache rate set).
 	want := decimal.NewFromInt(20)
 	if !got.Equal(want) {
 		t.Errorf("flat-model cost with cache tokens = %s; want %s (no cache rate ⇒ ignored)", got, want)
 	}
 }
 
-// TestCacheSavings verifies cache savings are computed only when a
-// model has an explicit cache-read rate, as (prompt_rate − cache_read_rate) × tokens.
 func TestCacheSavings(t *testing.T) {
 	prices := fixturePrices()
 	tests := []struct {
@@ -144,8 +117,7 @@ func TestCacheSavings(t *testing.T) {
 			name:            "cache-priced model saves (prompt − cacheRead) per token",
 			model:           "cached-model",
 			cacheReadTokens: 1_000_000,
-			// prompt $15/1M, cache-read $1.50/1M ⇒ (15 − 1.5) = $13.50
-			want: decimal.NewFromFloat(13.5),
+			want:            decimal.NewFromFloat(13.5),
 		},
 		{
 			name:            "flat-priced model has no cache rate ⇒ no savings",
@@ -176,15 +148,13 @@ func TestCacheSavings(t *testing.T) {
 	}
 }
 
-// TestSetDefaultPriceLookup_RoundTrip verifies that bootstrap can swap in a
-// DB-backed lookup and that later estimates use it.
 func TestSetDefaultPriceLookup_RoundTrip(t *testing.T) {
-	t.Cleanup(func() { SetDefaultPriceLookup(nil) }) // restore the unpriced default
+	t.Cleanup(func() { SetDefaultPriceLookup(nil) })
 
 	stub := &stubLookup{rates: map[string]ModelPrice{
 		"test-model": {
-			PromptPrice:     decimal.NewFromFloat(0.0001), // $100/M
-			CompletionPrice: decimal.NewFromFloat(0.0002), // $200/M
+			PromptPrice:     decimal.NewFromFloat(0.0001),
+			CompletionPrice: decimal.NewFromFloat(0.0002),
 		},
 	}}
 	SetDefaultPriceLookup(stub)

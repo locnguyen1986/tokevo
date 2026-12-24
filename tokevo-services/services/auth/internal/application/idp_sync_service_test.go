@@ -25,8 +25,6 @@ type fakeSyncUser struct {
 	revoked  bool
 }
 
-// fakeSyncStore mirrors the SQL contract of the Postgres store: the same
-// candidate filter and the same conditional updates.
 type fakeSyncStore struct {
 	mu       sync.Mutex
 	users    map[int64]*fakeSyncUser
@@ -115,7 +113,6 @@ func (s *fakeSyncStore) ApplyIdPSyncChange(_ context.Context, issuer string, _ i
 	return true, nil
 }
 
-// fakeIdPDirectory answers per subject; unknown subjects are enabled.
 type fakeIdPDirectory struct {
 	states map[string]idpsync.AccountState
 	errs   map[string]error
@@ -188,7 +185,7 @@ func TestIdPSyncRestoresOnlyItsOwnSuspensions(t *testing.T) {
 	own.disabled, own.source = true, idpsync.SourceIdPSync
 	admin := human(2, "b")
 	admin.disabled, admin.source = true, idpsync.SourceAdmin
-	legacy := human(3, "c") // suspended before the source column existed
+	legacy := human(3, "c")
 	legacy.disabled = true
 	store := newFakeSyncStore(own, admin, legacy)
 	dir := &fakeIdPDirectory{}
@@ -299,8 +296,6 @@ func TestIdPSyncPercentageGuard(t *testing.T) {
 		t.Fatalf("2 of 4 is over 25%%: %+v", r)
 	}
 
-	// One suspension is always allowed by the percentage, so a small
-	// deployment can still lose one person.
 	store = newFakeSyncStore(human(1, "a"), human(2, "b"))
 	dir = &fakeIdPDirectory{states: map[string]idpsync.AccountState{"a": idpsync.AccountDisabled}}
 	r = runSync(t, newTestSync(t, store, dir, IdPSyncConfig{MaxSuspensionPercent: 10}), false)

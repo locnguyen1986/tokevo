@@ -72,8 +72,6 @@ func TestANilOrResolverlessSourceIsLegacy(t *testing.T) {
 	require.Equal(t, pricesource.Legacy, pricesource.Current().Mode())
 }
 
-// TestOverlayNeverWritesTheSharedRows: the resolution cache shares rows
-// across requests, so the overlay works on copies.
 func TestOverlayNeverWritesTheSharedRows(t *testing.T) {
 	legacy := price(1000, 2000)
 	rows := []*domainmodel.ProviderModel{{ID: 1, Pricing: legacy}, {ID: 2, Pricing: legacy}}
@@ -106,15 +104,11 @@ func TestLegacySelectsAsRoutingAlwaysDid(t *testing.T) {
 	require.Zero(t, res.calls, "legacy reads no offering price")
 }
 
-// TestOfferingsRoutesByTheAdminsOrderAndPricesTheWinner is decision 3 of
-// The admins' order, not the cheapest line, picks the offering, and
-// the winner carries its sell price, its versions and the sell prices the
-// hold must cover.
 func TestOfferingsRoutesByTheAdminsOrderAndPricesTheWinner(t *testing.T) {
 	res := &fakeResolver{resolved: map[uint]offeringprice.Resolved{
 		1: sold(11, price(5000, 5000), 21, price(4000, 4000)),
 		2: sold(12, price(1000, 1000), 22, price(900, 900)),
-		3: {}, // unpriced: no hold entry
+		3: {},
 	}}
 	s := pricesource.New(pricesource.Offerings, res)
 	rows := []*domainmodel.ProviderModel{
@@ -146,8 +140,6 @@ func TestOfferingsRefusesARequestItCannotPrice(t *testing.T) {
 	require.Nil(t, got)
 }
 
-// TestShadowServesTheLegacyPickAndCountsTheRouteOrders: shadow changes
-// nothing a request is served or charged at.
 func TestShadowServesTheLegacyPickAndCountsTheRouteOrders(t *testing.T) {
 	res := &fakeResolver{resolved: map[uint]offeringprice.Resolved{
 		1: sold(11, price(9000, 9000), 21, price(4000, 4000)),
@@ -185,16 +177,8 @@ func TestShadowFallsBackToLegacyWhenTheOfferingPricesCannotBeRead(t *testing.T) 
 	require.Equal(t, errs+1, inferencemetrics.PriceShadowCount(inferencemetrics.PriceStageRoute, inferencemetrics.PriceResultError))
 }
 
-// TestTiedOrMissingPositionsKeepTheLegacyWinner:
-// where the admins' order does not decide (equal positions, or none), the
-// offering legacy routing picks keeps serving, judged at the LEGACY prices
-// even though PRICE_SOURCE=offerings has repriced every row at its sell
-// price, and whatever order the candidates come in. The versioned prices
-// here rank the rows the other way round, so a tie broken at them would
-// move the traffic.
 func TestTiedOrMissingPositionsKeepTheLegacyWinner(t *testing.T) {
 	res := &fakeResolver{resolved: map[uint]offeringprice.Resolved{
-		// Legacy: 1 is dearer than 2. Versioned: 1 is cheaper than 2.
 		1: sold(11, price(500, 500), 21, price(400, 400)),
 		2: sold(12, price(9000, 9000), 22, price(800, 800)),
 	}}
@@ -228,9 +212,6 @@ func TestTiedOrMissingPositionsKeepTheLegacyWinner(t *testing.T) {
 	}
 }
 
-// TestShadowAndOfferingsPredictTheSameRoute: for every position layout,
-// shadow counts a route change exactly when offerings serves a different
-// offering than legacy (the same prospective selector).
 func TestShadowAndOfferingsPredictTheSameRoute(t *testing.T) {
 	res := &fakeResolver{resolved: map[uint]offeringprice.Resolved{
 		1: sold(11, price(500, 500), 21, price(400, 400)),
@@ -262,13 +243,6 @@ func TestShadowAndOfferingsPredictTheSameRoute(t *testing.T) {
 	}
 }
 
-// ── D-6a1: under offerings an unpriced offering is not a routing candidate ──
-
-// TestOfferingsSkipsAnUnpricedOfferingAndItsPricedSiblingServes: the
-// offering the admins ordered first has no cost version (or a sell price
-// that does not bill its dialect), so it is skipped, counted, and the next
-// priced offering serves at its own price; the hold covers only priced
-// candidates.
 func TestOfferingsSkipsAnUnpricedOfferingAndItsPricedSiblingServes(t *testing.T) {
 	promptOnly := price(5000)
 	for name, first := range map[string]offeringprice.Resolved{
@@ -297,10 +271,6 @@ func TestOfferingsSkipsAnUnpricedOfferingAndItsPricedSiblingServes(t *testing.T)
 	}
 }
 
-// TestOfferingsWithNoPricedOfferingServesTheKeyUnpriced: a key none of
-// whose offerings is priced is served as an unpriced model is: the route
-// order's pick with no sell price and no hold, which admission refuses for
-// a charged request (the standard unpriced refusal).
 func TestOfferingsWithNoPricedOfferingServesTheKeyUnpriced(t *testing.T) {
 	res := &fakeResolver{resolved: map[uint]offeringprice.Resolved{
 		1: {Sell: price(5000, 5000), SellPriced: true, SellVersionID: uintp(11)},
@@ -315,10 +285,6 @@ func TestOfferingsWithNoPricedOfferingServesTheKeyUnpriced(t *testing.T) {
 	require.Empty(t, got.Offering.Holds)
 }
 
-// TestShadowPredictsTheSkip: shadow serves the legacy pick but counts the
-// route change offerings would make around an unpriced offering, and marks
-// the legacy winner's offering side unpriced when offerings would not
-// route to it.
 func TestShadowPredictsTheSkip(t *testing.T) {
 	res := &fakeResolver{resolved: map[uint]offeringprice.Resolved{
 		1: {Sell: price(1000, 1000), SellPriced: true, SellVersionID: uintp(11)},

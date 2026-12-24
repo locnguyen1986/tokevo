@@ -27,8 +27,6 @@ import (
 	"tokevo/auth/internal/repository/postgres"
 )
 
-// TestIdentityCrossrepoReviewProducer is an opt-in loopback-only contract peer.
-// Synthetic realm only: this is not a Keycloak/browser/Slack production proof.
 func TestIdentityCrossrepoReviewProducer(t *testing.T) {
 	if os.Getenv("IDENTITY_CROSSREPO_REVIEW") != "1" {
 		t.Skip("cross-repo runner opt-in required")
@@ -46,8 +44,6 @@ func TestIdentityCrossrepoReviewProducer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The only simulated peer is the realm. Both repositories validate its real
-	// RS256 signatures; authorization and directory responses are never mocked.
 	var realmSign func(string, string, jwt.MapClaims) string
 	type grant struct{ subject, nonce, challenge, redirect string }
 	grants := map[string]grant{}
@@ -204,7 +200,6 @@ func TestIdentityCrossrepoReviewProducer(t *testing.T) {
 		return out
 	}
 
-	// Sign everyone in once, as the web app would, then place them.
 	people := map[string]string{"alice": "alice@acme.test", "bob": "bob@acme.test", "mallory": "mallory@else.test"}
 	for subject, email := range people {
 		decode(call("GET", "/api/auth/identity", session(subject, email), nil, ""), 200)
@@ -266,8 +261,6 @@ func TestIdentityCrossrepoReviewProducer(t *testing.T) {
 		case "/__review/suspend":
 			_, err = store.SetUserDisabled(req.Context(), bob, true)
 		case "/__review/inverse":
-			// Earlier xid mutates LAST: producer feed must be suspended, restored,
-			// whereas its current authoritative member remains suspended.
 			var tx *sql.Tx
 			tx, err = db.BeginTx(req.Context(), nil)
 			if err == nil {

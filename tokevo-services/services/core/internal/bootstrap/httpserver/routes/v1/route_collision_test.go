@@ -11,29 +11,6 @@ import (
 	"testing"
 )
 
-// TestNoTwoHandlersClaimTheSameV1Path is the guard that was missing when core
-// stopped booting.
-//
-// Analytics A6 registered GET /v1/generation through the usage handler, and
-// billing C3a added a dedicated handlers/inference/generation package that registers the
-// same path plus its plural. Both merged. gin does not tolerate a second
-// registration of a path — it panics inside mountRoutes:
-//
-//	panic: handlers are already registered for path '/v1/generation'
-//
-// So core did not serve one of the two. It did not start AT ALL, and every
-// symptom pointed somewhere else: the gateway answered 502, which reads as a
-// provider outage rather than as core being dead.
-//
-// NOTHING TESTED ROUTE MOUNTING. The unit suites exercise handlers directly and
-// never build the router, so a collision between two packages that never import
-// each other was invisible until a live stack tried to boot.
-//
-// This walks the handler packages' route files and refuses two registrations of
-// the same (method, path). It is deliberately SOURCE-based rather than a real
-// mount: constructing the server needs a database, a JWKS endpoint and a dozen
-// services, and a guard that only runs in an integration environment is a guard
-// that does not run.
 func TestNoTwoHandlersClaimTheSameV1Path(t *testing.T) {
 	root := handlersRoot(t)
 	type site struct{ file, pkg string }
@@ -66,12 +43,6 @@ func TestNoTwoHandlersClaimTheSameV1Path(t *testing.T) {
 			if uerr != nil {
 				return true
 			}
-			// SCOPED TO THE REAL RISK, because a bare source scan cannot see gin
-			// groups: every route string is relative to whatever group its handler
-			// mounts under, so an empty path or a bare ":id" collides constantly and
-			// harmlessly. What is NOT harmless is two DIFFERENT packages claiming the
-			// same named path — neither can see the other, and the loser is not
-			// shadowed, it panics the process.
 			if p == "" || p == "/" || strings.HasPrefix(strings.TrimPrefix(p, "/"), ":") {
 				return true
 			}
@@ -117,7 +88,6 @@ func handlersRoot(t *testing.T) string {
 	if err != nil {
 		t.Fatalf("cwd: %v", err)
 	}
-	// .../internal/bootstrap/httpserver/routes/v1 -> .../internal/handlers
 	root := filepath.Clean(filepath.Join(wd, "..", "..", "..", "..", "handlers"))
 	if _, err := os.Stat(root); err != nil {
 		t.Fatalf("handlers root %s: %v", root, err)

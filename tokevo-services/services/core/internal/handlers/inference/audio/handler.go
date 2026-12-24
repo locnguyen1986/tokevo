@@ -1,16 +1,3 @@
-// Package audio serves the OpenAI Audio transcription API
-// (POST /v1/audio/transcriptions) as a passthrough dialect.
-//
-// The multipart form is forwarded byte-for-byte to the catalog provider of the
-// requested model, with two edits: `model` becomes the provider's own id, and
-// a `text` response format is asked of upstream as `json` — the only format
-// that carries usage — and rendered back as text for the client. srt and vtt
-// carry no usage either and are refused; the duration-billed models this
-// route serves (gpt-transcribe) do not offer them.
-//
-// Billing is per second of audio: admission prices per_1k_audio_input_seconds
-// for an upper bound on the upload's duration (billingceiling
-// DialectTranscription), and settlement rates the seconds upstream reports.
 package audio
 
 import (
@@ -45,7 +32,6 @@ import (
 	"tokevo/core/internal/responses"
 )
 
-// usageSource is the token_usage `source` of a transcription row.
 const usageSource = "transcription"
 
 type providerResolver interface {
@@ -54,7 +40,6 @@ type providerResolver interface {
 
 type forwardFunc func(context.Context, *gin.Context, passthrough.Forwarder, *domainmodel.Provider, string, passthrough.UsageRecorder, passthrough.Admission) (bool, error)
 
-// Handler forwards transcription requests.
 type Handler struct {
 	forwarder        passthrough.Forwarder
 	resolver         providerResolver
@@ -65,7 +50,6 @@ type Handler struct {
 	forward forwardFunc
 }
 
-// NewHandler is the DI constructor.
 func NewHandler(
 	inferenceProvider *inference.InferenceProvider,
 	providerHandler *modelhandler.ProviderHandler,
@@ -134,8 +118,6 @@ func (h *Handler) Transcribe(c *gin.Context) {
 	}
 	format := strings.ToLower(req.ResponseFormat)
 	switch format {
-	// json and text only: srt and vtt carry no usage, and gpt-transcribe
-	// refuses verbose_json and diarized_json (verified live 2026-11-03).
 	case "", "json", "text":
 	default:
 		writeError(c, http.StatusBadRequest, fmt.Sprintf("response_format %q is not served; use json or text", req.ResponseFormat), "unsupported_value")
@@ -163,8 +145,6 @@ func (h *Handler) Transcribe(c *gin.Context) {
 		return
 	}
 	limitSubject := usagelimitguard.ResolveSubject(ctx, c, h.usageLimitSvc, user.ID)
-	// The audio goes to the provider as recorded: a guardrail policy cannot
-	// screen it, so it is refused unless the policy allows unscreened voice.
 	if guardrailhook.UnscreenedVoiceRefused(c, capturehook.OrgOf(c, limitSubject.OrganizationID)) {
 		writeError(c, http.StatusForbidden, "this organization's guardrail policy cannot screen audio, so transcription is not available to it; an organization admin can allow unscreened voice on the policy", "guardrail_policy_unsupported")
 		return
@@ -206,10 +186,6 @@ func (h *Handler) Transcribe(c *gin.Context) {
 	h.finish(c, handled, err)
 }
 
-// realtimeOnly reports whether an upstream model id is one OpenAI serves only
-// over Realtime (gpt-live-transcribe, gpt-realtime-whisper, the gpt-realtime
-// voice models): its file endpoint answers 404 "Invalid URL", so the request
-// is refused here with a usable message instead (verified live 2026-11-03).
 func realtimeOnly(upstream string) bool {
 	id := strings.ToLower(upstream)
 	if i := strings.LastIndex(id, "/"); i >= 0 {
@@ -245,8 +221,6 @@ func (h *Handler) finish(c *gin.Context, handled bool, err error) {
 	writeError(c, status, responses.ErrorText(err), "")
 }
 
-// textFilter renders upstream's JSON transcription as OpenAI's `text`
-// format: the transcript and a newline, text/plain.
 type textFilter struct{}
 
 func (textFilter) Body(status int, body []byte) (int, []byte) {
@@ -272,7 +246,6 @@ type nopCloser struct{ io.Writer }
 
 func (nopCloser) Close() error { return nil }
 
-// unboundedReason is why a transcription has no duration bound, or "".
 func unboundedReason(maxSeconds int64) string {
 	if maxSeconds > 0 {
 		return ""
@@ -281,8 +254,6 @@ func unboundedReason(maxSeconds int64) string {
 		"or webm), so its cost cannot be bounded before it is sent"
 }
 
-// promptScreen shows guardrails the form's prompt as the JSON object the
-// screen reads, and splices a masked prompt back into the form.
 func promptScreen(boundary string, req transcriptionRequest) func(raw []byte) ([]byte, func([]byte) ([]byte, error)) {
 	return func(raw []byte) ([]byte, func([]byte) ([]byte, error)) {
 		screenable, _ := json.Marshal(struct {

@@ -9,8 +9,6 @@ import (
 	"tokevo/contract"
 )
 
-// On /v1/admin/active-org routes the caller arrives only as the gateway's
-// principal; the adjustment log must still name them.
 func TestAdjustmentActorFromGatewayPrincipal(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())

@@ -9,10 +9,6 @@ import (
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
-// The catalog checks (domainmodel.PricesRequiredUnits) and the ceiling read
-// one set of priceable units: a text price that carries the required rates
-// and one unit this build cannot price is unboundable here and not billable
-// there, and the same price without that unit is both.
 func TestCeiling_AgreesWithTheCatalogChecksOnUnknownUnits(t *testing.T) {
 	required := []domainmodel.PriceLine{line(domainmodel.Per1KPromptTokens, 3000), line(domainmodel.Per1KCompletionTokens, 15000)}
 	for name, tc := range map[string]struct {
@@ -33,9 +29,6 @@ func TestCeiling_AgreesWithTheCatalogChecksOnUnknownUnits(t *testing.T) {
 	}
 }
 
-// A complete replacement rate with a negative line is refused by the ceiling,
-// so the pause guard's billable check (AdmissionBillable) must not count it
-// as billable either: both read domainmodel.PriceLineRefusal.
 func TestCeiling_AgreesWithAdmissionBillableOnNegativeAmounts(t *testing.T) {
 	for name, tc := range map[string]struct {
 		lines []domainmodel.PriceLine

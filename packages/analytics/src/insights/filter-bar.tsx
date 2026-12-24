@@ -7,29 +7,23 @@ import { formatInt } from "../lib/format";
 import { shortModelName } from "../lib/format";
 import { clientLabel } from "./sessions-table";
 
-/** One option in a filter dropdown, with how many sessions carry it in range. */
 export interface InsightsFilterOption {
   value: string;
   label: string;
   count?: number;
-  /** Where the option sits in a structure ("Engineering / Platform"), shown muted. */
   path?: string;
 }
 
 export interface InsightsFilterBarProps {
-  /** The filters the view carries; only `model`, `teamId` and `client` are edited here. */
   filters: Partial<Record<FilterKey, string | undefined>>;
-  /** Which of the three dropdowns the surface honours; the others are hidden. */
   keys: FilterKey[];
   models?: InsightsFilterOption[];
   teams?: InsightsFilterOption[];
   clients?: InsightsFilterOption[];
   onFilterChange: (key: FilterKey, value: string | undefined) => void;
   onClear?: () => void;
-  /** Client-side name search across the People and Sessions tables. */
   search?: string;
   onSearchChange?: (value: string) => void;
-  /** Client-side theme filter on the People table, set by a theme chip. */
   theme?: string;
   onThemeChange?: (theme: string | undefined) => void;
   className?: string;
@@ -37,13 +31,11 @@ export interface InsightsFilterBarProps {
 
 const ANY = "__any__";
 
-/** A model's dropdown label: the short name, or the raw id when shortening loses nothing. */
 export function modelOptionLabel(model: string): string {
   return shortModelName(model, 40);
 }
 
 function FilterSelect({ label, value, options, onChange, testId }: { label: string; value: string | undefined; options: InsightsFilterOption[]; onChange: (v: string | undefined) => void; testId: string }) {
-  // A value the range no longer carries still shows, so a stale link explains itself.
   const known = options.some((o) => o.value === value);
   const all = value && !known ? [{ value, label: value }, ...options] : options;
   return (
@@ -67,13 +59,6 @@ function FilterSelect({ label, value, options, onChange, testId }: { label: stri
   );
 }
 
-/**
- * The Insights filter bar: model, team and client dropdowns that narrow every
- * panel on the page through the URL, plus a name search that narrows the
- * People and Sessions tables in the browser. The dropdowns list only what
- * the range carries, with a session count beside each option, so an empty
- * result is never one click away.
- */
 export function InsightsFilterBar({ filters, keys, models = [], teams = [], clients = [], onFilterChange, onClear, search, onSearchChange, theme, onThemeChange, className }: InsightsFilterBarProps) {
   const [draft, setDraft] = useState(search ?? "");
   useEffect(() => {
@@ -125,7 +110,6 @@ export function InsightsFilterBar({ filters, keys, models = [], teams = [], clie
   );
 }
 
-/** Case-insensitive match of a name search against a person's name and email. */
 export function matchesPerson(search: string | undefined, person: { name?: string; email?: string }): boolean {
   const q = (search ?? "").trim().toLowerCase();
   if (!q) return true;

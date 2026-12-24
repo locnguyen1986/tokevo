@@ -24,8 +24,6 @@ type harness struct {
 	offerings []uint
 }
 
-// prompt is a text price charging amount per 1K prompt and per 1K completion
-// tokens: both are units text admission requires (domainmodel.PricesRequiredUnits).
 func prompt(amount domainmodel.MicroUSD) domainmodel.Pricing {
 	return domainmodel.Pricing{Lines: []domainmodel.PriceLine{
 		{Unit: domainmodel.Per1KPromptTokens, Amount: amount, Currency: "USD"},
@@ -33,10 +31,6 @@ func prompt(amount domainmodel.MicroUSD) domainmodel.Pricing {
 	}}
 }
 
-// newHarness is a live model "acme/m" (id 1) with three offerings on active
-// providers: 10 and 11 active, 12 inactive. No sell or cost versions yet;
-// each offering has a legacy price of 1, as a backfilled key that was billable
-// before has.
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	events := &[]string{}
@@ -73,8 +67,6 @@ func ctx() context.Context { return context.Background() }
 
 func uptr(v uint) *uint { return &v }
 
-// assertMirror checks that every offering's pricing equals its resolved sell
-// price (empty when not priced) and is marked manual.
 func (h *harness) assertMirror(t *testing.T) {
 	t.Helper()
 	var offerings []*domainmodel.ProviderModel
@@ -89,7 +81,7 @@ func (h *harness) assertMirror(t *testing.T) {
 	for _, pm := range offerings {
 		r := resolved[pm.ID]
 		if !r.SellPriced {
-			continue // left alone: see TestMirrorLeavesUnpricedSiblingsAlone
+			continue
 		}
 		want := r.Sell
 		if domainmodel.PricingHash(pm.Pricing.Lines) != domainmodel.PricingHash(want.Lines) {
@@ -121,7 +113,6 @@ func requireType(t *testing.T, err error, typ platformerrors.ErrorType) {
 func TestMirrorFollowsEverySellPriceWrite(t *testing.T) {
 	h := newHarness(t)
 
-	// A default reaches every inheriting offering.
 	if _, err := h.svc.AppendSellPrice(ctx(), "5", 1, nil, prompt(100), "launch"); err != nil {
 		t.Fatal(err)
 	}
@@ -132,13 +123,11 @@ func TestMirrorFollowsEverySellPriceWrite(t *testing.T) {
 		}
 	}
 
-	// An override reaches its offering only.
 	if _, err := h.svc.AppendSellPrice(ctx(), "5", 1, uptr(11), prompt(300), "premium"); err != nil {
 		t.Fatal(err)
 	}
 	h.assertMirror(t)
 
-	// A new default changes the inheriting offerings, not the overridden one.
 	if _, err := h.svc.AppendSellPrice(ctx(), "5", 1, nil, prompt(150), "reprice"); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +138,6 @@ func TestMirrorFollowsEverySellPriceWrite(t *testing.T) {
 			h.s.offerings[10].Pricing, h.s.offerings[11].Pricing, h.s.offerings[12].Pricing)
 	}
 
-	// Closing the override returns the offering to the default.
 	if _, err := h.svc.CloseSellOverride(ctx(), "5", 11, "back to default"); err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +146,6 @@ func TestMirrorFollowsEverySellPriceWrite(t *testing.T) {
 		t.Fatalf("after closing the override offering 11 mirrors %v; want 150", h.s.offerings[11].Pricing)
 	}
 
-	// Activating an offering mirrors too.
 	if _, err := h.svc.UpdateOffering(ctx(), "5", 12, OfferingChange{Active: ptrBool(true)}, "enable"); err != nil {
 		t.Fatal(err)
 	}
@@ -173,8 +160,6 @@ func TestCloseSellOverrideWithNoOverrideConflicts(t *testing.T) {
 	requireType(t, err, platformerrors.ErrorTypeConflict)
 }
 
-// expected_open_version_id guards each target separately: 0 means none open,
-// a stale id is a conflict that writes nothing, nil skips the check.
 func TestAppendSellPriceChecksTheExpectedOpenVersion(t *testing.T) {
 	h := newHarness(t)
 	def, err := h.svc.AppendSellPriceIfOpen(ctx(), "5", 1, nil, uptr(0), nil, prompt(100), "launch")
@@ -183,7 +168,6 @@ func TestAppendSellPriceChecksTheExpectedOpenVersion(t *testing.T) {
 	}
 	_, err = h.svc.AppendSellPriceIfOpen(ctx(), "5", 1, nil, uptr(0), nil, prompt(110), "stale: one is open")
 	requireType(t, err, platformerrors.ErrorTypeConflict)
-	// The override target has no open version yet, whatever the default is.
 	_, err = h.svc.AppendSellPriceIfOpen(ctx(), "5", 1, uptr(11), uptr(def.ID), nil, prompt(300), "wrong target")
 	requireType(t, err, platformerrors.ErrorTypeConflict)
 	ov, err := h.svc.AppendSellPriceIfOpen(ctx(), "5", 1, uptr(11), uptr(0), nil, prompt(300), "premium")
@@ -193,7 +177,6 @@ func TestAppendSellPriceChecksTheExpectedOpenVersion(t *testing.T) {
 	if _, err := h.svc.AppendSellPriceIfOpen(ctx(), "5", 1, nil, uptr(def.ID), nil, prompt(150), "reprice"); err != nil {
 		t.Fatal(err)
 	}
-	// An automated write that inspected the first default loses to the reprice.
 	_, err = h.svc.AppendSellPriceIfOpen(ctx(), "5", 1, nil, uptr(def.ID), nil, prompt(120), "automated")
 	requireType(t, err, platformerrors.ErrorTypeConflict)
 	if h.s.offerings[10].Pricing.Lines[0].Amount != 150 {
@@ -207,10 +190,6 @@ func TestAppendSellPriceChecksTheExpectedOpenVersion(t *testing.T) {
 	}
 }
 
-// Closing an override takes the same expected-version check as an append: a
-// confirmation opened on override A does not close override B, published
-// after it, and the offering keeps B's price; one opened on B closes it. A
-// close of an already closed override is stale too, and nil skips the check.
 func TestCloseSellOverrideChecksTheExpectedOpenVersion(t *testing.T) {
 	h := newHarness(t)
 	if _, err := h.svc.AppendSellPrice(ctx(), "5", 1, nil, prompt(100), "launch"); err != nil {
@@ -259,7 +238,6 @@ func TestSellPriceBeforeCutoverAppendsLegacyCosts(t *testing.T) {
 			t.Fatalf("offering %d open legacy cost %+v; want 100 by user 5", id, c)
 		}
 	}
-	// An unchanged sell price appends no second legacy version.
 	before := len(h.s.costs)
 	if _, err := h.svc.AppendSellPrice(ctx(), "5", 1, uptr(11), prompt(100), "same price"); err != nil {
 		t.Fatal(err)
@@ -268,7 +246,6 @@ func TestSellPriceBeforeCutoverAppendsLegacyCosts(t *testing.T) {
 		t.Fatalf("an unchanged sell price appended %d cost versions", len(h.s.costs)-before)
 	}
 
-	// After cutover a sell price leaves costs alone.
 	h.cutover = true
 	if _, err := h.svc.AppendSellPrice(ctx(), "5", 1, nil, prompt(500), "after cutover"); err != nil {
 		t.Fatal(err)
@@ -302,12 +279,10 @@ func TestManualCostRefusedBeforeCutover(t *testing.T) {
 
 func TestLastEligibleOfferingCannotBePausedOrDeactivated(t *testing.T) {
 	h := newHarness(t)
-	// 10 and 11 are eligible: pausing one is fine.
 	pm, err := h.svc.UpdateOffering(ctx(), "5", 10, OfferingChange{Paused: ptrBool(true)}, "maintenance")
 	if err != nil || pm.PausedAt == nil || pm.PausedReason != domainmodel.PausedReasonAdmin || !pm.Active {
 		t.Fatalf("pausing offering 10 = %+v, %v", pm, err)
 	}
-	// 11 is now the last eligible offering.
 	_, err = h.svc.UpdateOffering(ctx(), "5", 11, OfferingChange{Paused: ptrBool(true)}, "maintenance")
 	requireType(t, err, platformerrors.ErrorTypeConflict)
 	_, err = h.svc.UpdateOffering(ctx(), "5", 11, OfferingChange{Active: ptrBool(false)}, "off")
@@ -315,7 +290,6 @@ func TestLastEligibleOfferingCannotBePausedOrDeactivated(t *testing.T) {
 	if !h.s.offerings[11].Active || h.s.offerings[11].PausedAt != nil {
 		t.Fatal("a refused change still changed offering 11")
 	}
-	// Resuming 10 makes 11 pausable again.
 	if _, err := h.svc.UpdateOffering(ctx(), "5", 10, OfferingChange{Paused: ptrBool(false)}, "done"); err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +297,6 @@ func TestLastEligibleOfferingCannotBePausedOrDeactivated(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A model that is not live has no floor.
 	m := h.s.models[1]
 	off := false
 	m.Lifecycle, m.Active = domainmodel.LifecycleRetired, &off
@@ -333,21 +306,16 @@ func TestLastEligibleOfferingCannotBePausedOrDeactivated(t *testing.T) {
 	}
 }
 
-// The floor is per model key: inference resolves by key, so an eligible
-// offering under another key of the same model does not let the key's only
-// eligible offering be paused or deactivated.
 func TestLastEligibleOfferingOfEachModelKeyCannotBePaused(t *testing.T) {
 	h := newHarness(t)
 	pm := h.s.offerings[11]
 	pm.ModelPublicID = "acme/m-legacy"
 	h.s.offerings[11] = pm
-	// 10 and 11 are both eligible but serve different keys.
 	_, err := h.svc.UpdateOffering(ctx(), "5", 11, OfferingChange{Paused: ptrBool(true)}, "maintenance")
 	requireType(t, err, platformerrors.ErrorTypeConflict)
 	_, err = h.svc.UpdateOffering(ctx(), "5", 10, OfferingChange{Active: ptrBool(false)}, "off")
 	requireType(t, err, platformerrors.ErrorTypeConflict)
 
-	// An eligible same-key offering is a replacement.
 	twelve := h.s.offerings[12]
 	twelve.ModelPublicID, twelve.Active = "acme/m-legacy", true
 	h.s.offerings[12] = twelve
@@ -374,7 +342,6 @@ func TestPublicIDLockedAfterDraft(t *testing.T) {
 			t.Fatalf("offering %d still keyed %q after the rename", id, h.s.offerings[id].ModelPublicID)
 		}
 	}
-	// The same id is a no-op, not a conflict, even after draft.
 	m = h.s.models[1]
 	m.Lifecycle = domainmodel.LifecycleLive
 	h.s.models[1] = m
@@ -476,7 +443,7 @@ func TestMapDiscoveredPlacesTheOfferingLast(t *testing.T) {
 	h.s.discovered[50] = domainmodel.DiscoveredModel{ID: 50, ProviderID: 99, UpstreamModelID: "m-upstream",
 		Raw: json.RawMessage(`{"id":"m-upstream","display_name":"Upstream M"}`), ReportedLimits: &limits}
 	_, err := h.svc.MapDiscovered(ctx(), "5", 1, 50, true, "add")
-	requireType(t, err, platformerrors.ErrorTypeNotFound) // provider 99 does not exist
+	requireType(t, err, platformerrors.ErrorTypeNotFound)
 
 	h.svc.providers.(fakeProviders)[99] = &domainmodel.Provider{ID: 99, Active: true, Kind: domainmodel.ProviderCustom}
 	pm, err := h.svc.MapDiscovered(ctx(), "5", 1, 50, true, "add")
@@ -497,9 +464,6 @@ func TestMapDiscoveredPlacesTheOfferingLast(t *testing.T) {
 	requireType(t, err, platformerrors.ErrorTypeConflict)
 }
 
-// A discovered row whose listing text does not fit the offering's columns
-// still maps: the display name is cut on a rune boundary and NUL bytes are
-// dropped, as sync bounds an exact match.
 func TestMapDiscoveredBoundsTheListingText(t *testing.T) {
 	h := newHarness(t)
 	h.svc.providers.(fakeProviders)[99] = &domainmodel.Provider{ID: 99, Active: true, Kind: domainmodel.ProviderCustom}
@@ -519,10 +483,6 @@ func TestMapDiscoveredBoundsTheListingText(t *testing.T) {
 	}
 }
 
-// A provider renamed the model: the replacement upstream id cannot become a
-// new offering, because offering 10 holds the provider's slot for the key,
-// but mapping it onto offering 10 replaces the id 10 forwards and keeps its
-// public route, prices, order and state.
 func TestRemapDiscoveredReplacesTheUpstreamID(t *testing.T) {
 	h := newHarness(t)
 	h.svc.providers.(fakeProviders)[99] = &domainmodel.Provider{ID: 99, Active: true, Kind: domainmodel.ProviderCustom}
@@ -536,7 +496,7 @@ func TestRemapDiscoveredReplacesTheUpstreamID(t *testing.T) {
 	_, err := h.svc.MapDiscovered(ctx(), "5", 1, 51, true, "add")
 	requireType(t, err, platformerrors.ErrorTypeConflict)
 	_, err = h.svc.RemapDiscovered(ctx(), "5", 1, 52, 10, "renamed")
-	requireType(t, err, platformerrors.ErrorTypeValidation) // another provider's row
+	requireType(t, err, platformerrors.ErrorTypeValidation)
 	_, err = h.svc.RemapDiscovered(ctx(), "5", 1, 51, 999, "renamed")
 	requireType(t, err, platformerrors.ErrorTypeNotFound)
 	_, err = h.svc.RemapDiscovered(ctx(), "5", 1, 51, 10, "")
@@ -566,8 +526,6 @@ func TestRemapDiscoveredReplacesTheUpstreamID(t *testing.T) {
 	requireType(t, err, platformerrors.ErrorTypeConflict)
 }
 
-// An explicit pause of an offering sync already paused becomes an admin
-// pause, so the next listing that includes it does not resume it.
 func TestAdminPauseTakesOverASyncPause(t *testing.T) {
 	h := newHarness(t)
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -610,9 +568,6 @@ func TestReorderNeedsAPermutation(t *testing.T) {
 
 func errorsAs(err error, target **GoLiveError) bool { return errors.As(err, target) }
 
-// An offering with a legacy price and no sell version keeps its price and
-// price source when a sibling's price is written: the mirror only writes
-// offerings it can price.
 func TestMirrorLeavesUnpricedSiblingsAlone(t *testing.T) {
 	h := newHarness(t)
 	legacy := prompt(77)
@@ -635,8 +590,6 @@ func TestMirrorLeavesUnpricedSiblingsAlone(t *testing.T) {
 	}
 }
 
-// Closing the only override of an active offering on a live model with no
-// default would leave it unpriced: refused, like go-live.
 func TestCloseOnlyOverrideOfLiveActiveOfferingConflicts(t *testing.T) {
 	h := newHarness(t)
 	if _, err := h.svc.AppendSellPrice(ctx(), "5", 1, uptr(10), prompt(300), "override"); err != nil {
@@ -652,7 +605,6 @@ func TestCloseOnlyOverrideOfLiveActiveOfferingConflicts(t *testing.T) {
 		t.Fatalf("events %v; want only the rollback", *h.events)
 	}
 
-	// With the model retired the floor does not apply.
 	m := h.s.models[1]
 	off := false
 	m.Lifecycle, m.Active = domainmodel.LifecycleRetired, &off
@@ -662,7 +614,6 @@ func TestCloseOnlyOverrideOfLiveActiveOfferingConflicts(t *testing.T) {
 	}
 }
 
-// Activating an offering that would be unpriced on a live model is refused.
 func TestActivateUnpricedOfferingOnLiveModelConflicts(t *testing.T) {
 	h := newHarness(t)
 	_, err := h.svc.UpdateOffering(ctx(), "5", 12, OfferingChange{Active: ptrBool(true)}, "enable")
@@ -672,7 +623,6 @@ func TestActivateUnpricedOfferingOnLiveModelConflicts(t *testing.T) {
 	}
 }
 
-// Every write locks the model row first.
 func TestWritesTakeTheModelLock(t *testing.T) {
 	h := newHarness(t)
 	if _, err := h.svc.AppendSellPrice(ctx(), "5", 1, nil, prompt(100), "p"); err != nil {
@@ -721,8 +671,6 @@ func TestIgnoreIsIdempotent(t *testing.T) {
 	}
 }
 
-// An admin resume restarts the missed-sync count, so the next sync does not
-// pause the offering straight back.
 func TestAdminResumeResetsMissedSyncs(t *testing.T) {
 	h := newHarness(t)
 	pm := h.s.offerings[10]
@@ -738,10 +686,6 @@ func TestAdminResumeResetsMissedSyncs(t *testing.T) {
 	}
 }
 
-// priceChanged maps discovered row 60 to offering 10 and gives the offering a
-// synced cost, a manual cost over it and then a newer synced cost, so the row
-// is in the "price changed" view. It returns the manual and newer synced
-// versions.
 func (h *harness) priceChanged(t *testing.T) (manual, synced domainmodel.CostVersion) {
 	t.Helper()
 	h.s.discovered[60] = domainmodel.DiscoveredModel{ID: 60, ProviderID: 70, UpstreamModelID: "m", ProviderModelID: uptr(10)}
@@ -769,8 +713,6 @@ func (h *harness) openCost(id uint, src domainmodel.CostSource) *domainmodel.Cos
 	return nil
 }
 
-// requireLockedReread checks that DecideCost locked the offering's model and
-// re-read the row in the transaction after taking the lock.
 func (h *harness) requireLockedReread(t *testing.T) {
 	t.Helper()
 	if h.s.locks[h.modelID] != 1 {
@@ -836,8 +778,6 @@ func TestDecideCostAcceptRefusedBeforeCutover(t *testing.T) {
 	}
 }
 
-// A write that lands between the read and the decision makes the decision
-// stale: nothing is closed or acknowledged and the caller gets a 409.
 func TestDecideCostRefusesWhenPricesChangedSinceTheRead(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -878,11 +818,6 @@ func TestDecideCostRefusesWhenPricesChangedSinceTheRead(t *testing.T) {
 	}
 }
 
-// An offering with no model is locked by its model key, as inbox sync locks
-// it, after the row locks of the models serving that key (here the harness
-// model's other offerings carry acme/m), taken first in ascending id
-// (domainmodel.LockKeyModels), so it serializes with writes to those models
-// that change the key's routing.
 func TestDecideCostLocksAModelLessOfferingByItsModelKey(t *testing.T) {
 	h := newHarness(t)
 	h.priceChanged(t)
@@ -907,8 +842,6 @@ func appendCost(s *store, src domainmodel.CostSource, amount domainmodel.MicroUS
 	}
 }
 
-// The versions the admin saw bind the decision: a stale seen synced or
-// effective id is a 409 that writes nothing; matching ids decide.
 func TestDecideCostChecksTheSeenVersions(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -943,8 +876,6 @@ func TestDecideCostChecksTheSeenVersions(t *testing.T) {
 	}
 }
 
-// An offering with only a legacy cost shows each new synced cost as a price
-// change against the legacy one until it is acknowledged.
 func TestPriceChangedShowsSyncedCostsOverALegacyCost(t *testing.T) {
 	h := newHarness(t)
 	h.s.discovered[60] = domainmodel.DiscoveredModel{ID: 60, ProviderID: 70, UpstreamModelID: "m", ProviderModelID: uptr(10)}
@@ -974,16 +905,12 @@ func TestPriceChangedShowsSyncedCostsOverALegacyCost(t *testing.T) {
 	}
 }
 
-// A sell edit mirrors only the offerings it affects: an override its own
-// offering, a default the inheriting offerings that already have a legacy
-// price. A legacy-unpriced offering is priced only by an edit naming it.
 func TestSellEditMirrorsOnlyTheOfferingsItAffects(t *testing.T) {
 	h := newHarness(t)
 	unpriced := h.s.offerings[11]
 	unpriced.Pricing = domainmodel.Pricing{}
 	h.s.offerings[11] = unpriced
 
-	// A default edit skips the legacy-unpriced inheritor.
 	if _, err := h.svc.AppendSellPrice(ctx(), "5", 1, nil, prompt(100), "launch"); err != nil {
 		t.Fatal(err)
 	}
@@ -999,8 +926,6 @@ func TestSellEditMirrorsOnlyTheOfferingsItAffects(t *testing.T) {
 		}
 	}
 
-	// An override of offering 10 writes 10 only, even where 12's legacy price
-	// has drifted from the default it inherits.
 	drifted := h.s.offerings[12]
 	drifted.Pricing = prompt(5)
 	h.s.offerings[12] = drifted
@@ -1014,7 +939,6 @@ func TestSellEditMirrorsOnlyTheOfferingsItAffects(t *testing.T) {
 		t.Fatalf("an override of 10 wrote other offerings: 11=%+v 12=%+v", h.s.offerings[11].Pricing, h.s.offerings[12].Pricing)
 	}
 
-	// Closing 10's override mirrors 10 only.
 	if _, err := h.svc.CloseSellOverride(ctx(), "5", 10, "back"); err != nil {
 		t.Fatal(err)
 	}
@@ -1023,7 +947,6 @@ func TestSellEditMirrorsOnlyTheOfferingsItAffects(t *testing.T) {
 		t.Fatalf("closing 10's override: 10=%+v 11=%+v 12=%+v", h.s.offerings[10].Pricing, h.s.offerings[11].Pricing, h.s.offerings[12].Pricing)
 	}
 
-	// An override naming the legacy-unpriced offering prices it.
 	if _, err := h.svc.AppendSellPrice(ctx(), "5", 1, uptr(11), prompt(200), "price 11"); err != nil {
 		t.Fatal(err)
 	}
@@ -1032,16 +955,12 @@ func TestSellEditMirrorsOnlyTheOfferingsItAffects(t *testing.T) {
 	}
 }
 
-// UpdateOffering writes only the columns it changes: a price native sync
-// commits after the admin read survives an activation and a token-limit edit.
 func TestUpdateOfferingNeverWritesBackAStalePrice(t *testing.T) {
 	h := newHarness(t)
 	if _, err := h.svc.AppendSellPrice(ctx(), "5", 1, nil, prompt(100), "launch"); err != nil {
 		t.Fatal(err)
 	}
 	synced := prompt(42)
-	// lockOffering reads the offering, locks, and reads it again; the price
-	// lands after that second read, just before the write.
 	raceOn := func(id uint) func(*store, int) {
 		return func(s *store, n int) {
 			if n != 2 {
@@ -1069,7 +988,6 @@ func TestUpdateOfferingNeverWritesBackAStalePrice(t *testing.T) {
 		t.Fatalf("a token-limit edit wrote back the stale price: %+v (%s)", got.Pricing, got.PricingSource)
 	}
 
-	// Deactivating 10 (11 stays a priced replacement) leaves the price too.
 	h.s.afterOfferingRead, h.s.offeringReads = raceOn(10), 0
 	if _, err := h.svc.UpdateOffering(ctx(), "5", 10, OfferingChange{Active: ptrBool(false)}, "off"); err != nil {
 		t.Fatal(err)
@@ -1080,12 +998,6 @@ func TestUpdateOfferingNeverWritesBackAStalePrice(t *testing.T) {
 	}
 }
 
-// A replacement must be billable at the price admission charges it: an
-// eligible same-key sibling with no legacy price is admitted at the
-// model-wide rate of the key (domainmodel.ModelKeyRate), the maximum over
-// the key's active rows. Deactivating the only priced offering takes its
-// price out of that rate and is refused; pausing it leaves the row active,
-// its price still in the rate, and is allowed.
 func TestLastEligibleNeedsABillableReplacement(t *testing.T) {
 	h := newHarness(t)
 	unpriced := h.s.offerings[11]
@@ -1103,14 +1015,11 @@ func TestLastEligibleNeedsABillableReplacement(t *testing.T) {
 	if _, err := h.svc.UpdateOffering(ctx(), "5", 10, OfferingChange{Paused: ptrBool(false)}, "back"); err != nil {
 		t.Fatal(err)
 	}
-	// The unpriced offering itself can go: 10 still serves the key billably.
 	if _, err := h.svc.UpdateOffering(ctx(), "5", 11, OfferingChange{Paused: ptrBool(true)}, "maintenance"); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// A sibling priced per request only is no replacement for a text model:
-// text admission requires a completion-token rate.
 func TestLastEligibleNeedsEveryRequiredUnitPriced(t *testing.T) {
 	h := newHarness(t)
 	partial := h.s.offerings[11]
@@ -1120,10 +1029,6 @@ func TestLastEligibleNeedsEveryRequiredUnitPriced(t *testing.T) {
 	requireType(t, err, platformerrors.ErrorTypeConflict)
 }
 
-// A draft whose first offering was mapped active before the model had a
-// default has no legacy price: the default does not write one (it targets
-// the model), so go-live refuses until an override, equal to the default
-// as a seed writes it, prices that offering.
 func TestGoLiveNeedsAnOfferingAdmissionCanPrice(t *testing.T) {
 	h := newHarness(t)
 	id := "acme/fresh"
@@ -1149,7 +1054,6 @@ func TestGoLiveNeedsAnOfferingAdmissionCanPrice(t *testing.T) {
 		t.Fatalf("go-live with no billing price = %v; want a billing price block", err)
 	}
 
-	// An override on the offering, at the default's price, prices it.
 	if _, err := h.svc.AppendSellPrice(ctx(), "5", m.ID, &pm.ID, prompt(100), "seed"); err != nil {
 		t.Fatal(err)
 	}
@@ -1161,9 +1065,6 @@ func TestGoLiveNeedsAnOfferingAdmissionCanPrice(t *testing.T) {
 	}
 }
 
-// A PATCH that clears an attribute writes the clear: an empty family
-// and a false capability reach the store, and the attributes not
-// sent are kept.
 func TestUpdateModelPersistsClears(t *testing.T) {
 	h := newHarness(t)
 	m := h.s.models[1]
@@ -1188,8 +1089,6 @@ func TestUpdateModelPersistsClears(t *testing.T) {
 	}
 }
 
-// A public id that is already an offering's model key on another model (or
-// on none) is refused for create, rename, map and go-live.
 func TestPublicIDThatRoutesToAnotherModelIsReserved(t *testing.T) {
 	h := newHarness(t)
 	other := uint(2)
@@ -1217,8 +1116,6 @@ func TestPublicIDThatRoutesToAnotherModelIsReserved(t *testing.T) {
 	_, err = h.svc.UpdateModel(ctx(), "5", m.ID, ModelAttributes{PublicID: &taken}, "rename")
 	requireType(t, err, platformerrors.ErrorTypeConflict)
 
-	// Legacy sync keys an unrelated offering by the draft's public id after
-	// the draft was created: mapping and go-live refuse.
 	h.s.offerings[22] = domainmodel.ProviderModel{ID: 22, ProviderID: 72, ModelCatalogID: &other, ModelPublicID: id,
 		ProviderOriginalModelID: id, Active: true, Pricing: prompt(1)}
 	h.svc.providers.(fakeProviders)[99] = &domainmodel.Provider{ID: 99, Active: true, Kind: domainmodel.ProviderCustom}
@@ -1232,14 +1129,10 @@ func TestPublicIDThatRoutesToAnotherModelIsReserved(t *testing.T) {
 	}
 }
 
-// A sell price write that would leave a live model's key with no eligible
-// offering pricing every unit admission requires is refused and rolled back,
-// override or default; one that keeps such an offering is accepted.
 func TestSellPriceWriteKeepsTheLastBillableOffering(t *testing.T) {
 	promptOnly := domainmodel.Pricing{Lines: []domainmodel.PriceLine{{Unit: domainmodel.Per1KPromptTokens, Amount: 5, Currency: "USD"}}}
 
 	h := newHarness(t)
-	// 11 is paused: 10 is the key's only eligible, billable offering.
 	if _, err := h.svc.UpdateOffering(ctx(), "5", 11, OfferingChange{Paused: ptrBool(true)}, "maintenance"); err != nil {
 		t.Fatal(err)
 	}
@@ -1254,30 +1147,21 @@ func TestSellPriceWriteKeepsTheLastBillableOffering(t *testing.T) {
 	if open, _ := openSellVersionID(ctx(), reposOf(h.s), 1, uptr(10)); open != 0 {
 		t.Fatal("a refused override write left a sell version open")
 	}
-	// A complete price is accepted.
 	if _, err := h.svc.AppendSellPrice(ctx(), "5", 1, uptr(10), prompt(7), "reprice"); err != nil {
 		t.Fatal(err)
 	}
 
-	// With 11 eligible and billable, 10 may lose a unit.
 	h = newHarness(t)
 	if _, err := h.svc.AppendSellPrice(ctx(), "5", 1, uptr(10), promptOnly, "drop completion"); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// Legacy routing selects one offering per key, the lowest priced line
-// (routingcost.LegacySelect), and admission refuses a request on it unless it
-// is billable, whatever its siblings price. A sell price write or override
-// close that makes the selected offering unbillable is refused even though
-// a billable sibling remains.
 func TestSellPriceWriteKeepsTheRoutedOfferingBillable(t *testing.T) {
 	promptOnly := func(amount domainmodel.MicroUSD) domainmodel.Pricing {
 		return domainmodel.Pricing{Lines: []domainmodel.PriceLine{{Unit: domainmodel.Per1KPromptTokens, Amount: amount, Currency: "USD"}}}
 	}
 
-	// The cheaper offering 10 loses its completion rate at a lower prompt
-	// rate: it stays selected, 11 is a complete but unused backup.
 	h := newHarness(t)
 	h.s.setPricing(11, prompt(10))
 	_, err := h.svc.AppendSellPrice(ctx(), "5", 1, uptr(10), promptOnly(1), "cheaper, prompt only")
@@ -1286,7 +1170,6 @@ func TestSellPriceWriteKeepsTheRoutedOfferingBillable(t *testing.T) {
 		t.Fatalf("refusal %v; want it to name the routed offering", err)
 	}
 
-	// A sibling made cheaper but unbillable takes the selection.
 	h = newHarness(t)
 	h.s.setPricing(10, prompt(10))
 	_, err = h.svc.AppendSellPrice(ctx(), "5", 1, uptr(11), promptOnly(5), "cheaper, prompt only")
@@ -1294,13 +1177,10 @@ func TestSellPriceWriteKeepsTheRoutedOfferingBillable(t *testing.T) {
 	if got := h.s.offerings[11].Pricing; domainmodel.PricingHash(got.Lines) != domainmodel.PricingHash(prompt(1).Lines) {
 		t.Fatalf("a refused write still mirrored %+v", got)
 	}
-	// Priced above the billable offering it is not selected: accepted.
 	if _, err := h.svc.AppendSellPrice(ctx(), "5", 1, uptr(11), promptOnly(50), "dearer, prompt only"); err != nil {
 		t.Fatal(err)
 	}
 
-	// Closing an override makes 10 inherit a prompt-only default that ties
-	// with 11, and the tie goes to the lower id, 10.
 	h = newHarness(t)
 	if _, err := h.svc.AppendSellPrice(ctx(), "5", 1, uptr(10), prompt(1), "complete"); err != nil {
 		t.Fatal(err)
@@ -1312,9 +1192,6 @@ func TestSellPriceWriteKeepsTheRoutedOfferingBillable(t *testing.T) {
 	requireType(t, err, platformerrors.ErrorTypeConflict)
 }
 
-// Pausing or deactivating an offering is refused when routing would then
-// select an unbillable sibling for the key, even though a billable one is
-// still eligible.
 func TestPauseKeepsTheRoutedOfferingBillable(t *testing.T) {
 	h := newHarness(t)
 	h.s.setPricing(11, domainmodel.Pricing{Lines: []domainmodel.PriceLine{{Unit: domainmodel.Per1KPromptTokens, Amount: 5, Currency: "USD"}}})
@@ -1322,7 +1199,6 @@ func TestPauseKeepsTheRoutedOfferingBillable(t *testing.T) {
 	twelve.Active, twelve.Pricing = true, prompt(9)
 	h.s.offerings[12] = twelve
 
-	// 10 (1) is selected; without it 11 (5) would be, ahead of 12 (9).
 	_, err := h.svc.UpdateOffering(ctx(), "5", 10, OfferingChange{Paused: ptrBool(true)}, "maintenance")
 	requireType(t, err, platformerrors.ErrorTypeConflict)
 	_, err = h.svc.UpdateOffering(ctx(), "5", 10, OfferingChange{Active: ptrBool(false)}, "off")
@@ -1330,7 +1206,6 @@ func TestPauseKeepsTheRoutedOfferingBillable(t *testing.T) {
 	if !h.s.offerings[10].Active || h.s.offerings[10].PausedAt != nil {
 		t.Fatal("a refused change still changed offering 10")
 	}
-	// Pausing the unbillable 11 leaves 10 selected; then 10 may go to 12.
 	if _, err := h.svc.UpdateOffering(ctx(), "5", 11, OfferingChange{Paused: ptrBool(true)}, "maintenance"); err != nil {
 		t.Fatal(err)
 	}
@@ -1339,7 +1214,6 @@ func TestPauseKeepsTheRoutedOfferingBillable(t *testing.T) {
 	}
 }
 
-// setPricing sets an offering's legacy price, the price routing ranks it by.
 func (s *store) setPricing(id uint, p domainmodel.Pricing) {
 	pm := s.offerings[id]
 	pm.Pricing = p
@@ -1350,11 +1224,6 @@ func promptOnly(amount domainmodel.MicroUSD) domainmodel.Pricing {
 	return domainmodel.Pricing{Lines: []domainmodel.PriceLine{{Unit: domainmodel.Per1KPromptTokens, Amount: amount, Currency: "USD"}}}
 }
 
-// Resuming a paused offering that is cheaper but priced for prompts only
-// would make it what routing selects for the key, and admission refuses its
-// text requests without trying the complete siblings: refused with 409,
-// nothing written. On a key with no billable offering before, the resume is
-// allowed.
 func TestResumeKeepsTheRoutedOfferingBillable(t *testing.T) {
 	h := newHarness(t)
 	h.s.setPricing(10, prompt(3))
@@ -1373,13 +1242,11 @@ func TestResumeKeepsTheRoutedOfferingBillable(t *testing.T) {
 		t.Fatal("a refused resume still resumed offering 12")
 	}
 
-	// Priced above the complete offerings it is not selected: allowed.
 	h.s.setPricing(12, promptOnly(9))
 	if _, err := h.svc.UpdateOffering(ctx(), "5", 12, OfferingChange{Paused: ptrBool(false)}, "back"); err != nil {
 		t.Fatal(err)
 	}
 
-	// No billable offering served the key before: the resume goes through.
 	h = newHarness(t)
 	h.s.setPricing(10, promptOnly(3))
 	h.s.setPricing(11, promptOnly(5))
@@ -1391,13 +1258,10 @@ func TestResumeKeepsTheRoutedOfferingBillable(t *testing.T) {
 	}
 }
 
-// Activating an offering whose override is cheaper but prompt-only is
-// refused the same way, after the activation's mirror.
 func TestActivateKeepsTheRoutedOfferingBillable(t *testing.T) {
 	h := newHarness(t)
 	h.s.setPricing(10, prompt(3))
 	h.s.setPricing(11, prompt(5))
-	// 12 is inactive, so its override changes no routing.
 	if _, err := h.svc.AppendSellPrice(ctx(), "5", 1, uptr(12), promptOnly(1), "cheap"); err != nil {
 		t.Fatal(err)
 	}
@@ -1410,7 +1274,6 @@ func TestActivateKeepsTheRoutedOfferingBillable(t *testing.T) {
 		t.Fatal("a refused activation was kept")
 	}
 
-	// No billable offering served the key before: allowed.
 	h = newHarness(t)
 	h.s.setPricing(10, promptOnly(3))
 	h.s.setPricing(11, promptOnly(5))
@@ -1422,9 +1285,6 @@ func TestActivateKeepsTheRoutedOfferingBillable(t *testing.T) {
 	}
 }
 
-// Mapping a discovered row as an active offering that inherits a cheaper,
-// prompt-only default is refused: no offering is created and the row stays
-// unmapped. Mapped inactive it serves nothing and is allowed.
 func TestMapAsActiveKeepsTheRoutedOfferingBillable(t *testing.T) {
 	h := newHarness(t)
 	h.svc.providers.(fakeProviders)[99] = &domainmodel.Provider{ID: 99, Active: true, Kind: domainmodel.ProviderCustom}
@@ -1452,9 +1312,6 @@ func TestMapAsActiveKeepsTheRoutedOfferingBillable(t *testing.T) {
 	}
 }
 
-// The upstream id selects the dialect an offering is billed for, so
-// remapping the selected offering to a transcription model leaves it with
-// no rate its requests need: refused, the old upstream id kept.
 func TestRemapKeepsTheRoutedOfferingBillable(t *testing.T) {
 	h := newHarness(t)
 	h.s.setPricing(11, prompt(5))
@@ -1469,17 +1326,11 @@ func TestRemapKeepsTheRoutedOfferingBillable(t *testing.T) {
 	}
 }
 
-// routedUnbillable sets acme/m so that routing already selects an
-// unbillable offering although a billable one is eligible: 10 (prompt-only,
-// 3) is selected ahead of 11 (complete, 5).
 func routedUnbillable(h *harness) {
 	h.s.setPricing(10, promptOnly(3))
 	h.s.setPricing(11, prompt(5))
 }
 
-// whileNotServed runs fn with the model a draft and inactive: its offerings
-// are then no routing candidates, so the key has no billable route for the
-// routed-offering guard to keep and the setup's own writes pass.
 func whileNotServed(t *testing.T, h *harness, fn func()) {
 	t.Helper()
 	m := h.s.models[1]
@@ -1490,14 +1341,9 @@ func whileNotServed(t *testing.T, h *harness, fn func()) {
 	h.s.models[1] = m
 }
 
-// A write on a key whose routed offering was already unbillable leaves its
-// routing no worse, so the guard lets it through even when a sibling is
-// billable and the write keeps an unbillable offering selected: resume,
-// activation, map as active, remap and pause.
 func TestRoutedGuardAllowsWritesOnAKeyAlreadyRoutedUnbillable(t *testing.T) {
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
-	// Resume of a cheaper prompt-only offering.
 	h := newHarness(t)
 	routedUnbillable(h)
 	twelve := h.s.offerings[12]
@@ -1507,7 +1353,6 @@ func TestRoutedGuardAllowsWritesOnAKeyAlreadyRoutedUnbillable(t *testing.T) {
 		t.Fatalf("resume: %v", err)
 	}
 
-	// Activation of an offering with a cheaper prompt-only override.
 	h = newHarness(t)
 	whileNotServed(t, h, func() {
 		for id, p := range map[uint]domainmodel.Pricing{10: promptOnly(3), 11: prompt(5), 12: promptOnly(1)} {
@@ -1520,7 +1365,6 @@ func TestRoutedGuardAllowsWritesOnAKeyAlreadyRoutedUnbillable(t *testing.T) {
 		t.Fatalf("activation: %v", err)
 	}
 
-	// Map as active of a row inheriting a cheaper prompt-only default.
 	h = newHarness(t)
 	h.svc.providers.(fakeProviders)[99] = &domainmodel.Provider{ID: 99, Active: true, Kind: domainmodel.ProviderCustom}
 	whileNotServed(t, h, func() {
@@ -1538,7 +1382,6 @@ func TestRoutedGuardAllowsWritesOnAKeyAlreadyRoutedUnbillable(t *testing.T) {
 		t.Fatalf("map as active: %v", err)
 	}
 
-	// Remap of the selected, already unbillable offering.
 	h = newHarness(t)
 	routedUnbillable(h)
 	h.s.discovered[51] = domainmodel.DiscoveredModel{ID: 51, ProviderID: 70, UpstreamModelID: "whisper-1"}
@@ -1546,7 +1389,6 @@ func TestRoutedGuardAllowsWritesOnAKeyAlreadyRoutedUnbillable(t *testing.T) {
 		t.Fatalf("remap: %v", err)
 	}
 
-	// Pause of the selected offering when the next one is unbillable too.
 	h = newHarness(t)
 	h.s.setPricing(10, promptOnly(3))
 	h.s.setPricing(11, promptOnly(5))
@@ -1555,10 +1397,6 @@ func TestRoutedGuardAllowsWritesOnAKeyAlreadyRoutedUnbillable(t *testing.T) {
 	}
 }
 
-// lockedProviders answers the locked read (ActiveForShare) from locked, which
-// can differ from what GetByIDs, an unlocked read, returns: a provider
-// disabled by a commit the unlocked read missed. It records whether each
-// locked read ran in the transaction.
 type lockedProviders struct {
 	fakeProviders
 	s      *store
@@ -1575,10 +1413,6 @@ func (p *lockedProviders) ActiveForShare(_ context.Context, ids []uint) (map[uin
 	return out, nil
 }
 
-// The guard reads its providers' state with the locked read, inside the
-// transaction: with provider 71 disabled there, pausing 10 would leave
-// acme/m with no eligible offering (12 is inactive) and is refused, although
-// the unlocked read still shows 71 active.
 func TestRoutedGuardReadsProviderStateLocked(t *testing.T) {
 	h := newHarness(t)
 	providers := &lockedProviders{fakeProviders: h.svc.providers.(fakeProviders), s: h.s, locked: map[uint]bool{70: true, 71: false, 72: true}}
@@ -1593,10 +1427,6 @@ func TestRoutedGuardReadsProviderStateLocked(t *testing.T) {
 	}
 }
 
-// The guard checks only the keys a write affects: a resume or a price
-// override of an offering under acme/other is not refused because acme/m,
-// a key of the same model the write does not touch, is routed to an
-// unbillable offering while a sibling is billable.
 func TestRoutedGuardChecksOnlyTheKeysTheWriteAffects(t *testing.T) {
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	h := newHarness(t)
@@ -1611,8 +1441,6 @@ func TestRoutedGuardChecksOnlyTheKeysTheWriteAffects(t *testing.T) {
 	if _, err := h.svc.AppendSellPrice(ctx(), "5", 1, uptr(12), prompt(2), "reprice"); err != nil {
 		t.Fatalf("override under acme/other: %v", err)
 	}
-	// The affected key is still checked: pricing 12 prompt-only, so the
-	// selected offering of acme/other becomes unbillable, is refused.
 	_, err := h.svc.AppendSellPrice(ctx(), "5", 1, uptr(12), promptOnly(2), "reprice")
 	requireType(t, err, platformerrors.ErrorTypeConflict)
 	if !strings.Contains(err.Error(), `"acme/other"`) {
@@ -1620,10 +1448,6 @@ func TestRoutedGuardChecksOnlyTheKeysTheWriteAffects(t *testing.T) {
 	}
 }
 
-// commitBetweenReads runs commit once, on the guard's first locked provider
-// read: readRouting has already read the before snapshot's offerings, so the
-// commit is seen only by the after snapshot. It stands for a write committed
-// meanwhile on an offering the guarded write does not touch.
 type commitBetweenReads struct {
 	fakeProviders
 	reads  int
@@ -1638,11 +1462,6 @@ func (p *commitBetweenReads) ActiveForShare(ctx context.Context, ids []uint) (ma
 	return p.fakeProviders.ActiveForShare(ctx, ids)
 }
 
-// A key the write does not affect is not checked even when its routed
-// offering was billable before and is unbillable after, changed by a commit
-// in between: a resume (explicit keys) and an override price (the keys the
-// mirror repriced) of offering 12 under acme/other succeed while acme/m
-// goes prompt-only.
 func TestRoutedGuardIgnoresAnUnaffectedKeyChangedMeanwhile(t *testing.T) {
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	setup := func(t *testing.T, paused bool) *harness {
@@ -1681,12 +1500,6 @@ func TestRoutedGuardIgnoresAnUnaffectedKeyChangedMeanwhile(t *testing.T) {
 	})
 }
 
-// fallbackOnly is the bot's B1 scenario: acme/m is a live text model whose
-// only routable offering, 10, has no legacy price, so admission prices its
-// requests at the model-wide rate of the key (domainmodel.ModelKeyRate).
-// That rate comes from 11, an active offering on the disabled provider 71:
-// routing never selects it, but its price is still read. 12 is inactive and
-// counts for neither.
 func fallbackOnly(t *testing.T) *harness {
 	t.Helper()
 	h := newHarness(t)
@@ -1695,12 +1508,6 @@ func fallbackOnly(t *testing.T) *harness {
 	return h
 }
 
-// A prompt-only override on the disabled-provider offering passes a guard
-// that judges only offerings' own prices, then every text request on acme/m
-// is refused by admission: the model-wide rate it falls back to has lost its
-// completion rate. The guard judges the routed offering at that rate before
-// and after the write and refuses it with 409, nothing written. An override
-// that keeps the rate complete is allowed.
 func TestRoutedGuardJudgesTheModelKeyFallbackRate(t *testing.T) {
 	h := fallbackOnly(t)
 	_, err := h.svc.AppendSellPrice(ctx(), "5", 1, uptr(11), promptOnly(5), "prompt only")
@@ -1718,7 +1525,6 @@ func TestRoutedGuardJudgesTheModelKeyFallbackRate(t *testing.T) {
 		t.Fatal("a refused write priced offering 10")
 	}
 
-	// Kept complete, the rate still prices every unit text admission requires.
 	if _, err := h.svc.AppendSellPrice(ctx(), "5", 1, uptr(11), prompt(5), "reprice"); err != nil {
 		t.Fatalf("an override that keeps the model-wide rate complete: %v", err)
 	}
@@ -1726,23 +1532,16 @@ func TestRoutedGuardJudgesTheModelKeyFallbackRate(t *testing.T) {
 		t.Fatalf("offering 11 mirrors %+v; want prompt(5)", got)
 	}
 
-	// Deactivating 11 takes its price out of the rate, leaving 10
-	// unbillable: refused before the write.
 	_, err = h.svc.UpdateOffering(ctx(), "5", 11, OfferingChange{Active: ptrBool(false)}, "off")
 	requireType(t, err, platformerrors.ErrorTypeConflict)
 	if !h.s.offerings[11].Active {
 		t.Fatal("a refused deactivation still deactivated offering 11")
 	}
-	// Pausing it leaves the row active and its price in the rate.
 	if _, err := h.svc.UpdateOffering(ctx(), "5", 11, OfferingChange{Paused: ptrBool(true)}, "maintenance"); err != nil {
 		t.Fatalf("pause of the rate's source: %v", err)
 	}
 }
 
-// The model-wide rate before the write reads other models' rows as the
-// after snapshot does: a row of another model serving the key, repriced
-// prompt-only by a commit between the two reads, is not this write's
-// doing, and a write on a key it does not move is not refused for it.
 func TestRoutedGuardFallbackIgnoresAnotherModelsCommitMeanwhile(t *testing.T) {
 	h := newHarness(t)
 	h.s.setPricing(10, domainmodel.Pricing{})
@@ -1757,17 +1556,11 @@ func TestRoutedGuardFallbackIgnoresAnotherModelsCommitMeanwhile(t *testing.T) {
 	h.svc.providers = &commitBetweenReads{fakeProviders: h.svc.providers.(fakeProviders), commit: func() {
 		h.s.setPricing(40, promptOnly(1))
 	}}
-	// Resuming the unpriced 12 keeps 10 routed; the rate drops only by 40's
-	// commit, which the guard reads on both sides.
 	if _, err := h.svc.UpdateOffering(ctx(), "5", 12, OfferingChange{Paused: ptrBool(false)}, "back"); err != nil {
 		t.Fatalf("resume while another model's row changed: %v", err)
 	}
 }
 
-// Go-live reads each key's model-wide rate the way the routed guard does
-// (rowsServingKeys): with the routed offering unpriced, the complete active
-// row of the model on a disabled provider bills it, so the draft goes live;
-// made prompt-only, the same draft is blocked.
 func TestChangeLifecycleJudgesGoLiveAtTheModelKeyRate(t *testing.T) {
 	h := newHarness(t)
 	m := h.s.models[1]
@@ -1793,12 +1586,6 @@ func TestChangeLifecycleJudgesGoLiveAtTheModelKeyRate(t *testing.T) {
 	}
 }
 
-// sharedKeyHarness is newHarness plus a second live model "acme/m-alt"
-// (id 2) whose offering 20, on provider 80, serves the same key "acme/m"
-// with a prompt-only legacy price of 5: legacy sync attaches one normalized
-// upstream key to two models when providers report different canonical
-// slugs. Model 1's offering 10 costs 1 per unit (the cheapest), 11 costs 9
-// (the expensive billable sibling).
 func sharedKeyHarness(t *testing.T) *harness {
 	t.Helper()
 	h := newHarness(t)
@@ -1818,12 +1605,6 @@ func sharedKeyHarness(t *testing.T) *harness {
 	return h
 }
 
-// The bot's scenario: pausing model 1's cheapest offering leaves inference
-// choosing between 11 (9 per unit) and model 2's offering 20 (5, prompt
-// only) for the shared key, and it picks 20, which admission refuses for a
-// text request. The guard evaluates the key's whole candidate set, every
-// listed model's offerings of the key, so the pause is refused; before, it
-// saw only model 1's offerings and let 11 stand in.
 func TestRoutedGuardChecksEveryModelServingASharedKey(t *testing.T) {
 	h := sharedKeyHarness(t)
 	_, err := h.svc.UpdateOffering(ctx(), "5", 10, OfferingChange{Paused: ptrBool(true)}, "maintenance")
@@ -1838,8 +1619,6 @@ func TestRoutedGuardChecksEveryModelServingASharedKey(t *testing.T) {
 		t.Fatal("the write did not lock model 2, which serves the shared key")
 	}
 
-	// A draft (inactive) model's offering of the key is no candidate:
-	// inference hides it, so the pause routes to 11 and is allowed.
 	m2 := h.s.models[2]
 	off := false
 	m2.Lifecycle, m2.Active = domainmodel.LifecycleDraft, &off
@@ -1849,9 +1628,6 @@ func TestRoutedGuardChecksEveryModelServingASharedKey(t *testing.T) {
 	}
 }
 
-// The same candidate set judges a write checked after it: activating model
-// 2's cheap prompt-only offering, through model 2, would route the shared
-// key away from model 1's billable 10.
 func TestRoutedGuardAfterWriteSeesOtherModelsOfTheKey(t *testing.T) {
 	h := sharedKeyHarness(t)
 	twenty := h.s.offerings[20]
@@ -1868,10 +1644,6 @@ func TestRoutedGuardAfterWriteSeesOtherModelsOfTheKey(t *testing.T) {
 	}
 }
 
-// The models serving the keys are read before their locks are taken, so they
-// are read again under the locks: a model that started serving the key in
-// between holds a lock the write did not take, and the write is refused as a
-// conflict to retry instead of locking it out of ascending order.
 func TestKeyModelLocksRefuseAModelThatJoinedTheKeyMeanwhile(t *testing.T) {
 	h := sharedKeyHarness(t)
 	h.s.afterLock = func(s *store) {
@@ -1894,15 +1666,8 @@ func TestKeyModelLocksRefuseAModelThatJoinedTheKeyMeanwhile(t *testing.T) {
 	}
 }
 
-// An active offering with no catalog link is routed like a listed model's
-// (domainmodel.RoutingCandidates). Unlinked 20, complete and free, is the
-// key's only billable route while model 1's offerings are paused: pausing
-// or deactivating it would leave the key with no route, so both are refused.
-// Once model 1's 11 (9 per unit) serves again, pausing 20 is allowed.
 func TestRoutedGuardProtectsAnOfferingWithNoModel(t *testing.T) {
 	h := sharedKeyHarness(t)
-	// 20 becomes the key's one billable route: complete and cheapest; the
-	// model's own offerings are paused.
 	twenty := h.s.offerings[20]
 	twenty.ModelCatalogID = nil
 	twenty.Pricing = prompt(0)
@@ -1925,7 +1690,6 @@ func TestRoutedGuardProtectsAnOfferingWithNoModel(t *testing.T) {
 		t.Fatal("the write did not lock model 1, which serves the key")
 	}
 
-	// With 11 serving again (billable at 9), pausing 20 routes to 11: allowed.
 	eleven := h.s.offerings[11]
 	eleven.PausedAt, eleven.PausedReason = nil, ""
 	h.s.offerings[11] = eleven
@@ -1934,14 +1698,6 @@ func TestRoutedGuardProtectsAnOfferingWithNoModel(t *testing.T) {
 	}
 }
 
-// An offering with no model (a routing name too long for a model id stays
-// unlinked) is still routed and charged its legacy price, so it is priced
-// through SetUnlinkedOfferingPrice, guarded as a sell-price write: a price
-// other than the one the editor read is the stale-version 409; a
-// prompt-only price on the key's only billable route is refused by the
-// routed guard; a complete one is written (manual, with a legacy cost
-// before cutover) under the lock of the model serving the key. An offering
-// of a model is refused: its price is the model's.
 func TestSetUnlinkedOfferingPriceIsGuardedLikeASellPrice(t *testing.T) {
 	h := sharedKeyHarness(t)
 	twenty := h.s.offerings[20]
@@ -1990,8 +1746,6 @@ func TestSetUnlinkedOfferingPriceIsGuardedLikeASellPrice(t *testing.T) {
 	}
 }
 
-// Resuming an unlinked prompt-only offering that would take the key from a
-// billable one is refused, as for a linked one.
 func TestRoutedGuardRefusesResumingAnUnlinkedOfferingThatTakesTheKey(t *testing.T) {
 	h := sharedKeyHarness(t)
 	twenty := h.s.offerings[20]
@@ -2007,10 +1761,6 @@ func TestRoutedGuardRefusesResumingAnUnlinkedOfferingThatTakesTheKey(t *testing.
 	}
 }
 
-// retiredFallback is sharedKeyHarness with model 2 retired: its offering 20
-// is no routing candidate, but active and complete at 5 it is the only row
-// pricing the key, so it sets the model-wide rate admission charges model
-// 1's unpriced offerings 10 and 11, routing's choice.
 func retiredFallback(t *testing.T) *harness {
 	t.Helper()
 	h := sharedKeyHarness(t)
@@ -2024,11 +1774,6 @@ func retiredFallback(t *testing.T) *harness {
 	return h
 }
 
-// A write to a retired model's offering that feeds a live key's model-wide
-// rate is guarded like a live model's: deactivating it, or a prompt-only
-// override the mirror writes onto it, would leave the routed offering 10
-// unbillable, so both are refused and nothing is written; a pause keeps the
-// row in the rate and a complete override keeps the rate complete.
 func TestRoutedGuardProtectsAFallbackRateFromANonLiveModel(t *testing.T) {
 	h := retiredFallback(t)
 	_, err := h.svc.UpdateOffering(ctx(), "5", 20, OfferingChange{Active: ptrBool(false)}, "off")
@@ -2055,18 +1800,12 @@ func TestRoutedGuardProtectsAFallbackRateFromANonLiveModel(t *testing.T) {
 		t.Fatalf("pausing the rate's source keeps it in the rate: %v", err)
 	}
 
-	// With model 1's 11 priced, the rate no longer matters to routing (11
-	// is selected on its own price), so the deactivation goes through.
 	h.s.setPricing(11, prompt(9))
 	if _, err := h.svc.UpdateOffering(ctx(), "5", 20, OfferingChange{Active: ptrBool(false)}, "off"); err != nil {
 		t.Fatalf("deactivating with the routed offering billable on its own price: %v", err)
 	}
 }
 
-// Retiring model 1 takes its offerings out of routing; model 2's prompt-only
-// offering 20 then serves the shared key alone and admission refuses it for
-// text, so the retirement is refused naming it. With 20 inactive the key is
-// left with no offering at all: withdrawn with the model, allowed.
 func TestRetiringChecksTheRoutesThatSurviveOnOtherCatalogs(t *testing.T) {
 	h := sharedKeyHarness(t)
 	_, _, err := h.svc.ChangeLifecycle(ctx(), "5", 1, domainmodel.LifecycleRetired, "sunset")
@@ -2081,7 +1820,6 @@ func TestRetiringChecksTheRoutesThatSurviveOnOtherCatalogs(t *testing.T) {
 		t.Fatal("the retirement did not lock model 2, which serves the key")
 	}
 
-	// Complete at 5, 20 is billable: the surviving route is fine.
 	h.s.setPricing(20, prompt(5))
 	if _, _, err := h.svc.ChangeLifecycle(ctx(), "5", 1, domainmodel.LifecycleRetired, "sunset"); err != nil {
 		t.Fatalf("retiring with a billable surviving route: %v", err)
@@ -2101,12 +1839,6 @@ func TestRetiringWithdrawsAKeyNothingElseServes(t *testing.T) {
 	}
 }
 
-// A draft's active priced offering 20 supplies the model-wide rate of the
-// key "acme/m" that admission charges model 1's unpriced routed offering
-// 10. Renaming the draft moves 20 to the new id and out of that rate, so
-// the rename is refused naming 10 and nothing is written; with 10's sibling
-// 11 priced on its own the rate no longer matters and the rename goes
-// through.
 func TestRenamingADraftKeepsTheRoutesOfItsOldKeyBillable(t *testing.T) {
 	h := retiredFallback(t)
 	m2 := h.s.models[2]
@@ -2135,10 +1867,6 @@ func TestRenamingADraftKeepsTheRoutesOfItsOldKeyBillable(t *testing.T) {
 	}
 }
 
-// Legacy sync linked two upstream ids of one provider, keyed differently,
-// to one model. Renaming the draft would give both the new id under that
-// provider, which ux_provider_model_public_id refuses, so the rename is a
-// conflict naming both offerings and nothing is re-keyed.
 func TestRenamingADraftRefusesTwoOfferingsOfOneProvider(t *testing.T) {
 	h := newHarness(t)
 	m := h.s.models[1]
@@ -2165,9 +1893,6 @@ func TestRenamingADraftRefusesTwoOfferingsOfOneProvider(t *testing.T) {
 	}
 }
 
-// The rename writes the public id alone (SetPublicID), and legacy sync's
-// refresh (Update) of a struct read before the rename never writes it, so
-// the stored id stays the new one its offerings carry.
 func TestALegacyRefreshKeepsARenamedDraftsID(t *testing.T) {
 	h := newHarness(t)
 	m := h.s.models[1]
@@ -2190,10 +1915,6 @@ func TestALegacyRefreshKeepsARenamedDraftsID(t *testing.T) {
 	}
 }
 
-// Legacy discovery stored offering 11's price with both text rates and a
-// unit this build cannot price, which the billing ceiling refuses whole.
-// Pausing the cheaper offering 10 would route the key to 11, so the pause
-// is refused naming it and nothing is written.
 func TestRoutedGuardRefusesAReplacementPricedWithAnUnknownUnit(t *testing.T) {
 	h := newHarness(t)
 	unknown := prompt(9)
@@ -2207,21 +1928,12 @@ func TestRoutedGuardRefusesAReplacementPricedWithAnUnknownUnit(t *testing.T) {
 	if h.s.offerings[10].PausedAt != nil {
 		t.Fatal("a refused pause paused offering 10")
 	}
-	// Priced on known units only, 11 is a replacement and the pause goes
-	// through.
 	h.s.setPricing(11, prompt(9))
 	if _, err := h.svc.UpdateOffering(ctx(), "5", 10, OfferingChange{Paused: ptrBool(true)}, "maintenance"); err != nil {
 		t.Fatalf("pausing with a billable replacement: %v", err)
 	}
 }
 
-// A price or token limits derived from one upstream model must not land on
-// an offering remapped to another after the caller read it. Each write that
-// names the upstream id it read (expected upstream) checks it under the
-// locks the remap takes too: a remap committed while the write takes its
-// locks (afterLock) makes the write a 409 that writes nothing, on an
-// override, a token-limit edit and an unlinked offering's price alike; the
-// same write with the current upstream id goes through.
 func TestWritesConditionalOnTheUpstreamIDRefuseARemappedOffering(t *testing.T) {
 	read := "m"
 	remap := func(id uint) func(*store) {

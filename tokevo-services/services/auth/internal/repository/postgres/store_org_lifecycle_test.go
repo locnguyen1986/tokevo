@@ -7,11 +7,6 @@ import (
 	"time"
 )
 
-// These tests need a real Postgres (TOKEVO_AUTH_TEST_DB_DSN) because what is
-// under test IS the SQL: the conditional predicates that make each write
-// idempotent and that keep a tombstone terminal. A fake store would prove
-// nothing about them.
-
 func seedOrgKey(t *testing.T, store *Store, userID, orgID int64, raw string) {
 	t.Helper()
 	if _, err := store.db.ExecContext(ctx(), `
@@ -22,13 +17,6 @@ VALUES ($1, $2, 'lifecycle', 'sk_test', 'tail', $3, 'manual', now() + interval '
 	}
 }
 
-// seedLifecycleOrg wraps seedOrg with two defenses this file needs and the
-// borrowed helper does not provide: a per-run unique name, so re-running the
-// suite against a persistent database cannot collide on public_id; and a
-// sequence bump first, because the org-sync mirror path (org_sync.go) inserts
-// organizations with explicit ids from core without advancing the serial
-// sequence, so a serial insert after those tests would collide on the pkey.
-// Returns the id and the public_id it seeded.
 func seedLifecycleOrg(t *testing.T, store *Store, name string) (int64, string) {
 	t.Helper()
 	if _, err := store.db.ExecContext(ctx(), `
@@ -86,8 +74,6 @@ func TestSetOrganizationMirrorArchivedIsIdempotentAndReversible(t *testing.T) {
 		t.Errorf("deleted_at = %v, want NULL — archival is reversible", deleted)
 	}
 
-	// A replay must not re-stamp with a later timestamp: the first fact's
-	// moment is the one that becomes durable.
 	later := at.Add(time.Hour)
 	out, err = store.SetOrganizationMirrorArchived(ctx(), orgID, "", true, later)
 	if err != nil {
@@ -113,10 +99,6 @@ func TestSetOrganizationMirrorArchivedIsIdempotentAndReversible(t *testing.T) {
 	}
 }
 
-// TestReversibleTransitionsRefuseATombstonedMirror pins BS-11c on the SQL
-// itself: DELETED is terminal, so a redelivered org.unarchived cannot make a
-// tombstoned org switchable again. At-least-once delivery makes that
-// redelivery a certainty rather than a risk.
 func TestReversibleTransitionsRefuseATombstonedMirror(t *testing.T) {
 	store := openTestStore(t)
 	orgID, _ := seedLifecycleOrg(t, store, "lifecycle-terminal")
@@ -159,9 +141,6 @@ func TestTombstoneOrganizationMirrorStampsBothColumnsAndIsIdempotent(t *testing.
 	if deleted == nil || !deleted.UTC().Equal(at) {
 		t.Errorf("deleted_at = %v, want %s", deleted, at)
 	}
-	// archived_at matters as much as deleted_at: SetActiveOrganization and
-	// IsOrgMember gate on archived_at ONLY, so a row tombstoned without it
-	// would still be switchable and still bindable by a new key.
 	if archived == nil || !archived.UTC().Equal(at) {
 		t.Errorf("archived_at = %v, want %s stamped alongside the tombstone", archived, at)
 	}
@@ -178,8 +157,6 @@ func TestTombstoneOrganizationMirrorStampsBothColumnsAndIsIdempotent(t *testing.
 		t.Errorf("deleted_at = %s after replay, want the original %s", deleted, at)
 	}
 
-	// The row survives: BS-7 wants a permanent tombstone, and a revoked key's
-	// binding must stay resolvable for audit.
 	var exists bool
 	if err := store.db.QueryRowContext(ctx(),
 		`SELECT EXISTS (SELECT 1 FROM organizations WHERE id = $1)`, orgID).Scan(&exists); err != nil {
@@ -210,14 +187,6 @@ func TestLifecycleWritesReportAnAbsentMirror(t *testing.T) {
 	}
 }
 
-// TestTerminalizeRevokesRatherThanUnbinds is the Q8 hazard in test form:
-// clearing organization_id (the old ON DELETE SET NULL behaviour) would
-// silently turn a paying org's keys into free-tier unbound ones. The binding
-// must survive; only the credential dies.
-//
-// It also pins that the revocation and the tombstone are ONE transaction, which
-// is what closes the window where a key bound between two separate statements
-// stayed live on an org already recorded as terminal.
 func TestTerminalizeRevokesRatherThanUnbinds(t *testing.T) {
 	store := openTestStore(t)
 	orgID, _ := seedLifecycleOrg(t, store, "lifecycle-keys")
@@ -240,8 +209,6 @@ func TestTerminalizeRevokesRatherThanUnbinds(t *testing.T) {
 	if got := liveKeyCount(t, store, otherOrgID); got != 1 {
 		t.Errorf("another org's keys were revoked (live = %d, want 1)", got)
 	}
-	// The same transaction must have stamped the tombstone — a revocation
-	// without it would leave the org bindable by a NEW key.
 	archived, deleted := mirrorTimes(t, store, orgID)
 	if deleted == nil || archived == nil {
 		t.Errorf("archived_at = %v deleted_at = %v, want both stamped in the same transaction", archived, deleted)
@@ -256,7 +223,6 @@ func TestTerminalizeRevokesRatherThanUnbinds(t *testing.T) {
 		t.Errorf("bound rows = %d, want 2 — revocation must NOT clear organization_id (PB-2)", boundStillSet)
 	}
 
-	// Idempotent: a replay revokes nothing and re-stamps nothing.
 	out, err = store.TerminalizeOrganizationMirror(ctx(), orgID, "", time.Now().UTC())
 	if err != nil {
 		t.Fatalf("replay terminalize: %v", err)
@@ -266,16 +232,12 @@ func TestTerminalizeRevokesRatherThanUnbinds(t *testing.T) {
 	}
 }
 
-// TestTerminalizeRefusesASubjectMismatch: the numeric org id and the canonical
-// subject in one fact name DIFFERENT organizations. Nothing may be tombstoned
-// or revoked on either reading — this is the corruption BS-3 exists to prevent.
 func TestTerminalizeRefusesASubjectMismatch(t *testing.T) {
 	store := openTestStore(t)
 	orgID, _ := seedLifecycleOrg(t, store, "lifecycle-mismatch")
 	userID := seedUser(t, store, "lifecycle-mismatch-owner", "mismatch@example.com")
 	seedOrgKey(t, store, userID, orgID, "raw-mismatch")
 
-	// seedOrg writes public_id = "org_" + name, so any other value mismatches.
 	out, err := store.TerminalizeOrganizationMirror(ctx(), orgID, "org_ffffffffffffffff", time.Now().UTC())
 	if err != nil {
 		t.Fatalf("terminalize: %v", err)
@@ -294,7 +256,6 @@ func TestTerminalizeRefusesASubjectMismatch(t *testing.T) {
 	}
 }
 
-// TestArchiveRefusesASubjectMismatch is the same guard on the reversible path.
 func TestArchiveRefusesASubjectMismatch(t *testing.T) {
 	store := openTestStore(t)
 	orgID, _ := seedLifecycleOrg(t, store, "lifecycle-mismatch-archive")
@@ -311,8 +272,6 @@ func TestArchiveRefusesASubjectMismatch(t *testing.T) {
 	}
 }
 
-// TestLifecycleWritesAcceptAMatchingSubject: the mismatch guard must not refuse
-// the normal path. seedOrg sets public_id to "org_" + the name it was given.
 func TestLifecycleWritesAcceptAMatchingSubject(t *testing.T) {
 	store := openTestStore(t)
 	orgID, publicID := seedLifecycleOrg(t, store, "lifecycle-match")
@@ -326,9 +285,6 @@ func TestLifecycleWritesAcceptAMatchingSubject(t *testing.T) {
 	}
 }
 
-// TestRecordOrgLifecycleFactIsDurable: the audit row is the "nothing is
-// silently dropped" guarantee, and it must exist even for the merge alias auth
-// cannot resolve.
 func TestRecordOrgLifecycleFactIsDurable(t *testing.T) {
 	store := openTestStore(t)
 	orgID, _ := seedLifecycleOrg(t, store, "lifecycle-audit")
@@ -356,8 +312,6 @@ ORDER BY id DESC LIMIT 1`, orgID).Scan(&action, &after); err != nil {
 	if action != "org.merged" {
 		t.Errorf("action = %q, want org.merged", action)
 	}
-	// The merge ALIAS lives only in this row — auth has no alias table — so
-	// both sides and the actor must be present or the direction is lost.
 	for _, want := range []string{"org_00000000000000a7", "org_00000000000000a8", "subject_version", "usr_42"} {
 		if !strings.Contains(after, want) {
 			t.Errorf("audit payload %q is missing %q", after, want)
@@ -365,8 +319,6 @@ ORDER BY id DESC LIMIT 1`, orgID).Scan(&action, &after); err != nil {
 	}
 }
 
-// Facts are not ordered: an upsert can arrive after the deletion. It must not
-// make the deleted organization selectable again.
 func TestLateUpsertKeepsADeletedOrganizationDeleted(t *testing.T) {
 	store := openTestStore(t)
 	const orgID = 9401

@@ -23,7 +23,6 @@ import (
 	authpostgres "tokevo/auth/internal/repository/postgres"
 )
 
-// httpFakeCLIRepo is an in-memory CLISessionRepository for handler tests.
 type httpFakeCLIRepo struct {
 	sessions map[string]clisession.Session
 	nextID   int
@@ -111,10 +110,6 @@ func (httpFakeKeyRepo) SetAPIKeyDisabled(context.Context, string, bool) (apikey.
 }
 func (httpFakeKeyRepo) HardDeleteAPIKey(context.Context, string) error { return nil }
 
-// A2b: every mint resolves an org binding, so the fake also has to answer the
-// org questions. It reports the approving user as a member of one org with a
-// mirrored public_id — the "sole org defaults" path — because that is what the
-// CLI flow this file exercises will hit in practice.
 const (
 	httpFakeOrgID      = int64(3)
 	httpFakeOrgSubject = "org_00000000000000d1"
@@ -136,10 +131,6 @@ func (httpFakeKeyRepo) ResolveOrgBinding(_ context.Context, orgID int64) (string
 }
 
 func (httpFakeKeyRepo) EnsureLiveProvisioningIntent(context.Context, int64, time.Time) (orgprovisioning.Intent, error) {
-	// Unreachable for this fake (the user always has an org) and deliberately
-	// an error rather than a plausible-looking intent: if a change ever routes
-	// the CLI flow down the zero-org path, the test should fail loudly instead
-	// of quietly asserting on a pending key.
 	return orgprovisioning.Intent{}, errors.New("unexpected provisioning intent in the CLI login fake")
 }
 
@@ -147,12 +138,6 @@ func (httpFakeKeyRepo) BindAPIKey(context.Context, string, int64, string) (apike
 	return apikey.Key{}, false, nil
 }
 
-// The verifying mint is reached only through the ACTIVE-intent shortcut, which
-// this flow never takes (the user always has an org, so resolveBinding answers
-// from the membership list). An error rather than a plausible key for the same
-// reason EnsureLiveProvisioningIntent returns one: if a change ever routes the
-// CLI flow through here, the test must fail loudly rather than quietly assert on
-// a key minted by a path it was not meant to exercise.
 func (httpFakeKeyRepo) CreateAPIKeyVerifyingOwnerView(context.Context, apikey.Key) (apikey.Key, error) {
 	return apikey.Key{}, errors.New("unexpected owner-view-verifying mint in the CLI login fake")
 }
@@ -170,8 +155,6 @@ func cliDispatchCtx(method, path, body string) (*gin.Context, *httptest.Response
 	c, _ := gin.CreateTestContext(rec)
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	// Distinct RemoteAddr per test run keeps the package-level create rate
-	// limiter from tripping across cases.
 	req.RemoteAddr = fmt.Sprintf("10.0.%d.%d:1234", time.Now().UnixNano()%250, time.Now().UnixNano()/250%250)
 	c.Request = req
 	return c, rec
@@ -255,7 +238,6 @@ func TestCreateThenClaimOverHTTP(t *testing.T) {
 		t.Fatalf("create payload timing = %+v", created)
 	}
 
-	// Poll while pending.
 	pollBody := fmt.Sprintf(`{"session_id":%q,"code_verifier":%q}`, created.SessionID, testCLIVerifier)
 	c, rec = cliDispatchCtx(http.MethodPost, "/auth/cli/sessions/token", pollBody)
 	handleCLILoginRoutes(c, authz, svc)
@@ -263,8 +245,6 @@ func TestCreateThenClaimOverHTTP(t *testing.T) {
 		t.Fatalf("pending poll = %d %s", rec.Code, rec.Body.String())
 	}
 
-	// Approve directly via the repo (the approve handler needs a store-backed
-	// identity; its auth rejection is covered below).
 	sess := repo.sessions[created.SessionID]
 	sess.Status = clisession.StatusApproved
 	sess.UserID = 7
@@ -293,7 +273,6 @@ func TestCreateThenClaimOverHTTP(t *testing.T) {
 		t.Fatalf("claim payload = %+v", claim)
 	}
 
-	// Burned after one claim.
 	c, rec = cliDispatchCtx(http.MethodPost, "/auth/cli/sessions/token", pollBody)
 	handleCLILoginRoutes(c, authz, svc)
 	if !strings.Contains(rec.Body.String(), `"expired"`) {
@@ -336,8 +315,6 @@ func TestClaimValidation(t *testing.T) {
 
 func TestLookupAndApproveRequireAuth(t *testing.T) {
 	svc, _ := newCLILoginTestService()
-	// No store behind the authorizer: currentUser always declines, which is
-	// exactly the unauthenticated-browser case.
 	authz := newAuthorizer("", false, nil)
 
 	c, rec := cliDispatchCtx(http.MethodGet, "/auth/cli/sessions/lookup?user_code=ABCD2345", "")

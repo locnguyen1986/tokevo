@@ -10,21 +10,6 @@ import (
 	"tokevo/billing/internal/infrastructure/ledger"
 )
 
-// The gates that stop a
-// compensation, or a replayed reversal, from handing a customer money the
-// provider is still holding.
-//
-// Every one of them is reachable only through the EXPORTED B2 operations rather
-// than through B4a's settlement, which is exactly why they are worth pinning: the
-// settlement's own state machine already refuses these, so a regression there
-// would be invisible without a test that goes around it.
-
-// TestAnExternalRefundIsNeverCompensated closes the sharpest of them.
-//
-// A refund and a chargeback share the reversal shape, so the compensation
-// primitive would happily accept a refund's source key — and the customer would
-// then hold the money on their card AND the credit in their wallet, for one
-// payment. There is no "won verdict" for a refund: the customer asked for it.
 func TestAnExternalRefundIsNeverCompensated(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -55,10 +40,6 @@ func TestAnExternalRefundIsNeverCompensated(t *testing.T) {
 	h.assertInvariants(t)
 }
 
-// TestALostDisputeIsNeverCompensated is the same gate on the dispute side.
-//
-// LOST means the money is gone for good. Compensating it restores the lots and
-// cancels the debt — handing the customer credit for a chargeback they won.
 func TestALostDisputeIsNeverCompensated(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -92,17 +73,6 @@ func TestALostDisputeIsNeverCompensated(t *testing.T) {
 	h.assertInvariants(t)
 }
 
-// TestAReplayedReversalDoesNotRefreezeACompensatedDispute is the sequence that
-// would otherwise leave a wallet frozen forever.
-//
-//	debit (hold taken) → WON → compensate (hold released, wallet thawed)
-//	→ a redelivery of the ORIGINAL created event
-//
-// The duplicate reversal deliberately re-asserts the freeze, because a redelivery
-// for an OPEN dispute must find the wallet frozen even if something thawed it.
-// For a COMPENSATED one that is wrong twice over: the customer has their money
-// back, and no future transition will ever run to release the new hold — the
-// dispute is already terminal.
 func TestAReplayedReversalDoesNotRefreezeACompensatedDispute(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -117,8 +87,6 @@ func TestAReplayedReversalDoesNotRefreezeACompensatedDispute(t *testing.T) {
 		t.Fatal("the won dispute must have thawed the wallet")
 	}
 
-	// A direct replay of the reversal — what a re-drive of the original event, or
-	// an operator re-running the B2 operation, looks like.
 	res, err := h.store.ApplyReversal(ctx, billing.ReversalCommand{
 		SubjectID: subject, DisputeID: "du_b4d3", DepositID: depositID,
 		Amount: money.MustParse(principal100), IncurredAt: h.now, Now: h.now,
@@ -139,14 +107,6 @@ func TestAReplayedReversalDoesNotRefreezeACompensatedDispute(t *testing.T) {
 	h.assertInvariants(t)
 }
 
-// TestAManualFreezeIsScopedToItsWallet pins the hold key that was global by
-// accident.
-//
-// Active-hold uniqueness is on (kind, key), so a manual key of the bare string
-// `operator` made the SECOND manually-frozen wallet anywhere in the deployment
-// collide with the first — refused as a foreign owner, and left unfrozen. A
-// freeze an operator asked for and did not get is the worst possible outcome for
-// this verb.
 func TestAManualFreezeIsScopedToItsWallet(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -164,7 +124,6 @@ func TestAManualFreezeIsScopedToItsWallet(t *testing.T) {
 			t.Fatalf("wallet %s must be frozen", subject)
 		}
 	}
-	// And each releases independently.
 	if _, err := h.store.SetFreeze(ctx, billing.FreezeCommand{
 		SubjectID: first, Freeze: false,
 		Reason: "review cleared", Actor: "risk@tokevo.test", Now: h.now,
@@ -180,14 +139,6 @@ func TestAManualFreezeIsScopedToItsWallet(t *testing.T) {
 	h.assertInvariants(t)
 }
 
-// TestTheGenericFreezeVerbRefusesADisputeKind closes the surface that let any
-// caller attach a dispute id to any wallet.
-//
-// A dispute id is global at the provider, and the active-hold key is global here,
-// so the FIRST caller to claim one wins: the real chargeback would then find its
-// own hold owned by a foreign wallet and refuse forever. The dispute kind is
-// taken by the settlement, under the wallet lock, keyed on the reversal it
-// belongs to — never by a caller that chose both.
 func TestTheGenericFreezeVerbRefusesADisputeKind(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -211,13 +162,6 @@ func TestTheGenericFreezeVerbRefusesADisputeKind(t *testing.T) {
 	}
 }
 
-// TestAnUnknownReversalOriginIsRefused pins the validation on the field whose
-// default freezes.
-//
-// `ReversalOriginDispute` is the zero value on purpose — a reversal whose origin
-// nobody stated must be treated as a chargeback rather than kept quiet — but that
-// makes a MISSPELLED origin a wallet frozen by a typo, with a dispute hold no
-// dispute transition will ever release.
 func TestAnUnknownReversalOriginIsRefused(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -227,7 +171,7 @@ func TestAnUnknownReversalOriginIsRefused(t *testing.T) {
 	_, err := h.store.ApplyReversal(ctx, billing.ReversalCommand{
 		SubjectID: subject, DisputeID: "du_b4d7", DepositID: depositID,
 		Amount: money.MustParse("10"), IncurredAt: h.now, Now: h.now,
-		Origin: billing.ReversalOrigin("externl_refund"), // one letter out
+		Origin: billing.ReversalOrigin("externl_refund"),
 	})
 	if err == nil {
 		t.Fatal("an unknown reversal origin must be refused")

@@ -42,9 +42,8 @@ type usageLimitPolicyRequest struct {
 	Enabled          *bool                        `json:"enabled,omitempty"`
 	EnforcementMode  *usagelimits.EnforcementMode `json:"enforcement_mode,omitempty"`
 	Description      *string                      `json:"description,omitempty"`
-	// TagMatch and TagKey: agent budgets only (usagelimits/tags.go).
-	TagMatch *[]string `json:"tag_match,omitempty"`
-	TagKey   *string   `json:"tag_key,omitempty"`
+	TagMatch         *[]string                    `json:"tag_match,omitempty"`
+	TagKey           *string                      `json:"tag_key,omitempty"`
 }
 
 func (r usageLimitPolicyRequest) toPolicy() *usagelimits.Policy {
@@ -68,7 +67,6 @@ func (r usageLimitPolicyRequest) toPolicy() *usagelimits.Policy {
 	if r.WindowSeconds != nil {
 		windowSeconds = *r.WindowSeconds
 	}
-	// Omitted means the defaults; an explicit [] means no alerts.
 	thresholds := append([]int64(nil), usagelimits.DefaultAlertThresholds...)
 	if r.AlertThresholds != nil {
 		thresholds = append([]int64{}, (*r.AlertThresholds)...)
@@ -128,14 +126,12 @@ type usageLimitPolicyPatchRequest struct {
 	Enabled          *bool                        `json:"enabled,omitempty"`
 	EnforcementMode  *usagelimits.EnforcementMode `json:"enforcement_mode,omitempty"`
 	Description      *string                      `json:"description,omitempty"`
-	// TagMatch and TagKey: agent budgets only (usagelimits/tags.go).
-	TagMatch *[]string `json:"tag_match,omitempty"`
-	TagKey   *string   `json:"tag_key,omitempty"`
+	TagMatch         *[]string                    `json:"tag_match,omitempty"`
+	TagKey           *string                      `json:"tag_key,omitempty"`
 }
 
 var errOrganizationFixed = errors.New("organization_id cannot be changed")
 
-// Explicit null clears a nullable field; omission leaves it untouched.
 func (r *usageLimitPolicyPatchRequest) UnmarshalJSON(raw []byte) error {
 	type wire usageLimitPolicyPatchRequest
 	var value wire
@@ -147,7 +143,6 @@ func (r *usageLimitPolicyPatchRequest) UnmarshalJSON(raw []byte) error {
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		return err
 	}
-	// A budget keeps the organization it was created in.
 	if _, sent := fields["organization_id"]; sent {
 		return errOrganizationFixed
 	}
@@ -205,8 +200,6 @@ func (r usageLimitPolicyPatchRequest) toUpdate() usagelimits.PolicyPatch {
 	if r.Description != nil || r.cleared["description"] {
 		update.Description = &r.Description
 	}
-	// Changing the period kind usually means dropping the previous kind's
-	// fields; null clears each, and so does a model list sent as null.
 	if r.RollingDays != nil || r.cleared["rolling_days"] {
 		update.RollingDays = &r.RollingDays
 	}
@@ -271,8 +264,6 @@ func (h *UsageHandler) ListUsageLimitPolicies(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"policies": policies})
 }
 
-// usageLimitPolicyResponse keeps the policy fields at the top level (the
-// pre-hierarchy response shape) and adds optional write warnings.
 type usageLimitPolicyResponse struct {
 	usagelimits.Policy
 	Warnings *usagelimits.WriteWarnings `json:"warnings,omitempty"`
@@ -289,10 +280,6 @@ func toPolicyResponse(result *usagelimits.PolicyWriteResult) usageLimitPolicyRes
 	return resp
 }
 
-// writeUsageLimitWriteError maps hierarchy clamp violations to 422 so the
-// form can render per-field errors, typed validation errors to 400 with
-// their message, and keeps anything else (persistence failures) opaque —
-// raw driver errors like "SQLSTATE 22003" must not reach the client.
 func writeUsageLimitWriteError(c *gin.Context, err error) {
 	var clampErr *usagelimits.ClampError
 	if errors.As(err, &clampErr) {
@@ -373,10 +360,6 @@ func (h *UsageHandler) UpdateUsageLimitPolicy(c *gin.Context) {
 	c.JSON(http.StatusOK, toPolicyResponse(result))
 }
 
-// platformAgentTargetOK checks an agent budget written through the platform
-// routes the way the tenant routes do: the target must back a live agent of
-// the budget's organization. Other scopes pass through to the repository's
-// own checks. It writes the refusal and returns false.
 func (h *UsageHandler) platformAgentTargetOK(c *gin.Context, policy usagelimits.Policy) bool {
 	if policy.ScopeKind != usagelimits.ScopeAgent || policy.ScopeID == nil || policy.OrganizationID == nil {
 		return true
@@ -393,9 +376,6 @@ func (h *UsageHandler) platformAgentTargetOK(c *gin.Context, policy usagelimits.
 	return true
 }
 
-// GetEffectiveUsageLimits resolves the merged (min-wins) limits that apply
-// to a scope, with the source scope per dimension. Platform-admin variant;
-// scoped variants validate containment before delegating here.
 func (h *UsageHandler) GetEffectiveUsageLimits(c *gin.Context) {
 	kind, scopeID, ok := parseEffectiveScope(c)
 	if !ok {
@@ -428,12 +408,6 @@ func parseEffectiveScope(c *gin.Context) (usagelimits.ScopeKind, *uint, bool) {
 	return kind, scopeID, true
 }
 
-// parseUintQuery reads a positive integer nomination from the QUERY STRING
-// only. GET /v1/usage/limits/current used to read the X-Tokevo-*-ID headers
-// too (parseUintHeaderOrQuery): nothing upstream authenticates those, the
-// gateway strips them, and a direct cluster-internal caller setting one was the
-// last forgery channel into a usage subject. Zero and garbage are "no
-// nomination".
 func parseUintQuery(c *gin.Context, query string) *uint {
 	raw := strings.TrimSpace(c.Query(query))
 	if raw == "" {
@@ -468,8 +442,6 @@ func (h *UsageHandler) ResetUsageLimitWindow(c *gin.Context) {
 	}
 	window, err := h.limitService.ResetWindow(c.Request.Context(), id)
 	if err != nil {
-		// The id parsed and the service has no not-found for a window, so this is
-		// the store's own error.
 		responses.HandleInternalError(c, err, "failed to reset usage limit window")
 		return
 	}
@@ -486,35 +458,6 @@ func (h *UsageHandler) GetCurrentUsageLimitStatus(c *gin.Context) {
 		c.JSON(http.StatusOK, usagelimits.CheckResult{Allowed: true})
 		return
 	}
-	// UNTRUSTED SUBJECT NOMINATION — CLOSED.
-	//
-	// The nomination channel is validated against the caller's MEMBERSHIPS rather
-	// than trusted, which is the same membership validation Phase 3's P3
-	// specifies and the same check the org-admin variants make through
-	// orgContainment / policyInOrg (limits_scoped.go).
-	//
-	// Both halves of the old hole are closed, and they were different holes.
-	// The HEADER channel (`X-Tokevo-Organization-ID`, `X-Tokevo-Team-ID`) no
-	// longer exists in core at all: the gateway strips those headers inbound, so
-	// they were only ever reachable by a direct cluster-internal call, and a
-	// header nobody upstream authenticates is not a nomination but a forgery
-	// channel. The QUERY channel stays, validated below, because it is the one a
-	// multi-org caller legitimately uses; it was never shut before, since the
-	// gateway forwards query strings untouched and this route had no policy
-	// entry, so `?organization_id=<victim>` reached ResolveSubject and returned
-	// that tenant's spend caps and consumption. The `/v1/usage` policy rows stop
-	// the parameter reaching the AUTHORIZATION scope as well — but the rows alone
-	// would not have closed this handler, because the parameter still arrives on
-	// the request either way.
-	//
-	// The legacy team_id query remains accepted but never nominates a budget
-	// subject. Only credential-bound team attribution is eligible here.
-	// Organization budget administrators use the separately scoped workspace.
-	//
-	// The gateway's cross-module drift guard (server/caller_scope_headers_test.go)
-	// walks core's source for X-Tokevo-*-ID reads; it now expects to find NONE,
-	// and it proves its own pattern against a fixture so an empty result cannot be
-	// the guard going quietly green. A new header read here would fail it.
 	orgID, ok := h.currentStatusOrg(c, user.ID)
 	if !ok {
 		return
@@ -523,8 +466,6 @@ func (h *UsageHandler) GetCurrentUsageLimitStatus(c *gin.Context) {
 	if ar, exists := contract.AuthorizedRequestFromContext(c); exists && orgID != nil && uint(ar.Principal.OrgID) == *orgID { //nolint:gosec // G115: database-issued positive id; the conversion cannot overflow
 		teamID = usagetracking.PrincipalTeamID(c.Request.Context())
 	}
-	// Read-only preview of a default-team key. This separate, membership-checked
-	// parameter never influences inference and preserves legacy team_id behavior.
 	if raw := strings.TrimSpace(c.Query("budget_team_id")); raw != "" {
 		id, valid := parseEntityFilter(c, "budget_team_id", raw)
 		if !valid {
@@ -571,43 +512,6 @@ func (h *UsageHandler) GetCurrentUsageLimitStatus(c *gin.Context) {
 	c.JSON(http.StatusOK, status)
 }
 
-// currentStatusOrg resolves which organization's spend caps and consumption
-// GET /v1/usage/limits/current answers about, from the VERIFIED principal.
-//
-// It returns the nil-able org id ResolveSubject takes, plus false when it has
-// already written a refusal.
-//
-// # Why a nomination is validated rather than dropped
-//
-// The org-admin variants take the active org and nothing else
-// (requireActiveOrg + orgContainment). This route cannot: it is the member-facing
-// read the dashboard calls, and a user who belongs to several organizations has a
-// legitimate reason to ask about one that is not the one they last switched to —
-// the same reason `?organization_id=` was accepted in the first place. Dropping
-// the parameter outright would silently change what a multi-org caller sees
-// rather than refusing them, which is the worse failure: they would read another
-// org's caps as their own with no error to notice.
-//
-// So a nomination is answered only when the caller is a MEMBER
-// (limitService.UserInOrg, the same predicate policyInOrg uses at user scope),
-// and a miss is a 403 rather than a 404. A 403 is right here and would be wrong
-// on the generation read: the subject of the refusal is the CALLER's membership,
-// which they already know about, so it is not an oracle over anybody else's
-// data — the same distinction requireActiveOrg already draws with "no active
-// organization".
-//
-// # Why the ACTIVE org is checked too
-//
-// Auth clears the active organization when a person is removed from it, but an
-// id in a token is not proof of membership here, so both branches go through
-// UserInOrg.
-//
-// An active org the caller is not in is not refused, it is DROPPED: nil lets
-// ResolveSubject fall back to the caller's sole organization
-// (ResolveSingleOrganizationForUser), which reads the caller's own live
-// memberships. A 403 is right for a nomination because the caller CHOSE that
-// id; a request that asked for nothing in particular still gets an answer about
-// the organization the caller has.
 func (h *UsageHandler) currentStatusOrg(c *gin.Context, userID uint) (*uint, bool) {
 	nominated := parseUintQuery(c, "organization_id")
 	active := activeOrgIDFromContext(c)
@@ -635,13 +539,6 @@ func (h *UsageHandler) currentStatusOrg(c *gin.Context, userID uint) (*uint, boo
 	return nominated, true
 }
 
-// currentStatusMember is the one membership predicate both branches of
-// currentStatusOrg share. It returns false in its second result when it has
-// already written the refusal.
-//
-// A membership check that could not be answered is NOT a pass, on either
-// branch: the nomination is an id the caller chose, and the active org is an id
-// whose whole problem is that it may no longer be true.
 func (h *UsageHandler) currentStatusMember(c *gin.Context, userID, orgID uint) (bool, bool) {
 	member, err := h.limitService.UserInOrg(c.Request.Context(), userID, orgID)
 	if err != nil {

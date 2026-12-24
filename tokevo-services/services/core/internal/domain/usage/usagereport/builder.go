@@ -13,15 +13,10 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// TopN is how many members and models the report lists before folding the
-// rest into one "others" row; the CSV bundle carries every row.
 const TopN = 10
 
-// insightsFeature is organization.FeatureInsights; repeated here so the
-// domain does not import the organization package for one string.
 const insightsFeature = "insights"
 
-// Builder assembles a snapshot from the organization's data.
 type Builder struct {
 	data        DataReader
 	reliability ReliabilityReader
@@ -29,13 +24,10 @@ type Builder struct {
 	features    FeatureSource
 }
 
-// NewBuilder wires the readers. routing and features may be nil (no routing
-// section; no sessions section).
 func NewBuilder(data DataReader, reliability ReliabilityReader, routing RoutingReader, features FeatureSource) *Builder {
 	return &Builder{data: data, reliability: reliability, routing: routing, features: features}
 }
 
-// Build reads one month and returns its snapshot.
 func (b *Builder) Build(ctx context.Context, orgID uint, m Month, now time.Time, generatedBy string) (*Snapshot, error) {
 	org, err := b.data.Organization(ctx, orgID)
 	if err != nil {
@@ -91,7 +83,6 @@ func (b *Builder) Build(ctx context.Context, orgID uint, m Month, now time.Time,
 }
 
 func (b *Builder) summary(snap *Snapshot, org OrgInfo, m, prevM Month, cur, prev Totals) {
-	// A month-to-date report covers the days so far, not the whole month.
 	days := decimal.NewFromFloat(m.elapsedDays(snap.GeneratedAt))
 	prevDays := decimal.NewFromInt(int64(prevM.Days()))
 	s := Summary{
@@ -389,7 +380,6 @@ func (b *Builder) routingSection(ctx context.Context, snap *Snapshot, orgID uint
 	return nil
 }
 
-// clientLabels names the coding tools the telemetry adapters know.
 var clientLabels = map[string]string{
 	"claude-code":   "Claude Code",
 	"claude-cowork": "Cowork",
@@ -402,7 +392,6 @@ var clientLabels = map[string]string{
 	"jan-agent":     "Jan Agent",
 }
 
-// maxClientRows is how many tools are listed before folding into "Other".
 const maxClientRows = 4
 
 func (b *Builder) sessionsSection(ctx context.Context, snap *Snapshot, orgID uint, m Month, cur Totals) error {

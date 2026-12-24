@@ -17,12 +17,6 @@ func (p listedProviders) FindAllActiveProviders(context.Context) ([]*domainmodel
 	return p, nil
 }
 
-// The bot's readiness scenario on PostgreSQL: a live model key with a priced
-// offering A and an unpriced one B on active providers. The routed guard
-// lets A be paused because admission charges B the key's model-wide rate,
-// A's price included. On restart the billing readiness check, over the real
-// eligibility read, must judge B at that same rate: ready, nothing to
-// deactivate, rather than a catalog it reads as never priced.
 func TestReadinessPricesAnEligibleRowAtThePausedRowsRatePostgres(t *testing.T) {
 	svc, repos, db := newCatalogAdmin(t)
 	ctx := context.Background()
@@ -56,11 +50,6 @@ func TestReadinessPricesAnEligibleRowAtThePausedRowsRatePostgres(t *testing.T) {
 	require.Empty(t, report.ToDeactivate)
 }
 
-// An image offering priced per image only, as the go-live guard and Images
-// admission accept it, read back from PostgreSQL by the boot readiness
-// check: priced in its own dialect (domainmodel.AdmissionBillable), so an
-// AUTHORITY boot neither deactivates it nor, as the only priced offering,
-// refuses to start.
 func TestReadinessAcceptsAnImageOnlyTariffPostgres(t *testing.T) {
 	_, repos, db := newCatalogAdmin(t)
 	ctx := context.Background()

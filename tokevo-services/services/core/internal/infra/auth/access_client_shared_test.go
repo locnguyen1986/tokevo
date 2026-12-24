@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-// Callers that join one request to auth keep their own patience and their own
-// minimum version.
 func TestAccessClientSharesOneFetchFairly(t *testing.T) {
 	var hits, version atomic.Int64
 	version.Store(7)
@@ -47,8 +45,8 @@ func TestAccessClientSharesOneFetchFairly(t *testing.T) {
 	<-arrived
 	joined := ask(context.Background(), 7)
 	version.Store(8)
-	newer := ask(context.Background(), 8) // a grant made after the request began
-	time.Sleep(50 * time.Millisecond)     // let both join
+	newer := ask(context.Background(), 8)
+	time.Sleep(50 * time.Millisecond)
 
 	hangUp()
 	if err := <-left; !errors.Is(err, context.Canceled) {

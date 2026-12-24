@@ -13,16 +13,12 @@ import (
 	"tokevo/core/internal/domain/billing/billingcharge"
 )
 
-// ── Fakes for the operator surface ──────────────────────────────────────────
-
 type opsOutbox struct {
 	row *billingcharge.Row
 
 	requeued    bool
 	deadLetter  string
 	deadLetterG int64
-	// refuseFence makes the fenced write match zero rows, which is what a
-	// dispatcher holding a newer claim looks like from here.
 	refuseFence bool
 }
 
@@ -82,8 +78,6 @@ func (m *memRepairs) Audit(_ context.Context, a RepairAudit) error {
 	return nil
 }
 
-// plainUOW runs the closure and rolls the audit log back on failure, so the test
-// can assert the atomicity Ops.Repair promises.
 type plainUOW struct{ repairs *memRepairs }
 
 func (u plainUOW) Within(ctx context.Context, fn func(context.Context) error) error {
@@ -118,13 +112,6 @@ func testOps(outbox *opsOutbox, repairs *memRepairs) *Ops {
 	return NewOps(outbox, repairs, plainUOW{repairs: repairs}, &fixedClock{at: testNow}, zerolog.Nop())
 }
 
-// ── Tests ───────────────────────────────────────────────────────────────────
-
-// TestARepairMustNameItsActorAndReason.
-//
-// The audit row is the whole reason these verbs exist as verbs rather than as SQL
-// somebody runs: an unattributed money movement is one nobody owns, and "redriven"
-// tells the next person nothing.
 func TestARepairMustNameItsActorAndReason(t *testing.T) {
 	row := parkedRow(testNow.Add(-time.Hour))
 	outbox := &opsOutbox{row: row}
@@ -159,11 +146,6 @@ func TestARepairMustNameItsActorAndReason(t *testing.T) {
 	}
 }
 
-// TestARedriveRequeuesAndAuditsTogether.
-//
-// The audit is written FIRST, inside the transaction: if the change fails there is
-// no audit row for a repair that did not happen, and if the audit fails the change
-// does not happen either.
 func TestARedriveRequeuesAndAuditsTogether(t *testing.T) {
 	row := parkedRow(testNow.Add(-time.Hour))
 	outbox := &opsOutbox{row: row}
@@ -188,7 +170,6 @@ func TestARedriveRequeuesAndAuditsTogether(t *testing.T) {
 	if audit.Actor != "ops@example.com" || audit.Action != RepairRedrive {
 		t.Errorf("audit = %+v", audit)
 	}
-	// BeforeState answers "what did this change" without a second source.
 	if len(audit.BeforeState) == 0 {
 		t.Fatal("the audit must snapshot the row as it stood")
 	}
@@ -197,12 +178,6 @@ func TestARedriveRequeuesAndAuditsTogether(t *testing.T) {
 	}
 }
 
-// TestADeliveredResolutionIsNotRepairable.
-//
-// Re-sending one presents a second CAPTURE for one settlement. Billing answers a
-// redelivery with the stored result, so it is usually harmless — but "usually
-// harmless" is not a licence, and an operator who wants that has an unstated reason
-// worth finding out about.
 func TestADeliveredResolutionIsNotRepairable(t *testing.T) {
 	row := parkedRow(testNow.Add(-time.Hour))
 	row.DeadLetteredAt, row.DeadLetterReason = nil, ""
@@ -226,11 +201,6 @@ func TestADeliveredResolutionIsNotRepairable(t *testing.T) {
 	}
 }
 
-// TestRepairingAnAttemptWithNoEnvelopeIsRefusedWithTheRightDiagnosis.
-//
-// An attempt with no envelope is a SETTLEMENT problem rather than a delivery one,
-// and the reconciler reports it as AT-I11. Answering "requeued" here would tell an
-// operator the money was on its way when nothing exists to send.
 func TestRepairingAnAttemptWithNoEnvelopeIsRefused(t *testing.T) {
 	outbox := &opsOutbox{}
 	repairs := &memRepairs{}
@@ -250,10 +220,6 @@ func TestRepairingAnAttemptWithNoEnvelopeIsRefused(t *testing.T) {
 	}
 }
 
-// TestRedrivingALiveRowIsRefused.
-//
-// A live row is already in the queue; redriving it would only reset its backoff,
-// which looks like progress and is not.
 func TestRedrivingALiveRowIsRefused(t *testing.T) {
 	row := parkedRow(testNow.Add(-time.Hour))
 	row.DeadLetteredAt, row.DeadLetterReason = nil, ""
@@ -269,20 +235,12 @@ func TestRedrivingALiveRowIsRefused(t *testing.T) {
 	}); err == nil {
 		t.Fatal("redriving a row that is already in the queue must be refused")
 	}
-	// AND THE AUDIT IS ROLLED BACK WITH IT. The audit is written first, so this is
-	// the case that proves it is in the transaction rather than merely before it.
 	if len(repairs.audits) != 0 {
 		t.Fatalf("%d audit rows survive a refused repair; the audit and the change commit "+
 			"together or not at all", len(repairs.audits))
 	}
 }
 
-// TestAManualDeadLetterParksWithoutResolvingAnything.
-//
-// It exists for the case the dispatcher cannot recognise: an operator who KNOWS the
-// message is wrong and wants it out of the queue while they work out what to do. It
-// does not resolve anything — the hold is still standing, and the reconciler still
-// counts the row as unresolved.
 func TestAManualDeadLetterParksWithoutResolvingAnything(t *testing.T) {
 	row := parkedRow(testNow.Add(-time.Hour))
 	row.DeadLetteredAt, row.DeadLetterReason = nil, ""
@@ -301,15 +259,11 @@ func TestAManualDeadLetterParksWithoutResolvingAnything(t *testing.T) {
 	if outbox.row.DeadLetteredAt == nil {
 		t.Fatal("the row was not parked")
 	}
-	// The reason names the ACTOR, so the DLQ listing itself says this was a decision
-	// rather than a failure.
 	if !strings.Contains(outbox.deadLetter, "ops@example.com") ||
 		!strings.Contains(outbox.deadLetter, "manual decision") {
 		t.Errorf("dead-letter reason = %q; it must record who parked it and why",
 			outbox.deadLetter)
 	}
-	// The fenced write used the generation the row carried, so a repair that raced a
-	// dispatcher mid-send matches zero rows rather than silently winning.
 	if outbox.deadLetterG != 4 {
 		t.Errorf("the park was fenced on generation %d, want the row's own 4", outbox.deadLetterG)
 	}
@@ -318,11 +272,6 @@ func TestAManualDeadLetterParksWithoutResolvingAnything(t *testing.T) {
 	}
 }
 
-// TestARepairThatLosesTheFenceIsReportedRatherThanSilent.
-//
-// A dispatcher holding a newer claim means the repair's fenced write matches zero
-// rows. Reporting it is the difference between "your park did not happen" and a
-// operator believing a message is out of the queue when it is mid-flight.
 func TestARepairThatLosesTheFenceIsReportedRatherThanSilent(t *testing.T) {
 	row := parkedRow(testNow.Add(-time.Hour))
 	row.DeadLetteredAt, row.DeadLetterReason = nil, ""
@@ -343,11 +292,6 @@ func TestARepairThatLosesTheFenceIsReportedRatherThanSilent(t *testing.T) {
 	}
 }
 
-// TestRequeueFromDLQIsADistinctAuditAction.
-//
-// It and RepairRedrive answer different questions in an audit — "this failed and we
-// fixed the cause" versus "we parked this and have changed our minds" — and
-// collapsing them would lose which one happened.
 func TestRequeueFromDLQIsADistinctAuditAction(t *testing.T) {
 	row := parkedRow(testNow.Add(-time.Hour))
 	outbox := &opsOutbox{row: row}

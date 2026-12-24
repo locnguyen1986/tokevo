@@ -22,51 +22,20 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// ── GET /internal/v1/subjects/{id}/status, over the real store ──────────────
-//
-// The transport tests below run against Postgres rather than the fake store, and
-// the reason is what is actually being tested: this route's contract is a WIRE
-// SHAPE that another service's client is already written against, and the fake
-// store can only prove that this package copies its own structs faithfully. What
-// has to hold is that a real wallet, read through the real query and rendered
-// through the real DTO, produces a body core's decoder accepts and admits on.
-//
-// Every test skips without a DSN, on the same contract the rest of the suite
-// uses, so `go test ./...` still needs no infrastructure.
-
 const statusTestDBEnv = "TOKEVO_BILLING_TEST_DB_DSN"
 
-// canonicalAmount is what core requires of every money field on this wire: a
-// decimal STRING rendered at the 12-digit canonical scale.
-//
-// It is a regex rather than a round trip through this service's own money type on
-// purpose. The property being tested is that the BYTES core receives are
-// parseable and canonical; re-rendering them with the producer's formatter would
-// prove only that the producer agrees with itself.
 var canonicalAmount = regexp.MustCompile(`^-?[0-9]+\.[0-9]{12}$`)
 
-// peerActivationModes is a LITERAL COPY of the mode set core's decoder accepts
-// (billingattempt.Mode), not a call into this service's own
-// ActivationState.Valid().
-//
-// Checking the wire against the producer's own predicate proves only that the
-// producer agrees with itself: if this service learned a sixth mode and started
-// emitting it, that check would keep passing while core failed the read closed
-// on a value its build does not know. A literal copy fails instead, which is the
-// point at which somebody has to go and add the mode on the other side too.
 var peerActivationModes = map[string]bool{
 	"DISABLED": true, "SHADOW": true, "ENFORCING": true,
 	"ENFORCED": true, "PAUSED_CLOSED": true,
 }
 
-// peerClockSkew and peerLeaseCeiling are core's defaults, restated here for the
-// same reason — the assertions below are about what the PEER accepts.
 const (
 	peerClockSkew    = time.Minute
 	peerLeaseCeiling = 30 * time.Second
 )
 
-// statusHarness is one throwaway schema, a store over it and the real router.
 type statusHarness struct {
 	store  *ledger.Store
 	router *gin.Engine
@@ -91,10 +60,6 @@ func newStatusHarness(t *testing.T) *statusHarness {
 	}
 
 	h := &statusHarness{
-		// Pinned, and ANCHORED to the wall clock rather than to a fixed date: the
-		// assertions below compare the issued expiries against `now`, and a fixed
-		// anchor would make every one of them measure the offset from today
-		// instead of the behaviour.
 		now:    time.Now().UTC().Truncate(time.Second),
 		policy: billing.DefaultStatusPolicy(),
 	}
@@ -124,12 +89,6 @@ func newStatusHarness(t *testing.T) *statusHarness {
 	})
 
 	gin.SetMode(gin.TestMode)
-	// The PRODUCTION constructor, so the route's mounting, its middleware and its
-	// fail-closed gating are exercised rather than reassembled by the test. The
-	// handler therefore samples the wall clock while the store samples the pinned
-	// one; the two differ by the test's own runtime, which is why every expiry
-	// assertion below is an INEQUALITY against a bound rather than an equality
-	// against an instant.
 	router, err := NewRouter(ctx, Config{
 		InternalServiceTokens: testServiceToken,
 		Retention:             billing.DefaultRetentionPolicy(),
@@ -163,9 +122,6 @@ func (h *statusHarness) deposit(t *testing.T, subject, depositID, principal stri
 	}
 }
 
-// statusBody is the wire shape core decodes, transcribed from the contract
-// rather than from this package's DTO on purpose: a test that reuses the
-// producer's struct proves only that the producer agrees with itself.
 type statusBody struct {
 	BillingSubjectID string `json:"billing_subject_id"`
 	Activation       struct {
@@ -174,11 +130,7 @@ type statusBody struct {
 		ValidUntil *time.Time `json:"valid_until"`
 	} `json:"activation"`
 	Status *struct {
-		LeaseID string `json:"lease_id"`
-		// AZ-32 puts the subject ON THE LEASE. Transcribed here because the lease
-		// is a value core retains and re-checks later (AZ-33), so it outlives this
-		// envelope — and once detached, a lease with no subject is bound only by
-		// whatever key its holder filed it under.
+		LeaseID          string     `json:"lease_id"`
 		BillingSubjectID string     `json:"billing_subject_id"`
 		Status           string     `json:"status"`
 		FreezeEpoch      int64      `json:"freeze_epoch"`
@@ -206,13 +158,6 @@ func (h *statusHarness) get(t *testing.T, subject, bearer string) (int, statusBo
 	return rr.Code, body, rr.Body.String()
 }
 
-// TestSubjectStatusAnswersTheContractShape is the contract test.
-//
-// It applies, verbatim, the checks core's StatusClient and activation cache make
-// on the answer. Each one is a REFUSAL on that side, so a body that fails any of
-// them is a deployment where the paid path 503s or the free path never admits —
-// and neither is visible from this side unless the peer's rules are asserted
-// here.
 func TestSubjectStatusAnswersTheContractShape(t *testing.T) {
 	h := newStatusHarness(t)
 	subject := h.subject(t, 0x5801)
@@ -223,15 +168,10 @@ func TestSubjectStatusAnswersTheContractShape(t *testing.T) {
 		t.Fatalf("status = %d (%s)", code, raw)
 	}
 
-	// The answer must be ABOUT the subject that was asked about. Core refuses one
-	// that is not, because a misrouted answer is otherwise an authorization: org
-	// A's request answered with org B's OK status and epoch.
 	if body.BillingSubjectID != subject {
 		t.Fatalf("billing_subject_id = %q, want %q", body.BillingSubjectID, subject)
 	}
 
-	// The activation half. An unrecognised mode is failed closed by core, and a
-	// missing or already-past valid_until is refused rather than defaulted.
 	if !peerActivationModes[body.Activation.Mode] {
 		t.Fatalf("activation.mode = %q, which core's decoder does not accept; it fails such a "+
 			"read closed rather than defaulting to DISABLED", body.Activation.Mode)
@@ -247,7 +187,6 @@ func TestSubjectStatusAnswersTheContractShape(t *testing.T) {
 			"it REFUSES an entry that arrives inside it", got, peerClockSkew)
 	}
 
-	// The lease half (ADR-0001 §10).
 	if body.Status == nil {
 		t.Fatal("no status lease for an ACTIVE, unfrozen, solvent subject: every free-model " +
 			"request would be refused 503 (AT-5)")
@@ -256,10 +195,6 @@ func TestSubjectStatusAnswersTheContractShape(t *testing.T) {
 		t.Fatal("the lease carries no lease_id; core keys the lease's PRESENCE on it, so an " +
 			"empty one is an absent lease with extra bytes")
 	}
-	// AZ-32's lease shape names the subject ON THE LEASE. The envelope's own copy
-	// does not stand in for it: core retains the lease and re-checks it later
-	// (AZ-33), by which point the envelope is gone, and a lease that certifies OK
-	// for the wrong subject is free inference billed to nobody.
 	if body.Status.BillingSubjectID != subject {
 		t.Fatalf("status.billing_subject_id = %q, want %q; AZ-32 fixes the lease shape as "+
 			"{lease_id, billing_subject_id, status, freeze_epoch, issued_at, not_after} and the "+
@@ -272,38 +207,25 @@ func TestSubjectStatusAnswersTheContractShape(t *testing.T) {
 	if body.Status.IssuedAt == nil || body.Status.NotAfter == nil {
 		t.Fatal("a lease with no issued_at/not_after has no expiry to be bounded by")
 	}
-	// AZ-35 as core evaluates it: an ABSOLUTE comparison against the entry.
 	if body.Status.NotAfter.After(*body.Activation.ValidUntil) {
 		t.Fatalf("the lease (not_after %s) outlives its activation entry (valid_until %s)",
 			body.Status.NotAfter, body.Activation.ValidUntil)
 	}
-	// …and the consumer's ceiling on the lease's own lifetime.
 	span := body.Status.NotAfter.Sub(*body.Status.IssuedAt)
 	if span > peerLeaseCeiling {
 		t.Fatalf("the lease spans %s; core's AZ-35 ceiling is %s", span, peerLeaseCeiling)
 	}
-	// THE FREE PATH HAS NO HOLE. Core serves the lease out of the same cache entry
-	// it caches activation in and refreshes that entry at `valid_until − skew`, so
-	// a lease that expires before then leaves every free request in between
-	// refused 503 with a healthy billing service. This is the assertion that
-	// catches a sub-second truncation mismatch as well as a misconfigured pair.
 	refreshAt := body.Activation.ValidUntil.Add(-peerClockSkew)
 	if body.Status.NotAfter.Before(refreshAt) {
 		t.Fatalf("the lease expires at %s but core keeps the entry until %s; free-model requests "+
 			"would be refused for the %s in between",
 			body.Status.NotAfter, refreshAt, refreshAt.Sub(*body.Status.NotAfter))
 	}
-	// The lease is issued at or before the instant the snapshot was read, never
-	// after it: it certifies a state, and a certificate stamped later than the
-	// state it describes is one a stale replica cannot recognise as stale.
 	if body.Status.IssuedAt.After(h.now.Add(time.Second)) {
 		t.Fatalf("the lease claims issued_at %s, which is later than the read began (%s)",
 			body.Status.IssuedAt, h.now)
 	}
 
-	// Every amount is a DECIMAL STRING at the canonical scale, never a JSON
-	// number: core parses them with a decimal decoder and a float money value is
-	// a rounding error waiting for a large enough figure.
 	for name, amount := range map[string]string{
 		"ledger_balance":   body.Credits.LedgerBalance,
 		"available":        body.Credits.Available,
@@ -320,11 +242,6 @@ func TestSubjectStatusAnswersTheContractShape(t *testing.T) {
 	}
 }
 
-// TestSubjectStatusIsNeverCached pins the response header.
-//
-// The body carries an authority-issued expiry and a lease bound to an instant, so
-// a copy served from an intermediary after either has passed is exactly the stale
-// entry two-phase activation exists to make impossible.
 func TestSubjectStatusIsNeverCached(t *testing.T) {
 	h := newStatusHarness(t)
 	subject := h.subject(t, 0x5802)
@@ -338,9 +255,6 @@ func TestSubjectStatusIsNeverCached(t *testing.T) {
 	}
 }
 
-// TestSubjectStatusIsBehindTheServiceToken pins that the route is on the
-// cluster-private surface and behind the same credential as the money API. The
-// answer names an org's balance, its freeze state and its enrolment.
 func TestSubjectStatusIsBehindTheServiceToken(t *testing.T) {
 	h := newStatusHarness(t)
 	subject := h.subject(t, 0x5803)
@@ -352,14 +266,6 @@ func TestSubjectStatusIsBehindTheServiceToken(t *testing.T) {
 	}
 }
 
-// TestSubjectStatusRefusesAnUnprovisionedSubjectWith503 pins the row of the
-// contract table that is easiest to get wrong.
-//
-// 404 is the tempting answer — "no wallet, so not enrolled, so proceed unbilled"
-// — and it is exactly the reasoning that un-bills an enforced org during a
-// routing mistake. Enrolment is the ACTIVATION STATE, and billing has none to
-// report. Authorize already answers 503 here, and a status read that were more
-// permissive than the authorization it precedes would be the hole.
 func TestSubjectStatusRefusesAnUnprovisionedSubjectWith503(t *testing.T) {
 	h := newStatusHarness(t)
 	e := env{router: h.router}
@@ -380,10 +286,6 @@ func TestSubjectStatusRefusesAnUnprovisionedSubjectWith503(t *testing.T) {
 	}
 }
 
-// TestSubjectStatusRefusesAMalformedSubject pins BS-2 at the boundary. Core
-// path-escapes the value because it comes out of a database column, and billing
-// validates the shape for the same reason: a subject id billing does not
-// recognise is a payer it cannot attribute money to.
 func TestSubjectStatusRefusesAMalformedSubject(t *testing.T) {
 	h := newStatusHarness(t)
 	e := env{router: h.router}
@@ -394,9 +296,6 @@ func TestSubjectStatusRefusesAMalformedSubject(t *testing.T) {
 	}
 }
 
-// TestSubjectStatusReportsFreezeAndDebtWithTheirEpoch walks the two states that
-// make a free refusal SPECIFIC instead of opaque, and pins that the epoch moves
-// with them.
 func TestSubjectStatusReportsFreezeAndDebtWithTheirEpoch(t *testing.T) {
 	h := newStatusHarness(t)
 	ctx := context.Background()
@@ -452,13 +351,6 @@ func TestSubjectStatusReportsFreezeAndDebtWithTheirEpoch(t *testing.T) {
 	}
 }
 
-// TestAuthorizationResponseCarriesItsCurrency is the second blocker, on the wire.
-//
-// Core reads `currency` off the top level of the authorization response and FAILS
-// CLOSED without it: an amount with no currency is not a money value, and a hold
-// denominated in something else does not bound the request at all. The REPLAY
-// half is asserted too, because AZ-12 makes a retry answer with the stored result
-// and core validates that answer exactly like the first one.
 func TestAuthorizationResponseCarriesItsCurrency(t *testing.T) {
 	h := newStatusHarness(t)
 	subject := h.subject(t, 0x5805)
@@ -485,10 +377,6 @@ func TestAuthorizationResponseCarriesItsCurrency(t *testing.T) {
 		if out.Currency != "USD" {
 			t.Fatalf("%s: currency = %q; core refuses a ceiling it cannot denominate", pass, out.Currency)
 		}
-		// Core requires the granted ceiling to be canonically rendered AND exactly
-		// equal to what it asked for: a non-canonical rendering makes the peer's own
-		// retry compare DIVERGENT (§6 compares operations as strings), and a
-		// non-positive one bounds nothing (AZ-27).
 		if out.Reserved != "3.000000000000" {
 			t.Fatalf("%s: reserved = %q, want the full ceiling at the canonical scale", pass, out.Reserved)
 		}

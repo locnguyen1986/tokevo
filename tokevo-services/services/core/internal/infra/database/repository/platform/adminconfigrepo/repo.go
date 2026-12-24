@@ -14,19 +14,16 @@ import (
 	"tokevo/core/internal/infra/database/dbschema"
 )
 
-// GormRepository implements adminconfig.Repository using GORM.
 type GormRepository struct {
 	db *gorm.DB
 }
 
 var _ adminconfig.Repository = (*GormRepository)(nil)
 
-// NewGormRepository constructs a new admin config repository.
 func NewGormRepository(db *gorm.DB) adminconfig.Repository {
 	return &GormRepository{db: db}
 }
 
-// List returns all admin config entries ordered by category, config_key.
 func (r *GormRepository) List(ctx context.Context) ([]adminconfig.AdminConfigEntry, error) {
 	var entities []dbschema.AdminConfig
 	err := r.db.WithContext(ctx).
@@ -51,7 +48,6 @@ func (r *GormRepository) List(ctx context.Context) ([]adminconfig.AdminConfigEnt
 	return result, nil
 }
 
-// GetByKey retrieves a single admin config entry by config_key.
 func (r *GormRepository) GetByKey(ctx context.Context, key string) (*adminconfig.AdminConfigEntry, error) {
 	var entity dbschema.AdminConfig
 	err := r.db.WithContext(ctx).
@@ -74,7 +70,6 @@ func (r *GormRepository) GetByKey(ctx context.Context, key string) (*adminconfig
 	return entity.EtoD(), nil
 }
 
-// Upsert inserts or updates a single admin config entry.
 func (r *GormRepository) Upsert(ctx context.Context, entry *adminconfig.AdminConfigEntry) (*adminconfig.AdminConfigEntry, error) {
 	entity := dbschema.NewSchemaAdminConfig(entry)
 
@@ -118,9 +113,6 @@ func (r *GormRepository) Upsert(ctx context.Context, entry *adminconfig.AdminCon
 	return persisted.EtoD(), nil
 }
 
-// BulkUpsertEnvValues upserts env values for all registry keys.
-// Always updates env_value. Only updates config_value when source='env'
-// (preserves admin overrides).
 func (r *GormRepository) BulkUpsertEnvValues(ctx context.Context, entries []adminconfig.AdminConfigEntry) error {
 	if len(entries) == 0 {
 		return nil
@@ -138,7 +130,6 @@ func (r *GormRepository) BulkUpsertEnvValues(ctx context.Context, entries []admi
 					"category":     entity.Category,
 					"description":  entity.Description,
 					"updated_at":   gorm.Expr("NOW()"),
-					// Only update config_value when source is still 'env'
 					"config_value": gorm.Expr("CASE WHEN admin_config.source = 'env' THEN ? ELSE admin_config.config_value END", entity.EnvValue),
 				}),
 			}).Create(entity).Error
@@ -157,7 +148,6 @@ func (r *GormRepository) BulkUpsertEnvValues(ctx context.Context, entries []admi
 	})
 }
 
-// ResetAllToEnv resets all entries to source='env' and config_value=env_value.
 func (r *GormRepository) ResetAllToEnv(ctx context.Context) error {
 	err := r.db.WithContext(ctx).
 		Model(&dbschema.AdminConfig{}).
@@ -181,7 +171,6 @@ func (r *GormRepository) ResetAllToEnv(ctx context.Context) error {
 	return nil
 }
 
-// ResetKeyToEnv resets a single entry to source='env' and config_value=env_value.
 func (r *GormRepository) ResetKeyToEnv(ctx context.Context, key string) error {
 	err := r.db.WithContext(ctx).
 		Model(&dbschema.AdminConfig{}).
@@ -205,13 +194,6 @@ func (r *GormRepository) ResetKeyToEnv(ctx context.Context, key string) error {
 	return nil
 }
 
-// Fingerprint returns a value that changes whenever any admin_config row
-// changes. Row count and newest updated_at cover almost every write (each
-// write path touches updated_at with NOW()), and the content digest closes
-// the residual window: NOW() is the transaction timestamp, so two writes
-// landing in the same clock tick with an unchanged row count would otherwise
-// produce identical fingerprints. The table is small (tens of rows), so the
-// per-poll aggregate is cheap.
 func (r *GormRepository) Fingerprint(ctx context.Context) (string, error) {
 	var fp struct {
 		Total  int64
@@ -240,8 +222,6 @@ func (r *GormRepository) Fingerprint(ctx context.Context) (string, error) {
 	return fmt.Sprintf("%d|%s|%s", fp.Total, last, fp.Digest), nil
 }
 
-// RetireKeys removes only the reviewed obsolete configuration rows. The bounded
-// transaction can be retried at startup; no schema or financial tables change.
 func (r *GormRepository) RetireKeys(ctx context.Context, keys []string) error {
 	if len(keys) == 0 {
 		return nil

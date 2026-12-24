@@ -6,10 +6,6 @@ import { captureService, type LabelSource, type SessionRow } from "@/services/ca
 import { errorMessage } from "./capture-access";
 import { TagInput } from "./capture-ui";
 
-// Post-hoc labels for one captured session: free labels, resolved yes/no/
-// unknown, a 0..1 reward, where the verdict came from and a note. Labels never
-// delete a session; exports filter on them with flags.
-
 const SOURCES: { value: LabelSource; label: string }[] = [
   { value: "tests", label: "tests" },
   { value: "user", label: "user" },
@@ -21,7 +17,6 @@ type Resolved = "yes" | "no" | "unknown";
 
 const toResolved = (v: boolean | null): Resolved => (v === true ? "yes" : v === false ? "no" : "unknown");
 
-/** "0.9" → 0.9; "" → null; anything outside 0..1 → undefined (invalid). */
 function parseReward(raw: string): number | null | undefined {
   if (raw.trim() === "") return null;
   const n = Number(raw);

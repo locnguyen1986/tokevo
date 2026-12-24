@@ -18,9 +18,7 @@ import { localTZOffset } from "./source";
 import type { InsightsQuery, InsightsSession, InsightsSource } from "./types";
 
 export interface InsightsMemberWorkspaceProps {
-  /** The organization-admin surface pinned to this member. */
   source: InsightsSource;
-  /** The organization-wide source, for the member's share of the whole. */
   orgSource?: InsightsSource;
   window: DateWindow;
   state: InsightsViewState;
@@ -32,12 +30,6 @@ export interface InsightsMemberWorkspaceProps {
   className?: string;
 }
 
-/**
- * One person: their sessions, what they worked on (when summaries are on),
- * their rhythm, and every session with its timeline and request lines.
- * Simple shows the summary and the sessions; Advanced adds rhythm, tools,
- * models and the comparison against the previous period.
- */
 export function InsightsMemberWorkspace({ source, orgSource, window: pageWindow, state, onStateChange, depth = "simple", summaries = false, memberName, header, className }: InsightsMemberWorkspaceProps) {
   const tz = useMemo(() => localTZOffset(), []);
   const [window, advanceWindow] = useAdvancingWindow(pageWindow, state);
@@ -50,7 +42,6 @@ export function InsightsMemberWorkspace({ source, orgSource, window: pageWindow,
     { scope: orgSource?.key },
   );
   const calendarWindow = useMemo<DateWindow>(() => {
-    // The rhythm calendar always shows the last 13 weeks, whatever the range.
     const end = new Date();
     const start = new Date(end.getTime() - 91 * 24 * 3600 * 1000);
     return { start: start.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10) };
@@ -73,7 +64,6 @@ export function InsightsMemberWorkspace({ source, orgSource, window: pageWindow,
   const digest = useDigest(source, query, tz, summaries && Boolean(source.digest));
   const select = useCallback((s: InsightsSession) => onStateChange({ session: s.id === state.session ? undefined : s.id }), [onStateChange, state.session]);
   const openSession = useCallback((id: string | undefined) => onStateChange({ session: id }), [onStateChange]);
-  // The panel steps through the list the session was opened from.
   const sessionList = useMemo(() => {
     const id = state.session;
     if (!id) return [];
@@ -140,8 +130,6 @@ export function InsightsMemberWorkspace({ source, orgSource, window: pageWindow,
 
       {(live.data?.sessions.length ?? 0) > 0 ? <LiveNowStrip sessions={live.data?.sessions ?? []} onSelect={select} singleMember /> : null}
 
-      {/* Digest on its own row (see InsightsWorkspace): the rhythm and tools
-          panels otherwise stretch to the height of whatever the model wrote. */}
       {summaries ? <DigestPanel title={`What ${memberName} worked on`} digest={digest.data} loading={digest.isLoading} fetching={digest.isFetching} error={digest.error} onRegenerate={digest.regenerate} regenerating={digest.regenerating} depth={depth} /> : null}
       {advanced ? (
           <div className="grid gap-4 xl:grid-cols-2">

@@ -12,10 +12,8 @@ export interface DonutSlice {
 
 export interface DonutProps {
   slices: DonutSlice[];
-  /** Slices past this rank fold into "Other". */
   top?: number;
   valueFormatter: (v: number) => string;
-  /** Centre text: usually the total. */
   centerLabel?: string;
   centerValue?: string;
   size?: number;
@@ -23,7 +21,6 @@ export interface DonutProps {
   onSliceClick?: (key: string) => void;
 }
 
-/** Share of a whole, top-N plus "Other", coloured by the group palette. */
 export function Donut({
   slices,
   top = 8,
@@ -74,8 +71,6 @@ export function Donut({
               onSliceClick
                 ? (entry) => {
                     const key = (entry as DonutSlice).key;
-                    // "Other" is a synthetic fold of the tail, not a row; there
-                    // is nothing to drill into.
                     if (key !== OTHER_KEY) onSliceClick(key);
                   }
                 : undefined

@@ -20,16 +20,6 @@ import (
 	"tokevo/core/internal/infra/billing"
 )
 
-// ── PRICE_SOURCE: the gate admits at the offering prices ────────────
-//
-// With PRICE_SOURCE=offerings the producer hands the gate the serving
-// offering's sell price and the sell prices of every offering the router may
-// pick. The hold covers the dearest of them; the snapshot, which settlement
-// rates at, keeps the serving offering's lines and names its versions. With
-// PRICE_SOURCE=shadow the same prices are quoted beside the legacy ones and
-// only counted.
-
-// admitProbe captures the ticket a mounted producer was admitted with.
 type admitProbe struct {
 	ticket creditgate.Ticket
 	err    error
@@ -92,15 +82,6 @@ func childSnapshot(t *testing.T, r *rig) (snapshotView, map[string]json.RawMessa
 	return view, raw
 }
 
-// TestOfferingsHoldCoversTheDearestOfferingAndSettlesAtTheServingOne pins the
-// cutover's three money rules on one request. The serving offering sells at
-// 3000/15000 µUSD per 1K (ceiling 0.06444, see fallback_test.go); a sibling
-// the router may pick sells at 6000/30000:
-//
-//	1000 * 6000 / 1e9 + 4096 * 30000 / 1e9 = 0.006 + 0.12288 = 0.12888
-//
-// The model key is one the legacy catalog does not price at all, so the
-// admission can only have come from the offering prices.
 func TestOfferingsHoldCoversTheDearestOfferingAndSettlesAtTheServingOne(t *testing.T) {
 	r := buildRig(t, newPeer(), billing.CeilingAuthority)
 	prices := &creditgate.OfferingPrices{
@@ -143,11 +124,6 @@ func TestOfferingsHoldCoversTheDearestOfferingAndSettlesAtTheServingOne(t *testi
 	require.Equal(t, snap.PricingVersion, pv)
 }
 
-// TestOfferingsWithoutASellPriceNeverBorrowsTheKeysRate is the "not priced"
-// rule: the legacy catalog prices the key (paidModel), but the serving
-// offering has no sell price, so the request is unboundable and a
-// credit-authorized admission is refused 422 rather than charged another
-// offering's price.
 func TestOfferingsWithoutASellPriceNeverBorrowsTheKeysRate(t *testing.T) {
 	r := buildRig(t, newPeer(), billing.CeilingAuthority)
 	prices := &creditgate.OfferingPrices{
@@ -164,9 +140,6 @@ func TestOfferingsWithoutASellPriceNeverBorrowsTheKeysRate(t *testing.T) {
 	require.Empty(t, r.attempts.providers(), "no provider is contacted")
 }
 
-// TestOfferingsHoldIsRaisedAboveAFreeServingPrice:
-// a free serving offering never lowers the hold below a priced sibling the
-// router may pick; the snapshot keeps the serving (zero) lines.
 func TestOfferingsHoldIsRaisedAboveAFreeServingPrice(t *testing.T) {
 	r := buildRig(t, newPeer(), billing.CeilingAuthority)
 	prices := &creditgate.OfferingPrices{
@@ -190,10 +163,6 @@ func TestOfferingsHoldIsRaisedAboveAFreeServingPrice(t *testing.T) {
 	}
 }
 
-// TestOfferingsHoldRatesEachCandidateAtItsOwnLimits: a sibling whose own max_completion_tokens is larger bounds a larger
-// output, so its ceiling is computed at its own limits, not the serving
-// row's. Serving: 3000/15000 at max 1024 output tokens; sibling: the same
-// price at max 8192, so 1000*3000/1e9 + 8192*15000/1e9 = 0.003 + 0.12288.
 func TestOfferingsHoldRatesEachCandidateAtItsOwnLimits(t *testing.T) {
 	r := buildRig(t, newPeer(), billing.CeilingAuthority)
 	serving := sellCatalog(3000, 15000)
@@ -221,9 +190,6 @@ func TestOfferingsHoldRatesEachCandidateAtItsOwnLimits(t *testing.T) {
 		"the sibling's own output bound is held, not the serving row's 1024")
 }
 
-// TestOfferingsRaisedHoldCapturesAtTheServingPrice: the
-// hold covers the dearest candidate, but the capture is the observed usage
-// rated at the serving offering's sell price, never the hold's.
 func TestOfferingsRaisedHoldCapturesAtTheServingPrice(t *testing.T) {
 	r := buildRig(t, newPeer(), billing.CeilingAuthority)
 	stubs := newSettleStubs()
@@ -246,15 +212,11 @@ func TestOfferingsRaisedHoldCapturesAtTheServingPrice(t *testing.T) {
 	report, err := gate.Settle(context.Background(), ticket, settleOutcome())
 	require.NoError(t, err)
 	require.True(t, report.Settled)
-	// 100 * 3000 / 1e9 + 50 * 15000 / 1e9 = 0.0003 + 0.00075
 	stored := stubs.resolutions[ticket.ExecutionID]
 	require.Equal(t, "0.00105", stored.Money.RatedActual.String(), "rated at the serving sell price")
 	require.Equal(t, "0.00105", stored.Money.CustomerCharge.String(), "and captured at it, not at the raised hold")
 }
 
-// TestShadowPricesAreQuotedButNeverAdmittedAt: under PRICE_SOURCE=shadow the
-// legacy catalog admits (0.06444 for paidModel) and the offering quote is
-// only counted, here as a difference of 0.12888 - 0.06444.
 func TestShadowPricesAreQuotedButNeverAdmittedAt(t *testing.T) {
 	r := buildRig(t, newPeer(), billing.CeilingAuthority)
 	prices := &creditgate.OfferingPrices{
@@ -278,7 +240,6 @@ func TestShadowPricesAreQuotedButNeverAdmittedAt(t *testing.T) {
 	require.InDelta(t, diffUSD+0.06444, inferencemetrics.PriceShadowDiffUSD(inferencemetrics.PriceStageHold), 1e-9)
 }
 
-// TestShadowCountsAMatchingHold: equal prices count a match, no difference.
 func TestShadowCountsAMatchingHold(t *testing.T) {
 	r := buildRig(t, newPeer(), billing.CeilingAuthority)
 	prices := &creditgate.OfferingPrices{Catalog: sellCatalog(3000, 15000), Holds: []pricing.Catalog{sellCatalog(3000, 15000)}}
@@ -290,8 +251,6 @@ func TestShadowCountsAMatchingHold(t *testing.T) {
 	require.Equal(t, match+1, inferencemetrics.PriceShadowCount(inferencemetrics.PriceStageHold, inferencemetrics.PriceResultMatch))
 }
 
-// TestOfferingPricesOf builds the gate's prices from a row the price source
-// annotated, and nothing from a row it did not.
 func TestOfferingPricesOf(t *testing.T) {
 	require.Nil(t, creditgate.OfferingPricesOf(nil))
 	require.Nil(t, creditgate.OfferingPricesOf(&domainmodel.ProviderModel{ID: 1}), "legacy mode carries no offering prices")
@@ -321,9 +280,6 @@ func TestOfferingPricesOf(t *testing.T) {
 	require.Empty(t, creditgate.OfferingPricesOf(pm).Catalog.Lines, "an offering with no sell price has no catalog lines")
 }
 
-// TestShadowComparesHoldsWithBillingDisabled: the
-// shadow comparison does not depend on the request being charged, so a
-// deployment with billing off (or an exempt request) still counts it.
 func TestShadowComparesHoldsWithBillingDisabled(t *testing.T) {
 	r := buildRig(t, newPeer(), billing.CeilingDisabled)
 	prices := &creditgate.OfferingPrices{
@@ -350,9 +306,6 @@ func TestShadowComparesHoldsWithBillingDisabled(t *testing.T) {
 	require.Equal(t, differs+1, inferencemetrics.PriceShadowCount(stage, inferencemetrics.PriceResultDiffers))
 }
 
-// TestShadowSettleComparesThroughTheGate (settle shadow)
-// through the gate's own Settle: the charge is the legacy rating, and the
-// difference to the offering rating is counted.
 func TestShadowSettleComparesThroughTheGate(t *testing.T) {
 	r := buildRig(t, newPeer(), billing.CeilingAuthority)
 	stubs := newSettleStubs()
@@ -372,8 +325,6 @@ func TestShadowSettleComparesThroughTheGate(t *testing.T) {
 	report, err := gate.Settle(context.Background(), ticket, settleOutcome())
 	require.NoError(t, err)
 	require.True(t, report.Settled)
-	// Legacy (paidModel, 3000/15000): 100*3000/1e9 + 50*15000/1e9 = 0.00105.
-	// Offering: 100*6000/1e9 + 50*30000/1e9 = 0.0021.
 	stored := stubs.resolutions[ticket.ExecutionID]
 	require.Equal(t, "0.00105", stored.Money.CustomerCharge.String(), "the legacy price is charged")
 	require.Equal(t, differs+1, inferencemetrics.PriceShadowCount(stage, inferencemetrics.PriceResultDiffers))

@@ -10,7 +10,6 @@ const price = (input: number, output: number) => [
 ];
 const draft: ProviderDraft = { vendor: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", apiKey: "k", headers: {}, modelIds: [] };
 
-/** The parts of the admin API the service uses, with the list's real default page of 20. */
 function server(options: { models: string[]; providers?: object[]; inbox?: boolean; reject?: string }) {
   const sent: string[] = [];
   const bodies: Record<string, unknown>[] = [];

@@ -19,7 +19,6 @@ import (
 	"tokevo/contract/utils/platformerrors"
 )
 
-// MediaConfig holds media-specific configuration extracted from the main config.
 type MediaConfig struct {
 	MaxMediaBytes      int64
 	RetentionDays      int
@@ -30,13 +29,9 @@ type MediaConfig struct {
 	PublicURL          string
 }
 
-// minDedupRetention leaves an hour for immediate use and retries without
-// extending an existing object's lifetime. Older copies get a fresh upload.
 const minDedupRetention = time.Hour
 
-// Repository defines persistence operations needed by the service.
 type Repository interface {
-	// FindByHash returns the scoped, unexpired match with the latest retention deadline.
 	FindByHash(ctx context.Context, scope Scope, hash string) (*MediaObject, error)
 	Create(ctx context.Context, obj *MediaObject) error
 	GetByID(ctx context.Context, scope Scope, id string) (*MediaObject, error)
@@ -46,13 +41,11 @@ type RemoteFetcher interface {
 	Fetch(ctx context.Context, url string, maxBytes int64) ([]byte, error)
 }
 
-// Storage defines media storage operations.
 type Storage interface {
 	Upload(ctx context.Context, key string, body io.Reader, size int64, contentType string) error
 	Download(ctx context.Context, key string) (io.ReadCloser, string, error)
 }
 
-// Service orchestrates media ingestion and retrieval.
 type Service struct {
 	cfg     *MediaConfig
 	repo    Repository
@@ -71,7 +64,6 @@ func NewService(cfg *MediaConfig, repo Repository, storage Storage, fetcher Remo
 	}
 }
 
-// Ingest stores media and returns metadata. bool indicates whether content was deduplicated.
 func (s *Service) Ingest(ctx context.Context, scope Scope, req IngestRequest) (*MediaObject, bool, error) {
 	if !scope.Valid() {
 		return nil, false, ingestError(ctx, platformerrors.ErrorTypeForbidden, "validate", "media requires an authenticated owner and organization", nil)
@@ -134,7 +126,6 @@ func (s *Service) Ingest(ctx context.Context, scope Scope, req IngestRequest) (*
 	return obj, false, nil
 }
 
-// Download fetches object contents for proxying.
 func (s *Service) Download(ctx context.Context, scope Scope, id string) (io.ReadCloser, string, error) {
 	obj, err := s.Get(ctx, scope, id)
 	if err != nil {
@@ -150,7 +141,6 @@ func (s *Service) Download(ctx context.Context, scope Scope, id string) (io.Read
 	return reader, mime, nil
 }
 
-// Get returns media metadata.
 func (s *Service) Get(ctx context.Context, scope Scope, id string) (*MediaObject, error) {
 	if !scope.Valid() {
 		return nil, errors.New("media requires an authenticated owner and organization")

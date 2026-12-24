@@ -1,24 +1,4 @@
 #!/usr/bin/env python3
-"""Tokevo first-run onboarding and doctor (stdlib only, Python 3.10+).
-
-A fresh stack is up but empty: no organization, no provider, no priced model,
-no API key. This script closes that gap over the public HTTP API, idempotently,
-and proves one metered request:
-
-    sign in -> organization -> provider (tested before saving) -> models and
-    prices -> API key -> chat + stream smoke test -> usage assertion -> summary
-
-    make onboard                            # Tokevo Lite (--lite)
-    make onboard ARGS="--preset demo --json"
-    make doctor                             # read-only diagnosis
-    make ee-onboard, make ee-doctor         # the same for the multi-container stack
-
-Lite signs in as the administrator in the root .env. The multi-container stack uses the
-preview sign-in and the dev service token, which are for a development machine
-only. Secrets never reach argv or logs: provider keys come
-from an environment variable, stdin or a no-echo prompt, and every printed line
-passes through a redactor. Docs: ee/docs/onboarding.md.
-"""
 from __future__ import annotations
 
 import argparse
@@ -45,7 +25,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 COMPOSE_DIR = REPO / "ee" / "infra" / "docker"
 DEFAULT_ENV_FILE = REPO / "tokevo-services" / ".env"
-LITE_COMPOSE_DIR = REPO  # compose.yml
+LITE_COMPOSE_DIR = REPO
 LITE_ENV_FILE = REPO / ".env"
 PRESETS_FILE = HERE / "presets.json"
 DEFAULT_ORG = "Tokevo Local"
@@ -59,11 +39,7 @@ REQUIRED_SECRETS = (
 )
 
 
-# ---------------------------------------------------------------------------
-# Errors, output and redaction
-# ---------------------------------------------------------------------------
 class OnboardError(Exception):
-    """A failure with the next action for the operator."""
 
     def __init__(self, message: str, hint: str = "", code: int = 1):
         super().__init__(message)
@@ -71,7 +47,6 @@ class OnboardError(Exception):
 
 
 class Out:
-    """All human output. Registered secrets are masked in every line."""
 
     def __init__(self, stream=None, quiet: bool = False):
         self.stream = stream or sys.stdout
@@ -85,7 +60,7 @@ class Out:
             self.secrets.add(secret)
 
     def redact(self, text: str) -> str:
-        if self.lite:  # the hints name the multi-container stack's targets; Lite's drop the prefix
+        if self.lite:
             text = re.sub(r"\bmake ee-(start|onboard|doctor|logs|setup)\b", r"make \1", text)
         return redact(text, self.secrets)
 
@@ -105,17 +80,12 @@ class Out:
 def redact(text: str, secrets) -> str:
     for secret in sorted(secrets, key=len, reverse=True):
         text = text.replace(secret, "[redacted]")
-    # Bearer values and Tokevo keys that were never registered.
     text = re.sub(r"(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}", r"\1[redacted]", text)
     text = re.sub(r"\bsk_(live|test)_[A-Za-z0-9]{8,}", "sk_\\1_[redacted]", text)
     return text
 
 
-# ---------------------------------------------------------------------------
-# Pure helpers (unit tested)
-# ---------------------------------------------------------------------------
 def parse_env_file(path: Path | str) -> dict[str, str]:
-    """Parse KEY=VALUE lines. Never sourced, so a value cannot execute."""
     values: dict[str, str] = {}
     try:
         text = Path(path).read_text(encoding="utf-8")
@@ -137,8 +107,6 @@ def parse_env_file(path: Path | str) -> dict[str, str]:
     return values
 
 
-# Variables Compose also reads from the process environment, where they win over
-# the --env-file. The preflight and the URLs must see the same effective values.
 ENV_OVERLAY_KEYS = (
     "GATEWAY_HTTP_PORT", "TOKEVO_GATEWAY_HTTP_PORT", "GATEWAY_METRICS_PORT", "TOKEVO_GATEWAY_METRICS_PORT",
     "WEB_PORT", "ADMIN_PORT", "DOCS_PORT", "POSTGRES_PORT", "POSTGRES_HOST_PORT", "REDIS_PORT",
@@ -161,7 +129,6 @@ def load_presets(path: Path | str = PRESETS_FILE) -> dict[str, dict]:
 
 
 def compose_rows(text: str) -> list[dict]:
-    """`docker compose ps --format json`: one object per line, or one array from Compose before 2.21."""
     rows: list[dict] = []
     for line in text.splitlines():
         try:
@@ -173,7 +140,6 @@ def compose_rows(text: str) -> list[dict]:
 
 
 def usd_per_million_to_micro_per_1k(value: str | int | float | Decimal) -> int:
-    """USD per million tokens -> micro-USD per 1K tokens (x1000), exactly."""
     try:
         amount = Decimal(str(value).strip())
     except InvalidOperation:
@@ -223,7 +189,6 @@ def lite_port(env: dict[str, str]) -> int:
 
 
 def published_ports(env: dict[str, str]) -> list[tuple[int, str, str]]:
-    """(host port, what, variable that moves it) for every port the stack publishes."""
     gw = gateway_port(env)
     return [
         (gw, "gateway", "GATEWAY_HTTP_PORT"),
@@ -236,12 +201,10 @@ def published_ports(env: dict[str, str]) -> list[tuple[int, str, str]]:
     ]
 
 
-Finding = tuple[str, str, str]  # (level, message, fix)
+Finding = tuple[str, str, str]
 
 
 def check_env_consistency(env: dict[str, str]) -> list[Finding]:
-    """The port/origin rules that fail silently: the stack boots, a browser or a
-    peer service then talks to the wrong place."""
     out: list[Finding] = []
     for key in REQUIRED_SECRETS:
         if not env.get(key):
@@ -302,7 +265,6 @@ def check_env_consistency(env: dict[str, str]) -> list[Finding]:
     return out
 
 
-# Status -> (message, fix) for the failure modes the onboarding hits.
 ERROR_HINTS: dict[int, tuple[str, str]] = {
     401: ("the gateway rejected the credentials (401)", "the token expired or belongs to another stack; rerun without --token for preview sign-in"),
     402: ("the request needs credit (402): billing is enforced for this organization",
@@ -320,8 +282,6 @@ ERROR_HINTS: dict[int, tuple[str, str]] = {
 def explain_http(status: int, body: str = "", what: str = "", inference: bool = False) -> OnboardError:
     message, hint = ERROR_HINTS.get(status, (f"unexpected HTTP {status}", "run: make ee-doctor"))
     if inference and status in (403, 404, 400, 401, 502, 504):
-        # A key-authenticated call that fails with one of these usually carries the
-        # upstream's answer: the admin hints above would mislead.
         message = f"the request was refused ({status})"
         hint = ("see the body: it is usually the upstream provider's answer (a 404 means it lists the model but does not serve it: try another model id). "
                 "Check the provider key; an upstream behind a WAF (Cloudflare error 1010) can refuse core's non-browser client, in which case register an endpoint it accepts")
@@ -334,9 +294,6 @@ def explain_http(status: int, body: str = "", what: str = "", inference: bool = 
     return OnboardError(f"{prefix}{message}" + (f" - {detail}" if detail else ""), hint)
 
 
-# ---------------------------------------------------------------------------
-# HTTP and process plumbing (injectable for tests)
-# ---------------------------------------------------------------------------
 @dataclass
 class Response:
     status: int
@@ -403,9 +360,6 @@ def run_cmd(args: list[str], cwd: Path | None = None, timeout: float = 120) -> t
         return 124, "timed out"
 
 
-# ---------------------------------------------------------------------------
-# Settings
-# ---------------------------------------------------------------------------
 @dataclass
 class Settings:
     gateway: str = "http://localhost:8080"
@@ -529,9 +483,6 @@ def resolve_settings(argv: list[str], environ: dict[str, str], is_tty: bool = Fa
     )
 
 
-# ---------------------------------------------------------------------------
-# Onboarding
-# ---------------------------------------------------------------------------
 class Onboarder:
     def __init__(self, cfg: Settings, out: Out, http: Http | None = None,
                  runner: Callable[..., tuple[int, str]] = run_cmd,
@@ -549,7 +500,6 @@ class Onboarder:
         self.result: dict[str, Any] = {"steps": []}
         self.requests: list[str] = []
 
-    # -- plumbing ----------------------------------------------------------
     def _default_prompt(self, text: str, default: str | None) -> str:
         suffix = f" [{default}]" if default else ""
         try:
@@ -585,7 +535,6 @@ class Onboarder:
                     return data[k]
         return []
 
-    # -- steps -------------------------------------------------------------
     def wait_gateway(self, timeout: float = 120.0) -> None:
         deadline = time.monotonic() + timeout
         last = ""
@@ -660,9 +609,6 @@ class Onboarder:
         return self.run(cmd, cwd=self.cfg.compose_dir)
 
     def ensure_platform_admin(self) -> None:
-        """A fresh database grants platform standing only to users that already
-        exist when auth boots (its SYSTEM_ADMIN_EMAIL seed). The preview user is
-        created by the first sign-in, so restart auth once after it."""
         r = self.call("GET", "/v1/admin/status")
         if r.status != 403:
             if not r.ok:
@@ -714,7 +660,6 @@ class Onboarder:
         else:
             created = self.need(self.call("POST", "/v1/organizations", {"name": self.cfg.org, "template": "api_only"}), "create organization")
             public_id = ((created.json or {}).get("data") or {}).get("public_id")
-            # The auth-side directory is filled asynchronously from core.
             for _ in range(120):
                 chosen = next((o for o in listing() if o.get("public_id") == public_id or o.get("name") == self.cfg.org), None)
                 if chosen:
@@ -728,7 +673,6 @@ class Onboarder:
         self.result["organization"] = {"id": chosen["id"], "public_id": chosen.get("public_id"), "name": chosen["name"]}
         return chosen
 
-    # -- preset and provider -----------------------------------------------
     def choose_preset(self, presets: dict[str, dict]) -> tuple[str, dict]:
         name = self.cfg.preset
         if not name:
@@ -855,7 +799,6 @@ class Onboarder:
             raise OnboardError(f"the demo upstream '{service}' is not running and could not be started",
                                "run: make ee-start (it builds and starts it), or choose another preset")
 
-    # -- prices ------------------------------------------------------------
     def model_prices(self, pname: str, preset: dict, wanted: list[str]) -> dict[str, tuple[str, str]]:
         presets_models = {m["id"]: (m["price_in_per_million"], m["price_out_per_million"]) for m in preset.get("models", [])}
         out: dict[str, tuple[str, str]] = {}
@@ -881,9 +824,6 @@ class Onboarder:
         return self.need(self.call(method, "/v1/admin/models/manage" + path, body), f"catalog {method} {path}")
 
     def publish_discovered(self, provider_id: str, wanted: list[str], prices: dict[str, tuple[str, str]], reason: str) -> None:
-        """An install that syncs into the Discovery inbox serves nothing new until it is published:
-        put each chosen model with no offering yet into the catalog, unpublished.
-        price_and_activate then prices it and makes it live."""
         rows = self.items(self.need(self.call("GET", "/v1/admin/models/provider-models"), "provider model list"))
         offered = {r.get("provider_original_model_id") for r in rows if r.get("provider_id") == provider_id}
         new = [m for m in wanted if m not in offered]
@@ -934,18 +874,11 @@ class Onboarder:
                 rs = self.items(self.need(self.call("GET", "/v1/admin/models/provider-models"), "provider model list"))
                 return next((r.get("pricing") for r in rs if r["id"] == row["id"]), None)
 
-            # An override ON THE OFFERING (not a model default): only an edit that
-            # targets the offering fills provider_models.pricing while it is empty.
-            # Same flow as tokevo-services/scripts/dev/seed-usagestub-provider.sh,
-            # which the billing e2e exercises; keep the two in step.
             if current and price_units(current.get("price")) == price_units(target) and price_units(billing_price()) == price_units(target):
                 state = "skip"
             else:
                 self.manage("POST", f"/models/{mdl['id']}/prices", {"offering_id": off["id"], "price": target, "reason": reason})
                 state = "ok"
-            # What the provider charges: the given price, unless the provider
-            # reported its own or an administrator set one. Read after pricing: on
-            # an install without versioned prices the cost follows the price.
             fresh = (self.manage("GET", f"/models/{mdl['id']}").json) or {}
             cost = next((o.get("cost") for o in fresh.get("offerings", []) if o.get("id") == off["id"]), None) or {}
             before = price_units(row.get("pricing"))
@@ -967,7 +900,6 @@ class Onboarder:
             done.append({"model": public, "upstream_id": model, "price_in_per_million": p_in, "price_out_per_million": p_out})
         return done
 
-    # -- key ---------------------------------------------------------------
     def read_credentials(self) -> dict[str, str]:
         return parse_env_file(self.cfg.credentials_file)
 
@@ -990,8 +922,6 @@ class Onboarder:
     def ensure_key(self, org: dict) -> tuple[str, bool]:
         saved = self.read_credentials()
         key = saved.get("TOKEVO_API_KEY", "")
-        # A key belongs to one organization, so another organization's key would
-        # book this one's requests and spending to that other organization.
         same_org = saved.get("TOKEVO_ORG", "") in {str(org["id"]), str(org.get("public_id") or org["id"])}
         if key and same_org and not self.cfg.reset_key and saved.get("TOKEVO_BASE_URL", "").rstrip("/") == self.cfg.gateway:
             self.out.register(key)
@@ -1012,7 +942,6 @@ class Onboarder:
         self.record("ok", "api key", f'minted "{name}"; saved to {self.cfg.credentials_file} (0600)')
         return key, True
 
-    # -- smoke test and metering -------------------------------------------
     def usage_total(self) -> dict:
         today = dt.datetime.now(dt.timezone.utc).date()
         qs = urllib.parse.urlencode({"start_date": (today - dt.timedelta(days=1)).isoformat(), "end_date": (today + dt.timedelta(days=1)).isoformat()})
@@ -1072,7 +1001,6 @@ class Onboarder:
         self.record("ok", "metering", f"{delta['requests']} request(s), {delta['prompt_tokens']} prompt + {delta['cache_read_tokens']} cached + {delta['completion_tokens']} completion tokens, ${delta['cost_usd']}")
         return delta
 
-    # -- orchestration -----------------------------------------------------
     def run_onboarding(self) -> int:
         presets = load_presets()
         cfg = self.cfg
@@ -1131,16 +1059,13 @@ class Onboarder:
         lines += ["", "  Next: a real provider:  make ee-onboard ARGS=\"--preset openai --models <id> --price-in <usd> --price-out <usd>\"", "  Trouble: make ee-doctor"]
         for line in ([] if cfg.json_out else lines):
             if shown and shown in line:
-                print(line, flush=True)  # the one place the new key is printed
+                print(line, flush=True)
             else:
                 self.out.say(line)
         cfg.state_dir.mkdir(parents=True, exist_ok=True)
         (cfg.state_dir / "summary.txt").write_text(self.out.redact("\n".join(lines)) + "\n", encoding="utf-8")
 
 
-# ---------------------------------------------------------------------------
-# Doctor
-# ---------------------------------------------------------------------------
 class Doctor:
     ORDER = ["python", "docker", "containers", "env", "ports", "gateway", "login", "status", "catalog", "provider", "billing", "credentials"]
     CORE_SERVICES = ("api-db", "redis", "tokevo-auth", "tokevo-core", "tokevo-gateway")
@@ -1181,10 +1106,8 @@ class Doctor:
         return rc, compose_rows(text)
 
     def logs(self, service: str) -> str:
-        """The command that shows a service's logs; Lite runs them all in one container."""
         return "make logs" if self.cfg.lite else f"make ee-logs S={service}"
 
-    # checks ---------------------------------------------------------------
     def check_python(self):
         ok = sys.version_info >= (3, 10)
         self.report("PASS" if ok else "FAIL", "python", f"Python {sys.version_info.major}.{sys.version_info.minor}", "install Python 3.10 or newer")
@@ -1207,7 +1130,7 @@ class Doctor:
             row = by.get(svc)
             required = svc in needed
             if row is None and self.cfg.lite and not required:
-                continue  # the demo upstream runs only after `--preset demo`
+                continue
             if row is None:
                 self.report("FAIL" if required else "WARN", svc, "no container", "run: make ee-start" if required else "not started (its profile is off); make ee-start starts it")
                 continue
@@ -1366,7 +1289,7 @@ class Doctor:
         for p in providers:
             try:
                 pr = self.http.request("POST", f"/v1/admin/providers/{p['id']}/models/preview", {}, token=tok, timeout=30)
-            except OnboardError as e:  # one slow provider must not hide the others
+            except OnboardError as e:
                 self.report("FAIL", "provider", f"{p['name']}: core gave no answer for {p['base_url']} ({e.message})",
                             "check that the endpoint answers GET /models within 30 seconds")
                 continue
@@ -1408,16 +1331,14 @@ class Doctor:
         for name in wanted:
             try:
                 getattr(self, f"check_{name}")()
-            except OnboardError as e:  # a check that cannot run is a finding, not the end of the diagnosis
+            except OnboardError as e:
                 self.report("FAIL", name, e.message, e.hint)
         self.out.say("")
         self.out.say(f"doctor: {self.fails} failure(s), {self.warns} warning(s)")
         return 1 if self.fails else 0
 
 
-# ---------------------------------------------------------------------------
 def report_failure(out: Out, cfg: Settings, e: OnboardError) -> int:
-    """Say what failed and what to do next: for people on stderr, and as one JSON document with --json."""
     hint = e.hint or "run: make ee-doctor"
     human = Out(stream=sys.stderr)
     human.secrets, human.lite = out.secrets, out.lite
@@ -1445,7 +1366,7 @@ def main(argv: list[str] | None = None) -> int:
         return Onboarder(cfg, out).run_onboarding()
     except OnboardError as e:
         return report_failure(out, cfg, e)
-    except Exception as e:  # an unforeseen failure still ends with a reason and a next step
+    except Exception as e:
         where = traceback.extract_tb(e.__traceback__)[-1]
         return report_failure(out, cfg, OnboardError(f"{type(e).__name__}: {e} ({Path(where.filename).name}:{where.lineno})"))
     except KeyboardInterrupt:

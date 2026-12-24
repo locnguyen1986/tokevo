@@ -28,9 +28,6 @@ describe("bindingPresentation", () => {
   });
 
   it("distinguishes 'not yet' from 'never, by grandfather'", () => {
-    // Both mean "no payer" and mean opposite things. Collapsing them into one
-    // flag would tell a user whose org is mid-provisioning to go and bind a key
-    // the system is about to bind itself.
     const pending = bindingPresentation(key({ binding_state: "pending_org" }));
     expect(pending.tone).toBe("pending");
     expect(pending.canBind).toBe(false);
@@ -44,9 +41,6 @@ describe("bindingPresentation", () => {
   });
 
   it("reports an absent field as unknown, never as either extreme", () => {
-    // Assuming "bound" hides a key that cannot serve traffic; assuming
-    // "unbound" puts a migrate button on every key in a deployment whose auth
-    // service predates A2b and has no bind endpoint.
     const out = bindingPresentation(key());
     expect(out.state).toBe("unknown");
     expect(out.label).toBeNull();

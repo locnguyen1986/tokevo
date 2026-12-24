@@ -9,9 +9,6 @@ import { UsageBar } from "@/components/admin/usage-limits/budget-table";
 import { periodRatio } from "@/components/admin/usage-limits/budget-math";
 import { formatInZone, formatPeriod, modelSetLabel } from "@/components/admin/usage-limits/shared";
 
-// Your budgets: every budget that can apply to your requests, what it has left and
-// when it frees up, and your own share of it — never another member's.
-
 function title(b: MyBudget, organizationName?: string): string {
   if (b.policy.name) return b.policy.name;
   if (b.applies_via === "team") return b.team?.name ?? "Team budget";

@@ -10,9 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// Every route the Models area (/v1/admin/models/manage) registers is in the
-// core swagger.json, by method and path, so `make swagger` cannot be
-// forgotten for a new manage route again (#666, PR-B review round 2, item 5).
 func TestManageRoutesAreInTheSwaggerSpec(t *testing.T) {
 	raw, err := os.ReadFile("../../../../swagger/swagger.json")
 	if err != nil {
@@ -45,10 +42,6 @@ func TestManageRoutesAreInTheSwaggerSpec(t *testing.T) {
 	}
 }
 
-// The schemas the manage API changed carry their new properties in
-// swagger.json: the provider-model response's offering fields, and the
-// upstream guard on every request that takes it (#666, PR-B review round 3,
-// item 6).
 func TestManageSchemasAreInTheSwaggerSpec(t *testing.T) {
 	raw, err := os.ReadFile("../../../../swagger/swagger.json")
 	if err != nil {

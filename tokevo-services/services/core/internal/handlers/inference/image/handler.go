@@ -1,22 +1,3 @@
-// Package image serves the OpenAI Images API (/v1/images/generations and
-// /v1/images/edits) as a passthrough dialect.
-//
-// The request is forwarded byte-for-byte to the catalog provider of the
-// requested model, exactly as /v1/chat/completions, /v1/messages and
-// /v1/responses are: `model` is resolved in the catalog and replaced by the
-// provider's own id, and nothing else in the body is read for any purpose but
-// bounding its cost. The provider's answer is relayed unchanged — the images
-// as the provider returned them (b64_json), its own `usage` block, its own
-// error shapes.
-//
-// Tokevo owns no image product here. There is no image-only provider kind,
-// no default-image flag, no re-upload of the result into media storage and no
-// invented token count: a second image model is one catalog row. What this
-// handler adds over a plain forward is what every dialect gets — admission
-// under the per_image price (passthrough.Admission.Images), the usage row,
-// the usage-limit reservation, guardrails on the prompt (the JSON body as
-// is; the multipart form's prompt through a JSON projection, multipartScreen)
-// and data capture.
 package image
 
 import (
@@ -48,10 +29,6 @@ import (
 	"tokevo/core/internal/responses"
 )
 
-// usageSource is the token_usage `source` of an Images API row. Distinct from
-// "proxy" so analytics can tell an image generation from a text forward: its
-// cost is the per_image line, and its token counts are the provider's own
-// `usage` block when it sends one (zero when it does not).
 const usageSource = "image"
 
 type providerResolver interface {
@@ -60,22 +37,17 @@ type providerResolver interface {
 
 type forwardFunc func(context.Context, *gin.Context, passthrough.Forwarder, *domainmodel.Provider, string, passthrough.UsageRecorder, passthrough.Admission) (bool, error)
 
-// ImageHandler forwards Images API requests.
 type ImageHandler struct {
 	forwarder        passthrough.Forwarder
 	resolver         providerResolver
 	usageTrackingSvc *usagetracking.Service
 	usageLimitSvc    *usagelimits.Service
 	creditGate       *creditgate.Gate
-	// imagesCap is TOKEVO_BILLING_MAX_IMAGES_PER_REQUEST: the most images one
-	// request may ask for. The body goes out unchanged, so a larger `n` is
-	// refused where billing is enforced rather than clamped.
-	imagesCap int64
+	imagesCap        int64
 
 	forward forwardFunc
 }
 
-// NewImageHandler is the DI constructor.
 func NewImageHandler(
 	cfg *config.Config,
 	inferenceProvider *inference.InferenceProvider,
@@ -142,8 +114,6 @@ func (h *ImageHandler) Edit(c *gin.Context) {
 	h.serve(c, trafficlimit.ImagesEditsPath, billingroute.ProducerImageEdit)
 }
 
-// serve is the one path both routes take: read what bounds the cost, resolve
-// the model, forward.
 func (h *ImageHandler) serve(c *gin.Context, upstreamPath string, producer billingroute.Producer) {
 	ctx := c.Request.Context()
 	user, ok := contract.AppUserFromContext(c)
@@ -167,16 +137,11 @@ func (h *ImageHandler) serve(c *gin.Context, upstreamPath string, producer billi
 		writeError(c, http.StatusBadRequest, "model is required", "invalid_request")
 		return
 	}
-	// A streamed answer carries no countable data[] (the usage scanner's SSE
-	// ledger has no image count), so the per_image charge would be lost; the
-	// Images API is served as one JSON answer.
 	if req.Stream {
 		writeError(c, http.StatusBadRequest, "stream is not supported on the Images API", "invalid_request")
 		return
 	}
 
-	// Only active models are served, whatever the principal. Only an unknown
-	// model is a 404; any other resolver error is ours.
 	providerModel, provider, err := h.resolver.SelectProviderModelForModelPublicID(ctx, model)
 	if err != nil && !platformerrors.IsErrorType(err, platformerrors.ErrorTypeNotFound) {
 		log.Error().Err(err).Str("model", model).Msg("[images] model resolution failed")
@@ -188,27 +153,22 @@ func (h *ImageHandler) serve(c *gin.Context, upstreamPath string, producer billi
 		writeError(c, http.StatusNotFound, fmt.Sprintf("model not found: %s", model), "model_not_found")
 		return
 	}
-	// Record and admit under the catalog id, not the caller's spelling (which
-	// may be an alias); see passthrough.CanonicalModelKey.
 	model = passthrough.CanonicalModelKey(model, providerModel)
-	// Always handed to the rewrite, which leaves an already-matching value alone.
 	upstream := strings.TrimSpace(providerModel.ProviderOriginalModelID)
 	limitSubject := usagelimitguard.ResolveSubject(ctx, c, h.usageLimitSvc, user.ID)
 	classification := billingroute.MustLookupProducer(producer)
 
 	adm := passthrough.Admission{
-		UpstreamModel:  upstream,
-		Classification: &classification,
-		Source:         usageSource,
-		Gate:           h.creditGate,
-		Limits:         h.usageLimitSvc,
-		UserID:         user.ID,
-		OrganizationID: limitSubject.OrganizationID,
-		ModelKey:       model,
-		ProviderModel:  providerModel,
-		Provider:       provider,
-		// The prompt and the other text fields; an edit's image bytes are
-		// not a prompt and are not estimated as one.
+		UpstreamModel:        upstream,
+		Classification:       &classification,
+		Source:               usageSource,
+		Gate:                 h.creditGate,
+		Limits:               h.usageLimitSvc,
+		UserID:               user.ID,
+		OrganizationID:       limitSubject.OrganizationID,
+		ModelKey:             model,
+		ProviderModel:        providerModel,
+		Provider:             provider,
 		EstimatedInputTokens: estimateTextTokens(req.TextBytes),
 		Images:               req.N,
 		ImagesCap:            h.imagesCap,
@@ -227,10 +187,6 @@ func (h *ImageHandler) serve(c *gin.Context, upstreamPath string, producer billi
 	h.finish(c, handled, err)
 }
 
-// estimateTextTokens is four characters per token, rounded up and at least one,
-// the ratio usagelimits.EstimateJSONStringTokens uses, computed from a byte count,
-// so a 32 MiB body is not copied three times to be counted. Bytes are at
-// least as many as characters, so the estimate is the same or higher.
 func estimateTextTokens(textBytes int64) int64 {
 	if textBytes <= 0 {
 		return 0
@@ -245,12 +201,6 @@ func estimateTextTokens(textBytes int64) int64 {
 	return tokens
 }
 
-// parseRequest reads what bounds an Images API request's cost from the
-// captured body: the model, the image count, the requested quality and the
-// prompt. A JSON body is a generation; OpenAI's multipart form is an edit,
-// read with the boundary the Content-Type header declares (the one the
-// upstream parses with), which is returned for the rewrite and the screen.
-// The body itself is never decoded into a struct — it is forwarded as sent.
 func parseRequest(c *gin.Context, raw []byte) (trafficlimit.ImageRequest, string, error) {
 	contentType, params, _ := mime.ParseMediaType(c.GetHeader("Content-Type"))
 	switch {
@@ -269,7 +219,6 @@ func parseRequest(c *gin.Context, raw []byte) (trafficlimit.ImageRequest, string
 		if !ok {
 			return req, "", errors.New("n must be a whole number between 1 and 128")
 		}
-		// One parse per request: the model gate already read `model`.
 		req.Model = passthrough.ModelOfRequest(c, raw)
 		return req, "", nil
 	default:

@@ -5,8 +5,6 @@ import { ApiError } from "@tokevo/session/api-client";
 import { OrganizationMcpTokens } from "./organization-tokens";
 import { mcpActorLabel, mcpTokenErrorMessage, mcpApplicationSelectionError } from "./organization-tokens-model";
 
-// Static markup only: the web app's Vitest runs in node, no DOM.
-
 describe("OrganizationMcpTokens", () => {
   it("presents tokens as the organization's, not an agent's or a person's", () => {
     const html = renderToStaticMarkup(<OrganizationMcpTokens organizationId={42} />);
@@ -69,7 +67,6 @@ describe("mcpActorLabel", () => {
     expect(mcpActorLabel({ actor_id: "9", grant_id: "token-a" }, 7, tokens)).toBe("User 9 via token example-app");
     expect(mcpActorLabel({ actor_id: "9", grant_id: "oauth-grant" }, 7, tokens)).toBe("User 9");
     expect(mcpActorLabel({ actor_id: "9", grant_id: "" }, 7)).toBe("User 9");
-    // The caller's member id is not known yet: nobody is called "You".
     expect(mcpActorLabel({ actor_id: "7", grant_id: "" }, null)).toBe("User 7");
   });
 });

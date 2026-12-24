@@ -24,11 +24,8 @@ func (s stubVirtual) Lookup(_ context.Context, requested string) (*domainmodel.V
 	return vm, ok && vm.Enabled
 }
 
-// scriptedForwarder answers each upstream model with a fixed status, and hands
-// a rejection back the way the real forwarder does: only when the caller's
-// AbandonOnRejection asks for it, with nothing written.
 type scriptedForwarder struct {
-	status map[string]int // upstream model id -> status (default 200)
+	status map[string]int
 	tried  []string
 }
 
@@ -91,7 +88,6 @@ func TestVirtualModel_FallsBackDownTheChainBeforeTheFirstByte(t *testing.T) {
 
 func TestVirtualModel_AStatusOutsideFallbackOnReachesTheClient(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	// A 400 would fail the same way on any model: never retried.
 	fwd := &scriptedForwarder{status: map[string]int{"claude-opus-5-5": 400}}
 	h := virtualHandler(fwd, highChain())
 	c, rec := newCtx(virtualBody)
@@ -153,9 +149,6 @@ func TestVirtualModel_CountTokensUsesTheFirstCandidateWithoutFallback(t *testing
 	}
 }
 
-// overBudget stands in for the billing gate refusing one catalog model at
-// admission (a per-member budget on Opus): that attempt returns the typed
-// breach with nothing forwarded or written, every other one forwards as usual.
 func overBudget(t *testing.T, model string) {
 	t.Helper()
 	prev := forwardAttempt

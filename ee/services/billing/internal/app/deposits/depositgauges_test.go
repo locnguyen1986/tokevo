@@ -8,21 +8,10 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// TestTheDepositAggregateSeesWhatThePageCannot is the SQL half of the age gauge.
-//
-// The unit test next door proves the scanner publishes from the aggregate; this
-// one proves the aggregate answers the question. It is DB-backed because the
-// defect is a property of the two queries' RELATIONSHIP — a page taken in sweep
-// order cannot contain the oldest rows once there is a backlog — and a fake that
-// modelled that relationship would be a fake asserting itself.
 func TestTheDepositAggregateSeesWhatThePageCannot(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 0xE501)
 
-	// The deposit that matters: created first, then left for eleven days. In
-	// production it got there by failing to reconcile over and over, which is why
-	// its backoff deadline is the furthest out of anything in the table — and why
-	// the page, ordered by that deadline, puts it LAST.
 	old := h.create(t, subject, "e5-ancient", "25.00")
 	h.advance(11 * 24 * time.Hour)
 	if err := h.store.RecordReconcileOutcome(context.Background(), old.DepositID,
@@ -31,14 +20,11 @@ func TestTheDepositAggregateSeesWhatThePageCannot(t *testing.T) {
 	}
 	oldRow := h.deposit(t, old.DepositID)
 
-	// A crowd of young deposits, every one of them due sooner.
 	const young = 4
 	for i := 0; i < young; i++ {
 		h.create(t, subject, "e5-young-"+string(rune('a'+i)), "5.00")
 	}
 
-	// The premise, asserted rather than assumed: the sweep's own page — LIMITed
-	// below the size of the crowd — does not contain the oldest deposit.
 	page, err := h.store.ListNonterminalDeposits(context.Background(),
 		billing.DepositSweepQuery{Limit: 3, Now: h.now})
 	if err != nil {
@@ -60,7 +46,6 @@ func TestTheDepositAggregateSeesWhatThePageCannot(t *testing.T) {
 		t.Fatalf("the page's own oldest row is %s old; the crowd was supposed to be young", pageOldest)
 	}
 
-	// The aggregate: every nonterminal deposit, no limit, and the real oldest.
 	snap, err := h.store.DepositGauges(context.Background())
 	if err != nil {
 		t.Fatalf("deposit gauges: %v", err)
@@ -80,18 +65,6 @@ func TestTheDepositAggregateSeesWhatThePageCannot(t *testing.T) {
 	}
 }
 
-// TestAParkedDepositIsCountedByItsOwnGauges is the second half of E5.
-//
-// Parking takes a deposit out of every automatic sweep — correctly, because an
-// alert that re-fires every fifteen minutes about a condition only a person can
-// change is an alert that gets filtered — and it therefore took the deposit out
-// of every gauge built on the sweep. The row guaranteed to need a human was the
-// one nothing counted.
-//
-// It also pins the queue property: a MANUAL CLOSE takes a parked deposit off the
-// gauge, because a close is the operator's verdict that it is finished. Without
-// that, the parked gauge would only ever rise and would stop being actionable
-// the first time somebody dealt with a row.
 func TestAParkedDepositIsCountedByItsOwnGauges(t *testing.T) {
 	h := newHarness(t)
 	subject := h.subject(t, 0xE502)
@@ -121,15 +94,11 @@ func TestAParkedDepositIsCountedByItsOwnGauges(t *testing.T) {
 	if !snap.OldestParkedAt.Equal(parkedAt) {
 		t.Errorf("OldestParkedAt = %s, want the park time %s", snap.OldestParkedAt, parkedAt)
 	}
-	// The two sets PARTITION the unfinished deposits: the parked row is no longer
-	// nonterminal work, because nothing automatic will visit it again.
 	if snap.Nonterminal != 1 {
 		t.Errorf("Nonterminal = %d, want 1 (only %s is still being swept)",
 			snap.Nonterminal, live.DepositID)
 	}
 
-	// An operator closes it. It leaves both sets — the sweep never had it, and the
-	// queue of things needing a person is now empty.
 	if _, err := h.store.CloseDepositManually(ctx, billing.CloseDepositCommand{
 		DepositID: stuck.DepositID,
 		Actor:     "user_e5_operator",

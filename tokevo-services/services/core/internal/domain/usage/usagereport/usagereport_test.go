@@ -79,7 +79,6 @@ func TestFormatting(t *testing.T) {
 	require.Equal(t, "7.1 s", FormatDuration(7062))
 }
 
-// fixture is a month pair with uneven coverage: August carries no key, team or latency, September does.
 func fixture() (*fakeData, fakeReliability, fakeRouting) {
 	sep := monthData{
 		totals: Totals{Requests: 1000, InputTokens: 400, OutputTokens: 100, TotalTokens: 10000, CacheReadTokens: 9000,
@@ -104,7 +103,6 @@ func fixture() (*fakeData, fakeReliability, fakeRouting) {
 				{Client: "claude-cowork", Sessions: 1, Members: 1, MeteredCost: usd("5")},
 			}},
 	}
-	// Fourteen model ids → twelve public models (two pairs merge).
 	models := []string{"anthropic/claude-opus-5", "claude-opus-5", "openai/gpt-6-sol", "gpt-6-sol", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "m10", "m11", "m12"}
 	for i, id := range models {
 		sep.models = append(sep.models, ModelUsage{Model: id, Requests: int64(100 - i), CostUSD: usd("300").Div(usd("14")).Round(12)})
@@ -156,7 +154,6 @@ func TestBuildReconcilesEverySection(t *testing.T) {
 	require.False(t, s.Partial)
 	require.Equal(t, "September 2026", s.Period.Label)
 
-	// Teams, models, members and days each sum to the summary cost.
 	teamSum := s.Teams.NoTeam.CostUSD
 	for _, r := range s.Teams.Rows {
 		teamSum = teamSum.Add(r.CostUSD)
@@ -186,7 +183,6 @@ func TestBuildReconcilesEverySection(t *testing.T) {
 	require.Len(t, s.Members.All, 12)
 	require.Equal(t, 1, s.Members.Departed, "z was active in August only")
 
-	// Fourteen ids, twelve public models: ten listed, two folded.
 	require.Equal(t, 12, s.Summary.Models)
 	require.Len(t, s.Models.Top, TopN)
 	require.Equal(t, "2 other models", s.Models.Other.Model)
@@ -206,7 +202,6 @@ func TestBuildMarksPreviousMonthGapsNotRecorded(t *testing.T) {
 	require.InDelta(t, 0.01, *s.Summary.ErrorRate, 1e-9)
 	require.InDelta(t, 0.58, *s.Reliability.StreamShare, 1e-9)
 	require.InDelta(t, -0.0323, *s.Summary.CostChange, 0.0001)
-	// Per day: 300/30 = 10 vs 310/31 = 10, no change.
 	require.InDelta(t, 0, *s.Summary.CostPerDayChange, 1e-9)
 }
 
@@ -363,7 +358,6 @@ func TestRunOnceRecordsFailure(t *testing.T) {
 
 func TestScheduleAndNotify(t *testing.T) {
 	ctx := context.Background()
-	// Before the settle lag on the 1st nothing is scheduled.
 	svc, store, mail := newService(t, time.Date(2026, 10, 1, 3, 0, 0, 0, time.UTC))
 	store.candidates = []uint{1}
 	n, err := svc.ScheduleOnce(ctx)
@@ -376,7 +370,6 @@ func TestScheduleAndNotify(t *testing.T) {
 	require.Equal(t, 1, n)
 	require.True(t, svc.RunOnce(ctx))
 
-	// Email is opt-in: nothing is sent until the organization asks.
 	store.recipients = []string{"owner@example.com", "admin@example.com"}
 	handled, err := svc.NotifyOnce(ctx)
 	require.NoError(t, err)
@@ -418,13 +411,9 @@ func TestNotifyRetriesThenStops(t *testing.T) {
 }
 
 func TestFeatureKeyMatchesOrganization(t *testing.T) {
-	// organization.FeatureUsageReports; the string is repeated to keep the
-	// domain free of the organization package.
 	require.Equal(t, "usage_reports", FeatureKey)
 }
 
-// $100 over the first ten days and $310 over the 31 days before are the same
-// daily rate; dividing by the whole month would report a fall that is not there.
 func TestMonthToDateRateUsesTheDaysSoFar(t *testing.T) {
 	data := &fakeData{
 		org: OrgInfo{ID: 1, PublicID: "org_1", Name: "Acme", CreatedAt: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)},
@@ -442,9 +431,9 @@ func TestMonthToDateRateUsesTheDaysSoFar(t *testing.T) {
 	require.InDelta(t, 0, *snap.Summary.CostPerDayChange, 1e-9)
 
 	for at, want := range map[time.Time]float64{
-		time.Date(2026, 9, 1, 0, 5, 0, 0, time.UTC):   1, // the first hours are one day
+		time.Date(2026, 9, 1, 0, 5, 0, 0, time.UTC):   1,
 		time.Date(2026, 9, 16, 12, 0, 0, 0, time.UTC): 15.5,
-		time.Date(2026, 10, 1, 3, 0, 0, 0, time.UTC):  30, // over, not settled yet
+		time.Date(2026, 10, 1, 3, 0, 0, 0, time.UTC):  30,
 		time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC):  30,
 	} {
 		require.InDelta(t, want, sep2026.elapsedDays(at), 1e-9, at.String())

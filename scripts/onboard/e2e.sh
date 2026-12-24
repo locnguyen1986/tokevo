@@ -1,23 +1,4 @@
 #!/usr/bin/env bash
-#
-# Fresh-stack acceptance test for the onboarding flow (ee/docs/onboarding.md).
-#
-#   bash scripts/onboard/e2e.sh [--keep] [--project NAME]
-#
-# Brings up a COMPLETELY ISOLATED stack: its own compose project, its own network,
-# fresh volumes, a throwaway env file, and host ports from 49000-49999 only. It
-# never touches tokevo-services/.env or any other project. Then it runs the real
-# user path (make start, onboard, rerun, doctor, a deliberate failure) and asserts
-# the outcome from the outside with curl and the usage API.
-#
-# Not part of the default CI: the first run builds every image (about 15 minutes
-# on 4 cores). Needs Docker with the Compose plugin, make, python3 and curl.
-#
-# Environment:
-#   E2E_DIR           working directory for the env file and credentials (default: mktemp)
-#   E2E_REAL_BASE_URL, E2E_REAL_KEY_ENV, E2E_REAL_MODEL, E2E_REAL_PRICE_IN, E2E_REAL_PRICE_OUT
-#                     optional: also onboard ONE real OpenAI-compatible endpoint (spends real
-#                     money, keep it tiny). E2E_REAL_KEY_ENV names the variable holding the key.
 set -euo pipefail
 
 KEEP=0
@@ -32,8 +13,6 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-# A port or URL exported in the calling shell would override the throwaway env file
-# (Compose gives the process environment priority), so start from a clean slate.
 for v in GATEWAY_HTTP_PORT TOKEVO_GATEWAY_HTTP_PORT GATEWAY_METRICS_PORT WEB_PORT ADMIN_PORT DOCS_PORT POSTGRES_PORT POSTGRES_HOST_PORT \
          REDIS_PORT API_PUBLIC_URL TOKEVO_API_BASE_URL TOKEVO_DELEGATION_JWKS_URL ADMIN_BACKEND_URL CORS_ALLOWED_ORIGINS \
          TOKEVO_AUTH_BROWSER_ORIGINS TOKEVO_NETWORK_NAME COMPOSE_PROFILES PREVIEW_AUTH_MODE; do unset "$v"; done
@@ -53,11 +32,9 @@ say()  { printf '\n== %s\n' "$*"; }
 ok()   { PASS=$((PASS + 1)); printf '  PASS  %s\n' "$*"; }
 bad()  { FAIL=$((FAIL + 1)); printf '  FAIL  %s\n' "$*"; }
 check(){ local what=$1; shift; if "$@"; then ok "$what"; else bad "$what"; fi; }
-# Timings go to the timings file and stderr, never stdout: some steps capture stdout as JSON.
 timed(){ local name=$1 t0 t1 rc=0; shift; t0=$(date +%s); "$@" || rc=$?; t1=$(date +%s); printf '%s %ss\n' "$name" $((t1 - t0)) | tee -a "$TIMINGS" >&2; return "$rc"; }
 py()   { python3 -c "$@"; }
 
-# ---- guards: this script may only ever touch its own project --------------------
 if docker compose ls -a --format json 2>/dev/null | py 'import sys,json
 name=sys.argv[1]
 d=json.load(sys.stdin)
@@ -83,7 +60,6 @@ teardown() {
 }
 trap teardown EXIT
 
-# ---- isolated env: ports 49000-49999, own network, generated secrets --------------
 say "environment ($E2E_DIR)"
 make -s -C "$ROOT/tokevo-services" setup ENV_FILE="$ENV_FILE" >/dev/null
 PORTS=$(py '
@@ -119,7 +95,6 @@ GATEWAY=http://localhost:$GW
 export COMPOSE_ENV_FILE=$ENV_FILE COMPOSE_PROJECT_NAME=$PROJECT TOKEVO_ONBOARD_DIR=$E2E_DIR/state
 ONBOARD=(python3 "$ROOT/scripts/onboard/onboard.py")
 
-# ---- start -----------------------------------------------------------------------
 say "image build (cached layers make repeat runs fast)"
 COMPOSE_PROFILES=api,web,admin,demo timed build dc build >/dev/null
 say "make ee-start (setup, preflight, migrate, seed, start)"
@@ -127,7 +102,6 @@ timed start make -C "$DOCKER_DIR" start >"$E2E_DIR/start.log" 2>&1 || { tail -30
 ok "make start"
 check "gateway healthz" curl -fsS "$GATEWAY/healthz" >/dev/null
 
-# ---- uncertainty probe: is POST /v1/me/bootstrap needed before org creation? ------
 say "probe: organization creation without /v1/me/bootstrap"
 "${ONBOARD[@]}" --prepare >/dev/null
 JWT=$(curl -fsS -X POST "$GATEWAY/auth/preview-login" | py 'import sys,json;print(json.load(sys.stdin)["access_token"])')
@@ -136,8 +110,7 @@ CODE=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$GATEWAY/v1/organization
 echo "  POST /v1/organizations before any /v1/me/bootstrap -> HTTP $CODE"
 echo "bootstrap_probe_http $CODE" >> "$TIMINGS"
 
-# ---- onboard, twice -----------------------------------------------------------------
-count() { # count <path> <jq-ish python expr over d>
+count() {
   curl -fsS "$GATEWAY$1" -H "Authorization: Bearer $JWT" | py "import sys,json
 d=json.load(sys.stdin)
 d=d if isinstance(d,list) else d.get('data', d.get('items', []))
@@ -158,7 +131,6 @@ check "organizations unchanged ($O1 -> $O2)" test "$O1" = "$O2"
 check "api keys unchanged ($K1 -> $K2)" test "$K1" = "$K2"
 check "key was reused" py 'import json,sys;sys.exit(0 if not json.load(open(sys.argv[1]))["key_is_new"] else 1)' "$E2E_DIR/run2.json"
 
-# ---- independent assertions, from the outside ---------------------------------------
 say "independent assertions with the saved key"
 CRED=$E2E_DIR/state/credentials.env
 check "credentials file is 0600" test "$(stat -c %a "$CRED")" = 600
@@ -173,14 +145,12 @@ sleep 8
 TODAY=$(date -u +%F); NEXT=$(date -u -d '+1 day' +%F); PREV=$(date -u -d '-1 day' +%F)
 USAGE=$(curl -fsS "$GATEWAY/v1/usage/me?start_date=$PREV&end_date=$NEXT" -H "Authorization: Bearer $JWT")
 echo "  usage on $TODAY: $(echo "$USAGE" | py 'import sys,json;t=json.load(sys.stdin)["total_usage"];print(t["request_count"],"requests",t["total_prompt_tokens"],"+",t["cache_read_tokens"],"cached +",t["total_completion_tokens"],"tokens $"+t["estimated_cost_usd"])')"
-# 2 smoke requests per run x 2 runs + the chat above = 5 requests at $0.027 each
 check "metered 5 requests at \$0.135" py 'import json,sys
 from decimal import Decimal
 t=json.loads(sys.argv[1])["total_usage"]
 sys.exit(0 if (t["request_count"], Decimal(t["estimated_cost_usd"])) == (5, Decimal("0.135")) else 1)' "$USAGE"
 "${ONBOARD[@]}" --doctor >"$E2E_DIR/doctor-pass.txt" 2>&1 && ok "doctor passes on a healthy stack" || { cat "$E2E_DIR/doctor-pass.txt"; bad "doctor passes on a healthy stack"; }
 
-# ---- doctor must catch a broken stack -----------------------------------------------
 say "doctor with tokevo-core stopped"
 dc stop tokevo-core >/dev/null 2>&1
 if "${ONBOARD[@]}" --doctor >"$E2E_DIR/doctor-fail.txt" 2>&1; then bad "doctor exits non-zero with core down"; else ok "doctor exits non-zero with core down"; fi
@@ -189,7 +159,6 @@ dc start tokevo-core >/dev/null 2>&1
 for _ in $(seq 1 60); do curl -fsS "$GATEWAY/healthz" >/dev/null 2>&1 && break; sleep 2; done
 sleep 10
 
-# ---- negative: unreachable provider saves nothing ------------------------------------
 say "unreachable provider is refused before anything is saved"
 if "${ONBOARD[@]}" --preset compatible --base-url http://nonexistent.invalid:1/v1 --provider-name e2e-bad --models x \
      --price-in 1 --price-out 1 --yes >"$E2E_DIR/neg.txt" 2>&1; then bad "unreachable provider must fail"; else ok "unreachable provider fails"; fi
@@ -197,7 +166,6 @@ JWT=$(curl -fsS -X POST "$GATEWAY/auth/preview-login" | py 'import sys,json;prin
 P3=$(count /v1/admin/providers)
 check "no orphan provider row ($P2 -> $P3)" test "$P2" = "$P3"
 
-# ---- optional: one real OpenAI-compatible endpoint ------------------------------------
 if [ -n "${E2E_REAL_BASE_URL:-}" ]; then
   say "real provider path (spends real money; keep it tiny)"
   timed real "${ONBOARD[@]}" --preset compatible --provider-name e2e-real --base-url "$E2E_REAL_BASE_URL" \

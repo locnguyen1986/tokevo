@@ -6,29 +6,14 @@ import (
 	"unicode/utf8"
 )
 
-// usageProjection strips unneeded JSON values while bytes arrive. It retains
-// only the envelope and metering fields, so arbitrarily large output strings
-// and arrays cannot evict usage or masquerade as top-level usage in a tail.
 type usageProjection struct {
 	out                                                    bytes.Buffer
 	stack                                                  []projectionFrame
 	token                                                  []byte
 	inString, escape, keyToken, keepToken, scalar, invalid bool
-	// images counts the direct members of the envelope's top-level `data`
-	// array (the Images API's result list). The members themselves are not
-	// kept: a base64 image is megabytes the projection must not retain.
-	images int
-	// undecodable records that the envelope already holds a string value
-	// under its top-level `delta` key. wireEnvelope.Delta is an object, so
-	// json.Unmarshal must fail with a type error, and envelope() answers nil
-	// without running the decoder. This is the shape of every Responses
-	// `*.delta` event, whose text is otherwise decoded only to be refused.
-	undecodable bool
-	// failed records a top-level `error` that says something: a non-empty
-	// object or string. OpenAI-style streams report a failure that way, with no
-	// event type. The value itself is not kept. errorText is set while the
-	// first byte of such a string is awaited.
-	failed, errorText bool
+	images                                                 int
+	undecodable                                            bool
+	failed, errorText                                      bool
 }
 type projectionFrame struct {
 	kind            byte
@@ -64,7 +49,6 @@ func projectionRole(parent, key string) string {
 		case "estimated", "input_tokens", "output_tokens", "prompt_tokens", "completion_tokens", "cache_read_input_tokens", "cache_creation_input_tokens":
 			return "scalar"
 		case "type", "seconds":
-			// A transcription's duration usage: {"type": "duration", "seconds": n}.
 			return "scalar"
 		case "input_tokens_details", "prompt_tokens_details":
 			return "details"
@@ -72,7 +56,6 @@ func projectionRole(parent, key string) string {
 			return "cache_creation"
 		}
 	case "cache_creation":
-		// Anthropic's per-TTL split of cache_creation_input_tokens.
 		switch key {
 		case "ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens":
 			return "scalar"
@@ -132,10 +115,6 @@ func (p *usageProjection) Write(data []byte) {
 				p.errorText = false
 				p.failed = p.failed || b != '"'
 			}
-			// Inside a string that is neither kept nor a key, a byte other than
-			// a quote, a backslash or a control character changes no state, so
-			// the run of them (generated text, almost all of a stream) is
-			// skipped in one tight loop instead of one state step per byte.
 			if !p.keepToken && !p.keyToken && !p.escape {
 				for i < len(data) && plainStringByte[data[i]] {
 					i++
@@ -267,8 +246,6 @@ func (p *usageProjection) Write(data []byte) {
 	}
 }
 
-// inError reports whether the scanner is at the value of the event's own
-// `error` key (depth 1) or inside the object it holds (depth 2).
 func (p *usageProjection) inError(depth int) bool {
 	if len(p.stack) != depth || p.stack[0].kind != '{' || p.stack[0].key != "error" || p.stack[0].keyNext {
 		return false
@@ -276,8 +253,6 @@ func (p *usageProjection) inError(depth int) bool {
 	return depth == 1 || p.stack[1].kind == '{'
 }
 
-// plainStringByte marks the bytes that, inside a string literal, are neither
-// its closing quote, an escape introducer nor a control character.
 var plainStringByte = func() (t [256]bool) {
 	for b := 0x20; b < 256; b++ {
 		t[b] = b != '"' && b != '\\'
@@ -285,8 +260,6 @@ var plainStringByte = func() (t [256]bool) {
 	return t
 }()
 
-// scalarDelimiter reports whether b ends a bare scalar (number, true, false,
-// null): JSON whitespace or a structural close/separator.
 func scalarDelimiter(b byte) bool {
 	switch b {
 	case ' ', '\r', '\n', '\t', ',', '}', ']':
@@ -295,14 +268,6 @@ func scalarDelimiter(b byte) bool {
 	return false
 }
 
-// decodeProjectionKey decodes a complete object-key token (quotes included).
-//
-// It returns exactly what json.Unmarshal into a string returns. A key with no
-// escape and valid UTF-8 decodes to its own bytes, which is the only form a
-// real upstream sends, so that case is answered without a decoder; every other
-// key (escapes, invalid UTF-8 needing U+FFFD replacement) still goes through
-// json.Unmarshal. The keys the projection acts on are returned as constants, so
-// the common case allocates nothing.
 func decodeProjectionKey(token []byte) (string, bool) {
 	if len(token) >= 2 && token[0] == '"' && token[len(token)-1] == '"' {
 		inner := token[1 : len(token)-1]
@@ -329,9 +294,6 @@ func hasControlByte(b []byte) bool {
 	return false
 }
 
-// internProjectionKey returns a constant for the keys streams repeat on every
-// frame. It is only an allocation cache: a key missing here is still decoded
-// correctly, as a fresh string.
 func internProjectionKey(b []byte) (string, bool) {
 	switch string(b) {
 	case "response":
@@ -432,17 +394,12 @@ func internProjectionKey(b []byte) (string, bool) {
 	return "", false
 }
 
-// reset empties the projection for the next SSE event while keeping the
-// buffers it has already grown, so each event does not reallocate them.
 func (p *usageProjection) reset() {
 	out, stack, token := p.out, p.stack[:0], p.token[:0]
 	out.Reset()
 	*p = usageProjection{out: out, stack: stack, token: token}
 }
 
-// imagesArrayNext reports whether the value about to open is the envelope's
-// top-level `data` array: the Images API's result list, which the projection
-// does not keep but whose members it counts.
 func (p *usageProjection) imagesArrayNext(b byte) bool {
 	if b != '[' || len(p.stack) != 1 {
 		return false
@@ -451,8 +408,6 @@ func (p *usageProjection) imagesArrayNext(b byte) bool {
 	return f.kind == '{' && f.role == "envelope" && f.key == "data"
 }
 
-// countImage counts a value that starts as a direct member of the top-level
-// `data` array. Called at every value start; it is a no-op elsewhere.
 func (p *usageProjection) countImage() {
 	if len(p.stack) != 2 {
 		return
@@ -475,9 +430,6 @@ func (p *usageProjection) envelope() *wireEnvelope {
 	return &env
 }
 
-// continuable distinguishes truncated JSON from a malformed completed prefix.
-// SSE data lines may split an object, but cannot split a JSON string literal
-// across their inserted newline. The projection and pending token are bounded.
 func (p *usageProjection) continuable() bool {
 	if p.invalid || p.inString || len(p.stack) == 0 {
 		return false

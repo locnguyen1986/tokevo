@@ -18,23 +18,10 @@ export const PlatformPermissions = {
   AdminWorkspace: "admin.workspace.manage",
   AdminModels: "admin.models.manage",
   AdminSettings: "admin.settings.manage",
-  // Org-scoped management permissions. An organization's own
-  // admins hold these for their org; the admin surfaces accept either the
-  // platform admin.* permission or the matching org.* permission.
   OrgModels: "org.models.manage",
-  // Bring your own key (owner and admin): the
-  // organization's provider keys, their model mappings, routing and
-  // templates. Internal prices stay on org.models.manage.
   OrgProvidersManage: "org.providers.manage",
-  // Agents on service accounts: create and manage the
-  // organization's agents and their keys. Owner and Admin; a team's owners and
-  // admins manage that team's agents (team.admin). The Agents page follows the
-  // server's per-agent can_manage rather than this flag.
   OrgAgentsManage: "org.agents.manage",
-  // Usage-limit delegation.
   OrgUsageLimits: "org.usage_limits.manage",
-  // Billing (seeded to org owner and admin). The wallet read is gated on view; every purchase is a
-  // `manage` write.
   OrgBillingView: "org.billing.view",
   OrgBillingManage: "org.billing.manage",
 } as const;
@@ -42,18 +29,11 @@ export const PlatformPermissions = {
 interface PlatformRbacState {
   role: PlatformRole | null;
   permissions: Set<string>;
-  // scopedPermissions keeps the snapshot's buckets INTACT, keyed as the RBAC
-  // engine keys them ("platform:", "org:5"). The flattened `permissions` set
-  // above is right for nav visibility, where the backend re-authorizes every
-  // call — and wrong for a control that claims a capability in a SPECIFIC
-  // organization, because a grant held in org A would light the button up in
-  // org B.
   scopedPermissions: Record<string, Set<string>>;
   isLoading: boolean;
   lastCheckedAt: number | null;
   lastError: string | null;
   loadPlatformAccess: (force?: boolean) => Promise<void>;
-  /** Reads the permissions again behind an open page, which keeps them when that fails. */
   revalidate: () => Promise<void>;
   hasPermission: (name: string) => boolean;
   reset: () => void;
@@ -63,9 +43,6 @@ const CACHE_TTL_MS = 60_000;
 let accessGeneration = 0;
 let pendingAccess: Promise<void> | null = null;
 
-// Role names the RBAC engine assigns at platform/org scope, ranked so the
-// strongest one the caller holds wins. "owner" collapses onto "admin": the
-// app only distinguishes admin and member.
 const ROLE_RANK: Record<string, number> = {
   owner: 3,
   admin: 3,
@@ -88,9 +65,6 @@ function roleFromSnapshot(snapshot: RBACSnapshot): PlatformRole | null {
   return best;
 }
 
-// Flatten every granted permission across all scope buckets into one set.
-// The admin section nav gates on permission names only (never on the scope
-// they were granted at), and the backend re-authorizes each call per scope.
 function permissionsFromSnapshot(snapshot: RBACSnapshot): Set<string> {
   const out = new Set<string>();
   for (const bucket of Object.values(snapshot.permissions ?? {})) {
@@ -101,8 +75,6 @@ function permissionsFromSnapshot(snapshot: RBACSnapshot): Set<string> {
   return out;
 }
 
-// Keep the buckets as the engine sent them, for the checks that must not
-// flatten. Bucket keys are "<kind>:<id>" — "platform:", "org:5".
 function scopedFromSnapshot(
   snapshot: RBACSnapshot,
 ): Record<string, Set<string>> {
@@ -153,7 +125,6 @@ export const usePlatformRbacStore = create<PlatformRbacState>((set, get) => ({
           permissions: new Set<string>(),
           scopedPermissions: {},
           isLoading: false,
-          // Not an answer, so the next caller asks again.
           lastCheckedAt: null,
           lastError: err instanceof Error ? err.message : String(err),
         });
@@ -167,14 +138,12 @@ export const usePlatformRbacStore = create<PlatformRbacState>((set, get) => ({
     }
   },
   async revalidate() {
-    // A read already on its way may have started before the change.
     await pendingAccess;
     const generation = accessGeneration;
     try {
       const snapshot = await rbacService.myPermissions();
       if (generation === accessGeneration) set(stateFromSnapshot(snapshot));
     } catch {
-      // The page keeps what it knew. The next route check reads again.
       if (generation === accessGeneration) set({ lastCheckedAt: null });
     }
   },
@@ -195,21 +164,6 @@ export const usePlatformRbacStore = create<PlatformRbacState>((set, get) => ({
   },
 }));
 
-/**
- * useOrgPermission checks a permission IN ONE ORGANIZATION, and fails closed.
- *
- * The store's `permissions` set is flattened across every scope, which is
- * unsuitable for organization navigation or controls: a grant held in org A
- * would enable the purchase button in org B, where the gateway then refuses
- * the write.
- *
- * It answers false until the snapshot has loaded, which is the conservative
- * direction for a WRITE control: a button that appears a moment late is a much
- * smaller problem than one that promises something the backend will refuse.
- *
- * Platform standing never grants tenant-internal authority. Only the named
- * organization bucket can satisfy this check.
- */
 export function useOrgPermission(
   name: string,
   organizationId: number | null | undefined,
@@ -217,13 +171,6 @@ export function useOrgPermission(
   return usePlatformRbacStore((s) => orgPermissionOf(s, name, organizationId));
 }
 
-/**
- * orgPermissionOf is the rule `useOrgPermission` applies, as a plain function.
- *
- * It is exported so a test exercises THE SHIPPED SELECTOR rather than a copy of
- * it. A test that reimplements the rule passes just as happily against a
- * regression to the flattened set — it is testing itself.
- */
 export function orgPermissionOf(
   state: Pick<PlatformRbacState, "scopedPermissions">,
   name: string,

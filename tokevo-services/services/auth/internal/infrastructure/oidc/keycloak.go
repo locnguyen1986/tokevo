@@ -1,15 +1,3 @@
-// Package oidc owns RS256 token validation against an OIDC provider's JWKS
-// endpoint. Today's only consumer is Keycloak, but the package is shaped so
-// any RS256-based identity provider with a discoverable JWKS endpoint can
-// be wired in by passing its issuer + JWKS URL.
-//
-// OAuth login in Tokevo is a token-passing flow: the browser redirects to
-// Keycloak, Keycloak issues an RS256 JWT, the SPA forwards it on every API
-// request in `Authorization: Bearer ...`. The "callback" lives entirely in
-// packages/session/src/oauth.ts. Auth's job is to validate the resulting
-// token, ensure a `tokevo_auth.users` row exists for the subject, and let
-// the rest of the identity machinery (RBAC, API keys, refresh tokens) treat
-// the principal like any other authenticated user.
 package oidc
 
 import (
@@ -28,8 +16,6 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// Claims captures the subset of OIDC claims Auth cares about for upsert /
-// identity resolution. The full token payload is not retained.
 type Claims struct {
 	Subject           string
 	Issuer            string
@@ -47,24 +33,14 @@ type Claims struct {
 	NotBefore         time.Time
 	TokenID           string
 	AuthorizedParty   string
-	// Audience is the aud claim as a list (a single string becomes one).
-	Audience []string
-	// IdentityProvider is the alias of the provider Keycloak brokered the
-	// login through ("" for a realm password login). Keycloak emits it only
-	// when the login client maps the identity_provider session note, which
-	// organization SSO ensures (keycloakdir.EnsureIdentityProviderClaim).
-	IdentityProvider string
+	Audience          []string
+	IdentityProvider  string
 }
 
-// ErrNotConfigured is returned when callers ask the validator to handle a
-// token but the validator was constructed in disabled state.
 var ErrNotConfigured = errors.New("oidc validator: not configured")
 
-// ErrKeysUnavailable means the provider's signing keys could not be fetched, so
-// the token was neither accepted nor refused.
 var ErrKeysUnavailable = errors.New("oidc validator: signing keys unavailable")
 
-// Config controls validator construction.
 type Config struct {
 	JWKSURL   string
 	Issuer    string
@@ -72,7 +48,6 @@ type Config struct {
 	ClockSkew time.Duration
 }
 
-// Validator validates RS256 JWTs against an OIDC provider's JWKS keyset.
 type Validator struct {
 	cfg             Config
 	alternateIssuer string
@@ -83,9 +58,6 @@ type Validator struct {
 	httpClient *http.Client
 }
 
-// NewValidator constructs a validator and best-effort fetches the JWKS once
-// at startup. Returns nil + nil when cfg is zero so callers can ask for a
-// validator unconditionally and route by the result.
 func NewValidator(cfg Config) (*Validator, error) {
 	if strings.TrimSpace(cfg.JWKSURL) == "" && strings.TrimSpace(cfg.Issuer) == "" {
 		return nil, nil
@@ -108,9 +80,6 @@ func NewValidator(cfg Config) (*Validator, error) {
 	return v, nil
 }
 
-// Ready returns true if the validator has at least one usable key. Callers
-// can use this for readiness probes; a not-ready validator will still try
-// to lazily fetch on the next Validate call.
 func (v *Validator) Ready() bool {
 	if v == nil {
 		return false
@@ -120,7 +89,6 @@ func (v *Validator) Ready() bool {
 	return len(v.keys) > 0
 }
 
-// Validate parses and validates a RS256 token, returning the trimmed Claims.
 func (v *Validator) Validate(ctx context.Context, rawToken string) (Claims, error) {
 	if v == nil {
 		return Claims{}, ErrNotConfigured
@@ -206,7 +174,6 @@ func (v *Validator) getKey(kid string) *rsa.PublicKey {
 	return v.keys[kid]
 }
 
-// refreshKeys re-fetches JWKS. Calls are coalesced to one per minute.
 func (v *Validator) refreshKeys(ctx context.Context) error {
 	v.mu.RLock()
 	if time.Since(v.fetched) < time.Minute {
@@ -260,8 +227,6 @@ func (v *Validator) refreshKeys(ctx context.Context) error {
 	return nil
 }
 
-// PeekAlgorithm returns the `alg` field from a JWT header without verifying
-// the signature. Used by callers to route between HS256/RS256 paths.
 func PeekAlgorithm(rawToken string) (string, error) {
 	parts := strings.SplitN(rawToken, ".", 3)
 	if len(parts) < 2 {

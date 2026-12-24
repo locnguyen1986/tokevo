@@ -3,8 +3,6 @@ import { mcpConsentRedirect } from "@/lib/mcp-consent-redirect";
 const ORG_ANALYTICS = "/analytics?scope=org";
 const ORG_LEADERBOARD = "/analytics?scope=org&tab=leaderboard&metric=cost&sort=cost&by=user";
 
-// Every address this app has moved, in one place. A target without a query
-// keeps the visitor's own query and hash.
 const MOVED: Record<string, string> = {
   "/admin": "/",
   "/admin/organization": "/",
@@ -38,7 +36,6 @@ const MOVED: Record<string, string> = {
   "/usage/users": ORG_ANALYTICS,
 };
 
-/** Where an old address lands today, or null for an address that has not moved. */
 export function legacyRedirect(pathname: string, search = "", hash = ""): string | null {
   const path = pathname.replace(/\/+$/, "") || "/";
   const query = search && !search.startsWith("?") ? `?${search}` : search;

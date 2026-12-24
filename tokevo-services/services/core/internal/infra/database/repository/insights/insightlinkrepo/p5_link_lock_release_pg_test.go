@@ -11,8 +11,6 @@ import (
 	"tokevo/core/internal/domain/insights/insightlink"
 )
 
-// Pin the observer BEFORE the tick so it cannot borrow the lock-owning session
-// from the pool: PostgreSQL session locks are reentrant on their owner.
 func p5LinkLockObserver(t testing.TB, db *gorm.DB) *sql.Conn {
 	t.Helper()
 	pool, err := db.DB()
@@ -23,9 +21,6 @@ func p5LinkLockObserver(t testing.TB, db *gorm.DB) *sql.Conn {
 	return observer
 }
 
-// A discarded client connection cannot be reused, but its close does not wait
-// for PostgreSQL to process the disconnect and release session advisory locks.
-// Bound only that server-side teardown wait; a leaked live session must fail.
 func p5LinkLockReleasedWithin(t testing.TB, observer *sql.Conn, timeout time.Duration) bool {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -40,7 +35,6 @@ func p5LinkLockReleasedWithin(t testing.TB, observer *sql.Conn, timeout time.Dur
 		}
 		p5LinkOK(t, err, "probe released tick lock")
 		if free {
-			// The successful probe owns a lock too; release it even if its wait expired.
 			unlockCtx, unlockCancel := context.WithTimeout(context.Background(), time.Second)
 			defer unlockCancel()
 			var released bool
@@ -62,13 +56,9 @@ func TestP5LinkDiscardReleasesSessionPostgres(t *testing.T) {
 	db := p5LinkTestDB(t)
 	negativeObserver := p5LinkLockObserver(t, db)
 
-	// Negative control: waiting must not report success while another live
-	// session still owns the lock, or a pool leak would be hidden by the helper.
 	release := p5LinkHold(t, db)
 	falselyReleased := p5LinkLockReleasedWithin(t, negativeObserver, 25*time.Millisecond)
 	release()
-	// Reaching the deadline can cancel an in-flight query and close this
-	// observer in pgx. Never reuse it for the positive release assertions.
 	_ = negativeObserver.Close()
 	observer := p5LinkLockObserver(t, db)
 	if falselyReleased {
@@ -86,7 +76,6 @@ func TestP5LinkDiscardReleasesSessionPostgres(t *testing.T) {
 			if !ok {
 				t.Fatal("tick did not pin a SQL connection")
 			}
-			// Force the same fallback used when cancellation makes unlock impossible.
 			discard(r.db)
 			if err := conn.PingContext(context.Background()); !errors.Is(err, sql.ErrConnDone) {
 				t.Fatalf("discard left the pinned connection usable: %v", err)

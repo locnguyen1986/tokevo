@@ -3,18 +3,10 @@ import { formatCompact, formatCurrency, formatDelta, computeDelta, formatInt, pa
 import { MAX_RELIABILITY_DAYS } from "../lib/ranges";
 import { Panel } from "./states";
 
-// The Costs tab: what was spent, what it bought in tokens, and what can and
-// cannot be measured. Every figure here is a recorded usage cost — the price
-// charged for requests — and is labelled as distinct from wallet debits and
-// settlement. Cache savings, forecasts and ROI have no documented baseline in
-// this deployment, so they are stated as not established rather than shown.
-
 export interface CostsPanelProps {
   summary: Summary | undefined;
   reliability: Reliability | undefined;
-  /** Whether reliability (and so cache tokens) is available for this window. */
   reliabilityAvailable: boolean;
-  /** Advanced adds the previous-period comparison rows. */
   depth: "simple" | "advanced";
   loading?: boolean;
 }

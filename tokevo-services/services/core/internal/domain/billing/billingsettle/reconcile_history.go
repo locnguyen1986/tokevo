@@ -4,10 +4,6 @@ import (
 	"context"
 )
 
-// CheckHistorical revisits one bounded page independently of the forward
-// watermark. It detects old damage (including missing usage/rollups) without
-// resetting the live reconciler or allowing one old finding to hide later ones.
-// Replicas and restarts share progress; no financial state is mutated.
 func (r *Reconciler) CheckHistorical(ctx context.Context) (Report, error) {
 	var out Report
 	if r == nil || r.repo == nil {

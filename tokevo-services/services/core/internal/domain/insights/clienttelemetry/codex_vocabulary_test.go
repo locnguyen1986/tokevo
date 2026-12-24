@@ -18,8 +18,6 @@ func intAttr(k string, v int64) *common.KeyValue {
 	return &common.KeyValue{Key: k, Value: &common.AnyValue{Value: &common.AnyValue_IntValue{IntValue: v}}}
 }
 
-// codexLogs wraps records the way Codex 0.155-0.160 exports them: service.name
-// is the originator, every record carries event.name and conversation.id.
 func codexLogs(now time.Time, records ...*logpb.LogRecord) []byte {
 	req := &logs.ExportLogsServiceRequest{ResourceLogs: []*logpb.ResourceLogs{{
 		Resource:  &resource.Resource{Attributes: []*common.KeyValue{attr("service.name", "codex-tui"), attr("service.version", "0.160.0")}},
@@ -31,8 +29,6 @@ func codexLogs(now time.Time, records ...*logpb.LogRecord) []byte {
 
 func TestCodexResponseCompletedCarriesPerConversationTokens(t *testing.T) {
 	now := time.Now().UTC()
-	// input/output are Display-formatted (strings), the rest are i64 fields
-	// (codex-rs otel/src/events/session_telemetry.rs sse_event_completed).
 	completed := logRecord(now, "codex.sse_event",
 		attr("event.name", "codex.sse_event"), attr("event.kind", "response.completed"),
 		attr("conversation.id", "conv-7"), attr("app.version", "0.160.0"),
@@ -56,7 +52,6 @@ func TestCodexResponseCompletedCarriesPerConversationTokens(t *testing.T) {
 			t.Errorf("tokens[%s] = %d, want %d", class, got.Tokens[class], n)
 		}
 	}
-	// Counts never become stored attributes.
 	for k := range got.Attrs {
 		if k != "app_version" {
 			t.Errorf("stored attribute %q", k)
@@ -116,7 +111,6 @@ func TestCurrentCodexNamesAreMappedAndRetiredOnesAreNot(t *testing.T) {
 			t.Errorf("%s = %s, want %s", name, got, kind)
 		}
 	}
-	// Names no Codex release emits stay unmapped (sampled, never folded).
 	for _, name := range []string{"codex.turn.count", "codex.turn.e2e_latency", "codex.api_request.count", "codex.tool.invocation"} {
 		if _, got := a.Classify(name); got != KindUnknown {
 			t.Errorf("%s = %s, want unknown", name, got)
@@ -149,7 +143,6 @@ func TestDecisionAndDesktopVersionAreRetained(t *testing.T) {
 	if got["decision"] != "approved_for_session" || got["app_version"] != "2.19675.0" {
 		t.Fatalf("allowlisted: %+v", got)
 	}
-	// A record's app.version wins over the resource's service.version.
 	got = allowlisted([]*common.KeyValue{attr("app.version", "2.1.287")}, []*common.KeyValue{attr("service.version", "2.19675.0")})
 	if got["app_version"] != "2.1.287" {
 		t.Fatalf("app.version precedence: %+v", got)

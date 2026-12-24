@@ -1,6 +1,3 @@
-// The editable part of a model's catalog entry that the model form does not
-// carry: architecture, accepted parameters, tags and notes.
-
 export const INSTRUCT_TYPES = [
   "none",
   "airoboros",
@@ -124,7 +121,6 @@ export function clientDetailsDraft(catalog: ModelCatalog): ClientDetailsDraft {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** Only what the draft changes: a field left alone is not sent. */
 export function clientDetailsPatch(
   catalog: ModelCatalog,
   draft: ClientDetailsDraft,

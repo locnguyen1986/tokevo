@@ -15,8 +15,6 @@ import (
 	"tokevo/core/internal/infra/database"
 )
 
-// migrateSchema is one throwaway schema of TOKEVO_CORE_TEST_DB_DSN, not yet
-// migrated.
 func migrateSchema(t *testing.T) (*gorm.DB, string) {
 	t.Helper()
 	dsn := os.Getenv("TOKEVO_CORE_TEST_DB_DSN")
@@ -52,8 +50,6 @@ func exec(t *testing.T, db *gorm.DB, statement string) {
 	}
 }
 
-// The first migration is one transaction: a process that dies during it leaves
-// the version record and nothing else, and the next start applies it again.
 func TestAnInterruptedFirstMigrationIsRetriedPostgres(t *testing.T) {
 	for _, state := range []string{"(1, true)", "(0, false)"} {
 		db, schema := migrateSchema(t)
@@ -70,8 +66,6 @@ func TestAnInterruptedFirstMigrationIsRetriedPostgres(t *testing.T) {
 	}
 }
 
-// With anything in the schema the first migration may have been applied, so
-// nothing is guessed: the start stops and names what the operator must check.
 func TestADirtyFirstMigrationOverDataStopsPostgres(t *testing.T) {
 	db, schema := migrateSchema(t)
 	if err := database.AutoMigrate(db, schema); err != nil {
@@ -97,8 +91,6 @@ func TestADirtyFirstMigrationOverDataStopsPostgres(t *testing.T) {
 	}
 }
 
-// Opening a second pool (the capture database, a tool) does not redirect the
-// code that reads the shared handle.
 func TestConnectLeavesTheSharedHandleAlonePostgres(t *testing.T) {
 	before := database.DB
 	db, _ := migrateSchema(t)

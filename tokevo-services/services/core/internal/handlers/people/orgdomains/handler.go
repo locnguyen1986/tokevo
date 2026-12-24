@@ -1,7 +1,3 @@
-// Package orgdomains is the HTTP surface of verified organization domains
-// (/v1/admin/active-org/domains): an organization's admins add a domain, read
-// the DNS TXT record that proves it, verify it, switch email auto-join on or
-// off, and remove it. Every write is audit-logged.
 package orgdomains
 
 import (
@@ -20,19 +16,15 @@ import (
 	"tokevo/core/internal/domain/people/orgdomain"
 )
 
-// Handler serves the domain routes.
 type Handler struct {
 	svc   *orgdomain.Service
 	audit *audit.AdminAuditLogger
 }
 
-// NewHandler wires the handler; audit may be nil.
 func NewHandler(svc *orgdomain.Service, auditLogger *audit.AdminAuditLogger) *Handler {
 	return &Handler{svc: svc, audit: auditLogger}
 }
 
-// DomainResponse is one claim as the console shows it. The token is the
-// organization's own proof material, so its admins may read it.
 type DomainResponse struct {
 	ID             string     `json:"id"`
 	Domain         string     `json:"domain"`
@@ -84,8 +76,6 @@ func (h *Handler) log(c *gin.Context, action string, orgID uint, payload any, st
 		StatusCode: status, IPAddress: c.ClientIP(), UserAgent: c.Request.UserAgent(), Error: err})
 }
 
-// fail maps domain errors to responses. verified carries the row a failed
-// verification recorded, so the page can show what was checked.
 func fail(c *gin.Context, err error, row *orgdomain.Domain) int {
 	var status int
 	var code, msg string
@@ -120,7 +110,6 @@ func fail(c *gin.Context, err error, row *orgdomain.Domain) int {
 	return status
 }
 
-// List answers GET /active-org/domains.
 func (h *Handler) List(c *gin.Context) {
 	orgID, _, _ := principal(c)
 	rows, err := h.svc.List(c.Request.Context(), orgID)
@@ -135,7 +124,6 @@ func (h *Handler) List(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"domains": out})
 }
 
-// Add answers POST /active-org/domains {"domain": "..."}.
 func (h *Handler) Add(c *gin.Context) {
 	orgID, userID, _ := principal(c)
 	var req struct {
@@ -154,7 +142,6 @@ func (h *Handler) Add(c *gin.Context) {
 	c.JSON(http.StatusCreated, toResponse(d))
 }
 
-// Verify answers POST /active-org/domains/:domainId/verify.
 func (h *Handler) Verify(c *gin.Context) {
 	orgID, _, _ := principal(c)
 	id := c.Param("domainId")
@@ -167,7 +154,6 @@ func (h *Handler) Verify(c *gin.Context) {
 	c.JSON(http.StatusOK, toResponse(d))
 }
 
-// Update answers PATCH /active-org/domains/:domainId {"auto_join": bool}.
 func (h *Handler) Update(c *gin.Context) {
 	orgID, _, _ := principal(c)
 	id := c.Param("domainId")
@@ -187,7 +173,6 @@ func (h *Handler) Update(c *gin.Context) {
 	c.JSON(http.StatusOK, toResponse(d))
 }
 
-// Remove answers DELETE /active-org/domains/:domainId. Members stay.
 func (h *Handler) Remove(c *gin.Context) {
 	orgID, _, _ := principal(c)
 	id := c.Param("domainId")

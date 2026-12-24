@@ -1,13 +1,5 @@
 package ledger
 
-// The refund order's read side and its audit verb (B4b).
-//
-// Split from refunds.go at the same seam disputes.go and externalrefunds.go use:
-// the WRITES take the wallet lock and assert the invariants, the READS take no lock
-// at all and are what the ops surface, the deposit DTO and the resume sweep are
-// built on. Keeping them apart also keeps both files inside the 800-line rule
-// without splitting a single transaction across two of them.
-
 import (
 	"context"
 	"errors"
@@ -20,7 +12,6 @@ import (
 	"tokevo/billing/internal/domain/money"
 )
 
-// ReadRefundOrder returns one order, or CodeRefundOrderNotFound.
 func (s *Store) ReadRefundOrder(ctx context.Context, refundOrderID string) (billing.RefundOrder, error) {
 	if strings.TrimSpace(refundOrderID) == "" {
 		return billing.RefundOrder{}, billing.ErrInvalidRequest("a refund order id is required")
@@ -33,10 +24,6 @@ func (s *Store) ReadRefundOrder(ctx context.Context, refundOrderID string) (bill
 	}
 	if err != nil {
 		if isInvalidUUID(err) {
-			// An id that is not a uuid arrives as a Postgres cast failure. It is a 404
-			// rather than a 500: the caller named something that cannot be an order,
-			// which is the same answer as naming an order that does not exist — and a
-			// 500 on a path-parameter typo would page for a mistyped URL.
 			return billing.RefundOrder{}, billing.ErrRefundOrderNotFound(refundOrderID)
 		}
 		return billing.RefundOrder{}, billing.ErrInternal("read refund order", err)
@@ -44,7 +31,6 @@ func (s *Store) ReadRefundOrder(ctx context.Context, refundOrderID string) (bill
 	return o, nil
 }
 
-// RefundOrdersForDeposit returns every order against a deposit, newest first.
 func (s *Store) RefundOrdersForDeposit(ctx context.Context, depositID string) ([]billing.RefundOrder, error) {
 	if strings.TrimSpace(depositID) == "" {
 		return nil, billing.ErrInvalidRequest("a deposit id is required")
@@ -59,15 +45,6 @@ func (s *Store) RefundOrdersForDeposit(ctx context.Context, depositID string) ([
 	return scanRefundOrders(rows)
 }
 
-// LatestRefundOrders is the ops listing's bulk lookup: the newest order per
-// deposit for a page of deposits.
-//
-// ONE query with `= ANY($1)` rather than one per row. The listing is capped in the
-// hundreds, and an N+1 against a money table under an operator's page load is a
-// self-inflicted incident at exactly the moment the operator is investigating one.
-//
-// `DISTINCT ON` picks the newest per deposit inside the database, which is the same
-// choice the caller would otherwise make in Go over a result set it did not bound.
 func (s *Store) LatestRefundOrders(
 	ctx context.Context, depositIDs []string,
 ) (map[string]billing.RefundOrder, error) {
@@ -94,7 +71,6 @@ ORDER BY deposit_id, created_at DESC, refund_order_id DESC`, depositIDs)
 	return out, nil
 }
 
-// ListRefundOrders backs the ops surface.
 func (s *Store) ListRefundOrders(
 	ctx context.Context, q billing.RefundOrderQuery,
 ) ([]billing.RefundOrder, error) {
@@ -104,10 +80,6 @@ func (s *Store) ListRefundOrders(
 	}
 	var before any
 	if q.MinAge > 0 && !q.Now.IsZero() {
-		// The age cutoff goes into the QUERY, not into a loop after it. Filtering in Go
-		// would filter rows the LIMIT had already discarded, so an age filter over a
-		// backlog of young orders answers with an empty list — indistinguishable from
-		// "nothing is stuck".
 		before = q.Now.Add(-q.MinAge)
 	}
 	rows, err := s.pool.Query(ctx, `
@@ -127,18 +99,6 @@ LIMIT $5`,
 	return scanRefundOrders(rows)
 }
 
-// ListRefundOrdersForResume returns the sweep's candidates.
-//
-// Two properties, both borrowed from the dispute sweep because both were review
-// findings there:
-//
-//   - ordering is by LAST ATTEMPT, not by age. Oldest-first over a capped batch
-//     re-reads the same first page forever and never reaches the page behind it, so
-//     the ordering that looks fair starves exactly the backlog it was meant to
-//     drain. A NULL sorts first and is never suppressed: an order nothing has tried
-//     is the one most in need of trying.
-//   - `MinAge` keeps the sweep off an order whose own HTTP request is still in
-//     flight. Resuming that one doubles the provider calls and repairs nothing.
 func (s *Store) ListRefundOrdersForResume(
 	ctx context.Context, q billing.RefundOrderResumeQuery,
 ) ([]billing.RefundOrder, error) {
@@ -164,13 +124,6 @@ LIMIT $3`, q.Now.Add(-q.MinAge), q.Now.Add(-q.RetryAfter), limit)
 	return scanRefundOrders(rows)
 }
 
-// StampRefundOrderAttempt records an ATTEMPT, which is why it runs whether the
-// attempt succeeded or not.
-//
-// A stamp only on success would leave an order the provider cannot answer for at
-// the head of the queue forever, and a handful of those would starve every other
-// candidate — the same starvation the stamp exists to prevent, reached from the
-// other side.
 func (s *Store) StampRefundOrderAttempt(ctx context.Context, refundOrderID string, now time.Time) error {
 	if strings.TrimSpace(refundOrderID) == "" {
 		return billing.ErrInvalidRequest("a refund attempt stamp needs an order id")
@@ -183,12 +136,6 @@ func (s *Store) StampRefundOrderAttempt(ctx context.Context, refundOrderID strin
 	return nil
 }
 
-// RefundGauges answers the alert signals as AGGREGATES.
-//
-// `Reserved` is the number a support question is actually about: how much customer
-// credit is currently unspendable because a refund is mid-flight. A count of orders
-// cannot answer it — one order for $5,000 and fifty for a dollar are the same count
-// and very different problems — so both travel.
 func (s *Store) RefundGauges(ctx context.Context) (billing.RefundGaugeSnapshot, error) {
 	var (
 		out      billing.RefundGaugeSnapshot
@@ -216,15 +163,6 @@ SELECT
 	return out, nil
 }
 
-// RecordRefundOpsAction audits an operator verb against a deposit's refund, on its
-// own connection.
-//
-// It is the BEFORE-the-work audit: the operator verb records the attempt before
-// anything is read or written, so a refused attempt is attributable too — and on
-// this verb the refused attempts are the interesting ones (an admin trying to
-// refund a purchase whose credit was spent). The AFTER-the-work row, which knows
-// what actually moved, is written inside the settlement's own transaction by
-// `txn.recordRefundAudit`.
 func (s *Store) RecordRefundOpsAction(ctx context.Context, cmd billing.RefundOpsAuditCommand) error {
 	if cmd.Action == "" || cmd.TargetID == "" {
 		return billing.ErrInvalidRequest("a refund audit row needs an action and a target")

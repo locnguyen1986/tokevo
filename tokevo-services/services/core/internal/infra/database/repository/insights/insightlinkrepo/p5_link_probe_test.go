@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// The profile probe's classifier runs without a database: it must attribute
-// the reconciler's statement shapes to the right class and tables.
 func TestP5LinkProbeClassifiesReconcilerStatements(t *testing.T) {
 	cases := []struct {
 		name             string

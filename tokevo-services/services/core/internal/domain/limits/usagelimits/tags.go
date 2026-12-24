@@ -6,45 +6,20 @@ import (
 	"strings"
 )
 
-// Agent budgets by tag.
-//
-// Request tags (X-Tokevo-Tag) are caller-declared labels. They become a quota
-// input in exactly one place: a budget on one of the organization's agents.
-// An agent's key lives on its owner's server, which knows its own end users
-// ("user:u_123", "tier:guest"); a budget there can give each of them an
-// allowance. Every other budget the request matches — the agent's shared caps,
-// the organization's, the platform's — still applies, so a wrong or forged tag
-// only moves spend inside what the agent may already spend. It never raises it.
-//
-// Three rules keep that true:
-//   - Tags are read only for a request on an agent key (Subject.Agent, from
-//     the signed service-account claim) and only by that agent's budgets.
-//   - A per_tag budget that applies requires exactly one well-formed value of
-//     its key. None, two, or a malformed one is refused (400), never admitted
-//     unbounded: a request that dodged its per-user allowance by dropping or
-//     mangling its tag would otherwise fall through to the shared pools.
-//   - Only the request's own tags count; data capture default tags never
-//     reach admission.
-
 const (
-	// TagSubjectPrefix starts a per_tag window's subject key: "tag:user:u_123".
 	TagSubjectPrefix = "tag:"
-	// MaxTagMatch bounds the tags one budget may require.
-	MaxTagMatch = 8
+	MaxTagMatch      = 8
 
 	TagRefusalMissing   = "missing"
 	TagRefusalAmbiguous = "ambiguous"
 	TagRefusalMalformed = "malformed"
 )
 
-// tagShape is usagemeta's request-tag shape; tagKeyShape is the part before
-// the first ':' of such a tag.
 var (
 	tagShape    = regexp.MustCompile(`^[a-z0-9][a-z0-9._:/@-]{0,63}$`)
 	tagKeyShape = regexp.MustCompile(`^[a-z0-9][a-z0-9._/@-]{0,31}$`)
 )
 
-// TagRefusal says why an applicable per_tag budget could not place a request.
 type TagRefusal struct {
 	PolicyID   int64   `json:"policy_id"`
 	PolicyName *string `json:"policy_name,omitempty"`
@@ -63,8 +38,6 @@ func (r *TagRefusal) Message() string {
 	}
 }
 
-// TagValue returns the one "<key>:<value>" tag the subject carries for a
-// per_tag policy, or the refusal reason when there is not exactly one.
 func TagValue(policy Policy, subject Subject) (string, string) {
 	if policy.TagKey == nil {
 		return "", TagRefusalMissing
@@ -93,8 +66,6 @@ func TagValue(policy Policy, subject Subject) (string, string) {
 	}
 }
 
-// CheckTagValues returns the first per_tag policy among the matched ones that
-// cannot place the subject, or nil.
 func CheckTagValues(policies []Policy, subject Subject) *TagRefusal {
 	for _, policy := range policies {
 		if policy.Allocation != AllocationPerTag {
@@ -111,10 +82,6 @@ func CheckTagValues(policies []Policy, subject Subject) *TagRefusal {
 	return nil
 }
 
-// ParseRequestTags reads raw X-Tokevo-Tag values for an agent budget. Unlike
-// the label path it keeps every well-formed tag (no 16-tag cap: a budget key
-// must not be dropped for sorting late) and reports the key of every value it
-// could not accept, so a mangled "user:" tag refuses instead of vanishing.
 func ParseRequestTags(values []string) (tags []string, malformedKeys []string) {
 	seenTag, seenKey := map[string]bool{}, map[string]bool{}
 	for _, value := range values {
@@ -143,8 +110,6 @@ func ParseRequestTags(values []string) (tags []string, malformedKeys []string) {
 	return tags, malformedKeys
 }
 
-// NormalizeTagMatch lower-cases, trims, de-duplicates and sorts a budget's
-// required tags; validation rejects what is left malformed.
 func NormalizeTagMatch(tags []string) []string {
 	out := make([]string, 0, len(tags))
 	seen := map[string]bool{}
@@ -160,8 +125,6 @@ func NormalizeTagMatch(tags []string) []string {
 	return out
 }
 
-// NormalizeTagKey trims and lower-cases a budget's tag key, accepting a
-// trailing ':' ("user:" means the key "user").
 func NormalizeTagKey(key *string) *string {
 	if key == nil {
 		return nil
@@ -173,7 +136,6 @@ func NormalizeTagKey(key *string) *string {
 	return &v
 }
 
-// validateTagFields keeps tags a label everywhere except an agent budget.
 func validateTagFields(policy Policy) error {
 	if policy.ScopeKind != ScopeAgent {
 		if len(policy.TagMatch) > 0 || policy.TagKey != nil {
@@ -207,7 +169,6 @@ func validateTagFields(policy Policy) error {
 	return nil
 }
 
-// tagSubset reports whether every tag in sub is in super.
 func tagSubset(sub, super []string) bool {
 	set := make(map[string]bool, len(super))
 	for _, tag := range super {

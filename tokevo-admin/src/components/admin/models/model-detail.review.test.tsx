@@ -1,8 +1,4 @@
 // @vitest-environment jsdom
-//
-// The Models area through the mounted page and dialogs.
-// Every service call is a test double, so each interleaving the review names
-// is driven by hand with deferred responses.
 import type { ReactNode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -188,7 +184,6 @@ describe("model page reads and writes overlap safely (P2-5)", () => {
     render(<ModelDetail modelId={1} />);
     await screen.findByText("Before");
 
-    // A refresh is in flight; it read the model before the edit below.
     const preWrite = deferred<CatalogModelDetail>();
     svc.getModel.mockReturnValueOnce(preWrite.promise);
     await user.click(screen.getByRole("button", { name: "Refresh" }));
@@ -257,15 +252,12 @@ describe("a stale sell-price editor (P2-6, P3-9)", () => {
     expect(await within(dialog).findByText(STALE_SELL_PRICE_NOTE)).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: "Preview the effect" }).hasAttribute("disabled")).toBe(true);
 
-    // The history read fails: the editor must not close on the old price.
     svc.listSellPrices.mockRejectedValueOnce(new Error("history down"));
     await user.click(within(dialog).getByRole("button", { name: "Reload the current price" }));
     expect(await within(dialog).findByText(/Could not load the current price/)).toBeTruthy();
     expect(screen.getByRole("dialog")).toBe(dialog);
     expect(within(dialog).getByRole("button", { name: "Reload the current price" })).toBeTruthy();
 
-    // Retry succeeds: the editor stays open, refilled from version 42, and
-    // the next save is conditional on that version.
     svc.listSellPrices.mockResolvedValue(history("h2", 42));
     await user.click(within(dialog).getByRole("button", { name: "Reload the current price" }));
     await waitFor(() => expect(within(dialog).queryByText(STALE_SELL_PRICE_NOTE)).toBeNull());
@@ -405,7 +397,6 @@ describe("mapping a discovered row: create or remap (P2-3)", () => {
     const onMapped = vi.fn();
     const dialog = await open(onMapped);
     await within(dialog).findByText("up-b");
-    // Only offerings on the row's provider are offered as remap targets.
     expect(within(dialog).queryByText("up-z")).toBeNull();
     await user.click(within(dialog).getByRole("radio", { name: /existing offering up-a/ }));
     await user.type(within(dialog).getByLabelText("Reason"), "renamed upstream");
@@ -540,7 +531,6 @@ describe("offering confirmations are made for the upstream id they opened on", (
     const dialog = await screen.findByRole("dialog", { name: "Pause the offering" });
     await user.type(within(dialog).getByLabelText("Reason"), "maintenance");
 
-    // Meanwhile another administrator remapped the offering to up-b.
     svc.getModel.mockImplementation(async (id: number) =>
       detail(id, undefined, [offering({ upstream_model_id: "up-b" })]),
     );
@@ -596,7 +586,6 @@ describe("offering confirmations are made for the upstream id they opened on", (
   });
 });
 
-// Opens offering 9's override editor and has its save refused as stale.
 async function staleOverrideEditor(user: ReturnType<typeof userEvent.setup>) {
   svc.getModel.mockImplementation(async (id: number) => detail(id, undefined, [offering()]));
   svc.listSellPrices.mockResolvedValue(history("h"));
@@ -611,13 +600,9 @@ async function staleOverrideEditor(user: ReturnType<typeof userEvent.setup>) {
   return dialog;
 }
 
-// The override as another administrator left it: version 13, a new price
-// and upstream id.
 const republished = () =>
   offering({ upstream_model_id: "up-c", sell: { price: price(500), source: "override", version_id: 13 } });
 
-// Saves the reloaded editor and checks the save is made for what its own
-// reload read (version 13, upstream up-c, its price).
 async function expectSavedAsReloaded(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
   expect(screen.getByRole("dialog")).toBe(dialog);
   expect(within(dialog).queryByText(STALE_SELL_PRICE_NOTE)).toBeNull();
@@ -644,7 +629,6 @@ describe("a stale editor's reload reads its own scope and never closes the edito
     await user.click(within(dialog).getByRole("button", { name: "Reload the current price" }));
     expect(await within(dialog).findByText(/This offering is no longer available/)).toBeTruthy();
     expect(screen.getByRole("dialog")).toBe(dialog);
-    // The one button left is the footer's Close.
     const buttons = within(dialog).getAllByRole("button");
     expect(buttons.map((b) => b.textContent)).toEqual(["Close"]);
     await user.click(buttons[0]);
@@ -703,8 +687,6 @@ describe("a stale editor's reload reads its own scope and never closes the edito
     await user.click(within(dialog).getByRole("button", { name: "Save price" }));
     await within(dialog).findByText(STALE_SELL_PRICE_NOTE);
 
-    // The reload's own read fails, but a newer read (the Refresh button's)
-    // succeeds and leaves the store "ready": the editor must not trust it.
     const reloadRead = deferred<CatalogModelDetail>();
     svc.getModel.mockReturnValueOnce(reloadRead.promise);
     await user.click(within(dialog).getByRole("button", { name: "Reload the current price" }));
@@ -737,8 +719,6 @@ describe("a stale editor's reload reads its own scope and never closes the edito
     await user.click(within(dialog).getByRole("button", { name: "Save price" }));
     await within(dialog).findByText(STALE_SELL_PRICE_NOTE);
 
-    // The offering was linked to a model meanwhile: it is no longer a row
-    // with no model.
     providerModels.listProviderModels.mockResolvedValueOnce({
       data: [{ ...row, model_catalog_id: "acme/x" }],
       total: 1,
@@ -779,7 +759,6 @@ describe("a remap choice survives a refresh that drops its target", () => {
     await user.click(within(dialog).getByRole("radio", { name: /existing offering up-a/ }));
     await user.type(within(dialog).getByLabelText("Reason"), "renamed upstream");
 
-    // The parent's refresh no longer lists offering 9.
     rerender(<MapOfferingDialog {...props} offerings={[]} />);
     expect(await within(dialog).findByText(/is no longer available on this provider/)).toBeTruthy();
     const submit = within(dialog).getByRole("button", { name: "Remap offering" });
@@ -787,7 +766,6 @@ describe("a remap choice survives a refresh that drops its target", () => {
     await user.click(submit);
     expect(svc.mapOffering).not.toHaveBeenCalled();
 
-    // A deliberate new choice enables it again.
     await user.click(within(dialog).getByRole("radio", { name: "A new offering" }));
     await user.click(within(dialog).getByRole("button", { name: "Map offering" }));
     await waitFor(() =>
@@ -832,7 +810,6 @@ describe("a remap choice survives a refresh that drops its target", () => {
     rerender(<MapOfferingDialog {...props} offerings={[]} />);
     await within(dialog).findByText(/is no longer available on this provider/);
 
-    // Offering 9 returns unchanged: the choice still waits for a new pick.
     rerender(
       <MapOfferingDialog {...props} offerings={[offering({ id: 9, provider_id: 5, upstream_model_id: "up-a" })]} />,
     );
@@ -840,7 +817,6 @@ describe("a remap choice survives a refresh that drops its target", () => {
     expect(within(dialog).getByText(/is no longer available on this provider/)).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: "Remap offering" }).hasAttribute("disabled")).toBe(true);
 
-    // Offering 9 returns, now forwarding to up-c: the choice stays invalid.
     rerender(
       <MapOfferingDialog {...props} offerings={[offering({ id: 9, provider_id: 5, upstream_model_id: "up-c" })]} />,
     );
@@ -851,7 +827,6 @@ describe("a remap choice survives a refresh that drops its target", () => {
     await user.click(submit);
     expect(svc.mapOffering).not.toHaveBeenCalled();
 
-    // A new selection of the offering as it is now enables it.
     await user.click(within(dialog).getByRole("radio", { name: /existing offering up-c/ }));
     await user.click(within(dialog).getByRole("button", { name: "Remap offering" }));
     await waitFor(() =>
@@ -895,7 +870,6 @@ describe("a remap choice survives a refresh that drops its target", () => {
     expect(await within(dialog).findByText(/is no longer available on this provider/)).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: "Remap offering" }).hasAttribute("disabled")).toBe(true);
 
-    // It comes back to up-a: the choice still waits for a new pick.
     rerender(
       <MapOfferingDialog {...props} offerings={[offering({ id: 9, provider_id: 5, upstream_model_id: "up-a" })]} />,
     );
@@ -909,7 +883,6 @@ describe("a remap choice survives a refresh that drops its target", () => {
 });
 
 describe("the attributes editor sends only what its operator changed", () => {
-  // Another administrator's save, delivered by a refresh while the editor is open.
   const theirs = (): CatalogModelDetail => ({ model: { ...model(1), description: "Theirs" }, offerings: [] });
 
   async function openEditor() {
@@ -965,7 +938,6 @@ describe("the attributes editor sends only what its operator changed", () => {
 });
 
 describe("the attributes editor compares and sends the operator's raw text", () => {
-  // A description whose leading and trailing whitespace is significant.
   const indented = "    code\n";
 
   async function openOn(description: string) {
@@ -1005,7 +977,6 @@ describe("the attributes editor compares and sends the operator's raw text", () 
 });
 
 describe("the attributes editor sends only fields the operator changed, for every field", () => {
-  // A stored public id and family with whitespace nobody typed in this editor.
   const stored = { public_id: " m-1 ", family: "  previewmodel  " };
 
   async function openEditor() {

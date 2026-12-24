@@ -37,7 +37,6 @@ import { ArrowLeft, Building2, Loader2, Mail } from "lucide-react";
 
 type View = "signin" | "signup" | "forgot" | "sent" | "code" | "sso";
 
-/** What the "check your email" view is about. */
 type SentKind = "verify" | "reset";
 
 const PROVIDER_LABEL: Record<IdentityProvider, string> = {
@@ -64,14 +63,8 @@ export function LoginForm({
 
   const [methods, setMethods] = useState<LoginMethod[] | null>(null);
   const [signupEnabled, setSignupEnabled] = useState(false);
-  // Without email (no SMTP, e.g. Tokevo Lite) a reset link cannot be sent,
-  // so the "Forgot password?" link is not offered at all. Read apart from the
-  // cached auth config: while it is pending or failed, email actions stay
-  // hidden, and a failed read offers a Retry that asks the server again.
   const { probe: emailProbe, retry: retryEmailProbe } = usePasswordEmail();
   const passwordEmail = emailActionsAllowed(emailProbe);
-  // Organization single sign-on is brokered by the identity provider; a
-  // deployment without one (Tokevo Lite) has nothing to continue to.
   const [ssoAvailable, setSsoAvailable] = useState(true);
   const [view, setView] = useState<View>("signin");
   const [sentKind, setSentKind] = useState<SentKind>("verify");
@@ -98,8 +91,6 @@ export function LoginForm({
         setSsoAvailable(Boolean(cfg.auth_url?.trim()) || cfg.auth_mode === "preview_local");
       })
       .catch(() => {
-        // The config probe failing must not leave an empty dialog: fall back
-        // to the historical Google-only page.
         if (!cancelled) setMethods(["google"]);
       });
     return () => {
@@ -117,27 +108,22 @@ export function LoginForm({
     const redirectParam = url.searchParams.get(URL_PARAM.REDIRECT);
     const loginType = url.searchParams.get("type");
 
-    // CLI login: after sign-in, redirect to cli-callback to show the token
     if (loginType === URL_PARAM_VALUE.CLI) {
       return ROUTE.AUTH_CLI_CALLBACK;
     }
 
-    // Case 1: Has redirect param (a path of this application)
     if (isInternalPath(redirectParam)) {
       return redirectParam;
     }
 
-    // Case 2: On /login route without redirect -> go to homepage
     if (url.pathname === "/login") {
       return undefined;
     }
 
-    // Case 3: Modal login (/?modal=login) -> return undefined to close modal and stay/go home
     if (url.searchParams.get(URL_PARAM.MODAL) === URL_PARAM_VALUE.LOGIN) {
       return undefined;
     }
 
-    // Case 4: Modal opened on another page -> stay on current page (without modal params)
     url.searchParams.delete(URL_PARAM.MODAL);
     url.searchParams.delete(URL_PARAM.REDIRECT);
     return url.pathname + url.search;
@@ -176,8 +162,6 @@ export function LoginForm({
     }
   };
 
-  // Single sign-on: the work email's domain names the organization's
-  // provider, and the browser goes straight to it through Keycloak.
   const handleSSOLogin = async (address: string) => {
     const trimmed = address.trim();
     if (!trimmed) {
@@ -200,10 +184,6 @@ export function LoginForm({
     }
   };
 
-  // Finish a password sign-in the same way the redirect callback does. The
-  // first-login bootstrap runs BEFORE the session is stored: storing it flips
-  // isAuthenticated, and the /login route navigates away on that, so a new
-  // account would otherwise race its own provisioning.
   const completeSignIn = async (session: PasswordSession) => {
     const redirectUrl = getRedirectUrl();
     setSettingUpAccount(true);
@@ -278,8 +258,6 @@ export function LoginForm({
     }
   };
 
-  // Emailed one-time code. The same request emails a link as well; the link
-  // opens /auth/email-login on whichever device reads the mail.
   const sendCode = async (fromView: "signin" | "code") => {
     clearMessages();
     if (!email.trim()) {
@@ -706,14 +684,10 @@ export function LoginForm({
                 </button>
               </p>
             ) : emailKnownOff(emailProbe) && passwordEnabled ? (
-              // No email on this deployment (Tokevo Lite): an approved invite
-              // cannot reach anyone, so accounts come from the operator.
               <p className="text-center text-sm text-muted-foreground">
                 Need an account? Ask your Tokevo administrator.
               </p>
             ) : emailProbe.status === "failed" && passwordEnabled ? (
-              // The email capability could not be read: no email-dependent
-              // path until it is, and a neutral way to ask again.
               <p className="text-center text-sm text-muted-foreground">
                 <button
                   type="button"
@@ -725,7 +699,6 @@ export function LoginForm({
                 loading account options.
               </p>
             ) : emailProbe.status === "pending" && passwordEnabled ? (
-              // Still reading the email capability: offer nothing yet.
               null
             ) : (
               <Button

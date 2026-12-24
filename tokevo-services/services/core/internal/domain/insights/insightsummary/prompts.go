@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// ── prompt construction ──────────────────────────────────────────────────────
-
 const sessionSystemPrompt = `You summarise a software engineer's coding-assistant session for their engineering manager.
 You receive the engineer's prompts in order (each may be truncated), the kinds of tools the assistant used after each, and whether the session produced commits or pull requests.
 Write for a reader who was not there and wants to understand the work, not its volume. Cover:
@@ -49,8 +47,6 @@ Give 3-6 highlights, most significant first. Use only dates that appear in the i
 func buildSessionPrompt(f *SessionFacts, captures []Capture, tools []ToolEvent, previous *SessionSummary) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Client: %s. Models: %s. Repository: %s.\n", or(f.Client, "unknown"), or(strings.Join(f.Models, ", "), "unknown"), or(f.Repository, "not reported"))
-	// Activity counters are deliberately withheld: the model echoes whatever
-	// numbers it is given, and volume is not what a summary is for.
 	fmt.Fprintf(&b, "Session ran %s to %s. Outcome signals: %s.\n",
 		f.StartedAt.UTC().Format("2006-01-02 15:04"), f.LastSeenAt.UTC().Format("2006-01-02 15:04"), outcomeSignals(f.Commits, f.PullRequests))
 	if previous != nil && strings.TrimSpace(previous.Summary) != "" {
@@ -96,7 +92,6 @@ func buildPeriodPrompt(req DigestRequest, d *Digest) string {
 	fmt.Fprintf(&b, "Scope: %s. Period: %s to %s (the reader's local calendar, UTC%+d min).\n", req.ScopeKind,
 		req.Start.Add(tzShift(req.TZOffsetMinutes)).Format("2006-01-02"), req.End.Add(tzShift(req.TZOffsetMinutes)-time.Second).Format("2006-01-02"),
 		req.TZOffsetMinutes)
-	// Oldest day first: the model reads the period in the order it happened.
 	for i := len(d.ByDay) - 1; i >= 0; i-- {
 		l := d.ByDay[i]
 		fmt.Fprintf(&b, "\n## %s %s", l.Date, localDate(l.Date).Weekday().String()[:3])
@@ -142,7 +137,6 @@ func personLabel(name, team string) string {
 	return name + " (" + team + ")"
 }
 
-// toolsByPrompt assigns each tool event to the latest prompt at or before it.
 func toolsByPrompt(captures []Capture, tools []ToolEvent) map[int]map[string]int64 {
 	out := map[int]map[string]int64{}
 	if len(captures) == 0 {
@@ -168,9 +162,6 @@ func toolsByPrompt(captures []Capture, tools []ToolEvent) map[int]map[string]int
 	return out
 }
 
-// toolNames lists the tools used, most used first, without counts: the
-// kinds of tools hint at the approach; their tallies only invite the model
-// to repeat numbers.
 func toolNames(t map[string]int64) string {
 	keys := make([]string, 0, len(t))
 	for k := range t {
@@ -185,8 +176,6 @@ func toolNames(t map[string]int64) string {
 	return strings.Join(keys, ", ")
 }
 
-// outcomeSignals states in words whether a session produced commits or pull
-// requests, without the counts.
 func outcomeSignals(commits, pullRequests int64) string {
 	switch {
 	case commits > 0 && pullRequests > 0:
@@ -199,8 +188,6 @@ func outcomeSignals(commits, pullRequests int64) string {
 		return "no commits or pull requests reported"
 	}
 }
-
-// ── model output ─────────────────────────────────────────────────────────────
 
 type sessionOutput struct {
 	Summary  string   `json:"summary"`
@@ -229,8 +216,6 @@ type periodOutput struct {
 	Themes []string `json:"themes"`
 }
 
-// extractJSON tolerates a code fence or prose around the object the model
-// was told to return alone.
 func extractJSON(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if i := strings.Index(raw, "```"); i >= 0 {
@@ -292,10 +277,6 @@ func parsePeriodOutput(raw string) (*periodOutput, error) {
 	return &out, nil
 }
 
-// mergeRequests builds the request lines for the captures just summarised and
-// prepends the lines an earlier generation produced, so a regenerated session
-// keeps its history in order. A prompt the model skipped still gets a line —
-// a generic one — so the count of lines equals the count of prompts.
 func mergeRequests(previous *SessionSummary, captures []Capture, tools []ToolEvent, lines []struct {
 	I       int    `json:"i"`
 	Summary string `json:"summary"`
@@ -341,10 +322,6 @@ func normaliseThemes(in []string, max int) []string {
 	return out
 }
 
-// countThemes turns the digest's theme tags into counts of the sessions that
-// carried them (exact tag match on the session themes), keeping the model's
-// order. Tags no session carried keep a count of zero rather than vanish:
-// the model saw something the tags did not capture.
 func countThemes(sessions []SessionForDigest, tags []string) []Theme {
 	out := []Theme{}
 	for _, tag := range normaliseThemes(tags, 8) {
@@ -362,8 +339,6 @@ func countThemes(sessions []SessionForDigest, tags []string) []Theme {
 	return out
 }
 
-// normaliseBullets trims, drops empties and duplicates, and bounds a day's
-// bullets to five of at most 400 bytes.
 func normaliseBullets(in []string) []string {
 	seen := map[string]bool{}
 	out := []string{}
@@ -381,8 +356,6 @@ func normaliseBullets(in []string) []string {
 	return out
 }
 
-// normaliseHighlights bounds the period's highlights to six, drops ones with
-// no title, and keeps only days the digest actually has, newest first.
 func normaliseHighlights(in []struct {
 	Title  string   `json:"title"`
 	Detail string   `json:"detail"`

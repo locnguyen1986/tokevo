@@ -17,25 +17,8 @@ import (
 	"tokevo/gateway/internal/delegation"
 )
 
-// The gateway holds no database, so the only way an admin edit can reach it is
-// to ask the service that does. This poller is that ask: it reads the override
-// set core is holding for "gateway" and publishes it into the traffic plane.
-//
-// It is a GET on a fixed interval rather than a push, because push would need
-// core to know where every gateway replica is and to retry each one — a
-// delivery guarantee core would then have to hold. A poll makes each replica
-// responsible for its own currency, which is also what makes a replica that
-// was unreachable, or one that started five minutes ago, converge without
-// anybody replaying anything at it.
-//
-// runtimeConfigServiceName is the name core files these settings under. It is
-// the service identity, not the hostname: every replica polls the same row.
 const runtimeConfigServiceName = "gateway"
 
-// runtimeConfigMaxBody bounds the response. The payload is a dozen short
-// key/value pairs; anything near this is a protocol error, and reading it into
-// memory unbounded would make the settings endpoint a way to pressure the
-// gateway rather than configure it.
 const runtimeConfigMaxBody = 64 << 10
 
 type runtimeConfigResponse struct {
@@ -50,13 +33,7 @@ type runtimeConfigPoller struct {
 	minter *delegation.Minter
 	plane  *trafficPlane
 
-	// applied is the fingerprint of the snapshot currently published. Core
-	// digests the DELIVERED CONTENT, so this only moves when something the
-	// gateway actually cares about changed — a core-only setting edited in the
-	// same console does not churn it.
-	applied string
-	// unsupported latches the "core does not serve this endpoint" case so a
-	// version skew logs once instead of every interval, forever.
+	applied     string
 	unsupported bool
 }
 
@@ -88,9 +65,6 @@ func startRuntimeConfigPoller(ctx context.Context, cfg Config, minter *delegatio
 		tick := time.NewTicker(interval)
 		defer tick.Stop()
 		for {
-			// Poll BEFORE the first tick so a restarting replica converges on
-			// the current settings immediately, rather than serving one
-			// interval of stale limits every time a pod comes up.
 			p.pollOnce(ctx)
 			select {
 			case <-ctx.Done():
@@ -101,14 +75,6 @@ func startRuntimeConfigPoller(ctx context.Context, cfg Config, minter *delegatio
 	}()
 }
 
-// pollOnce fetches and, if anything changed, publishes.
-//
-// Every failure below keeps the snapshot already published. That asymmetry is
-// the whole safety argument: an unreachable core, an expired token or a
-// malformed body must read as "no news", never as "the operator cleared every
-// override" — which is what applying an empty set on error would mean, and it
-// would remove the gateway's limits during exactly the incident when they
-// matter most.
 func (p *runtimeConfigPoller) pollOnce(ctx context.Context) {
 	payload, err := p.fetch(ctx)
 	if err != nil {
@@ -153,10 +119,6 @@ func (p *runtimeConfigPoller) fetch(ctx context.Context) (*runtimeConfigResponse
 	defer resp.Body.Close()
 
 	if resp.StatusCode == http.StatusNotFound {
-		// Core has no settings surface for this service: either it predates
-		// the endpoint, or the allowlist no longer names the gateway. Neither
-		// is a reason to drop overrides that are already applied — a rolling
-		// core deploy would otherwise flap the limits on every replica.
 		if !p.unsupported {
 			p.unsupported = true
 			log.Warn().Str("url", p.url).
@@ -190,19 +152,12 @@ func (p *runtimeConfigPoller) fetch(ctx context.Context) (*runtimeConfigResponse
 		log.Warn().Err(err).Msg("runtime traffic config: malformed response; keeping the current settings")
 		return nil, err
 	}
-	// A snapshot addressed to another service must never be applied. The
-	// runtime names are unique across services precisely so a mix-up cannot
-	// land silently, but checking the envelope catches it one step earlier and
-	// without relying on that uniqueness holding forever.
 	if payload.Service != runtimeConfigServiceName {
 		log.Warn().Str("service", payload.Service).
 			Msg("runtime traffic config: response addressed to another service; ignoring")
 		return nil, fmt.Errorf("wrong service %q", payload.Service)
 	}
 	if payload.Fingerprint == "" {
-		// Without a fingerprint every poll would look like a change and
-		// re-publish a snapshot, which is cheap but makes the applied log line
-		// meaningless as a record of when settings actually moved.
 		log.Warn().Msg("runtime traffic config: response carries no fingerprint; ignoring")
 		return nil, fmt.Errorf("missing fingerprint")
 	}

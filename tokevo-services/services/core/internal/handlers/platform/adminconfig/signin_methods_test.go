@@ -19,8 +19,6 @@ import (
 
 func boolp(v bool) *bool { return &v }
 
-// A deployment that can serve everything, with Google on and the email
-// methods at their env defaults.
 func fullView() signInView {
 	return signInView{
 		google: true, defaultGoogle: true,
@@ -43,10 +41,10 @@ func TestPlanRefusesAnEmptyChange(t *testing.T) {
 
 func TestPlanWritesOnlyWhatChanges(t *testing.T) {
 	plan, refusal := planSignInChange(fullView(), signInChange{
-		Password:  boolp(true),  // already on: not rewritten
-		EmailCode: boolp(true),  // newly on
-		Google:    boolp(true),  // already on
-		Microsoft: boolp(false), // already off
+		Password:  boolp(true),
+		EmailCode: boolp(true),
+		Google:    boolp(true),
+		Microsoft: boolp(false),
 	})
 	if refusal != nil {
 		t.Fatal(refusal)
@@ -63,18 +61,15 @@ func TestPlanWritesOnlyWhatChanges(t *testing.T) {
 
 func TestPlanNeverLeavesNobodyAbleToSignIn(t *testing.T) {
 	v := fullView()
-	// Google and password are the only two methods on.
 	if _, refusal := planSignInChange(v, signInChange{Google: boolp(false), Password: boolp(false)}); refusal == nil || refusal.Code != "no_sign_in_method" || refusal.Status != http.StatusConflict {
 		t.Fatalf("turning off the last methods: %+v", refusal)
 	}
 	if plan, refusal := planSignInChange(v, signInChange{Google: boolp(false)}); refusal != nil || plan.IdpValue != config.LoginMethodsNone {
 		t.Fatalf("no buttons is fine while a Tokevo method is on: %+v %+v", plan, refusal)
 	}
-	// Swapping one for another in the same save is allowed.
 	if _, refusal := planSignInChange(v, signInChange{Google: boolp(false), Password: boolp(false), EmailCode: boolp(true)}); refusal != nil {
 		t.Fatalf("a swap leaves something on: %+v", refusal)
 	}
-	// Self sign-up is not a way in by itself.
 	only := fullView()
 	only.google, only.auth.Effective = false, signinsettings.Switches{EmailCode: true, SelfSignup: true}
 	if _, refusal := planSignInChange(only, signInChange{EmailCode: boolp(false)}); refusal == nil {
@@ -103,8 +98,6 @@ func TestPlanNeedsTheAuthServiceOnlyForEmailMethods(t *testing.T) {
 	if plan, refusal := planSignInChange(down, signInChange{Microsoft: boolp(true)}); refusal != nil || plan.IdpValue != "google,microsoft" {
 		t.Fatalf("provider buttons do not depend on auth: %+v %+v", plan, refusal)
 	}
-	// With auth unreachable its methods count as off, so removing the last
-	// button is refused rather than assumed safe.
 	if _, refusal := planSignInChange(down, signInChange{Google: boolp(false)}); refusal == nil || refusal.Code != "no_sign_in_method" {
 		t.Fatalf("%+v", refusal)
 	}
@@ -161,12 +154,6 @@ func TestResponseExplainsEachMethod(t *testing.T) {
 	}
 }
 
-// ── HTTP ─────────────────────────────────────────────────────────────
-
-// fakeConfigStore stands in for the settings service. Like the real one it
-// publishes a new runtime snapshot after every write, which is where the
-// handler reads the buttons in force from; the stored row is only consulted
-// for whether an override exists.
 type fakeConfigStore struct {
 	source    adminconfig.ConfigSource
 	updates   []string
@@ -206,15 +193,12 @@ func (f *fakeConfigStore) ResetEntry(context.Context, string) (*adminconfig.Admi
 }
 
 type fakeSignIn struct {
-	state  signinsettings.State
-	err    error // returned by Get: the service is unreachable
-	putErr error // returned by Put and Reset: the service refused the write
-	puts   []map[string]bool
-	resets int
-	// resetKeys records the keys of each per-key Reset; a full reset records nil.
-	resetKeys [][]string
-	// failPutAfter makes Put fail once this many have succeeded (0 = never),
-	// to exercise a rollback that cannot complete.
+	state        signinsettings.State
+	err          error
+	putErr       error
+	puts         []map[string]bool
+	resets       int
+	resetKeys    [][]string
 	failPutAfter int
 }
 
@@ -262,7 +246,6 @@ func signInHandler(t *testing.T, cfgStore *fakeConfigStore, auth *fakeSignIn) (*
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	cfgStore.boot = &config.Config{LoginMethods: []string{"google"}}
-	// Publish the boot snapshot, as core does at start, and leave none behind.
 	cfgStore.publish(cfgStore.boot.LoginMethods)
 	t.Cleanup(func() { config.PublishRuntime(nil) })
 	h := &Handler{cfg: cfgStore.boot, logger: zerolog.Nop(), configStore: cfgStore, signIn: auth}
@@ -297,7 +280,6 @@ func TestSignInMethodsEndToEndThroughTheHandler(t *testing.T) {
 		t.Fatalf("get: %d %v", status, body)
 	}
 
-	// One save changes both halves.
 	status, body = call(r, http.MethodPut, "/sign-in-methods", `{"microsoft":true,"email_code":true}`)
 	if status != http.StatusOK {
 		t.Fatalf("put: %d %v", status, body)
@@ -318,7 +300,6 @@ func TestSignInMethodsEndToEndThroughTheHandler(t *testing.T) {
 		t.Fatalf("a save must read back as in force, from the live snapshot: %v", body["methods"])
 	}
 
-	// Refusals are 4xx with a stable code and write nothing.
 	before := len(cfgStore.updates)
 	status, body = call(r, http.MethodPut, "/sign-in-methods", `{"google":false,"microsoft":false,"password":false,"email_code":false}`)
 	if status != http.StatusConflict || body["code"] != "no_sign_in_method" || len(cfgStore.updates) != before {
@@ -332,7 +313,6 @@ func TestSignInMethodsEndToEndThroughTheHandler(t *testing.T) {
 		t.Fatalf("malformed: %d", status)
 	}
 
-	// Reset clears both halves.
 	status, body = call(r, http.MethodDelete, "/sign-in-methods/override", "")
 	if status != http.StatusOK || !cfgStore.reset || auth.resets != 1 {
 		t.Fatalf("reset: %d %v %d", status, cfgStore.reset, auth.resets)
@@ -350,8 +330,6 @@ func TestAuthRefusalsAreRelayedWithTheirCode(t *testing.T) {
 	auth := newFakeSignIn()
 	_, r := signInHandler(t, cfgStore, auth)
 
-	// The auth service refuses even though the console thought it possible
-	// (for example its configuration changed under us). Nothing is half-saved.
 	auth.putErr = &signinsettings.Error{Status: http.StatusConflict, Code: "not_configured", Message: "not configured", Reason: "No SMTP."}
 	status, body := call(r, http.MethodPut, "/sign-in-methods", `{"microsoft":true,"email_code":true}`)
 	if status != http.StatusConflict || body["code"] != "not_configured" || body["reason"] != "No SMTP." {
@@ -373,11 +351,9 @@ func TestAuthRefusalsAreRelayedWithTheirCode(t *testing.T) {
 	}
 }
 
-// A failed save must not leave the auth half applied.
 func TestAFailedSaveRollsTheAuthHalfBack(t *testing.T) {
 	cfgStore := &fakeConfigStore{source: adminconfig.SourceEnv, updateErr: errors.New("db down")}
 	auth := newFakeSignIn()
-	// password already has an override (on); email_code has none.
 	auth.state.Overrides = map[string]bool{"password": true}
 	_, r := signInHandler(t, cfgStore, auth)
 
@@ -402,8 +378,8 @@ func TestAFailedSaveRollsTheAuthHalfBack(t *testing.T) {
 func TestARollbackThatFailsIsReportedHonestly(t *testing.T) {
 	cfgStore := &fakeConfigStore{source: adminconfig.SourceEnv, updateErr: errors.New("db down")}
 	auth := newFakeSignIn()
-	auth.state.Overrides = map[string]bool{"password": true} // so restoring means a Put
-	auth.failPutAfter = 1                                    // the write lands, the restore does not
+	auth.state.Overrides = map[string]bool{"password": true}
+	auth.failPutAfter = 1
 	_, r := signInHandler(t, cfgStore, auth)
 
 	status, body := call(r, http.MethodPut, "/sign-in-methods", `{"password":false,"microsoft":true}`)

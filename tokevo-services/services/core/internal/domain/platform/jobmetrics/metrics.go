@@ -1,11 +1,3 @@
-// Package jobmetrics owns the freshness gauges of core's background jobs:
-// when each last ran, how long that run took, and
-// when it last succeeded. A job whose last success falls behind its cadence
-// is stale even though the process is up, which is the failure these gauges
-// exist to catch.
-//
-// CARDINALITY: the only label is the job name, folded onto a fixed
-// allow-list; anything else is "other".
 package jobmetrics
 
 import (
@@ -14,7 +6,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 )
 
-// Job names (`job` label).
 const (
 	InsightsSummary = "insights_summary"
 	InsightsLink    = "insights_link"
@@ -49,13 +40,10 @@ func init() {
 	}
 }
 
-// PrometheusCollectors returns every collector this package owns, for the
-// runtime to register on its explicit per-process registry.
 func PrometheusCollectors() []prometheus.Collector {
 	return []prometheus.Collector{lastRunTimestamp, lastSuccessTimestamp, lastRunDuration}
 }
 
-// Job folds a job name onto the allow-list.
 func Job(name string) string {
 	if jobs[name] {
 		return name
@@ -63,8 +51,6 @@ func Job(name string) string {
 	return Other
 }
 
-// ObserveRun records one run of job that started at start. err nil is a
-// success. Call it once per run, after the run finished.
 func ObserveRun(job string, start time.Time, err error) {
 	job = Job(job)
 	now := time.Now()

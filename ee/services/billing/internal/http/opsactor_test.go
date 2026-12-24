@@ -13,38 +13,6 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// C3: every mutating ops verb audits the VERIFIED principal.
-//
-// # The defect
-//
-// Six of the seven mutating verbs took `actor` from the request BODY, so the
-// authoritative audit column held caller-chosen text — `deposits.closed_by`, the
-// inbox replay row, `billing_ops_audit.actor`, `refund_orders.actor`. Anyone
-// holding the ops token could file a refund, close a deposit or override a
-// wallet freeze as somebody else, and the audit trail would agree with them.
-// That is small behind a cluster-private token and it is the wrong shape for the
-// column an investigation starts from.
-//
-// # Why this is a table over all six
-//
-// The activation verb already read the verified principal, and it doing so in
-// its own private way is exactly why the rule did not spread. So the assertion
-// is per-VERB and enumerated: the next verb added to this surface should be a
-// row here, and a verb that reverts to the body fails as its own named case
-// rather than inside somebody else's test.
-//
-// Each verb is driven with a body naming a DIFFERENT actor from the verified
-// principal, which is the only shape that can tell "we read the principal" from
-// "we happened to receive the same string".
-
-// ── Recording stubs ─────────────────────────────────────────────────────────
-//
-// Each embeds the domain interface and overrides only the method under test, so
-// a store gaining a method does not gain six stub implementations. Anything the
-// handler is not supposed to call panics, which is the assertion we want.
-
-// actorRecorder captures what reached the store: the audited actor, the reason,
-// and the descriptive on_behalf_of that the schema gave a column.
 type actorRecorder struct{ actor, reason, onBehalfOf string }
 
 type replayStore struct {
@@ -87,8 +55,6 @@ func (stubReconciler) ReconcileNow(_ context.Context, depositID string,
 	return billing.Deposit{DepositID: depositID}, nil
 }
 
-// auditDisputeStore records the AUDIT row's actor, which is the column C3 is
-// about, and answers the freeze release the override verb goes on to make.
 type auditDisputeStore struct {
 	billing.DisputeStore
 	rec *actorRecorder
@@ -125,7 +91,6 @@ type activationStore struct {
 	rec *actorRecorder
 }
 
-// customerBinder records what the parked-customer bind verb hands the service.
 type customerBinder struct{ rec *actorRecorder }
 
 func (b customerBinder) BindParkedCustomer(_ context.Context, cmd billing.BindProviderCustomerCommand) error {
@@ -139,16 +104,12 @@ func (s activationStore) SetActivation(_ context.Context,
 	return billing.Wallet{}, nil
 }
 
-// ── The table ───────────────────────────────────────────────────────────────
-
 type opsVerb struct {
-	name    string
-	route   string
-	target  string
-	build   func(rec *actorRecorder) *OpsAPI
-	handler func(*OpsAPI) gin.HandlerFunc
-	// noOnBehalfOf marks the one verb whose body carries no human name (the
-	// activation verb, by design), so the persistence assertion skips it.
+	name         string
+	route        string
+	target       string
+	build        func(rec *actorRecorder) *OpsAPI
+	handler      func(*OpsAPI) gin.HandlerFunc
 	noOnBehalfOf bool
 }
 
@@ -208,8 +169,6 @@ func mutatingOpsVerbs() []opsVerb {
 			handler: func(o *OpsAPI) gin.HandlerFunc { return o.PostFreezeOverride },
 		},
 		{
-			// The verb that already did this correctly, kept in the table so it
-			// cannot regress and so the rule reads as one rule.
 			name: "wallet activation", route: "/wallets/:billingSubjectId/activation",
 			target: "/wallets/org_00000000000000ab/activation",
 			build: func(rec *actorRecorder) *OpsAPI {
@@ -219,7 +178,6 @@ func mutatingOpsVerbs() []opsVerb {
 			noOnBehalfOf: true,
 		},
 		{
-			// The parked-customer bind.
 			name: "provider customer bind", route: "/wallets/:billingSubjectId/provider-customers/:provider",
 			target: "/wallets/org_00000000000000ab/provider-customers/airwallex",
 			build: func(rec *actorRecorder) *OpsAPI {
@@ -230,7 +188,6 @@ func mutatingOpsVerbs() []opsVerb {
 	}
 }
 
-// callOpsVerb POSTs body to the verb behind the ops principal stand-in.
 func callOpsVerb(v opsVerb, ops *OpsAPI, body string, withPrincipal bool) *httptest.ResponseRecorder {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
@@ -246,9 +203,7 @@ func callOpsVerb(v opsVerb, ops *OpsAPI, body string, withPrincipal bool) *httpt
 	return rec
 }
 
-// TestEveryMutatingOpsVerbAuditsTheVerifiedPrincipal is the C3 assertion.
 func TestEveryMutatingOpsVerbAuditsTheVerifiedPrincipal(t *testing.T) {
-	// A well-formed activation body; the other five ignore the extra fields.
 	const body = `{"actor":"someone-else","on_behalf_of":"ticket-4471",` +
 		`"reason":"audited by test","state":"SHADOW","provider_customer_id":"cus_1","decision":"platform_loss"}`
 
@@ -274,9 +229,6 @@ func TestEveryMutatingOpsVerbAuditsTheVerifiedPrincipal(t *testing.T) {
 	}
 }
 
-// TestEveryMutatingOpsVerbStillRequiresAReason — the actor stopped being the
-// caller's to supply; the reason did not. A financial decision nobody justified
-// is still refused, and refused BEFORE the store is reached.
 func TestEveryMutatingOpsVerbStillRequiresAReason(t *testing.T) {
 	for _, v := range mutatingOpsVerbs() {
 		t.Run(v.name, func(t *testing.T) {
@@ -295,12 +247,6 @@ func TestEveryMutatingOpsVerbStillRequiresAReason(t *testing.T) {
 	}
 }
 
-// TestEveryMutatingOpsVerbFailsClosedWithNoVerifiedPrincipal.
-//
-// Unreachable behind ServiceTokenAuth — every ops route is mounted inside that
-// group (server.go mountOpsAPI) — and asserted anyway, because the failure it
-// guards against is a future route mounted outside it, and the wrong answer is
-// an audit row recording nobody.
 func TestEveryMutatingOpsVerbFailsClosedWithNoVerifiedPrincipal(t *testing.T) {
 	const body = `{"reason":"audited by test","state":"SHADOW","provider_customer_id":"cus_1","decision":"platform_loss"}`
 	for _, v := range mutatingOpsVerbs() {
@@ -318,11 +264,6 @@ func TestEveryMutatingOpsVerbFailsClosedWithNoVerifiedPrincipal(t *testing.T) {
 	}
 }
 
-// TestEveryMutatingOpsVerbPersistsOnBehalfOf — the human the operator acts FOR
-// used to be logged and echoed and stored nowhere, so an investigation starting
-// from the audit row found who pressed the button and had to grep logs for who
-// asked. The schema gave it a column; every verb that accepts the
-// name must hand it to the store, beside the actor and never as it.
 func TestEveryMutatingOpsVerbPersistsOnBehalfOf(t *testing.T) {
 	const body = `{"on_behalf_of":"ticket-4471","reason":"audited by test","state":"SHADOW","provider_customer_id":"cus_1","decision":"platform_loss"}`
 	for _, v := range mutatingOpsVerbs() {
@@ -346,8 +287,6 @@ func TestEveryMutatingOpsVerbPersistsOnBehalfOf(t *testing.T) {
 	}
 }
 
-// TestTheLegacyActorFieldIsPersistedAsOnBehalfOf — the older scripts send
-// `actor`; it is folded into on_behalf_of and must reach the store as such.
 func TestTheLegacyActorFieldIsPersistedAsOnBehalfOf(t *testing.T) {
 	for _, v := range mutatingOpsVerbs() {
 		if v.noOnBehalfOf {
@@ -366,14 +305,9 @@ func TestTheLegacyActorFieldIsPersistedAsOnBehalfOf(t *testing.T) {
 	}
 }
 
-// TestEveryMutatingOpsVerbRefusesAnOverlongOnBehalfOf — the schema bounds
-// the column at 255 characters. Without a check at the front door that bound
-// fired inside the ledger's commit, where an unnamed constraint is a bare 500 on
-// a recovery verb — for what is a caller's typo. The refusal must be the surface's ordinary invalid_request (422), and
-// nothing may reach the store.
 func TestEveryMutatingOpsVerbRefusesAnOverlongOnBehalfOf(t *testing.T) {
 	tooLong := strings.Repeat("x", maxOnBehalfOfLen+1)
-	fits := strings.Repeat("é", maxOnBehalfOfLen) // characters, not bytes: the CHECK counts length(text)
+	fits := strings.Repeat("é", maxOnBehalfOfLen)
 	for _, v := range mutatingOpsVerbs() {
 		if v.noOnBehalfOf {
 			continue

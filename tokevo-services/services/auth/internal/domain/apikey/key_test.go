@@ -12,10 +12,6 @@ func TestNormalizeKind(t *testing.T) {
 		want    Kind
 		wantErr error
 	}{
-		// Omitted class defaults to inference — the class every key minted
-		// before the schema carries. A blank must NEVER become
-		// management, or an accidental omission would mint a control-plane
-		// key.
 		{"", KindInference, nil},
 		{"  ", KindInference, nil},
 		{"inference", KindInference, nil},
@@ -50,8 +46,6 @@ func TestStatusReportsDisabledAndPrefersTerminalStates(t *testing.T) {
 		{"disabled key", Key{ExpiresAt: future, DisabledAt: &ts}, StatusDisabled},
 		{"revoked key", Key{ExpiresAt: future, RevokedAt: &ts}, StatusRevoked},
 		{"expired key", Key{ExpiresAt: past}, StatusExpired},
-		// Terminal states win: an operator must see the state they cannot
-		// undo, not the reversible one.
 		{"disabled then revoked", Key{ExpiresAt: future, DisabledAt: &ts, RevokedAt: &ts}, StatusRevoked},
 		{"disabled and expired", Key{ExpiresAt: past, DisabledAt: &ts}, StatusExpired},
 	} {

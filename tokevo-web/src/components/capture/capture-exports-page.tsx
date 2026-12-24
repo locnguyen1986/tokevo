@@ -11,12 +11,6 @@ import { anyActive, filterByScope, formatBytes, rangeWindow, scopeOf, shortDateT
 import { ExportDialog } from "./capture-export-dialog";
 import { InsightsTabs, Pill, TagChips } from "./capture-ui";
 
-// Insights → Captured data → Exports (/insights/captures/exports): the
-// organization's export jobs, newest first. The list polls while any job is
-// queued or running; a finished job lists its files as presigned links.
-// Administrators see every export, including members' own (scope self), with
-// who asked for it. The member page reuses ExportsTable for their own list.
-
 const POLL_MS = 4000;
 
 const STATE_TONE: Record<ExportState, Tone> = { queued: "muted", running: "info", done: "success", failed: "destructive" };
@@ -73,11 +67,6 @@ function ExportsBody({ orgId }: { orgId: number | undefined }) {
   );
 }
 
-/**
- * The export jobs table. showRequester adds the administrator's Scope and
- * Requested-by columns; loadFiles reads one export's presigned links from the
- * caller's own surface.
- */
 export function ExportsTable({ rows, showRequester = false, loadFiles }: { rows: CaptureExport[]; showRequester?: boolean; loadFiles: (id: string) => Promise<CaptureExportDetail> }) {
   const [open, setOpen] = useState<string | null>(null);
   return (
@@ -182,10 +171,6 @@ function ExportFiles({ id, prefix, load }: { id: string; prefix: string; load: (
   );
 }
 
-/**
- * One export file's download control: a served route is fetched with the
- * token, an absolute presigned URL is a plain link, anything else gets no link.
- */
 export function ExportFileDownload({ url, name }: { url: string | undefined | null; name: string }) {
   const kind = downloadLinkKind(url);
   if (kind === "served" && url) return <ServedDownload url={url} name={name} />;
@@ -199,10 +184,6 @@ export function ExportFileDownload({ url, name }: { url: string | undefined | nu
   return <span className="text-xs text-muted-foreground" data-testid="download-unavailable">Download unavailable</span>;
 }
 
-/**
- * A file the API serves itself (local capture storage): a plain link would
- * not carry the session token, so the click fetches it and saves the blob.
- */
 function ServedDownload({ url, name }: { url: string; name: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

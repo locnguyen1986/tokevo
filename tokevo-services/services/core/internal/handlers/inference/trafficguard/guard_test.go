@@ -19,9 +19,7 @@ type repository struct {
 	buckets            []trafficlimit.Bucket
 	acquired, released int
 	err                error
-	// onAcquire observes the token reservation the middleware computed, which
-	// is otherwise invisible from the HTTP outcome.
-	onAcquire func(tokens int64)
+	onAcquire          func(tokens int64)
 }
 
 func (r *repository) Acquire(_ context.Context, _ string, b []trafficlimit.Bucket, tokens int64, _ time.Duration) error {
@@ -91,9 +89,6 @@ func TestRefusalsNeverReachBillingOrProvider(t *testing.T) {
 	}
 }
 
-// newGuard wires the middleware over a policy, returning the router and the
-// repository so a test can assert both the HTTP outcome and what reached
-// admission.
 func newGuard(t *testing.T, policy trafficlimit.Policy) (*gin.Engine, *repository) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -114,10 +109,6 @@ func multipart(t *testing.T) *http.Request {
 	return request
 }
 
-// TestTheRateSwitchReachesTheMiddlewareRefusal is the regression for the leak
-// where the middleware decided needsTokens from the limit alone
-// and refused a non-JSON body BEFORE Acquire was ever reached, so a multipart
-// image edit still got traffic_token_bound_required while disable_rate was on.
 func TestTheRateSwitchReachesTheMiddlewareRefusal(t *testing.T) {
 	policy, _ := trafficlimit.ParsePolicy("")
 	policy.Organization = trafficlimit.Limit{TPM: 1000}
@@ -149,11 +140,6 @@ func TestTheRateSwitchReachesTheMiddlewareRefusal(t *testing.T) {
 	})
 }
 
-// TestTheRateSwitchDoesNotStopTokenCounting pins the invariant the switches
-// claim: suppress the refusal, never the accounting. A JSON body still has its
-// reservation computed and handed to Acquire while the switch is off, so the
-// minute window keeps telling the truth and re-enabling resumes against real
-// numbers rather than a blind spot.
 func TestTheRateSwitchDoesNotStopTokenCounting(t *testing.T) {
 	policy, _ := trafficlimit.ParsePolicy("")
 	policy.Organization = trafficlimit.Limit{TPM: 1_000_000}
@@ -171,9 +157,6 @@ func TestTheRateSwitchDoesNotStopTokenCounting(t *testing.T) {
 	}, Middleware(service))
 	router.POST("/v1/chat/completions", func(c *gin.Context) { c.Status(200) })
 
-	// max_tokens is what makes the request BOUNDABLE. Without it
-	// TokenReservation returns -1 and the request is unbounded by nature, not
-	// by the switch — which is the documented exception, not this case.
 	body := `{"model":"m","max_tokens":64,"messages":[{"role":"user","content":"a reasonably long prompt to reserve against"}]}`
 	request := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json")
@@ -188,10 +171,6 @@ func TestTheRateSwitchDoesNotStopTokenCounting(t *testing.T) {
 	}
 }
 
-// TestAnUnboundableRequestIsTheDocumentedGap pins the one place the switches'
-// invariant does not hold, so it stays a known exception rather than becoming
-// a surprise. A body TokenReservation cannot bound is admitted with a zero
-// reservation while the rate switch is off; with the switch on it is refused.
 func TestAnUnboundableRequestIsTheDocumentedGap(t *testing.T) {
 	policy, _ := trafficlimit.ParsePolicy("")
 	policy.Organization = trafficlimit.Limit{TPM: 1_000_000}
@@ -209,7 +188,6 @@ func TestAnUnboundableRequestIsTheDocumentedGap(t *testing.T) {
 	}, Middleware(service))
 	router.POST("/v1/chat/completions", func(c *gin.Context) { c.Status(200) })
 
-	// No max_tokens: nothing to reserve against.
 	request := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"m","messages":[]}`))
 	request.Header.Set("Content-Type", "application/json")
 	recorder := httptest.NewRecorder()
@@ -221,17 +199,11 @@ func TestAnUnboundableRequestIsTheDocumentedGap(t *testing.T) {
 	if reserved != 0 {
 		t.Fatalf("reserved %d, want 0 — the gap is zero tokens, not a guess", reserved)
 	}
-	// The request itself is still counted exactly; only the token figure is short.
 	if repo.acquired != 1 {
 		t.Fatalf("acquired %d, want 1 — the request count must stay exact", repo.acquired)
 	}
 }
 
-// TestSystemOneIsBoundedUnderATokenPolicy pins the new dialect where the
-// zero-TPM default cannot: a System One body declares no max_tokens, so with
-// the generic estimator every request would be refused 422 once an operator
-// sets a TPM. The dialect's own estimator bounds it from the questions the
-// caller sent, and a body without questions is still refused.
 func TestSystemOneIsBoundedUnderATokenPolicy(t *testing.T) {
 	policy, _ := trafficlimit.ParsePolicy("")
 	policy.Organization = trafficlimit.Limit{TPM: 10_000}
@@ -277,10 +249,6 @@ func TestSystemOneIsBoundedUnderATokenPolicy(t *testing.T) {
 	})
 }
 
-// An Images API edit is OpenAI's multipart form: under a TPM policy it is
-// bounded from its own fields with the Content-Type boundary (text bytes plus
-// n × the per-image allowance), never refused as unbounded and never read
-// from the body's first line.
 func TestImageEditsAreBoundedUnderATokenPolicy(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	policy, _ := trafficlimit.ParsePolicy("")
@@ -294,7 +262,7 @@ func TestImageEditsAreBoundedUnderATokenPolicy(t *testing.T) {
 	}, Middleware(trafficlimit.New(repo, policy, uuid.NewString)))
 	router.POST("/v1/images/edits", func(c *gin.Context) { c.Status(200) })
 
-	body := "--decoy\r\n" + // a preamble line that is not the boundary
+	body := "--decoy\r\n" +
 		"--frame\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nopenai/gpt-image-2\r\n" +
 		"--frame\r\nContent-Disposition: form-data; name=\"prompt\"\r\n\r\nreplace the sky\r\n" +
 		"--frame\r\nContent-Disposition: form-data; name=\"n\"\r\n\r\n2\r\n" +

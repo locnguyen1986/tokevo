@@ -1,16 +1,10 @@
 import { fetchJsonWithAuth, fetchJsonWithAuthShared, fetchWithAuth } from "@tokevo/session/api-client";
 import { notifyAdminWriteOccurred } from "@/stores/admin-store";
 
-// Budgets of one organization (/v1/admin/active-org/usage-limits,
-// org.usage_limits.manage).
-
 declare const TOKEVO_API_BASE_URL: string;
 
 const API = TOKEVO_API_BASE_URL;
 
-/** Thrown when a write is rejected because a child limit exceeds a parent
- * policy (HTTP 422 limit_exceeds_parent). Carries the per-dimension
- * violations so forms can render inline field errors. */
 export class UsageLimitClampError extends Error {
   violations: UsageLimitClampViolation[];
 
@@ -21,9 +15,6 @@ export class UsageLimitClampError extends Error {
   }
 }
 
-/** Thrown when a write names models the catalog does not hold (HTTP 422
- * unknown_model). Carries the offending ids and patterns so the model picker
- * can strike them through. */
 export class UsageLimitUnknownModelError extends Error {
   models: string[];
 
@@ -53,7 +44,6 @@ async function writePolicy(
     try {
       parsed = await response.json();
     } catch {
-      // fall through to the generic error below
     }
     if (response.status === 422 && parsed.violations?.length) {
       throw new UsageLimitClampError(parsed.violations);
@@ -72,7 +62,6 @@ async function writePolicy(
 }
 
 export interface UsageLimitScopedService {
-  /** Scopes this surface may create policies for. */
   allowedScopes: UsageLimitScopeKind[];
   getWorkspace(): Promise<BudgetWorkspace>;
   listPolicies(): Promise<UsageLimitPolicy[]>;
@@ -88,11 +77,9 @@ export interface UsageLimitScopedService {
     scopeId?: number,
     excludePolicyId?: number,
   ): Promise<EffectiveLimitsResult>;
-  /** Alert log, spend breakdown, default zone. */
   getEvents(policyId: number): Promise<BudgetEventsResponse>;
   getBreakdown(policyId: number): Promise<BudgetBreakdown>;
   setBudgetTimeZone(zone: string): Promise<string>;
-  /** Add USD to one open window, and the log. */
   extendWindow(id: number, amountUsd: string, note?: string): Promise<UsageLimitWindow>;
   getAdjustments(policyId: number): Promise<BudgetAdjustment[]>;
 }
@@ -110,8 +97,6 @@ export interface BudgetTarget {
   id: number;
   name: string;
 }
-/** A budget's current period for one subject ("shared" or "user:<id>"), with
- * rolling buckets already summed by the server. */
 export interface BudgetPeriod {
   policy_id: number;
   subject_key: string;
@@ -121,11 +106,8 @@ export interface BudgetPeriod {
   used: UsageLimitAmount;
   reserved: UsageLimitAmount;
   next_release_usd?: string | number | null;
-  /** Administrator extension on this window; the period's USD limit is
-   * limit_usd + extra_usd. Absent from older servers. */
   extra_usd?: string | number;
 }
-/** One logged extend or reset of a budget window. */
 export interface BudgetAdjustment {
   id: number;
   policy_id: number;
@@ -140,7 +122,6 @@ export interface BudgetAdjustment {
 }
 export interface BudgetWorkspace {
   organization_id: number;
-  /** The organization's default zone for new budgets. */
   budget_time_zone?: string;
   policies: UsageLimitPolicy[];
   targets: BudgetTarget[];
@@ -181,12 +162,10 @@ export interface BudgetBreakdown {
     name: string;
     requests: number;
     spend_usd: string | number;
-    /** "agent" when the member is one of the organization's agents (name is then the agent's). */
     principal_kind?: "agent";
   }[];
   by_model: { model: string; requests: number; spend_usd: string | number }[];
 }
-/** One budget as the member it applies to sees it (GET /v1/usage/limits/mine). */
 export interface MyBudget {
   policy: UsageLimitPolicy;
   applies_via: "member" | "team" | "organization" | "platform";
@@ -209,7 +188,6 @@ export async function getMyBudgets(
     url.searchParams.set("organization_id", String(organizationId));
   return fetchJsonWithAuth(url.toString());
 }
-/** Capture the expected organization once, so delayed submissions fail closed. */
 export function organizationBudgetService(
   organizationId: number,
 ): UsageLimitScopedService {
@@ -220,8 +198,6 @@ export function organizationBudgetService(
   };
   return {
     getWorkspace: async () => {
-      // Shared: the analytics budget strip and the limits panel ask
-      // for the same workspace when a page mounts both.
       const workspace = await fetchJsonWithAuthShared<BudgetWorkspace>(
         scopedUrl("/workspace"),
       );

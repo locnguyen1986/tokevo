@@ -377,11 +377,6 @@ export default function RBACDiagram({
 
 function LevelLabelsOverlay({ labels }: { labels: LevelLabel[] }) {
   if (labels.length === 0) return null;
-  // The label column is positioned absolutely inside the diagram container
-  // and does not pan/zoom with the React Flow viewport. We use the laid-out Y
-  // coordinates to size each band approximately; the height of the React Flow
-  // viewport vs. the laid-out coordinate space is unknown, so we render a
-  // simple proportional band stack at the left edge.
   const totalSpan =
     labels[labels.length - 1].yMax - labels[0].yMin || 1;
   return (

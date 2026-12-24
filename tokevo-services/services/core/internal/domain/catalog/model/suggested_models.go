@@ -8,16 +8,13 @@ import (
 )
 
 const (
-	maxSuggestedModels = 4
-	// A provider with this few chat models is usually someone's own server:
-	// everything it serves was put there on purpose.
+	maxSuggestedModels    = 4
 	suggestEveryModelUpTo = 4
 )
 
 var (
-	notForChat = regexp.MustCompile(`(?i)embed|whisper|tts|audio|realtime|transcri|speech|image|dall-?e|imagen|veo|sora|moderation|rerank|guard|live|search`)
-	notFirst   = regexp.MustCompile(`(?i)preview|beta|:free|:extended|:thinking|\d{8}$|\d{4}-\d{2}-\d{2}$|latest$|instruct|base$`)
-	// The families coding tools use, the most useful first.
+	notForChat        = regexp.MustCompile(`(?i)embed|whisper|tts|audio|realtime|transcri|speech|image|dall-?e|imagen|veo|sora|moderation|rerank|guard|live|search`)
+	notFirst          = regexp.MustCompile(`(?i)preview|beta|:free|:extended|:thinking|\d{8}$|\d{4}-\d{2}-\d{2}$|latest$|instruct|base$`)
 	suggestedFamilies = []*regexp.Regexp{
 		regexp.MustCompile(`(?i)claude-?[\d.-]*sonnet`),
 		regexp.MustCompile(`(?i)claude-?[\d.-]*opus`),
@@ -35,9 +32,6 @@ var (
 	digitsOrText = regexp.MustCompile(`\d+|\D+`)
 )
 
-// SuggestModels marks the models to start with: every chat model of a short
-// list, otherwise the newest priced model of a few families. It only marks;
-// a person or a command still decides what is added.
 func SuggestModels(previews []ProviderModelPreview) {
 	var chat, usable []*ProviderModelPreview
 	for i := range previews {
@@ -80,8 +74,6 @@ func SuggestModels(previews []ProviderModelPreview) {
 	}
 }
 
-// hasKnownPrice reports whether a preview has an input and an output price.
-// Zero for both means "not stated" as often as "free".
 func hasKnownPrice(preview *ProviderModelPreview) bool {
 	pricing := preview.Pricing
 	if len(pricing.Lines) == 0 && preview.ReferencePricing != nil {
@@ -99,7 +91,6 @@ func hasKnownPrice(preview *ProviderModelPreview) bool {
 	return inputOK && outputOK && (input > 0 || output > 0)
 }
 
-// compareNumeric orders ids so that a higher version is larger: 4.10 after 4.9.
 func compareNumeric(a, b string) int {
 	return slices.CompareFunc(digitsOrText.FindAllString(a, -1), digitsOrText.FindAllString(b, -1), func(x, y string) int {
 		m, errX := strconv.Atoi(x)

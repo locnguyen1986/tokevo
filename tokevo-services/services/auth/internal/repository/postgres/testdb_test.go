@@ -12,15 +12,6 @@ import (
 	authdatabase "tokevo/auth/internal/infrastructure/database"
 )
 
-// openTestStore provisions a throwaway schema on the Postgres referenced by
-// TOKEVO_AUTH_TEST_DB_DSN, runs the real auth migrations into it, and
-// returns a Store bound to it. The schema is dropped on cleanup, so parallel
-// packages and repeated runs never collide. Tests calling this are skipped
-// when the env var is unset — plain `go test ./...` needs no infrastructure.
-//
-// Local example:
-//
-//	TOKEVO_AUTH_TEST_DB_DSN=postgres://tokevo_user:pass@localhost:5432/tokevo_db?sslmode=disable
 func openTestStore(t *testing.T) *Store {
 	t.Helper()
 	dsn := os.Getenv("TOKEVO_AUTH_TEST_DB_DSN")
@@ -54,19 +45,6 @@ func openTestStore(t *testing.T) *Store {
 	return store
 }
 
-// insertBypassingBindingGuard fabricates an api_keys row that the PB-4 insert
-// guard forbids — a pre-migration unbound row, or a shape (intent + binding
-// together) that has no legitimate producer at all.
-//
-// It has to suspend trg_auth_api_key_requires_binding to do it, and that is the
-// point rather than an inconvenience. The schema closes these shapes at
-// the database layer, so they CANNOT be created by any normal path — including
-// a test. Anything that wants one is either simulating history or constructing
-// a state to prove a later guard catches, and this helper is the single place
-// that says so out loud.
-//
-// The trigger is re-enabled on the way out even if the insert fails, so one
-// fixture cannot silently disarm the guard for the rest of a test.
 func insertBypassingBindingGuard(t *testing.T, store *Store, insert func() error) {
 	t.Helper()
 	ctx := context.Background()

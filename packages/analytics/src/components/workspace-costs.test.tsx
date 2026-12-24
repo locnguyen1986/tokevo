@@ -40,10 +40,6 @@ const reliability: Reliability = {
 const series: Series = { granularity: "day", points: [] };
 const now = () => new Date("2026-09-08T00:00:00Z");
 
-// The Costs tab is visible in Simple and Advanced alike, and it is fed by the
-// summary and reliability queries. Those queries are gated on the active tab
-// (the Requests, Value and Tools tabs do not need them), so the gate must name
-// "costs" — otherwise the tab renders its empty states with no request made.
 describe("Costs tab data", () => {
   beforeEach(() => invalidateAnalytics());
   it("requests the summary and reliability and renders the recorded cost", async () => {

@@ -9,12 +9,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// TestCORSMiddleware_CredentialedOrigins pins the fix that lets the
-// cookie-based auth calls (preview-login / refresh-token / logout, which use
-// fetch `credentials: "include"`) work cross-origin: a wildcard "*" origin is
-// rejected by browsers on credentialed requests, so for an allowed Origin the
-// gateway must echo the Origin and set Access-Control-Allow-Credentials: true.
-// Any other origin keeps the permissive non-credentialed wildcard.
 func TestCORSMiddleware_CredentialedOrigins(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	allowed := []string{"http://localhost:3001"}
@@ -23,7 +17,7 @@ func TestCORSMiddleware_CredentialedOrigins(t *testing.T) {
 		name            string
 		origin          string
 		wantAllowOrigin string
-		wantCredentials string // "" means header must be absent
+		wantCredentials string
 	}{
 		{"allowed origin reflected with credentials", "http://localhost:3001", "http://localhost:3001", "true"},
 		{"unlisted origin falls back to wildcard, no credentials", "https://evil.example.com", "*", ""},
@@ -52,9 +46,6 @@ func TestCORSMiddleware_CredentialedOrigins(t *testing.T) {
 	}
 }
 
-// TestCORSMiddleware_PreflightShortCircuits ensures an OPTIONS preflight is
-// answered 204 with the CORS headers present (so the browser proceeds to the
-// real credentialed request).
 func TestCORSMiddleware_PreflightShortCircuits(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()

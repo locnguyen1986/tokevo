@@ -27,7 +27,6 @@ func newAgentBudgetFixture(t *testing.T) agentBudgetFixture {
 	owner := seedUser(t, h, "drive-owner")
 	org := seedOrg(t, h, "org_0000000000d41fe0", "drive-acme", &owner)
 	seedMember(t, h, org, owner, "owner")
-	// The agent's backing principal: a user row with no membership.
 	agent := seedUser(t, h, "sa_drive")
 	h.Exec(t, `UPDATE users SET name = 'drive-api' WHERE id = $1`, agent)
 	gdb, err := gorm.Open(postgres.Open(BoundDSN(t)), &gorm.Config{})
@@ -51,9 +50,6 @@ func (f agentBudgetFixture) create(t *testing.T, name string, mutate func(*usage
 
 func requests(n int64) *int64 { return &n }
 
-// The drive.corp.test shape end to end against PostgreSQL: an agent cap, a
-// shared guest pool, a per-guest and a per-client allowance, keyed on request
-// tags that only an agent key's requests carry.
 func Test000148_AgentTagBudgetAdmission(t *testing.T) {
 	f := newAgentBudgetFixture(t)
 	ctx := context.Background()
@@ -76,7 +72,6 @@ func Test000148_AgentTagBudgetAdmission(t *testing.T) {
 		p.TagKey = strPtr148("user")
 		p.LimitRequests = requests(5)
 	})
-	// A per-guest allowance above the guest pool is refused at write time.
 	_, err := f.svc.CreatePolicy(ctx, &usagelimits.Policy{ScopeKind: usagelimits.ScopeAgent, ScopeID: &f.agent, OrganizationID: &f.org,
 		TagMatch: []string{"tier:guest"}, Allocation: usagelimits.AllocationPerTag, TagKey: strPtr148("user"), LimitRequests: requests(4),
 		Enabled: true, EnforcementMode: usagelimits.EnforcementBlock})
@@ -98,7 +93,6 @@ func Test000148_AgentTagBudgetAdmission(t *testing.T) {
 		return exceeded.Result
 	}
 
-	// Guest A has their own two requests.
 	for i := 0; i < 2; i++ {
 		_, err := admit(true, "app:drive,tier:guest,user:g_a")
 		require.NoError(t, err)
@@ -106,13 +100,11 @@ func Test000148_AgentTagBudgetAdmission(t *testing.T) {
 	res := refusedBy(func() error { _, err := admit(true, "app:drive,tier:guest,user:g_a"); return err }())
 	require.Equal(t, eachGuest.ID, res.Violations[0].Policy.ID)
 
-	// Guest B gets one before the shared guest pool (3) runs out.
 	_, err = admit(true, "tier:guest,user:g_b")
 	require.NoError(t, err)
 	res = refusedBy(func() error { _, err := admit(true, "tier:guest,user:g_b"); return err }())
 	require.Equal(t, guestPool.ID, res.Violations[0].Policy.ID)
 
-	// Clients are untouched by the guest pool.
 	for i := 0; i < 5; i++ {
 		_, err := admit(true, "tier:client,user:u_1")
 		require.NoError(t, err)
@@ -120,8 +112,6 @@ func Test000148_AgentTagBudgetAdmission(t *testing.T) {
 	res = refusedBy(func() error { _, err := admit(true, "tier:client,user:u_1"); return err }())
 	require.Len(t, res.Violations, 1)
 
-	// A guest with no user tag, two of them, or a mangled one is refused as a
-	// malformed request, never admitted into the shared pools.
 	for tags, reason := range map[string]string{
 		"tier:guest":                   usagelimits.TagRefusalMissing,
 		"tier:guest,user:g_c,user:g_d": usagelimits.TagRefusalAmbiguous,
@@ -133,14 +123,11 @@ func Test000148_AgentTagBudgetAdmission(t *testing.T) {
 		require.Equal(t, eachGuest.ID, res.TagRefusal.PolicyID, tags)
 	}
 
-	// The same principal and tags on a non-agent request match no agent
-	// budget: tags stay labels there.
 	ok, err := admit(false, "tier:guest,user:g_a")
 	require.NoError(t, err)
 	require.True(t, ok.Allowed)
 	require.Nil(t, ok.ReservationGroupID)
 
-	// A track-only per-tag budget never refuses a request it cannot place.
 	f.create(t, "Trial users", func(p *usagelimits.Policy) {
 		p.TagMatch = []string{"tier:trial"}
 		p.Allocation = usagelimits.AllocationPerTag
@@ -151,7 +138,6 @@ func Test000148_AgentTagBudgetAdmission(t *testing.T) {
 	_, err = admit(true, "tier:trial")
 	require.NoError(t, err)
 
-	// The workspace names the agent and reports one row per tag value.
 	ws, err := f.svc.BudgetWorkspace(ctx, f.org)
 	require.NoError(t, err)
 	var agentTarget bool

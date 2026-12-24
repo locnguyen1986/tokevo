@@ -42,30 +42,15 @@ import { useTeamMembership } from "./team-membership";
 import { type TeamSortKey, effectiveSort, nextSort, readSort, sortSearch, sortTeams } from "./teams-sort";
 import { ROSTER_PAGE, type TeamRowAction, TeamsTable } from "./teams-table";
 
-// People: Members (with invitations and access for administrators) and Teams.
-//
-// Every control lives in the URL (period, expanded teams, Top 10, the
-// Advanced selection), so back navigation from a detail page restores the
-// exact table, and a Simple/Advanced switch changes depth without losing it.
-// Directory reads need org.members.view (the route guard); usage columns need
-// organization usage authority, checked here against the active organization
-// and never inferred from directory visibility.
-
 type Tab = "teams" | "members";
 
-// The series groups the top teams and folds the rest into one "Other" band, so
-// this is a legend budget, not a row limit.
 const TEAM_SERIES_TOP = 8;
-// One more slice than the series has groups, so "No team" still has a place of
-// its own on an organization with eight busy teams.
 const TEAM_DONUT_TOP = TEAM_SERIES_TOP + 2;
-// Both the donut's height and the width of the box it is measured in.
 const TEAM_DONUT_SIZE = 200;
 
 export function PeopleWorkspace({ tab }: { tab: Tab }) {
   const userId = useAuth((s) => s.user?.id);
   const orgId = useOrganizationStore((s) => s.activeOrganizationId);
-  // Remount on identity/organization change so no scoped state survives.
   return <ScopedPeople key={`${userId}:${orgId}:${tab}`} tab={tab} />;
 }
 
@@ -81,23 +66,14 @@ function ScopedPeople({ tab }: { tab: Tab }) {
   const advanced = useAdvanced();
   const authority = useOrgUsageAuthority(org?.id);
   const canViewUsage = authority.rbacReady && authority.canViewOrgUsage;
-  // Editing authority is org.admin at the ACTIVE organization, the same check
-  // the gateway makes on the write routes. Read separately from usage
-  // authority: seeing figures and changing a roster are different grants.
   const canManage = authority.rbacReady && authority.canAdminister;
 
   const period = readPeriod(search);
   const window = periodWindow(period);
   const expanded = useMemo(() => new Set(parseIdList(search.expanded)), [search.expanded]);
-  // The ranked view needs usage figures; without usage authority the URL flag
-  // is inert, so the caption, the Other row and the row set stay consistent.
   const top10 = search.view === "top10" && canViewUsage;
-  // Structure is the default: teams nested under their parents. Flat is the
-  // previous one-level table with Type and Path columns.
   const teamView: "structure" | "flat" = search.view === "flat" ? "flat" : "structure";
-  // Flat view only: narrow to one node and everything beneath it.
   const under = search.under ? Number(search.under) : null;
-  // Administrators land on who has which access; usage is one click away.
   const accessView = tab === "members" && canManage && search.view !== "usage" && search.view !== "top10";
   const inviting = tab === "members" && canManage && Boolean(search.invite);
   const selected = advanced && !accessView ? search.selected : undefined;
@@ -120,31 +96,19 @@ function ScopedPeople({ tab }: { tab: Tab }) {
   const teams = useTeamsDirectory(org?.id);
   const kinds = useTeamKinds(org?.id);
   const tree = useMemo(() => buildTeamTree(teams.data ?? []), [teams.data]);
-  // Structure dialogs: New team (optionally under a parent), Move.
   const [newTeamParent, setNewTeamParent] = useState<number | null | undefined>(undefined);
   const [moving, setMoving] = useState<OrgTeam | null>(null);
-  // ?new=1 — the palette's "Create team" lands here with the dialog open;
-  // closing it clears the flag so a reload does not reopen it.
   const newTeamOpen = newTeamParent !== undefined || (Boolean(search.new) && canManage && tab === "teams");
   const closeNewTeam = () => {
     setNewTeamParent(undefined);
     if (search.new) setSearch({ new: undefined });
   };
-  // The org roster is the pool "Add member" draws from, so an administrator on
-  // the Teams tab needs it too — team membership is a SUBSET of organization
-  // membership and the backend refuses anyone outside it.
   const members = useOrgMembers(org?.id, tab === "members" || (tab === "teams" && canManage));
   const agentDirectory = useOrgAgentDirectory(org?.id, tab === "members");
   const myTeams = useMyTeams(org?.id);
   const rosters = useTeamRosters([...expanded], org?.id);
   const [visible, setVisible] = useState<Record<number, number>>({});
 
-  // Both of these are dependencies of every mutation callback, so both have to
-  // hold their identity: `rosters.invalidate` is stable by construction, and
-  // `?? []` would otherwise mint a new array on every render while the roster
-  // is still loading.
-  // The pool new team places draw from: a member disabled in this
-  // organization is not offered.
   const orgMembers = useMemo(() => activeMembersOnly(members.data ?? []), [members.data]);
   const membership = useTeamMembership({
     canManage,
@@ -167,9 +131,6 @@ function ScopedPeople({ tab }: { tab: Tab }) {
     if (!orgSource) throw new Error("restricted");
     return orgSource.breakdown(query, "team", { sort: "cost", limit: 200 }, signal);
   }, { enabled: orgSource !== null && tab === "teams" });
-  // Buckets follow the window rather than a fixed day: "Today" and "24h" at day
-  // granularity are one or two points, which is neither a sparkline nor a
-  // chart. The same value goes to the request and to the chart that reads it.
   const granularity = useMemo(() => defaultGranularity(window), [window]);
   const teamSeries = useAnalyticsQuery(orgSource ? queryKey(orgSource.key, "people-team-series", query, granularity) : null, (signal) => {
     if (!orgSource) throw new Error("restricted");
@@ -184,25 +145,13 @@ function ScopedPeople({ tab }: { tab: Tab }) {
   const usageByUser = useMemo(() => indexBreakdown(memberUsage.data), [memberUsage.data]);
   const memberUsageComplete = memberUsage.data !== undefined && memberUsage.data.rows.length >= memberUsage.data.total;
 
-  // Ordering lives in the URL like every other control here, so a sorted view
-  // survives a period change and can be shared. effectiveSort downgrades a sort
-  // the caller cannot actually see — a usage column without usage authority, or
-  // an Advanced-only column in Simple — rather than ordering rows by a value
-  // that is not on screen.
-  // Memoised on the URL strings rather than recomputed each render, so `sort`
-  // is one stable object the sorted list and the click handler can both depend
-  // on.
   const sortParam = search.sort;
   const dirParam = search.dir;
   const sort = useMemo(
     () => effectiveSort(readSort({ sort: sortParam, dir: dirParam }), { canViewUsage, advanced }),
     [sortParam, dirParam, canViewUsage, advanced],
   );
-  // The fold: each team's own row plus every descendant's. Read-time only —
-  // attribution stays on the leaf a key named.
   const totals = useMemo<Map<number, UsageRoll>>(() => rollUpUsage(tree, (id) => figuresFrom(usageByTeam.get(String(id)))), [tree, usageByTeam]);
-  // Structure sorts SIBLINGS by the rolled-up total (so a department ranks by
-  // everything beneath it); flat sorts every team by its own row.
   const totalsAsRows = useMemo(() => {
     const out = new Map<string, BreakdownRow>();
     for (const [id, t] of totals) {
@@ -275,10 +224,6 @@ function ScopedPeople({ tab }: { tab: Tab }) {
   }, [teamSeries.data]);
   const orgCost = summary.data ? parseNumber(summary.data.current.estimated_cost_usd) : null;
 
-  // Names for the chart legends. The breakdown and the series both key teams by
-  // internal id and both carry a "none" bucket for usage from keys with no
-  // team; that bucket is a real part of the organization total, so it is
-  // labelled rather than dropped.
   const teamLabelFor = useCallback((_dimension: BreakdownDimension, key: string) => {
     if (key === "none") return "No team";
     const team = (teams.data ?? []).find((t) => String(t.internal_id) === key);
@@ -286,18 +231,12 @@ function ScopedPeople({ tab }: { tab: Tab }) {
     const path = pathOf(tree, team.internal_id);
     return path.length > 1 ? path.join(" / ") : team.name;
   }, [teams.data, tree]);
-  // The denominator the donut puts in the middle: the organization's own total
-  // for the period, not the sum of the slices. They agree here — the breakdown
-  // includes "none" — and a disagreement would be a real one worth seeing.
   const orgWhole = useMemo(() => (summary.data ? {
     requests: summary.data.current.request_count,
     tokens: summary.data.current.total_tokens,
     cost: parseNumber(summary.data.current.estimated_cost_usd),
   } : undefined), [summary.data]);
 
-  // "Usage attributed to this team": the organization surface pinned to the
-  // team for usage authority; the member team surface when the caller is on
-  // the team; nothing otherwise.
   const rosterSourceFor = useCallback((team: OrgTeam): AnalyticsSource | null => {
     if (canViewUsage) return pinnedOrgAnalyticsSource(identity, { teamId: String(team.internal_id) }, { admin: true, title: team.name });
     if (myTeams.data?.some((t) => t.id === team.internal_id)) return teamAnalyticsSource(identity, { id: team.internal_id, name: team.name }, { admin: false });
@@ -309,12 +248,9 @@ function ScopedPeople({ tab }: { tab: Tab }) {
     if (next.has(teamId)) next.delete(teamId);
     else next.add(teamId);
     setSearch({ expanded: next.size ? formatIdList(next) : undefined });
-    // Keep the keyboard where it was: on the disclosure that was pressed.
     requestAnimationFrame(() => document.getElementById(`people-toggle-${teamId}`)?.focus({ preventScroll: true }));
   }, [expanded, setSearch]);
 
-  // Team paths for the Members tab from rosters already in memory (expanded
-  // teams). No extra requests: a member whose teams are not loaded shows none.
   const teamPathsByUser = useMemo(() => {
     const out = new Map<number, string[]>();
     for (const [idRaw, roster] of Object.entries(rosters.byTeam)) {
@@ -326,13 +262,6 @@ function ScopedPeople({ tab }: { tab: Tab }) {
   }, [rosters.byTeam, tree]);
 
   const unassignedTeamUsage = figuresFrom(usageByTeam.get("none"));
-  // Every team at zero while the organization has traffic is not eight teams
-  // that did no work — it is an organization where no key attributes to a
-  // team. The footnote below the table already carries the number, but a
-  // reader meets eight $0.00 rows first and concludes the page is broken. So
-  // the state gets said before the table, with the one fact that changes it:
-  // attribution is stamped from the API key at admission and fixed when the
-  // key is created.
   const noTeamAttributed = noUsageAttributedToAnyTeam({
     canViewUsage,
     loading: teamUsage.isLoading,
@@ -485,21 +414,9 @@ function ScopedPeople({ tab }: { tab: Tab }) {
               </div>
             ) : null}
             {canViewUsage && teams.data && teams.data.length > 0 ? (
-              // The same period, twice: the split on the left, its shape over
-              // time on the right. Both read queries the table already makes,
-              // so this row costs no extra requests. The donut is fed the
-              // breakdown WHOLE — including its "none" row — so the slices add
-              // up to the organization total in the header line rather than
-              // renormalising the teams to 100% and disagreeing with the Share
-              // column.
               <div className="grid gap-4 rounded-md border p-4 lg:grid-cols-[auto_minmax(0,1fr)]">
                 <div className="flex flex-col items-center gap-2">
                   <h2 className="text-sm font-medium">Share of organization cost</h2>
-                  {/* `size` sets the donut's height; its WIDTH comes from this
-                      box, because the chart measures its parent. A flex column
-                      shrink-wraps to its content, which for a chart that has no
-                      intrinsic width is nothing — the ring would collapse and
-                      only the centre total would paint. */}
                   <div style={{ width: TEAM_DONUT_SIZE }}>
                     <BreakdownDonut
                       page={teamUsage.data}
@@ -615,10 +532,6 @@ function ScopedPeople({ tab }: { tab: Tab }) {
   );
 }
 
-// The Advanced detail panel: adjacent on a wide display, stacked below the
-// table on a laptop (the grid collapses to one column under xl). It adds the
-// investigation figures for the selected row and states plainly what is not
-// reported rather than inventing it.
 function SelectionPanel({ selected, teams, members, usageByTeam, usageByUser, orgCost, canViewUsage, usageLoading, usageError, usageComplete, linkSearch, onClose }: {
   selected: string;
   teams: OrgTeam[];
@@ -629,7 +542,6 @@ function SelectionPanel({ selected, teams, members, usageByTeam, usageByUser, or
   canViewUsage: boolean;
   usageLoading: boolean;
   usageError: boolean;
-  /** Every row was read, so a missing one means no usage. */
   usageComplete: boolean;
   linkSearch: SearchRecord;
   onClose: () => void;

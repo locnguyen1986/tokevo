@@ -13,7 +13,6 @@ func TestSystemOneTokenReservation_BoundsFromTheQuestions(t *testing.T) {
 	if got != want {
 		t.Fatalf("reservation = %d, want %d (body + 2×questions + 64 per question)", got, want)
 	}
-	// The generic estimator refuses the same body: no max_tokens.
 	if TokenReservation([]byte(body)) != -1 {
 		t.Fatal("the generic estimator must still treat a System One body as unbounded")
 	}
@@ -40,9 +39,6 @@ func TestTokenReservationForDialect_RoutesSystemOneAtBothLayers(t *testing.T) {
 	if want <= 0 {
 		t.Fatalf("fixture must be boundable, got %d", want)
 	}
-	// The inbound route (traffic guard) and the upstream suffix (passthrough
-	// capacity reservation) must agree, or the request is bounded at one layer
-	// and refused as unbounded at the other.
 	for _, path := range []string{"/v1/systemone", "/systemone", "/systemone/"} {
 		if got := TokenReservationForDialect(path, body); got != want {
 			t.Errorf("%s: %d, want %d", path, got, want)

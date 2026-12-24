@@ -38,14 +38,6 @@ const team = (internal_id: number, name: string, parent_id: number | null = null
   ...extra,
 });
 
-//  Engineering (1)
-//  ├── Platform (2)
-//  │   ├── Field Tools (3)
-//  │   └── Basalt (4)
-//  └── Product (5)
-//      └── Jan (6)
-//  Business (7)
-//  Overall (8)
 const fixture = () => [
   team(1, "Engineering"),
   team(2, "Platform", 1),
@@ -121,7 +113,7 @@ describe("rollUpUsage", () => {
       3: { requests: 10, tokens: 100, cost: 5 },
       4: { requests: 2, tokens: 20, cost: 1 },
       6: { requests: 1, tokens: 10, cost: 0.5 },
-      2: { requests: 1, tokens: 1, cost: 0.25 }, // a key attributed to the sub-department itself
+      2: { requests: 1, tokens: 1, cost: 0.25 },
     };
     const totals = rollUpUsage(tree, (id) => direct[id] ?? null);
     expect(totals.get(2)).toEqual({ requests: 13, tokens: 121, cost: 6.25 });
@@ -150,13 +142,12 @@ describe("validMoveTargets and canAddChild", () => {
     expect(validMoveTargets(tree, 4).has(4)).toBe(false);
   });
   it("respects the depth cap for the moved subtree", () => {
-    // Chain 10 -> 11 -> 12 -> 13 and a two-level subtree 20 -> 21.
     const tree = buildTeamTree([team(10, "a"), team(11, "b", 10), team(12, "c", 11), team(13, "d", 12), team(20, "x"), team(21, "y", 20)]);
     const targets = validMoveTargets(tree, 20);
-    expect(targets.has(12)).toBe(true); // depth 2 + 1 + height 2 = 5
-    expect(targets.has(13)).toBe(false); // would be six levels
+    expect(targets.has(12)).toBe(true);
+    expect(targets.has(13)).toBe(false);
     expect(MAX_TEAM_DEPTH).toBe(5);
-    expect(canAddChild(tree, 13)).toBe(true); // 13 is at depth 3; a child sits at depth 4 (fifth level)
+    expect(canAddChild(tree, 13)).toBe(true);
     const deeper = buildTeamTree([team(10, "a"), team(11, "b", 10), team(12, "c", 11), team(13, "d", 12), team(14, "e", 13)]);
     expect(canAddChild(deeper, 14)).toBe(false);
     expect(canAddChild(deeper, null)).toBe(true);

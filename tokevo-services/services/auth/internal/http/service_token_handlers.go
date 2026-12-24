@@ -125,11 +125,6 @@ func handleRevokeServiceToken(c *gin.Context, authz *authorizer, svc *applicatio
 	c.Status(http.StatusNoContent)
 }
 
-// handleValidateServiceToken is called by peer services (e.g. an ingest service) to validate an inbound `svc_*` token. The caller may supply
-// the token in JSON body or in the `Authorization: Bearer ...` header. The
-// caller does NOT need to be a platform admin — service tokens are exactly
-// the credential that does the calling. We treat the presence of the token
-// itself as the credential.
 func handleValidateServiceToken(c *gin.Context, svc *application.ServiceTokenService) {
 	var req validateServiceTokenRequest
 	_ = c.ShouldBindJSON(&req)
@@ -238,7 +233,6 @@ func serviceTokenIDFromPath(path string) (string, bool) {
 			continue
 		}
 		remainder := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(path, prefix), "/"))
-		// Skip the /validate sub-route — it isn't a token id.
 		if remainder == "" || strings.Contains(remainder, "/") || remainder == "validate" {
 			return "", false
 		}

@@ -38,7 +38,6 @@ func TestLocalPasswordLifecycle(t *testing.T) {
 		t.Fatalf("lookup: %+v %v %v", cred, found, err)
 	}
 
-	// Failures count up and lock at the threshold, which resets the counter.
 	for i := 0; i < 2; i++ {
 		if _, err := store.RecordLocalLoginFailure(ctx, user.ID, h1, 3, time.Minute); err != nil {
 			t.Fatal(err)
@@ -53,7 +52,6 @@ func TestLocalPasswordLifecycle(t *testing.T) {
 	if cred.FailedAttempts != 0 || !cred.Locked(time.Now()) {
 		t.Fatalf("at the threshold the account locks: %+v", cred)
 	}
-	// A verified password never finalizes under a LIVE lock, and never clears it.
 	if ok, err := store.FinalizeLocalLogin(ctx, user.ID, h1); err != nil || ok {
 		t.Fatalf("finalization under an active lock must refuse: %v %v", ok, err)
 	}
@@ -61,7 +59,6 @@ func TestLocalPasswordLifecycle(t *testing.T) {
 	if !cred.Locked(time.Now()) {
 		t.Fatal("success must never clear an active lock")
 	}
-	// Once the lock has expired, success clears it and the counter.
 	if _, err := store.db.ExecContext(ctx, `UPDATE local_credentials SET locked_until = now() - interval '1 second', failed_attempts = 2 WHERE user_id = $1`, user.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +76,6 @@ func TestLocalPasswordLifecycle(t *testing.T) {
 		t.Fatalf("recheck of the current hash: %v %v", current, err)
 	}
 
-	// A password change keeps the account, clears the lock and revokes refresh tokens.
 	if _, err := store.db.ExecContext(ctx, `INSERT INTO refresh_tokens (user_id, token_hash, expires_at) VALUES ($1, 'h', now() + interval '1 hour')`, user.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +100,6 @@ func TestLocalPasswordLifecycle(t *testing.T) {
 		t.Fatalf("refresh tokens must be revoked on a password change: %d %v", live, err)
 	}
 
-	// A disabled account is reported as such.
 	if _, err := store.db.ExecContext(ctx, `UPDATE users SET disabled_at = now() WHERE id = $1`, user.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +144,6 @@ func TestLocalPasswordConditionalModes(t *testing.T) {
 		t.Fatalf("a new local account holds the platform Member baseline like any new principal: %d %v", memberGrants, err)
 	}
 
-	// OnlyIfMissing leaves an existing password alone.
 	if _, outcome, err := store.SetLocalPassword(ctx, LocalPasswordInput{Email: "other@example.com", Hash: h2, OnlyIfMissing: true}); err != nil || outcome != LocalPasswordUnchanged {
 		t.Fatalf("if-missing on an account with a password: %v %v", outcome, err)
 	}
@@ -159,8 +153,6 @@ func TestLocalPasswordConditionalModes(t *testing.T) {
 	}
 }
 
-// Failures are charged only to the credential they were checked against and
-// never while a lock is active.
 func TestLocalPasswordFailureAccountingIsConditional(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -195,8 +187,6 @@ func TestLocalPasswordFailureAccountingIsConditional(t *testing.T) {
 	}
 }
 
-// Concurrent provisioning of one address converges on one account, and of
-// several OnlyIfMissing runs exactly one writes.
 func TestLocalPasswordProvisioningIsSerialized(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -256,7 +246,6 @@ func bootstrapInput(t *testing.T, store *Store, email, password string) Bootstra
 	return BootstrapAdminInput{Email: email, Hash: h, InviteID: fmt.Sprintf("inv_boot_%d", time.Now().UnixNano())}
 }
 
-// isPlatformOwner checks for the platform Owner role exactly (Admin is not Owner).
 func isPlatformOwner(t *testing.T, store *Store, userID int64) bool {
 	t.Helper()
 	roleID, err := store.systemRoleID(context.Background(), "platform", "owner")
@@ -302,8 +291,6 @@ func bootstrapState(t *testing.T, store *Store) (email string, userID int64, sta
 	return email, userID, state
 }
 
-// The bootstrap runs once: after it completes, a second run is a no-op even
-// when every local credential and the first owner have been removed.
 func TestLocalBootstrapRunsOnce(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -342,8 +329,6 @@ func TestLocalBootstrapRunsOnce(t *testing.T) {
 	}
 }
 
-// An interrupted bootstrap is recorded as pending for its account; a retry
-// for the same address resumes it, keeping the password it set.
 func TestLocalBootstrapRepairsAnInterruptedRun(t *testing.T) {
 	for _, step := range []string{"after-account", "after-verify", "after-approval", "after-owner"} {
 		t.Run(step, func(t *testing.T) {
@@ -381,8 +366,6 @@ func TestLocalBootstrapRepairsAnInterruptedRun(t *testing.T) {
 	}
 }
 
-// A pending bootstrap is resumed only for its own address: a restart
-// configured with another email is refused and grants nothing.
 func TestLocalBootstrapPendingRefusesAnotherAddress(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -409,7 +392,6 @@ func TestLocalBootstrapPendingRefusesAnotherAddress(t *testing.T) {
 	}
 }
 
-// Once the bootstrap has completed, naming another account grants it nothing.
 func TestLocalBootstrapNeverGrantsAnAccountItDidNotProvision(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -434,9 +416,6 @@ func TestLocalBootstrapNeverGrantsAnAccountItDidNotProvision(t *testing.T) {
 	}
 }
 
-// Bootstrap never adopts a password it did not set: an ordinary write that
-// commits first (bootstrap waits for it on the deployment lock) makes the
-// bootstrap refuse, with no pending record, approval or grant.
 func TestLocalBootstrapRefusesAnAccountProvisionedFirst(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -484,7 +463,6 @@ func TestLocalBootstrapRefusesAnAccountProvisionedFirst(t *testing.T) {
 	if email, _, _ := bootstrapState(t, store); email != "" {
 		t.Fatalf("a refused bootstrap records nothing: %q", email)
 	}
-	// The session lock was released: an ordinary write proceeds at once.
 	wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if _, _, err := store.SetLocalPassword(wctx, LocalPasswordInput{Email: "later@example.com", Hash: h, CreateIfMissing: true}); err != nil {
@@ -492,9 +470,6 @@ func TestLocalBootstrapRefusesAnAccountProvisionedFirst(t *testing.T) {
 	}
 }
 
-// An existing account WITHOUT a local password (and an ambiguous address)
-// is handled: the first gets its password attached and Owner exactly, even
-// when it is already a platform Admin; the second is refused.
 func TestLocalBootstrapExistingAccounts(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -531,8 +506,6 @@ func TestLocalBootstrapExistingAccounts(t *testing.T) {
 	}
 }
 
-// The CLI's Owner grant is exact and by user ID: an Admin gets Owner, an
-// existing Owner is left alone, and an ambiguous address cannot be resolved.
 func TestEnsurePlatformOwnerByUserIDIsExact(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -570,7 +543,6 @@ func TestEnsurePlatformOwnerByUserIDIsExact(t *testing.T) {
 	}
 }
 
-// Concurrent bootstraps for different addresses: exactly one provisions.
 func TestLocalBootstrapConcurrentRunsProvisionOnce(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -607,8 +579,6 @@ func TestLocalBootstrapConcurrentRunsProvisionOnce(t *testing.T) {
 	}
 }
 
-// A sign-in that finalized against the old hash rechecks it while a reset is
-// in flight: the recheck waits for the reset to commit and sees it.
 func TestLocalPasswordRecheckWaitsForAReset(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -618,7 +588,6 @@ func TestLocalPasswordRecheckWaitsForAReset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Hold the credential row lock the way a reset does while it revokes.
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -648,8 +617,6 @@ func TestLocalPasswordRecheckWaitsForAReset(t *testing.T) {
 	}
 }
 
-// A disabled account is never a bootstrap target: refused fresh (with no
-// duplicate account created beside it) and refused on resume.
 func TestLocalBootstrapRefusesADisabledAccount(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -671,7 +638,6 @@ func TestLocalBootstrapRefusesADisabledAccount(t *testing.T) {
 		t.Fatal("a refused bootstrap records and grants nothing")
 	}
 
-	// Resume: the account is disabled after the interrupted run.
 	other := openTestStore(t)
 	setBootstrapFailpoint(t, "after-account")
 	if _, err := other.BootstrapLocalAdmin(ctx, bootstrapInput(t, other, "bob@example.com", "first password value")); !errors.Is(err, errBootstrapInterrupted) {
@@ -690,8 +656,6 @@ func TestLocalBootstrapRefusesADisabledAccount(t *testing.T) {
 	}
 }
 
-// On resume the recorded address must still resolve to the recorded user,
-// and the credential must still be the one bootstrap set.
 func TestLocalBootstrapResumeRevalidatesTheTarget(t *testing.T) {
 	ctx := context.Background()
 	interrupted := func(t *testing.T) (*Store, int64) {
@@ -742,9 +706,6 @@ func TestLocalBootstrapResumeRevalidatesTheTarget(t *testing.T) {
 	t.Run("password replaced", func(t *testing.T) {
 		store, uid := interrupted(t)
 		h, _ := localpassword.Hash("operator replaced it")
-		// set-password itself refuses this while bootstrap is pending
-		// (TestLocalPasswordResetWaitsForPendingBootstrap); a replacement
-		// made outside it is still caught by the fingerprint on resume.
 		if _, err := store.db.ExecContext(ctx, `UPDATE local_credentials SET password_hash = $2 WHERE user_id = $1`, uid, h); err != nil {
 			t.Fatal(err)
 		}
@@ -752,9 +713,6 @@ func TestLocalBootstrapResumeRevalidatesTheTarget(t *testing.T) {
 	})
 }
 
-// Provisioning row-locks the account it selects: a concurrent rename of that
-// account is waited for and re-checked, so the password never lands on an
-// account that no longer carries the address.
 func TestLocalPasswordProvisioningLocksTheSelectedAccount(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -794,8 +752,6 @@ func TestLocalPasswordProvisioningLocksTheSelectedAccount(t *testing.T) {
 	}
 }
 
-// An expiring Owner assignment does not satisfy the explicit grant: it is
-// made durable before success is reported.
 func TestEnsurePlatformOwnerMakesAnExpiringOwnerDurable(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -825,10 +781,6 @@ WHERE principal_kind = 'user' AND principal_id = $1 AND role_id = $2 AND scope_k
 	}
 }
 
-// Once bootstrap has verified its target, no other account can acquire the
-// address until bootstrap has completed: an insert of a second account with
-// the same email waits on the users table lock, so the uniqueness bootstrap
-// verified still holds when it approves, grants and records completion.
 func TestLocalBootstrapBlocksANewMatchUntilComplete(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -871,9 +823,6 @@ func TestLocalBootstrapBlocksANewMatchUntilComplete(t *testing.T) {
 	}
 }
 
-// The operator CLI's approval and grant run with the address bound to the
-// selected account: a rename of that account, and any write that would give
-// another account the address, wait until both writes have finished.
 func TestWithLockedLocalAccount(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -910,10 +859,6 @@ func TestWithLockedLocalAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A competing writer that would give a second account the address (a new
-	// account, or another account renamed to it) waits until BOTH real writes
-	// (approval and the audited Owner grant, in the locking transaction) have
-	// committed and the binding is released.
 	bob, err := store.UpsertUser(ctx, identity.ExternalIdentity{Provider: "keycloak", Issuer: "https://id.example.com/realms/x", Subject: "kc-bob", Email: "bob@example.com"})
 	if err != nil {
 		t.Fatal(err)
@@ -954,10 +899,6 @@ func TestWithLockedLocalAccount(t *testing.T) {
 	}
 }
 
-// While the password is being written, no other account can acquire the
-// address: a new account with it and a rename of another account to it both
-// wait until the credential transaction commits. Covers the update and the
-// create path.
 func TestLocalPasswordWriteFreezesAddressMembership(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -1017,8 +958,6 @@ func TestLocalPasswordWriteFreezesAddressMembership(t *testing.T) {
 		if err := store.db.QueryRowContext(ctx, `SELECT password_hash FROM local_credentials WHERE user_id = $1`, ann.ID).Scan(&hash); err != nil || hash != h2 {
 			t.Fatalf("the password reached the account selected before the competing writes: %v", err)
 		}
-		// The address is now shared (by accounts without a password, too):
-		// it signs no one in.
 		if _, found, err := store.LocalCredentialByEmail(ctx, "ann@example.com"); !errors.Is(err, ErrAmbiguousLocalEmail) || found {
 			t.Fatalf("a shared address yields no credential: %v %v", found, err)
 		}
@@ -1035,10 +974,6 @@ func TestLocalPasswordWriteFreezesAddressMembership(t *testing.T) {
 	})
 }
 
-// Credential lookup decides uniqueness across every live human with the
-// address, not only those with a password: a passwordless duplicate makes
-// the address ambiguous, so sign-in refuses it. Deleted and non-human rows do
-// not count.
 func TestLocalCredentialLookupCountsPasswordlessDuplicates(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -1063,7 +998,6 @@ func TestLocalCredentialLookupCountsPasswordlessDuplicates(t *testing.T) {
 	if _, found, err := store.LocalCredentialByEmail(ctx, "ann@example.com"); err != nil || !found {
 		t.Fatalf("a deleted duplicate does not count: %v %v", found, err)
 	}
-	// One live human without a local password: not found, not an error.
 	if _, err := store.UpsertUser(ctx, identity.ExternalIdentity{Provider: "keycloak", Issuer: "https://id.example.com/realms/x", Subject: "kc-carl", Email: "carl@example.com"}); err != nil {
 		t.Fatal(err)
 	}
@@ -1072,9 +1006,6 @@ func TestLocalCredentialLookupCountsPasswordlessDuplicates(t *testing.T) {
 	}
 }
 
-// Bootstrap never adopts an external identity whose address is unverified:
-// the refusal leaves its credential, verification state, invite and roles
-// untouched and records nothing. A verified external account is adopted.
 func TestLocalBootstrapRefusesAnUnverifiedExternalAccount(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -1100,7 +1031,6 @@ func TestLocalBootstrapRefusesAnUnverifiedExternalAccount(t *testing.T) {
 		t.Fatal("no bootstrap record")
 	}
 
-	// Verified by its identity provider: the operator's stated target.
 	if _, err := store.db.ExecContext(ctx, `UPDATE users SET email_verified = true WHERE id = $1`, ext.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -1110,10 +1040,6 @@ func TestLocalBootstrapRefusesAnUnverifiedExternalAccount(t *testing.T) {
 	}
 }
 
-// No local-password path adopts an external identity whose address is
-// unverified: set-password (plain, --create on the existing account,
-// --if-missing) and the approval/grant step all refuse it and change nothing.
-// A local account whose flag is somehow unset is still verified by the write.
 func TestLocalPasswordRefusesUnverifiedExternalIdentities(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -1139,8 +1065,6 @@ func TestLocalPasswordRefusesUnverifiedExternalIdentities(t *testing.T) {
 		t.Fatal("the address is not marked verified")
 	}
 
-	// The --if-missing fast path's approval/grant step, even for an account
-	// that already holds a credential.
 	if _, err := store.db.ExecContext(ctx, `INSERT INTO local_credentials (user_id, password_hash) VALUES ($1, $2)`, ext.ID, h); err != nil {
 		t.Fatal(err)
 	}
@@ -1156,7 +1080,6 @@ func TestLocalPasswordRefusesUnverifiedExternalIdentities(t *testing.T) {
 		t.Fatal("nothing approved or granted")
 	}
 
-	// A verified external identity is the operator's stated target.
 	if _, err := store.db.ExecContext(ctx, `UPDATE users SET email_verified = true WHERE id = $1`, ext.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -1164,7 +1087,6 @@ func TestLocalPasswordRefusesUnverifiedExternalIdentities(t *testing.T) {
 		t.Fatalf("a verified external identity is adopted: %v %v", outcome, err)
 	}
 
-	// A local account with an unset flag is verified by the operator's write.
 	var localID int64
 	if err := store.db.QueryRowContext(ctx, `
 INSERT INTO users (auth_provider, issuer, subject, email, email_verified)
@@ -1179,8 +1101,6 @@ VALUES ('local', $1, 'local-unverified', 'carl@example.com', false) RETURNING id
 	}
 }
 
-// A pending bootstrap whose adopted external account loses its verification
-// before the retry stays pending: no approval and no Owner grant.
 func TestLocalBootstrapResumeRefusesLostVerification(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -1206,7 +1126,6 @@ func TestLocalBootstrapResumeRefusesLostVerification(t *testing.T) {
 	if isPlatformOwner(t, store, ext.ID) || inviteApproved(t, store, "ann@example.com") {
 		t.Fatal("no approval and no Owner grant")
 	}
-	// Verified again: the same pending bootstrap completes.
 	if _, err := store.db.ExecContext(ctx, `UPDATE users SET email_verified = true WHERE id = $1`, ext.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -1215,9 +1134,6 @@ func TestLocalBootstrapResumeRefusesLostVerification(t *testing.T) {
 	}
 }
 
-// While a bootstrap is pending, set-password will not replace the password
-// it recorded (the resume would then be refused forever); the bootstrap
-// resumes with no password at all, after which the reset works.
 func TestLocalPasswordResetWaitsForPendingBootstrap(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -1237,7 +1153,6 @@ func TestLocalPasswordResetWaitsForPendingBootstrap(t *testing.T) {
 	if cred.Hash != first.Hash {
 		t.Fatal("the recorded password is untouched")
 	}
-	// --if-missing writes nothing, so it is not in the way.
 	if _, outcome, err := store.SetLocalPassword(ctx, LocalPasswordInput{Email: "ann@example.com", Hash: h2, OnlyIfMissing: true}); err != nil || outcome != LocalPasswordUnchanged {
 		t.Fatalf("if-missing on the pending account: %v %v", outcome, err)
 	}
@@ -1253,8 +1168,6 @@ func TestLocalPasswordResetWaitsForPendingBootstrap(t *testing.T) {
 	}
 }
 
-// Without a pending record, bootstrap needs a password and writes nothing
-// without one.
 func TestLocalBootstrapWithoutPasswordNeedsAPendingRecord(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -1272,8 +1185,6 @@ func TestLocalBootstrapWithoutPasswordNeedsAPendingRecord(t *testing.T) {
 	}
 }
 
-// A string that only starts with "$argon2id$" is never stored: set-password
-// and a fresh bootstrap refuse it before any write.
 func TestLocalPasswordRefusesMalformedHashes(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -1297,8 +1208,6 @@ func TestLocalPasswordRefusesMalformedHashes(t *testing.T) {
 	}
 }
 
-// The store applies sign-in's address rule itself: an address login would
-// reject never receives a password or completes a bootstrap.
 func TestLocalPasswordRefusesInvalidEmails(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -1320,14 +1229,11 @@ func TestLocalPasswordRefusesInvalidEmails(t *testing.T) {
 	if email, _, _ := bootstrapState(t, store); email != "" {
 		t.Fatal("no bootstrap record")
 	}
-	// Surrounding space and case are normalised, as sign-in does.
 	if user, _, err := store.SetLocalPassword(ctx, LocalPasswordInput{Email: "  Ann@Example.COM ", Hash: h, CreateIfMissing: true}); err != nil || user.Email != "ann@example.com" {
 		t.Fatalf("normalised address: %+v %v", user, err)
 	}
 }
 
-// rbacState reads what an audited assignment leaves behind: the version
-// counter and the number of audit rows.
 func rbacState(t *testing.T, store *Store) (version, audits int64) {
 	t.Helper()
 	if err := store.db.QueryRowContext(context.Background(), `
@@ -1337,10 +1243,6 @@ SELECT (SELECT schema_version FROM rbac_meta WHERE id = 1), (SELECT count(*) FRO
 	return version, audits
 }
 
-// The operator CLI's approval and Owner grant commit with the locking,
-// verifying transaction or not at all: when that session is killed after
-// both writes, neither the invite, nor the assignment, nor its audit row,
-// nor the version bump survives.
 func TestWithLockedLocalAccountLostSessionCommitsNothing(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -1374,7 +1276,6 @@ func TestWithLockedLocalAccountLostSessionCommitsNothing(t *testing.T) {
 		t.Fatalf("no version bump or audit row either: version %d->%d audits %d->%d", version, v, audits, a)
 	}
 
-	// And on success both commit, with the audit row and the version bump.
 	if err := store.WithLockedLocalAccount(ctx, "ann@example.com", ann.ID, func(ctx context.Context, tx *sql.Tx) error {
 		if _, err := store.EnsureApprovedInviteTx(ctx, tx, "inv_ok", "ann@example.com", 0); err != nil {
 			return err
@@ -1392,9 +1293,6 @@ func TestWithLockedLocalAccountLostSessionCommitsNothing(t *testing.T) {
 	}
 }
 
-// Bootstrap's approval, Owner grant and completion commit in one
-// transaction: killing its session after the grant leaves the bootstrap
-// pending with no approval and no Owner, and a retry completes it.
 func TestLocalBootstrapLostSessionCommitsNothing(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -1404,8 +1302,6 @@ func TestLocalBootstrapLostSessionCommitsNothing(t *testing.T) {
 		if step != "after-owner" {
 			return nil
 		}
-		// Terminate exactly the verifying transaction's own backend, read
-		// through that transaction; no other session is touched.
 		var pid int
 		if err := tx.QueryRowContext(ctx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
 			return err
@@ -1435,8 +1331,6 @@ func TestLocalBootstrapLostSessionCommitsNothing(t *testing.T) {
 	if inviteApproved(t, store, "owner@example.com") || isPlatformOwner(t, store, uid) {
 		t.Fatal("neither the approval nor the grant may survive the lost session")
 	}
-	// The baseline Member grant for the new account is its own audited write
-	// (committed with the account); the Owner grant left nothing behind.
 	_, auditsAfter := rbacState(t, store)
 	var ownerAudits int64
 	if err := store.db.QueryRowContext(ctx, `SELECT count(*) FROM rbac_audit_log WHERE action = 'assignment.create' AND after->>'role_id' = (SELECT id::text FROM rbac_role_definitions WHERE scope_kind = 'platform' AND name = 'owner' AND organization_id IS NULL ORDER BY id LIMIT 1)`).Scan(&ownerAudits); err != nil || ownerAudits != 0 {
@@ -1453,10 +1347,6 @@ func TestLocalBootstrapLostSessionCommitsNothing(t *testing.T) {
 	}
 }
 
-// Bootstrap needs exactly one connection: with the store's pool limited to
-// one, a fresh bootstrap (account, Member baseline, approval, Owner grant,
-// completion) and a resumed one finish instead of waiting forever for a
-// second connection while holding the first.
 func TestLocalBootstrapRunsOnASingleConnectionPool(t *testing.T) {
 	store := openTestStore(t)
 	store.db.SetMaxOpenConns(1)
@@ -1478,13 +1368,11 @@ WHERE a.principal_kind = 'user' AND a.principal_id = $1 AND a.scope_kind = 'plat
 		t.Fatalf("the new account holds the Member baseline: %d %v", members, err)
 	}
 
-	// An ordinary account creation on the same one-connection pool too.
 	h, _ := localpassword.Hash("a password value")
 	if _, outcome, err := store.SetLocalPassword(ctx, LocalPasswordInput{Email: "bob@example.com", Hash: h, CreateIfMissing: true}); err != nil || outcome != LocalPasswordCreated {
 		t.Fatalf("set-password on one connection: %v %v", outcome, err)
 	}
 
-	// A resume on one connection.
 	other := openTestStore(t)
 	other.db.SetMaxOpenConns(1)
 	setBootstrapFailpoint(t, "after-account")

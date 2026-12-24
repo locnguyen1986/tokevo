@@ -4,11 +4,6 @@ import (
 	"regexp"
 )
 
-// secretShapes are the credential shapes agents most often paste into tool
-// results. Best-effort by design (docs §9): the redactor runs before block
-// hashing and before any export, so a secret never survives into a shared
-// block or a dataset. Order matters — the PEM block first, then the specific
-// token formats before the generic ones.
 var secretShapes = []struct {
 	kind string
 	re   *regexp.Regexp
@@ -24,11 +19,8 @@ var secretShapes = []struct {
 	{"jwt", regexp.MustCompile(`eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`)},
 }
 
-// RedactorVersion is recorded on every record the redactor ran over.
 const RedactorVersion = "v1"
 
-// RedactString replaces every secret shape in s with [REDACTED:<kind>] and
-// returns the count.
 func RedactString(s string) (string, int) {
 	n := 0
 	for _, shape := range secretShapes {
@@ -40,11 +32,6 @@ func RedactString(s string) (string, int) {
 	return s, n
 }
 
-// RedactValue walks a decoded JSON value and redacts every string leaf in
-// place, except the opaque provider bytes that must round-trip unchanged: the
-// signature of a thinking block and the data of a redacted_thinking block.
-// Those keys are skipped ONLY on those block types — a "signature" or "data"
-// field anywhere else (a tool input, say) is redacted like any other string.
 func RedactValue(v any) (any, int) {
 	switch t := v.(type) {
 	case string:

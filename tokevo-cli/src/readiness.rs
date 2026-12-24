@@ -1,11 +1,3 @@
-// "Are you ready to send a request?" — checked right after login, before the
-// first launch, so a missing model, an empty wallet or a missing Claude Code
-// shows up here with its fix instead of as an error inside the agent.
-//
-// Nothing here sends a prompt; every check is a read. A check that cannot be
-// answered (billing not deployed, a network hiccup) prints nothing rather than
-// a scary line: the login already succeeded.
-
 use serde_json::Value;
 
 use std::time::Duration;
@@ -16,36 +8,24 @@ use crate::ui::style;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Credits {
-    /// Spendable balance, already formatted (`$25.00`, `25.00 EUR`).
     Available(String),
-    /// Nothing to spend and the wallet is enforced, so requests will be refused.
     Empty,
-    /// The wallet is frozen; requests are refused until it is unfrozen.
     Frozen(Option<String>),
-    /// Nothing worth saying: billing is off, not enforced, or unreadable.
     Unknown,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Readiness {
-    /// Models this key can use; None when the listing could not be read.
     pub models: Option<usize>,
     pub credits: Credits,
-    /// The installed Claude Code version, if any.
     pub claude_code: Option<String>,
-    /// The server routes Claude natively (`x-tokevo-native-claude-routing:
-    /// configured`), so `launch claude` works even with an empty catalog and
-    /// "no models" is not worth a warning.
     pub native_claude_routing: bool,
 }
 
-/// Each read gets this long, like the model-metadata fetch: the login already
-/// succeeded, so a slow or hanging endpoint must not hold it open.
 const READ_TIMEOUT: Duration = Duration::from_millis(2_500);
 
 pub fn check(api_url: &str, api_key: &str) -> Readiness {
     let api = api_url.trim_end_matches('/');
-    // The listing is read raw: its routing header matters as much as its rows.
     let listing = crate::http::http_get(
         &format!("{api}/v1/models"),
         vec![("Authorization".to_string(), format!("Bearer {api_key}"))],
@@ -81,9 +61,6 @@ pub fn check(api_url: &str, api_key: &str) -> Readiness {
     }
 }
 
-/// `GET /v1/billing/credits`. Amounts are decimal strings (the backend keeps
-/// numeric(24,12) and never sends a JSON number); `available` is what can be
-/// spent now. A zero balance only matters when the wallet is ENFORCED.
 pub fn parse_credits(body: &Value) -> Credits {
     if body.get("frozen").and_then(Value::as_bool) == Some(true) {
         let reason = body
@@ -129,7 +106,6 @@ fn format_money(amount: f64, currency: &str) -> String {
     }
 }
 
-/// Print the readiness lines. `web_url` builds the billing link.
 pub fn print(readiness: &Readiness, web_url: &str) {
     let web = web_url.trim_end_matches('/');
     match readiness.models {

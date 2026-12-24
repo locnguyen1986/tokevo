@@ -1,5 +1,3 @@
-// Test-only helper: a minimal local HTTP server, the Rust counterpart of the
-// Bun.serve({ port: 0 }) fixtures the TS tests used.
 #![cfg(test)]
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -40,7 +38,6 @@ pub struct TestServer {
 impl Drop for TestServer {
     fn drop(&mut self) {
         self.shutdown.store(true, Ordering::SeqCst);
-        // Unblock the accept loop.
         let _ = std::net::TcpStream::connect(("127.0.0.1", self.port));
     }
 }

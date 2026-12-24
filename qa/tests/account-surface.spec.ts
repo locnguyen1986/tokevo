@@ -1,18 +1,12 @@
-// Flow: account surface (qa/flows/05-account-surface.md)
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { authFile, loadState, watchServerErrors } from './fixtures';
 
-// The Account area holds the person's own pages. Budgets & limits is the
-// member's view of the organization's limits (rail: Organization); it stays
-// here because every signed-in person has it.
 const PAGES: { name: string; path: string; heading?: string }[] = [
   { name: 'Profile', path: '/account', heading: 'Profile' },
   { name: 'Preferences', path: '/account/preferences' },
   { name: 'Budgets & limits', path: '/settings/usage', heading: 'Your budgets' },
 ];
 
-// Old personal addresses land on their Account page; the API keys query and
-// hash ride along so #create-key and #agent-<id> still open their dialog.
 const LEGACY: [from: string, to: RegExp][] = [
   ['/settings', /\/account\/?$/],
   ['/settings/preferences', /\/account\/preferences$/],

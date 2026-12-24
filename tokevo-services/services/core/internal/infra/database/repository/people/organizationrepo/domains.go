@@ -17,7 +17,6 @@ import (
 var _ orgdomain.Store = (*PostgresRepository)(nil)
 var _ orgdomain.OrganizationReader = (*PostgresRepository)(nil)
 
-// organizationDomainRow maps organization_domains.
 type organizationDomainRow struct {
 	ID                 uint       `gorm:"column:id;primaryKey"`
 	PublicID           string     `gorm:"column:public_id"`
@@ -146,7 +145,6 @@ func (r *PostgresRepository) MarkDomainVerified(ctx context.Context, id uint, me
 	return nil
 }
 
-// observedCheck matches a row whose last_checked_at is still observed.
 func observedCheck(q *gorm.DB, observed *time.Time) *gorm.DB {
 	if observed == nil {
 		return q.Where("last_checked_at IS NULL")
@@ -232,8 +230,6 @@ func (r *PostgresRepository) DomainClaimEligible(ctx context.Context, organizati
 	return count > 0, nil
 }
 
-// ListAutoJoinDomains returns the organization's verified domains with
-// auto-join on — the only domains enrollment honours.
 func (r *PostgresRepository) ListAutoJoinDomains(ctx context.Context, organizationID uint) ([]string, error) {
 	var domains []string
 	if err := r.conn(ctx).WithContext(ctx).Model(&organizationDomainRow{}).
@@ -244,9 +240,6 @@ func (r *PostgresRepository) ListAutoJoinDomains(ctx context.Context, organizati
 	return domains, nil
 }
 
-// SetAutoJoinDomains makes auto-join on exactly for the listed domains among
-// the organization's verified ones. A listed domain that is not verified for
-// this organization is returned and nothing is changed.
 func (r *PostgresRepository) SetAutoJoinDomains(ctx context.Context, organizationID uint, domains []string) ([]string, error) {
 	var notVerified []string
 	err := r.db.WithinTransaction(ctx, func(ctx context.Context) error {
@@ -281,12 +274,8 @@ func (r *PostgresRepository) SetAutoJoinDomains(ctx context.Context, organizatio
 	return notVerified, nil
 }
 
-// domainLockNamespace is the first key of the per-organization advisory lock
-// (pg_advisory_xact_lock(namespace, organization id)).
 const domainLockNamespace = 47147
 
-// WithOrganizationDomainLock runs fn in a transaction holding the
-// organization's domain lock until it commits or rolls back.
 func (r *PostgresRepository) WithOrganizationDomainLock(ctx context.Context, organizationID uint, fn func(ctx context.Context) error) error {
 	return r.db.WithinTransaction(ctx, func(ctx context.Context) error {
 		if err := r.conn(ctx).WithContext(ctx).Exec("SELECT pg_advisory_xact_lock(?, ?)", domainLockNamespace, int64(organizationID)).Error; err != nil { //nolint:gosec // G115: database IDs are positive identity values far below 2^63

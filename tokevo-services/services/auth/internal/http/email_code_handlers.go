@@ -14,11 +14,6 @@ import (
 	"tokevo/auth/internal/domain/passwordauth"
 )
 
-// Sign-in by a one-time code or link sent by email. Public routes reached
-// through the gateway's plain /auth mount, like the password routes: the
-// gateway IP-limits them and counts a 401 from here toward its brute-force
-// gate, so a wrong code is a 401.
-
 var (
 	emailCodeStartIPLimiter    = newRateLimiter(10, 10*time.Minute)
 	emailCodeStartEmailLimiter = newRateLimiter(5, 10*time.Minute)
@@ -98,8 +93,6 @@ func handleEmailCodeVerify(c *gin.Context, svc *application.EmailLoginService) {
 		writeEmailCodeError(c, err)
 		return
 	}
-	// Same shape and cookie as the other self-issued sessions, so the
-	// clients refresh it through /auth/refresh-token.
 	setRefreshCookie(c, resp.RefreshToken, resp.RefreshExpiresAt)
 	c.Header("Cache-Control", "no-store")
 	c.Header("Pragma", "no-cache")
@@ -111,8 +104,6 @@ func writeEmailCodeError(c *gin.Context, err error) {
 	case errors.Is(err, emaillogin.ErrInvalidCode):
 		writePasswordError(c, http.StatusUnauthorized, "invalid_code", "That code is wrong or has expired. Check the latest email, or ask for a new code.")
 	case errors.Is(err, passwordauth.ErrSecondFactorRequired), errors.Is(err, passwordauth.ErrAccountSetupRequired):
-		// Raised only after the code has been proven and spent, so it tells
-		// the inbox owner nothing they could not already learn by signing in.
 		writePasswordServiceError(c, err)
 	case errors.Is(err, emaillogin.ErrDisabled):
 		writePasswordError(c, http.StatusNotFound, "email_code_disabled", "Email code sign-in is not enabled here.")

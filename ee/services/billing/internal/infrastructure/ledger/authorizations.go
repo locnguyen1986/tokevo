@@ -13,24 +13,8 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// advisoryLockNamespace scopes the per-charge advisory lock.
 const advisoryLockNamespace = "tokevo_billing:charge_event"
 
-// withCharge is the transactional primitive for the authorization protocol.
-//
-// Ordering is deliberate and uniform, because the two locks it takes are taken
-// by every authorization operation and by nothing else:
-//
-//  1. `pg_advisory_xact_lock` on the charge_event_id. This is what serialises
-//     operations on a charge that has NO ROW YET — a row lock cannot, and
-//     without it two concurrent Cancels both find nothing and both try to
-//     insert the tombstone, so one of them gets a primary-key violation
-//     instead of the stored terminal result AZ-12 requires.
-//  2. the wallet row `FOR UPDATE`, for the money. Skipped when there is no
-//     wallet in scope, which is exactly the tombstone case (AZ-I4: a tombstone
-//     never held allocations).
-//
-// Taking them in this order in every path is what keeps the pair deadlock-free.
 func (s *Store) withCharge(
 	ctx context.Context,
 	chargeEventID string,
@@ -59,9 +43,6 @@ func (s *Store) withCharge(
 		return billing.Wallet{}, err
 	}
 
-	// The wallet to lock: the one the row already names, or — for a first
-	// Authorize — the one the command names. A refusal path may end up with no
-	// wallet at all, which is fine: it writes no money.
 	lockSubject := fallbackSubject
 	if existing != nil && existing.OrgPublicID != "" {
 		lockSubject = existing.OrgPublicID
@@ -73,9 +54,6 @@ func (s *Store) withCharge(
 			`SELECT `+walletRowColumns+` FROM wallets WHERE org_public_id = $1 FOR UPDATE`, lockSubject))
 		switch {
 		case errors.Is(lerr, pgx.ErrNoRows):
-			// No wallet. Only lawful on a path that writes no money — a
-			// tombstone, or a refusal. fn decides; it is handed a nil wallet
-			// and appendEffect refuses outright if it is reached.
 		case lerr != nil:
 			return billing.Wallet{}, billing.ErrInternal("lock wallet for charge", lerr)
 		default:
@@ -113,33 +91,11 @@ const authColumns = `charge_event_id, coalesce(wallet_id::text,''), coalesce(org
 	coalesce(non_contact_proof,''), cancelled_at,
 	obligation_trip_breaker, obligation_alert_loss, obligation_realized_loss::text`
 
-// readAuthorization returns nil, nil when there is no row — the RowAbsent case
-// the guards must be able to tell from an error.
-//
-// It takes the ROW LOCK, and every caller of it is a money mutation that needs
-// one: the §6a guards decide the transition from this row and then write the
-// terminal state in the same transaction, so a concurrent resolution reading it
-// unlocked would let two writers both observe ACTIVE and both settle. Callers
-// that only want to LOOK at the row must use readAuthorizationUnlocked instead —
-// the two paths are separate functions rather than a boolean parameter, so
-// adding a caller cannot accidentally weaken the locking one.
 func readAuthorization(ctx context.Context, q pgx.Tx, chargeEventID string) (*billing.Authorization, error) {
 	return scanAuthorizationRow(ctx, q, chargeEventID,
 		`SELECT `+authColumns+` FROM credit_authorizations WHERE charge_event_id = $1 FOR UPDATE`)
 }
 
-// readAuthorizationUnlocked is the read-only projection: the same row, the same
-// allocations, no `FOR UPDATE`.
-//
-// A status poll is a READ. Taking a row lock for one serialises every poll
-// behind whatever money mutation currently holds the charge, so a client
-// watching an in-flight settlement adds latency to the settlement it is watching
-// — and a hot charge turns its own status endpoint into a queue. Nothing here
-// decides anything: the value is rendered to JSON and returned, so the worst a
-// concurrent commit can do is make the answer one transition stale, which is
-// what "read-only truthful-state view" means. There is no TOCTOU to exploit
-// because there is no second step; every operation that acts on an authorization
-// re-reads it under `FOR UPDATE` inside its own transaction.
 func readAuthorizationUnlocked(ctx context.Context, q pgx.Tx, chargeEventID string) (*billing.Authorization, error) {
 	return scanAuthorizationRow(ctx, q, chargeEventID,
 		`SELECT `+authColumns+` FROM credit_authorizations WHERE charge_event_id = $1`)
@@ -188,9 +144,6 @@ func scanAuthorization(row pgx.Row) (billing.Authorization, error) {
 	parse := func(s string) money.Amount {
 		v, err := money.Parse(s)
 		if err != nil {
-			// Never reachable for a numeric(24,12) column, and if it is, the
-			// row is corrupt. Zero would be a silent lie, so this is surfaced
-			// by the caller's own invariant checks instead.
 			return 0
 		}
 		return v
@@ -253,23 +206,7 @@ ORDER BY ordinal`, chargeEventID)
 	return out, rows.Err()
 }
 
-// advanceFence persists AZ-22d's rule: the highest-seen fence advances on EVERY
-// fenced operation against an existing row, WHATEVER the outcome — including one
-// refused by terminal-state precedence.
-//
-// This is the difference between fencing that works and fencing that looks like
-// it works. Fence 5 captures, fence 9 releases and is refused (already
-// captured), fence 7 captures: without the advance, 7 still exceeds the recorded
-// 5, passes fence precedence, and is answered on STATE grounds — so the
-// split-brain that produced generations 7 and 9 is reported as an ordinary
-// duplicate and the alert lands in the wrong place.
 func (t *txn) advanceFence(ctx context.Context, chargeEventID string, highestAfter int64) error {
-	// The predicate matters as much as the value. AZ-6b says a refusal leaves the
-	// row EXACTLY as it was, and AZ-22d carves out only the counter — so a
-	// refusal that advanced nothing must not touch `updated_at` either. The
-	// invalid-epoch carve-out relies on this: the projection leaves
-	// HighestFenceAfter unchanged there, and with the predicate that becomes a
-	// genuinely untouched row rather than one with a fresh timestamp.
 	if _, err := t.tx.Exec(ctx, `
 UPDATE credit_authorizations
 SET highest_fence_seen = $2, updated_at = now()
@@ -280,10 +217,6 @@ WHERE charge_event_id = $1 AND highest_fence_seen < $2`,
 	return nil
 }
 
-// resultFrom builds the truthful-state answer for a verdict. Every response
-// reports the ACTUAL stored state, which is not always the one the operation
-// asked for: AZ-14 requires a money-equivalent terminal mismatch to answer 200
-// with the real state so the sender stops retrying.
 func resultFrom(chargeEventID string, v billing.Verdict, existing *billing.Authorization, wallet billing.Wallet) (billing.OperationResult, error) {
 	state := v.Next
 	if v.Refused() && existing != nil {
@@ -304,41 +237,10 @@ func resultFrom(chargeEventID string, v billing.Verdict, existing *billing.Autho
 	}
 	if existing != nil {
 		res.Allocations = existing.Allocations
-		// The STORED currency, so every answer about an existing row is
-		// denominated. Core fails closed on a grant with no currency, and a stored
-		// result is a grant: AZ-12's whole point is that replaying an operation
-		// returns the same answer, so an answer missing the field the caller
-		// validates against would make the first Authorize succeed and its retry
-		// 503.
 		res.Currency = existing.Currency
 		if existing.StoredResolution != nil {
 			res.CustomerCharge = existing.StoredResolution.CustomerCharge
 		}
-		// RESERVED IS RE-DERIVED FROM THE LIVE HOLD, and only where a hold survives
-		// the operation.
-		//
-		// `Reserved` used to be assigned only by insertAuthorization, so every answer
-		// about an EXISTING row reported a reservation of zero — including the
-		// `200 stored_result` that AZ-12 makes the correct answer to a replayed
-		// Authorize. Core validates that figure against the ceiling it asked for and
-		// refuses a non-positive one as a grant that bounds nothing (AZ-27), so the
-		// first Authorize granted a hold and its retry — the ordinary outcome of a
-		// lost response, which is the case idempotency exists for — was refused 503
-		// with a paged protocol mismatch.
-		//
-		// THE GUARD IS ON THE RESULTING STATE, not on the existence of allocations,
-		// and the difference is the whole correctness of this field. `existing` is
-		// the PRE-operation row, read before the transaction releases anything, so an
-		// accepted Resolve or Cancel still shows its allocations here. Reporting them
-		// would answer `state: CAPTURED` alongside a live reservation that the same
-		// transaction has just released — a response contradicting the wallet it is
-		// returned with. HoldsReservation is true for exactly ACTIVE and STRANDED,
-		// which are exactly the states where the hold is still standing after this
-		// operation.
-		//
-		// An overflow is reported rather than swallowed: zero is the exact wrong
-		// answer, because it is the value core reads as "this grant bounds nothing"
-		// and it would be indistinguishable from an honest released hold.
 		if state.HoldsReservation() {
 			held, herr := existing.HoldTotal()
 			if herr != nil {
@@ -351,17 +253,6 @@ func resultFrom(chargeEventID string, v billing.Verdict, existing *billing.Autho
 	return res, nil
 }
 
-// Authorize implements ADR-0001's Authorize.
-//
-// AZ-3 requires the row and its grant allocations to be written in ONE
-// transaction: a row in ACTIVE with no allocations, or allocations with no row,
-// must not be observable. Both are written inside withCharge, so neither is.
-//
-// A protocol REFUSAL is returned in the result (with its 4xx/410 status and
-// code), not as an error, and the transaction still commits. That is what
-// AZ-22d needs — a refused fenced operation must durably advance the
-// highest-seen fence — and it is what makes AZ-6b's "a refusal MUST NOT mutate
-// state" checkable: the only thing a refusal may write is that counter.
 func (s *Store) Authorize(ctx context.Context, cmd billing.AuthorizeCommand) (billing.OperationResult, error) {
 	if cmd.ChargeEventID == "" {
 		return billing.OperationResult{}, billing.ErrInvalidRequest("charge_event_id is required; billing never mints it (AZ-6)")
@@ -370,8 +261,6 @@ func (s *Store) Authorize(ctx context.Context, cmd billing.AuthorizeCommand) (bi
 		return billing.OperationResult{}, err
 	}
 	if !cmd.MaxAmount.IsPositive() {
-		// AZ-27: Authorize MUST be given a BOUNDED max_amount. An unbounded or
-		// zero ceiling is not a small authorization, it is no risk bound at all.
 		return billing.OperationResult{}, &billing.ProtocolError{
 			Code: billingcontract.CodeNotSafelyBillable, Status: 422,
 			Message: "max_amount must be positive: an authorization is a bounded risk ceiling",
@@ -396,10 +285,6 @@ func (s *Store) Authorize(ctx context.Context, cmd billing.AuthorizeCommand) (bi
 			if out, rerr = resultFrom(cmd.ChargeEventID, verdict, existing, billing.Wallet{}); rerr != nil {
 				return rerr
 			}
-			// A row that already exists has exactly two lawful Authorize
-			// outcomes — the stored result for an equal core, or a 409 for a
-			// divergent one — and neither writes anything. Authorize is
-			// unfenced (AZ-22c), so there is no counter to advance either.
 			if verdict.Refused() || existing != nil {
 				return nil
 			}
@@ -412,22 +297,10 @@ func (s *Store) Authorize(ctx context.Context, cmd billing.AuthorizeCommand) (bi
 	return out, nil
 }
 
-// insertAuthorization writes the ACTIVE row and its grant-allocated hold.
 func (s *Store) insertAuthorization(ctx context.Context, t *txn, cmd billing.AuthorizeCommand, out *billing.OperationResult) error {
 	if t.wallet == nil {
-		// No wallet for a subject billing has never provisioned. Fail closed
-		// with 503, never 402: AZ-31 forbids telling a caller to buy credits
-		// when the truth is that billing does not know the subject yet.
 		return billing.ErrUnavailable("no wallet is provisioned for this billing subject yet")
 	}
-	// A0 §1.3: a subject that is ARCHIVED, PENDING_DELETE, DELETED or
-	// MERGED_AWAY refuses NEW admissions while its balances stay readable.
-	//
-	// This is checked before the freeze and the debt because it is the strongest
-	// refusal: a merged-away subject's balance has already moved to the surviving
-	// one, so admitting against it would let the same money be spent twice, and a
-	// deleted subject's residual is being routed through an audited write-off. A
-	// wallet that is merely frozen or in debt is still a live payer.
 	state, err := t.subjectState(ctx, t.wallet.OrgPublicID)
 	if err != nil {
 		return err
@@ -439,8 +312,6 @@ func (s *Store) insertAuthorization(ctx context.Context, t *txn, cmd billing.Aut
 		return billing.ErrFrozen("wallet is frozen: " + t.wallet.FrozenReason)
 	}
 	if t.wallet.OutstandingDebt.IsPositive() {
-		// AZ-30: debt > 0 refuses BOTH paid and free admission, and
-		// it is a CONFIRMED insufficiency, so 402 is the accurate answer.
 		return billing.ErrInsufficient("wallet has outstanding debt of " + t.wallet.OutstandingDebt.String())
 	}
 
@@ -491,15 +362,11 @@ VALUES ($1, $2, $3, $4, $5::numeric)`,
 			return billing.ErrInternal("hold total overflowed", err)
 		}
 	}
-	// A hold is not a debit (LG-3): it moves `reserved`, never `ledger_balance`.
 	if t.dResAuth, err = money.Add(t.dResAuth, held); err != nil {
 		return billing.ErrInternal("reserved delta overflowed", err)
 	}
 	out.Allocations = plan
 	out.Reserved = held
-	// The grant is denominated. Core refuses a ceiling whose currency it cannot
-	// check against the one it asked for, because an amount without its currency
-	// bounds nothing this request can be compared against (AT-20, AT-28d).
 	out.Currency = cmd.Currency
 	return nil
 }
@@ -511,20 +378,6 @@ func nullIfEmpty(s string) any {
 	return s
 }
 
-// subjectState reads billing's own lifecycle projection for the subject.
-//
-// A MISSING row fails CLOSED with a 503, it is not assumed ACTIVE. Treating an
-// absent projection as admissible would authorize spending against a subject
-// whose state billing does not know — and if that state was DELETED or
-// MERGED_AWAY, the value has already been transferred or routed to a write-off,
-// so the same money would be spent twice. BS-11/PP-2 both say unknown state is
-// a refusal, and PP-2 fixes the status at 503 because it is a platform-side
-// gap rather than a credit problem.
-//
-// This is reachable only through direct SQL: every wallet is created either by
-// ProvisionWallet or by the org.created handler, and both write the subject row
-// in the same transaction (the FK on wallets.org_public_id now makes that
-// structural).
 func (t *txn) subjectState(ctx context.Context, subjectID string) (billing.SubjectState, error) {
 	var state billing.SubjectState
 	err := t.tx.QueryRow(ctx,
@@ -540,14 +393,6 @@ func (t *txn) subjectState(ctx context.Context, subjectID string) (billing.Subje
 	return state, nil
 }
 
-// releaseHolds discharges every live hold of an authorization, optionally
-// consuming part of it as settled spend first.
-//
-// `spend` walks the STORED hold order (LG-18a's sibling rule for the spend
-// side): the capture consumes the lots the hold named, in the order it named
-// them, capped per lot at what was actually held. Recomputing the order from
-// the wallet's current lots would let a capture debit a lot the hold never
-// touched.
 func (t *txn) releaseHolds(ctx context.Context, chargeEventID string, allocations []billing.Allocation, spend money.Amount) ([]billing.Allocation, error) {
 	ordered := make([]billing.Allocation, len(allocations))
 	copy(ordered, allocations)
@@ -566,8 +411,6 @@ func (t *txn) releaseHolds(ctx context.Context, chargeEventID string, allocation
 		}
 	}
 	if remaining.IsPositive() {
-		// The charge exceeded the hold. AZ-I5 forbids it, and the DB CHECK
-		// would catch it, but naming the rule here makes the alert legible.
 		return nil, billing.ErrInvariant("AZ-I5",
 			"customer_charge exceeds the grant-allocated hold by "+remaining.String())
 	}

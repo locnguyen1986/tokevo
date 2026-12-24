@@ -12,28 +12,9 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// ApplyLateEvidence is ADR-0002 §8's correction path.
-//
-// The whole operation is ONE transaction under the charge advisory lock and the
-// wallet lock, and it does four things that must not come apart:
-//
-//  1. loads the billing-OWNED baseline (AT-37f) — the caller supplies only the
-//     assertion, because a caller that could supply `booked_loss` would get the
-//     loss booked twice by under-reporting it;
-//  2. derives and commits under one read, with the compare-and-set on
-//     `version` (AT-37j rule 3) enforced by the UPDATE's own predicate;
-//  3. stores the result and its obligations together (AT-37g), so a crash cannot
-//     leave an obligation emitted with no result recorded;
-//  4. discharges `IssueCustomerCredit` as an LG-18 downward correction against
-//     the ORIGINAL lots in the same transaction — a credit obligation that was
-//     merely returned to the caller would be a promise nobody kept.
 func (s *Store) ApplyLateEvidence(ctx context.Context, cmd billing.LateEvidenceCommand) (billing.LateEvidenceCommandResult, error) {
 	ev := cmd.Evidence
 	if ev.ChargeEventID == "" || ev.EvidenceID == "" {
-		// AT-37g: both halves of the key must be NAMED, not merely equal. An
-		// empty evidence id is not a key — every unkeyed result occupies the
-		// same slot, so the first books itself and each later one is silently
-		// dismissed as its replay.
 		return billing.LateEvidenceCommandResult{}, billing.ErrInvalidRequest(
 			"late evidence must name both halves of its key (charge_event_id, evidence_id) (AT-37g)")
 	}
@@ -53,27 +34,13 @@ func (s *Store) ApplyLateEvidence(ctx context.Context, cmd billing.LateEvidenceC
 				return serr
 			}
 
-			// The committed state the projection returns is discarded on
-			// purpose: the durable version of it is the UPDATE below, whose CAS
-			// predicate is the enforcement point (AT-37j rule 3). Keeping an
-			// in-memory copy as well would give two answers to "what is the
-			// current baseline", and the wrong one would be the one that never
-			// touched Postgres.
 			_, res, outcome := billing.ApplyLateEvidence(state, ev)
 			out.Result = res
 			out.Outcome = outcome
 			if outcome.HTTPStatus != 200 || outcome.Stored {
-				// Invalid (422), conflicting (409) or an exact resubmission
-				// (200 stored). AT-37j rule 1: a replay changes NOTHING AT ALL —
-				// not even a re-assignment of the totals from the stored result,
-				// which would rewind a later correction's booked loss and
-				// un-book real platform loss with no ReduceBookedLoss effect to
-				// account for it.
 				return nil
 			}
 
-			// AT-37j rule 3, as the UPDATE's own predicate: the commit only
-			// lands if the version the result was derived from is still current.
 			tag, uerr := t.tx.Exec(ctx, `
 UPDATE charge_correction_states SET
   booked_loss = $3::numeric, issued_credit = $4::numeric,
@@ -103,9 +70,6 @@ WHERE charge_event_id = $1 AND version = $2`,
 				}
 				out.CreditEffectID = effectID
 			}
-			// AT-37i: the loss classification of a cumulative figure is
-			// recorded on the authorization so the platform-loss reports read
-			// the CURRENT figure, while the ledger effects stay append-only.
 			if _, err := t.tx.Exec(ctx, `
 UPDATE credit_authorizations SET
   obligation_realized_loss = $2::numeric,
@@ -126,14 +90,6 @@ WHERE charge_event_id = $1`,
 	return out, nil
 }
 
-// loadCorrectionState reads the baseline and every already-applied result.
-//
-// A charge with no baseline row has no settlement to correct — the row is
-// written by the CAPTURE that settled it (see upsertCorrectionBaseline) — so a
-// correction against a released, cancelled or still-active authorization is
-// refused rather than invented. That matches AT-37's scope: late evidence
-// revises a SETTLED figure, and after an audited RELEASE the difference is
-// platform loss recorded on the attempt, not a customer-facing correction.
 func loadCorrectionState(ctx context.Context, t *txn, chargeEventID string) (billing.CorrectionState, error) {
 	var (
 		st                                               billing.CorrectionState
@@ -238,15 +194,6 @@ VALUES ($1,$2,$3,$4::numeric,$5,$6::numeric,$7::numeric,$8::numeric,
 	return nil
 }
 
-// dischargeCustomerCredit applies LG-18: restore the ORIGINAL lots, in REVERSE
-// of the stored allocation order, capped per lot at that lot's uncorrected
-// allocation for this charge.
-//
-// The credit is the DELTA the correction owes (`IssueCustomerCredit`), not the
-// cumulative figure, so two successive downward corrections restore what each
-// one newly owes rather than the total twice. The cap is cumulative per lot
-// (LG-19), which is why `grant_allocations.corrected_amount` is carried on the
-// spend rows.
 func (s *Store) dischargeCustomerCredit(ctx context.Context, t *txn, ev billing.LateEvidence, res billing.CorrectionResult) (string, error) {
 	if t.wallet == nil {
 		return "", billing.ErrInvariant("LG-18", "a customer credit needs a wallet to restore into")
@@ -283,11 +230,6 @@ func (s *Store) dischargeCustomerCredit(ctx context.Context, t *txn, ev billing.
 
 	for i, alloc := range plan {
 		if alloc.ToReplacementGrant {
-			// LG-14: the original lot is expired, refunded or revoked, so the
-			// restoration cannot land on it. A replacement lot is created
-			// instead — the customer must not lose money because our correction
-			// was late — with its own lifetime and no refund window (LG-14b,
-			// LG-14c).
 			if cerr := t.createReplacementLot(ctx, replacementLot{
 				SourceKey:   "correction:" + ev.ChargeEventID + ":" + ev.EvidenceID + ":" + alloc.GrantID,
 				Amount:      alloc.Amount,
@@ -303,17 +245,9 @@ func (s *Store) dischargeCustomerCredit(ctx context.Context, t *txn, ev billing.
 				return "", cerr
 			}
 		} else if rerr := t.applyAllocation(ctx, "restoration", ev.ChargeEventID+":"+ev.EvidenceID,
-			// The ordinal is the plan's own position. LG-18 walks the ORIGINAL
-			// spend order in reverse, so this records the order the restoration
-			// actually happened in — and it keeps the allocation ordinals unique
-			// within the correction, which is what makes any stored order
-			// unambiguous.
 			billing.Allocation{GrantID: alloc.GrantID, Ordinal: i, Amount: alloc.Amount}); rerr != nil {
 			return "", rerr
 		}
-		// LG-19's cumulative per-lot cap: record what this lot has now had
-		// restored for this charge, so a second correction cannot restore it
-		// again.
 		if _, uerr := t.tx.Exec(ctx, `
 UPDATE grant_allocations
 SET corrected_amount = corrected_amount + $3::numeric
@@ -325,20 +259,8 @@ WHERE kind = 'spend' AND source_id = $1 AND grant_id = $2`,
 	return effRes.EffectID, nil
 }
 
-// standardCreditLifetime is LG-14c's separately-named knob for a REPLACEMENT
-// lot: "how long should a substitute lot live?".
-//
-// It is deliberately distinct from a restitution lifetime (LG-13d's "how long
-// should money we are handing back live?") because the two answer different
-// questions, and sharing one value means a policy change to either silently
-// moves both. LG-14c also requires it to be POSITIVE — a zero lifetime yields a
-// lot expiring at `now + 0`, i.e. money handed back already worthless, and the
-// ledger identity would hold perfectly while the customer received credit they
-// cannot spend.
 const standardCreditLifetime = 365 * 24 * time.Hour
 
-// loadStoredSpendOrder reads the ordered (grant_id, amount, already_corrected)
-// list the charge actually consumed (LG-18a).
 func loadStoredSpendOrder(ctx context.Context, t *txn, chargeEventID string) ([]billing.ChargeAllocation, error) {
 	rows, err := t.tx.Query(ctx, `
 SELECT grant_id, amount::text, corrected_amount::text
@@ -370,11 +292,6 @@ ORDER BY ordinal`, chargeEventID)
 	return out, rows.Err()
 }
 
-// loadUnavailableLots is LG-14a's EXPLICIT availability input.
-//
-// Which lots are still available is a fact about CURRENT wallet state, so the
-// compensation planner cannot resolve "restore the exact revocation" against
-// "never restore into an unavailable lot" by inference — it has to be told.
 func loadUnavailableLots(ctx context.Context, t *txn, order []billing.ChargeAllocation, now time.Time) (map[string]bool, error) {
 	out := map[string]bool{}
 	for _, a := range order {

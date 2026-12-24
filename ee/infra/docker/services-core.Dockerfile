@@ -1,20 +1,11 @@
 ARG VERSION_TAG=dev
 
-# Builder pinned by tag and multi-arch index digest to a supported, patched Go
-# release. Keep it equal to the `toolchain` line of the module go.mod files and
-# move both together.
 FROM golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0 AS builder
 ARG VERSION_TAG
-# Force module mode so a leaked tokevo-services/services/go.work from the build context
-# can't pull in absent workspace modules.
 ENV GOWORK=off
 
 WORKDIR /src/services
 
-# Copy the three peer modules. No go.work needed — core/go.mod carries
-# `replace tokevo/contract => ../contract`, so the cross-module dep
-# resolves by filesystem path inside the build context.
-# (tokevo-services/services/go.work is gitignored anyway.)
 COPY tokevo-services/services/contract ./contract
 COPY tokevo-services/services/tools ./tools
 COPY tokevo-services/services/core ./core

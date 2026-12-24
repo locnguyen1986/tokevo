@@ -6,8 +6,6 @@ import (
 	"tokevo/core/internal/config"
 )
 
-// REDIS_URL in the redis:// form (.env.shared.example) must be parsed as a
-// URL, not dialled as the literal address "redis://redis:6379/0".
 func TestBuildOptionsAcceptsARedisURL(t *testing.T) {
 	cfg := &config.Config{RedisPoolSize: 7, RedisMinIdleConns: 1, RedisPassword: "from-env"}
 	opts, err := buildOptions(cfg, "redis://redis:6379/3")
@@ -30,15 +28,12 @@ func TestBuildOptionsAcceptsARedisURL(t *testing.T) {
 	if _, err := buildOptions(cfg, "redis://host:6379/notadb"); err == nil {
 		t.Fatal("a malformed URL must be refused")
 	}
-	// The host:port list form is unchanged.
 	opts, err = buildOptions(&config.Config{RedisMode: "single"}, "a:6379, b:6379")
 	if err != nil || len(opts.Addrs) != 1 || opts.Addrs[0] != "a:6379" {
 		t.Fatalf("host:port form: %+v %v", opts, err)
 	}
 }
 
-// The mode decides the topology in both address forms. One address is enough for
-// a cluster: a managed cluster has one configuration endpoint.
 func TestBuildOptionsHonoursTheMode(t *testing.T) {
 	for _, url := range []string{"cfg.cache.internal:6379", "rediss://cfg.cache.internal:6379/4"} {
 		opts, err := buildOptions(&config.Config{RedisMode: "cluster", RedisDB: 4}, url)

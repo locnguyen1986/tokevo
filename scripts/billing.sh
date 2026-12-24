@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# Switches billing on for Tokevo Lite with Docker, and starts it:
-#
-#   bash scripts/billing.sh     (make billing)
-#
-# Adds TOKEVO_LITE_BILLING and a database password to .env, gives the running
-# database a role for the billing service, then builds and starts Lite. Safe to
-# repeat. Nobody is charged until billing is enforced for an organization.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

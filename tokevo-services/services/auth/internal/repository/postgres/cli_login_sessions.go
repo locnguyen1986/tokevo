@@ -14,9 +14,6 @@ import (
 const cliLoginSessionColumns = `id, user_code, code_challenge, COALESCE(client_name, ''), status,
        COALESCE(user_id, 0), approved_at, claimed_at, expires_at, created_at, updated_at, COALESCE(installation_id::text,''),COALESCE(organization_id,0),COALESCE(default_team_id,0),COALESCE(replace_key_id::text,'')`
 
-// CreateCLILoginSession inserts a fresh pending session. A user_code
-// collision (unique constraint) returns clisession.ErrUserCodeTaken so the
-// caller can regenerate and retry.
 func (s *Store) CreateCLILoginSession(ctx context.Context, in clisession.Session) (clisession.Session, error) {
 	if s == nil {
 		return clisession.Session{}, ErrNoCredential
@@ -36,13 +33,10 @@ RETURNING `+cliLoginSessionColumns,
 	return out, nil
 }
 
-// FindCLILoginSessionByID looks a session up by primary key.
 func (s *Store) FindCLILoginSessionByID(ctx context.Context, id string) (clisession.Session, bool, error) {
 	return s.findCLILoginSession(ctx, `id = $1`, id)
 }
 
-// FindCLILoginSessionByUserCode looks a session up by its normalized human
-// code.
 func (s *Store) FindCLILoginSessionByUserCode(ctx context.Context, userCode string) (clisession.Session, bool, error) {
 	return s.findCLILoginSession(ctx, `user_code = $1`, userCode)
 }
@@ -67,9 +61,6 @@ LIMIT 1`, arg)
 	return out, true, nil
 }
 
-// DecideCLILoginSession settles a pending, unexpired session as approved or
-// denied, recording the deciding user. It reports false when the session was
-// not in a decidable state (already settled, expired, or missing).
 func (s *Store) DecideCLILoginSession(ctx context.Context, id string, approved bool, userID int64, at time.Time, approval ...clisession.Approval) (bool, error) {
 	if s == nil {
 		return false, ErrNoCredential
@@ -97,9 +88,6 @@ WHERE id = $1 AND status = 'pending' AND expires_at > $4`,
 	return affected > 0, nil
 }
 
-// ClaimCLILoginSession atomically flips an approved, unexpired, unclaimed
-// session to claimed and returns it. The WHERE guard makes the claim
-// one-time: a raced second claim reports false.
 func (s *Store) ClaimCLILoginSession(ctx context.Context, id string, at time.Time) (clisession.Session, bool, error) {
 	if s == nil {
 		return clisession.Session{}, false, ErrNoCredential
@@ -120,8 +108,6 @@ RETURNING `+cliLoginSessionColumns,
 	return out, true, nil
 }
 
-// DeleteExpiredCLILoginSessions removes rows whose expiry has passed. Settled
-// rows expire too, so this is the only cleanup the table needs.
 func (s *Store) DeleteExpiredCLILoginSessions(ctx context.Context, before time.Time) (int64, error) {
 	if s == nil {
 		return 0, ErrNoCredential

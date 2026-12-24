@@ -7,16 +7,6 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// Hierarchy semantics: runtime enforcement is min-wins across every matching
-// scope (platform, organization, team, user, agent) and is unchanged by this file.
-// These pure functions add write-time semantics on top:
-//   - a child policy's limits may not exceed a comparable ancestor's limits
-//     (ValidateAgainstAncestors -> ClampError, HTTP 422 at the handler);
-//   - tightening a parent below existing descendants warns but never blocks
-//     or rewrites the descendants (ValidateDescendants -> WriteWarnings);
-//   - ResolveEffective merges all policies that apply to a scope into the
-//     binding limit per dimension with its source scope.
-
 type LimitDimension string
 
 const (
@@ -28,8 +18,6 @@ const (
 var allDimensions = []LimitDimension{DimensionUSD, DimensionRequests, DimensionTotalTokens}
 
 type ClampViolation struct {
-	// PolicyID is the offending descendant policy when the violation comes
-	// from ValidateDescendants; zero for a prospective (not yet saved) child.
 	PolicyID               int64           `json:"policy_id,omitempty"`
 	Dimension              LimitDimension  `json:"dimension"`
 	RequestedLimit         decimal.Decimal `json:"requested_limit"`
@@ -40,9 +28,7 @@ type ClampViolation struct {
 	ParentScopeKind        ScopeKind       `json:"parent_scope_kind"`
 	ParentLimit            decimal.Decimal `json:"parent_limit"`
 	ParentWindowSeconds    int             `json:"parent_window_seconds"`
-	// WindowsDiffer marks comparisons made on rate (limit/window) rather
-	// than on the raw limit because the two windows have different lengths.
-	WindowsDiffer bool `json:"windows_differ,omitempty"`
+	WindowsDiffer          bool            `json:"windows_differ,omitempty"`
 }
 
 type ClampError struct {
@@ -79,15 +65,13 @@ type EffectiveDimension struct {
 }
 
 type EffectiveLimitGroup struct {
-	Provider      *string  `json:"provider,omitempty"`
-	Model         *string  `json:"model,omitempty"`
-	ModelIDs      []string `json:"model_ids,omitempty"`
-	ModelPatterns []string `json:"model_patterns,omitempty"`
-	Source        *string  `json:"source,omitempty"`
-	// TagMatch: an agent budget's required request tags; the group covers
-	// only requests carrying them.
-	TagMatch   []string             `json:"tag_match,omitempty"`
-	Dimensions []EffectiveDimension `json:"dimensions"`
+	Provider      *string              `json:"provider,omitempty"`
+	Model         *string              `json:"model,omitempty"`
+	ModelIDs      []string             `json:"model_ids,omitempty"`
+	ModelPatterns []string             `json:"model_patterns,omitempty"`
+	Source        *string              `json:"source,omitempty"`
+	TagMatch      []string             `json:"tag_match,omitempty"`
+	Dimensions    []EffectiveDimension `json:"dimensions"`
 }
 
 type EffectiveLimitsResult struct {
@@ -96,13 +80,9 @@ type EffectiveLimitsResult struct {
 	Groups    []EffectiveLimitGroup `json:"groups"`
 }
 
-// AncestorChain lists the scope kinds whose policies clamp a policy of the
-// given kind, nearest first.
 func AncestorChain(kind ScopeKind) []ScopeKind {
 	switch kind {
 	case ScopeAgent:
-		// An agent's broader budgets (fewer required tags) clamp its narrower
-		// ones before the organization's do.
 		return []ScopeKind{ScopeAgent, ScopeOrganization, ScopePlatform}
 	case ScopeUser, ScopeTeam:
 		return []ScopeKind{ScopeOrganization, ScopePlatform}
@@ -113,14 +93,7 @@ func AncestorChain(kind ScopeKind) []ScopeKind {
 	}
 }
 
-// IsComparableAncestor reports whether candidate's limits bound child:
-// candidate sits at an ancestor scope, its traffic filters cover at least
-// the child's traffic, and its allocation caps the child's subjects.
 func IsComparableAncestor(child, candidate Policy) bool {
-	// A month has no fixed number of seconds. Different period kinds — and the
-	// same calendar kind in two zones, two rolling lengths or two date ranges —
-	// remain independent runtime constraints, not a fabricated average-rate
-	// comparison.
 	if !samePeriod(child, candidate) {
 		return false
 	}
@@ -149,11 +122,6 @@ func IsComparableAncestor(child, candidate Policy) bool {
 	return allocationClamps(candidate, child)
 }
 
-// filterCovers reports whether an ancestor filter applies to all traffic the
-// child filter applies to: a nil ancestor filter matches everything; a set
-// ancestor filter only covers a child pinned to the same value. A child with
-// a nil filter sees traffic a value-filtered ancestor never constrains, so
-// that pair is not comparable.
 func filterCovers(ancestor, child *string) bool {
 	if ancestor == nil {
 		return true
@@ -161,15 +129,10 @@ func filterCovers(ancestor, child *string) bool {
 	return child != nil && strings.EqualFold(*ancestor, *child)
 }
 
-// allocationClamps: a shared ancestor pool is a hard cap for every subject
-// beneath it, so it clamps any child. A per-user ancestor only caps per-user
-// budgets — a shared child pool may legitimately exceed one user's share.
 func allocationClamps(ancestor, child Policy) bool {
 	if ancestor.Allocation == AllocationShared {
 		return true
 	}
-	// An agent is one principal: an organization's per-user allowance caps
-	// all of its traffic, so it caps every one of its budgets.
 	if child.ScopeKind == ScopeAgent && ancestor.ScopeKind != ScopeAgent {
 		return true
 	}
@@ -177,11 +140,6 @@ func allocationClamps(ancestor, child Policy) bool {
 		(ancestor.Allocation == AllocationPerTag && child.Allocation == AllocationPerTag)
 }
 
-// agentBudgetCovers reports whether one of an agent's budgets bounds another
-// of the same agent: it must see all of the child's traffic (its required
-// tags are a subset of the child's) and be broader — fewer tags, or the same
-// tags as a per-tag child it pools. A per-tag ancestor only bounds a per-tag
-// child keyed on the same tag. Equal shared budgets are siblings.
 func agentBudgetCovers(ancestor, child Policy) bool {
 	if child.ScopeKind != ScopeAgent || ancestor.ScopeID == nil || child.ScopeID == nil || *ancestor.ScopeID != *child.ScopeID {
 		return false
@@ -203,11 +161,6 @@ func agentBudgetCovers(ancestor, child Policy) bool {
 	}
 }
 
-// ValidateAgainstAncestors returns one violation per (dimension, ancestor)
-// pair where the child's limit exceeds a comparable ancestor's. Candidates
-// may include non-ancestor or non-comparable policies; they are skipped.
-// Disabled children are the caller's concern (a disabled policy may stage
-// any value; validation re-runs when it is enabled).
 func ValidateAgainstAncestors(child Policy, candidates []Policy) []ClampViolation {
 	var violations []ClampViolation
 	for _, dimension := range allDimensions {
@@ -253,10 +206,6 @@ func ValidateAgainstAncestors(child Policy, candidates []Policy) []ClampViolatio
 	return violations
 }
 
-// ValidateDescendants reports which existing descendants now exceed parent.
-// Used to warn (never block, never rewrite) when a parent tightens: runtime
-// min-wins already makes the tightened parent the binding constraint, and
-// auto-clamping would destroy the descendants' recorded intent.
 func ValidateDescendants(parent Policy, descendants []Policy) []ClampViolation {
 	var violations []ClampViolation
 	for _, descendant := range descendants {
@@ -271,9 +220,6 @@ func ValidateDescendants(parent Policy, descendants []Policy) []ClampViolation {
 	return violations
 }
 
-// ResolveEffective merges enabled policies into, per distinct traffic filter
-// group, the binding (minimum-rate) limit per dimension and where it comes
-// from. Ties go to the most specific scope.
 func ResolveEffective(policies []Policy) []EffectiveLimitGroup {
 	enabled := make([]Policy, 0, len(policies))
 	for _, p := range policies {
@@ -311,8 +257,6 @@ func ResolveEffective(policies []Policy) []EffectiveLimitGroup {
 					continue
 				}
 				qRate := rate(*limit, q.WindowSeconds)
-				// Only fixed windows have a length to divide by; every other
-				// kind is compared against the same kind and period only.
 				if NormalizedWindowKind(q.WindowKind) != WindowFixed {
 					qRate = *limit
 				}
@@ -344,8 +288,6 @@ func ResolveEffective(policies []Policy) []EffectiveLimitGroup {
 	return groups
 }
 
-// ApplyPatch merges a sparse patch into policy. Double pointers distinguish
-// "leave unchanged" (outer nil) from "clear" (inner nil).
 func ApplyPatch(policy *Policy, patch PolicyPatch) {
 	if policy == nil {
 		return
@@ -490,7 +432,6 @@ func filterKey(p Policy) string {
 	return part(p.Provider) + "\x00" + modelSetKey(p) + "\x00" + part(p.Source) + "\x00" + strings.Join(p.TagMatch, ",")
 }
 
-// periodKey groups policies that count usage over the same stretch of time.
 func periodKey(p Policy) string {
 	kind := NormalizedWindowKind(p.WindowKind)
 	key := string(kind)
@@ -507,7 +448,6 @@ func periodKey(p Policy) string {
 			key += "/" + p.StartsAt.UTC().Format("20060102T150405") + "-" + p.EndsAt.UTC().Format("20060102T150405")
 		}
 	default:
-		// values not listed above need no handling here
 	}
 	return key
 }

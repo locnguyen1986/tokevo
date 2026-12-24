@@ -2,11 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { errorMessage } from "./capture-access";
 
-// Cursor pagination for the capture lists: the first page loads whenever the
-// query key changes, "Load more" appends the next page, and an answer for a
-// key that is no longer current is dropped (a filter change mid-flight never
-// splices two queries' rows together).
-
 interface CursorPage<T, E> {
   rows: T[];
   nextCursor: string | null;
@@ -19,9 +14,6 @@ export function useCursorList<T, E = undefined>(key: string | null, load: (curso
     loadRef.current = load;
   });
   const [nonce, setNonce] = useState(0);
-  // The state carries the key and attempt it answers; a first page is
-  // "loading" exactly while those differ from the current ones, so the effect
-  // never has to set state before its fetch resolves.
   const [state, setState] = useState<{ key: string | null; nonce: number; rows: T[]; next: string | null; extra?: E; more: boolean; error: string | null }>({ key: null, nonce: -1, rows: [], next: null, more: false, error: null });
   const current = useRef<string | null>(null);
 
@@ -42,8 +34,6 @@ export function useCursorList<T, E = undefined>(key: string | null, load: (curso
     };
   }, [key, nonce]);
 
-  // The latest state, read by loadMore without re-creating it every render
-  // (and without starting a fetch inside a state updater).
   const snapshot = useRef(state);
   useEffect(() => {
     snapshot.current = state;

@@ -36,7 +36,6 @@ const team = (internal_id: number, name: string, member_count = 3): OrgTeam => (
   descendant_member_count: 0,
 });
 
-/** A breakdown row as the analytics API returns it: cost is a string. */
 const row = (cost: number, requests: number, tokens: number): BreakdownRow =>
   ({ key: "", request_count: requests, total_tokens: tokens, estimated_cost_usd: String(cost) }) as unknown as BreakdownRow;
 
@@ -47,7 +46,6 @@ const names = (teams: OrgTeam[]) => teams.map((t) => t.name);
 
 describe("readSort", () => {
   it("defaults to usage, highest first", () => {
-    // The page answers "where is the spend going" before anything else.
     expect(readSort({})).toEqual({ key: "usage", direction: "desc" });
   });
 
@@ -114,8 +112,6 @@ describe("effectiveSort", () => {
   });
 
   it("falls back to name when usage figures are restricted", () => {
-    // Ordering by a column that reads "Restricted" in every row would be an
-    // order over nothing.
     expect(effectiveSort({ key: "usage", direction: "desc" }, { canViewUsage: false, advanced: true })).toEqual(NO_USAGE_SORT);
     expect(effectiveSort({ key: "tokens", direction: "desc" }, { canViewUsage: false, advanced: true })).toEqual(NO_USAGE_SORT);
   });
@@ -169,13 +165,10 @@ describe("sortTeams", () => {
 
   it("sorts by tokens and by cost per request", () => {
     expect(names(sortTeams(teams, { key: "tokens", direction: "desc" }, figures))).toEqual(["Jan", "Basalt", "Sigma"]);
-    // Jan 20/50 = 0.40, Basalt 5/100 = 0.05, Sigma 1/10 = 0.10
     expect(names(sortTeams(teams, { key: "unit", direction: "desc" }, figures))).toEqual(["Jan", "Sigma", "Basalt"]);
   });
 
   it("sorts a team with no usage row LAST in both directions", () => {
-    // "No figure for this team" is not "this team spent nothing"; ascending
-    // order would otherwise open with unknowns pretending to be the cheapest.
     const partial = usage({ 1: row(5, 100, 900) });
     expect(names(sortTeams(teams, { key: "usage", direction: "desc" }, partial))).toEqual(["Basalt", "Jan", "Sigma"]);
     expect(names(sortTeams(teams, { key: "usage", direction: "asc" }, partial))).toEqual(["Basalt", "Jan", "Sigma"]);
@@ -187,8 +180,6 @@ describe("sortTeams", () => {
   });
 
   it("orders by name while no usage has loaded at all", () => {
-    // Every value is null before the breakdown lands; without the tie-break the
-    // rows would be in API order and then jump.
     expect(names(sortTeams(teams, DEFAULT_SORT, new Map()))).toEqual(["Basalt", "Jan", "Sigma"]);
   });
 

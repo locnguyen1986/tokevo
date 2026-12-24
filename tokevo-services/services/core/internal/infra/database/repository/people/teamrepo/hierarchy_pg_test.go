@@ -9,9 +9,6 @@ import (
 	"tokevo/core/internal/domain/people/team"
 )
 
-// The hierarchy behaviour that only Postgres can demonstrate: the sibling
-// unique index, SetTeamParent's single transaction over a subtree,
-// and DISTINCT member counting across teams.
 func TestHierarchyAgainstPostgres(t *testing.T) {
 	repo, db := openTestRepo(t)
 	ctx := context.Background()
@@ -31,21 +28,17 @@ func TestHierarchyAgainstPostgres(t *testing.T) {
 	platform := mk("Platform", "platform", &eng.ID, []uint{eng.ID})
 	infra := mk("Infra", "infra", &platform.ID, []uint{eng.ID, platform.ID})
 	business := mk("Business", "business", nil, []uint{})
-	// Same slug under a different parent is fine.
 	mk("Infra", "infra", &business.ID, []uint{business.ID})
-	// Same slug under the same parent is not.
 	dup := &team.Team{PublicID: "team_h_dup", OrganizationID: orgID, Name: "Infra", Slug: "infra", KindID: kind, ParentID: &platform.ID, AncestorIDs: []uint{eng.ID, platform.ID}}
 	if err := repo.CreateTeam(ctx, dup); err == nil {
 		t.Fatal("duplicate sibling slug must be refused")
 	}
 
-	// Round-trip of the array column.
 	got, err := repo.GetTeamByID(ctx, infra.ID)
 	if err != nil || got == nil || len(got.AncestorIDs) != 2 || got.AncestorIDs[0] != eng.ID || got.AncestorIDs[1] != platform.ID || got.ParentID == nil || *got.ParentID != platform.ID {
 		t.Fatalf("round trip: %+v %v", got, err)
 	}
 
-	// Move Platform (with Infra) under Business in one transaction.
 	if err := repo.SetTeamParent(ctx, platform.ID, &business.ID, map[uint][]uint{
 		platform.ID: {business.ID},
 		infra.ID:    {business.ID, platform.ID},
@@ -60,7 +53,6 @@ func TestHierarchyAgainstPostgres(t *testing.T) {
 	if len(got.AncestorIDs) != 2 || got.AncestorIDs[0] != business.ID {
 		t.Fatalf("moved child: %+v", got)
 	}
-	// Back to the root.
 	if err := repo.SetTeamParent(ctx, platform.ID, nil, map[uint][]uint{platform.ID: {}, infra.ID: {platform.ID}}); err != nil {
 		t.Fatalf("SetTeamParent root: %v", err)
 	}
@@ -69,7 +61,6 @@ func TestHierarchyAgainstPostgres(t *testing.T) {
 		t.Fatalf("root move: %+v", got)
 	}
 
-	// Distinct members across two teams: one person on both counts once.
 	for _, id := range []uint{platform.ID, infra.ID} {
 		if err := repo.UpsertTeamMember(ctx, &team.Member{PublicID: "tm_h_" + strconv.FormatUint(uint64(id), 10), TeamID: id, UserID: userID, Role: team.RoleMember}); err != nil {
 			t.Fatalf("member: %v", err)
@@ -84,7 +75,6 @@ func TestHierarchyAgainstPostgres(t *testing.T) {
 		t.Fatalf("members many = %d %v", len(rows), err)
 	}
 
-	// Kinds: system rows visible, an org row scoped, shadowing resolves to the org's.
 	kinds, err := repo.ListKinds(ctx, orgID, false)
 	if err != nil || len(kinds) != 3 {
 		t.Fatalf("system kinds = %d %v", len(kinds), err)
@@ -112,7 +102,6 @@ func TestHierarchyAgainstPostgres(t *testing.T) {
 	}
 }
 
-// Two opposite moves at once cannot both pass the check for a cycle.
 func TestConcurrentOppositeMovesPostgres(t *testing.T) {
 	repo, db := openTestRepo(t)
 	ctx := context.Background()

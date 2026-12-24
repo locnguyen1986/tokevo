@@ -3,11 +3,6 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { GuardrailsPage } from "@/components/guardrails/guardrails-page";
 import { GUARDRAIL_TABS, type GuardrailTab } from "@/components/guardrails/guardrail-model";
 
-// Organization settings → Guardrails: the organization's content policies,
-// their matches, the sandbox, per-key policies and settings (org.admin, behind
-// the platform-switched `guardrails` feature). A sibling of
-// /admin/organization/settings, joined to it by the settings tabs. The section
-// rides `?tab=` and the sandbox's policy `?policy=`, so each is a link.
 interface GuardrailsSearch {
   tab?: GuardrailTab;
   policy?: string;

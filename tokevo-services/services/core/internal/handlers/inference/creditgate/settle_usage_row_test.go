@@ -37,10 +37,6 @@ func TestUsageRowFromPreservesRequestDimensions(t *testing.T) {
 	require.Equal(t, &reported, row.UsageReported)
 }
 
-// TestUsageRowFromCarriesProviderCost pins the gated write path: the cost to
-// serve the producer priced must reach the settler's row, or every billed
-// request lands with provider_cost_usd NULL and the cost-to-serve view reports
-// a 100% margin on exactly the traffic that matters.
 func TestUsageRowFromCarriesProviderCost(t *testing.T) {
 	pc := decimal.RequireFromString("0.0123")
 	org := uint(6)
@@ -61,10 +57,6 @@ func TestUsageRowFromCarriesProviderCost(t *testing.T) {
 	}
 }
 
-// TestUsageRowFromCarriesWorkloadClass pins the gated write path: the class the
-// caller declared must reach the settler's row, or every billed request lands
-// with workload_class NULL and the breakdown shows nothing but "No workload
-// class" on exactly the traffic that matters.
 func TestUsageRowFromCarriesWorkloadClass(t *testing.T) {
 	wc := "t3"
 	org := uint(6)
@@ -107,10 +99,6 @@ func TestBypassedUnknownUsageRetainsRequestWithoutSettlingLimits(t *testing.T) {
 	require.Nil(t, repo.rows[0].UsageLimitReservationGroupID)
 }
 
-// TestUsageRowFromCarriesTheInsightsJoinLabels pins the first hop of the gated
-// write: the three client-attached labels must reach the settler's row.
-// Without them every settled row (every request on a band with billing on,
-// SHADOW included) can be linked to client telemetry by time window at best.
 func TestUsageRowFromCarriesTheInsightsJoinLabels(t *testing.T) {
 	launch, session, upstream := "0123456789abcdef0123456789abcdef", "5b3c7d52-7e0a-4f0e-9a51-3f7c1b2a9d10", "req_011CUpstream"
 	g := &Gate{}
@@ -127,7 +115,6 @@ func TestUsageRowFromCarriesTheInsightsJoinLabels(t *testing.T) {
 	require.Nil(t, bare.UpstreamRequestID)
 }
 
-// settledUsageRepo captures the row the settlement writer inserts.
 type settledUsageRepo struct {
 	tokenusage.Repository
 	row *tokenusage.TokenUsage
@@ -138,19 +125,10 @@ func (r *settledUsageRepo) CreateForSettlement(_ context.Context, row *tokenusag
 	return nil
 }
 
-// settledRowExemptions are the token_usage columns a settled row and a bypassed
-// row of the same request may legitimately disagree on. Every other column must
-// be identical: a column added to one writer and not the other fails
-// TestSettledAndBypassedRowsCarryTheSameColumns until it is carried, or named
-// here with its reason.
 var settledRowExemptions = map[string]string{
-	// Bypass-only by design: an organization's own key is ChargeExempt, and a
-	// ChargeExempt ticket always takes the bypass, so no settled row has one.
 	"OrgCredentialID": "bypass-only: an org-key request never settles",
 	"ListCostUSD":     "bypass-only: an org-key request never settles",
 
-	// The settler's own: set from the attempt and the evidence (commit.go),
-	// never from the producer's event.
 	"ExecutionID":                  "settler: the attempt's execution id (EX-3)",
 	"EstimatedCostUSD":             "settler: the customer charge (AT-30)",
 	"CostBasis":                    "settler: committed_charge / not_billed_shadow",
@@ -159,17 +137,12 @@ var settledRowExemptions = map[string]string{
 	"UsageLimitReservationGroupID": "settler: the attempt's reservation",
 	"SettledAt":                    "the seal, stamped by tokenusagerepo.CreateForSettlement",
 
-	// Storage's own.
 	"ID":             "storage: the serial",
 	"Inserted":       "storage: a write receipt, not a column",
 	"CostIsExplicit": "not a column: RecordSettled never recomputes a cost, so it needs no marker",
 	"CreatedAt":      "storage: the settled insert takes the database clock",
 }
 
-// fullyLabelledEvent sets every UsageEvent field that reaches a token_usage
-// column, each to a value both writers keep verbatim (lower-case model ids,
-// short labels, a consistent token total), so the parity test compares real
-// values rather than two NULLs.
 func fullyLabelledEvent() usagetracking.UsageEvent {
 	str := func(v string) *string { return &v }
 	num := func(v int) *int { return &v }
@@ -223,15 +196,6 @@ func fullyLabelledEvent() usagetracking.UsageEvent {
 	}
 }
 
-// TestSettledAndBypassedRowsCarryTheSameColumns drives one request's event down
-// both write paths (the bypass, for billing DISABLED and BYOK, through
-// usagetracking; the settlement through usageRowFrom and the infra adapter) and
-// requires the two token_usage rows to agree on every column outside the
-// exemption list.
-//
-// It is the parity check that was missing when the settled row silently lacked
-// launch_id, client_session_id and upstream_request_id, so that on every billing
-// band Insights could not link a request to its client session or launch.
 func TestSettledAndBypassedRowsCarryTheSameColumns(t *testing.T) {
 	ctx := context.Background()
 	event := fullyLabelledEvent()
@@ -246,7 +210,7 @@ func TestSettledAndBypassedRowsCarryTheSameColumns(t *testing.T) {
 
 	settledRepo := &settledUsageRepo{}
 	row := gate.usageRowFrom(ctx, SettleOutcome{Usage: event})
-	row.ExecutionID = uuid.New() // the settler's, as commit.go sets it
+	row.ExecutionID = uuid.New()
 	require.NoError(t, billing.NewSettlementUsageWriter(tokenusage.NewService(settledRepo)).Record(ctx, row))
 	settled := settledRepo.row
 	require.NotNil(t, settled)
@@ -271,7 +235,6 @@ func TestSettledAndBypassedRowsCarryTheSameColumns(t *testing.T) {
 	}
 }
 
-// shown renders a column value for a failure message, through its pointer.
 func shown(v reflect.Value) any {
 	if v.Kind() == reflect.Pointer {
 		if v.IsNil() {

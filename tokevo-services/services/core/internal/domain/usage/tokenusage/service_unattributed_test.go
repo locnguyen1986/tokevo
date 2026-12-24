@@ -6,8 +6,6 @@ import (
 	"time"
 )
 
-// unattributedRepo answers the per-organization query with one real org and
-// the id-0 bucket, exactly the shape the repository's COALESCE produces.
 type unattributedRepo struct {
 	Repository
 }
@@ -19,10 +17,6 @@ func (unattributedRepo) GetUsageByOrganization(context.Context, time.Time, time.
 	}, nil
 }
 
-// TestGetUsageByOrganization_LabelsTheUnattributedBucket pins that the id-0
-// bucket leaves the service named and flagged, and that real organizations
-// are untouched. Before this the bucket was {0, ""} and read as a rendering
-// bug on every dashboard that listed it.
 func TestGetUsageByOrganization_LabelsTheUnattributedBucket(t *testing.T) {
 	svc := NewService(unattributedRepo{})
 	got, err := svc.GetUsageByOrganization(context.Background(), time.Time{}, time.Now())

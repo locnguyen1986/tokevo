@@ -19,10 +19,6 @@ func slowRouter(cls *slowClassifier, p *Policy) (*Router, *memRepo) {
 	return r, repo
 }
 
-// N identical concurrent misses make one classifier call. Exactly one decision
-// carries the call's cost; the rest are marked cached (and coalesced when they
-// waited on the call), so summing classifier tokens still counts it once and
-// the routing report does not count the shared turn N times.
 func TestClassify_ConcurrentIdenticalMissesShareOneCall(t *testing.T) {
 	cls := &slowClassifier{latency: 80 * time.Millisecond,
 		answer: &Classification{Choice: "balanced", Confidence: 0.8, InputTokens: 600, Latency: 80 * time.Millisecond}}
@@ -53,16 +49,12 @@ func TestClassify_ConcurrentIdenticalMissesShareOneCall(t *testing.T) {
 	require.Positive(t, shared)
 	require.InDelta(t, float64(shared), inferencemetrics.ModelRouterClassifications(inferencemetrics.ClassificationCoalesced)-coalesced, 0)
 
-	// The shared answer was cached: the next request of the turn calls nothing.
 	_, decisions = burst(r, 1, 7, "refactor the billing module")
 	require.True(t, decisions[0].Cached)
 	require.False(t, decisions[0].Coalesced)
 	require.EqualValues(t, 1, cls.calls.Load())
 }
 
-// The same text from two organizations under the one platform-default policy
-// is two classifications: no call is shared and no answer is reused across
-// organizations, concurrently or later.
 func TestClassify_NeverSharedAcrossOrganizations(t *testing.T) {
 	cls := &slowClassifier{latency: 50 * time.Millisecond, answer: classified("fast", 0.9)}
 	r, _ := slowRouter(cls, validPolicy())
@@ -74,7 +66,7 @@ func TestClassify_NeverSharedAcrossOrganizations(t *testing.T) {
 			defer wg.Done()
 			_, decisions := burst(r, 4, org, "hello there, summarise this file")
 			for _, d := range decisions {
-				assert.Equal(t, "mock/small", d.Model) // not require: off the test goroutine
+				assert.Equal(t, "mock/small", d.Model)
 			}
 		}()
 	}
@@ -85,19 +77,15 @@ func TestClassify_NeverSharedAcrossOrganizations(t *testing.T) {
 	require.False(t, decisions[0].Cached, "a third organization does not reuse either answer")
 	require.EqualValues(t, 3, cls.calls.Load())
 
-	// A principal with no organization is scoped to itself, not to org 0.
 	k1 := cacheKey(validPolicy(), Subject{UserID: 1, APIKeyID: "a"}, State{Request: "x"})
 	k2 := cacheKey(validPolicy(), Subject{UserID: 2, APIKeyID: "b"}, State{Request: "x"})
 	require.NotEqual(t, k1, k2)
-	// Within an organization the user, team and key do not change the answer.
 	team := uint(3)
 	require.Equal(t,
 		cacheKey(validPolicy(), Subject{OrganizationID: 7, UserID: 1, APIKeyID: "a"}, State{Request: "x"}),
 		cacheKey(validPolicy(), Subject{OrganizationID: 7, UserID: 2, TeamID: &team, APIKeyID: "b"}, State{Request: "x"}))
 }
 
-// A caller that goes away stops waiting, but the call the others share runs
-// to its end: they get the answer, it is cached, and no backoff starts.
 func TestClassify_CancelledCallerDoesNotCancelTheSharedCall(t *testing.T) {
 	cls := &slowClassifier{latency: 120 * time.Millisecond, answer: classified("frontier", 0.9)}
 	r, _ := slowRouter(cls, validPolicy())
@@ -126,8 +114,6 @@ func TestClassify_CancelledCallerDoesNotCancelTheSharedCall(t *testing.T) {
 	follower := <-followerDone
 	require.Equal(t, ReasonClassified, follower.Reason)
 	require.Equal(t, "mock/large", follower.Model)
-	// The request that started the call is gone, so the waiter that received
-	// the answer carries the call's usage: the call is still counted once.
 	require.False(t, follower.Cached)
 	require.False(t, follower.Coalesced)
 	require.Equal(t, 480, follower.ClassifierInputTokens)
@@ -136,16 +122,12 @@ func TestClassify_CancelledCallerDoesNotCancelTheSharedCall(t *testing.T) {
 	_, backingOff := r.backingOff(backoffKey(validPolicy()))
 	require.False(t, backingOff)
 
-	// ...and its answer was cached for the rest of the turn.
 	d, err := r.Route(context.Background(), Request{Subject: Subject{OrganizationID: 7, UserID: 3}, Dialect: DialectChat, Body: body})
 	require.NoError(t, err)
 	require.True(t, d.Cached)
 	require.EqualValues(t, 1, cls.calls.Load())
 }
 
-// A call whose only waiter went away still answers and is cached; with no
-// decision to carry its usage, the first request that reuses the answer does,
-// and later hits are ordinary cache hits. The call is counted once.
 func TestClassify_AbandonedCallUsageIsClaimedByTheNextHit(t *testing.T) {
 	cls := &slowClassifier{latency: 60 * time.Millisecond, answer: classified("frontier", 0.9)}
 	r, _ := slowRouter(cls, validPolicy())
@@ -166,8 +148,6 @@ func TestClassify_AbandonedCallUsageIsClaimedByTheNextHit(t *testing.T) {
 		return len(r.flights) == 0
 	}, time.Second, time.Millisecond, "the abandoned call still runs to its end")
 
-	// A cache-only request (count_tokens, which records no usage) reuses the
-	// answer but leaves the usage for the next generation.
 	peek, err := r.Route(context.Background(), Request{Subject: Subject{OrganizationID: 7, UserID: 2}, Dialect: DialectChat, Body: body, CacheOnly: true})
 	require.NoError(t, err)
 	require.True(t, peek.Cached)
@@ -185,9 +165,6 @@ func TestClassify_AbandonedCallUsageIsClaimedByTheNextHit(t *testing.T) {
 	require.EqualValues(t, 1, cls.calls.Load())
 }
 
-// A failed shared call is handed to the requests waiting on it, starts the
-// backoff once, and is not cached: once the backoff ends the same turn asks
-// again.
 func TestClassify_ErrorsAreSharedButNotCached(t *testing.T) {
 	cls := &slowClassifier{latency: 40 * time.Millisecond, err: errors.New("upstream 502")}
 	r, _ := slowRouter(cls, validPolicy())
@@ -204,7 +181,6 @@ func TestClassify_ErrorsAreSharedButNotCached(t *testing.T) {
 	}
 	require.InDelta(t, 6, inferencemetrics.ModelRouterDecisions(inferencemetrics.RouterDecisionClassifierFailed)-fallbacks, 0)
 
-	// Backing off: no call.
 	_, decisions = burst(r, 1, 7, "explain this stack trace")
 	require.Contains(t, decisions[0].ClassifierError, "skipped after a recent failure")
 	require.EqualValues(t, 1, cls.calls.Load())
@@ -219,9 +195,6 @@ func TestClassify_ErrorsAreSharedButNotCached(t *testing.T) {
 	require.EqualValues(t, 2, cls.calls.Load())
 }
 
-// A classifier that never answers costs at most the policy timeout plus the
-// router's grace before the fallback tier, even when it ignores its context;
-// the timeout is counted and starts the backoff.
 func TestClassify_SlowClassifierIsBoundedByTheBudget(t *testing.T) {
 	cls := &slowClassifier{latency: 2 * time.Second, ignoreCtx: true, answer: classified("fast", 0.9)}
 	p := validPolicy()
@@ -249,13 +222,11 @@ func TestClassifierTimeoutErrorMatches(t *testing.T) {
 	require.NotErrorIs(t, errors.New("other"), ErrClassifierTimeout)
 }
 
-// The classification cache slides: each reuse keeps a long agent turn's
-// answer alive for another TTL, up to the max age.
 func TestSlidingCacheExtendsOnUseUpToMaxAge(t *testing.T) {
 	now := time.Unix(1_790_000_000, 0)
 	c := newSlidingTTLCache[string, int](4, 15*time.Minute, time.Hour, func() time.Time { return now })
 	c.put("k", 1)
-	for range 5 { // reused every 14 minutes: 70 minutes in all
+	for range 5 {
 		now = now.Add(14 * time.Minute)
 		if now.Sub(time.Unix(1_790_000_000, 0)) >= time.Hour {
 			_, ok := c.get("k")
@@ -276,7 +247,6 @@ func TestSlidingCacheIdleEntryExpires(t *testing.T) {
 	_, ok := c.get("k")
 	require.False(t, ok)
 
-	// A plain ttlCache does not slide.
 	plain := newTTLCache[string, int](4, 15*time.Minute, func() time.Time { return now })
 	plain.put("k", 1)
 	now = now.Add(10 * time.Minute)
@@ -287,8 +257,6 @@ func TestSlidingCacheIdleEntryExpires(t *testing.T) {
 	require.False(t, ok)
 }
 
-// Every Reason is on the decision counter's allow-list, so no live reason is
-// filed as "other".
 func TestEveryReasonHasADecisionSeries(t *testing.T) {
 	for _, reason := range []Reason{ReasonClassified, ReasonLowConfidence, ReasonClassifierFailed, ReasonNoRequestText,
 		ReasonClassifierSkipped, ReasonContinuation, ReasonCorrectionEscalated} {

@@ -15,8 +15,6 @@ import (
 	"tokevo/core/internal/domain/usage/analytics/pricing"
 )
 
-// The two columns that decide what the backfill may touch: a settled row is
-// sealed by the database, and a deleted model no longer has a price.
 func TestBackfillSkipsSettledRowsAndDeletedModelsPostgres(t *testing.T) {
 	dsn := os.Getenv("TOKEVO_CORE_TEST_DB_DSN")
 	if dsn == "" {

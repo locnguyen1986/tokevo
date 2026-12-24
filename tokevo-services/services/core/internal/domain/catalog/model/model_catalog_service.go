@@ -34,11 +34,9 @@ func (s *ModelCatalogService) UpsertCatalog(ctx context.Context, provider *Provi
 	}
 	existing, err := s.modelCatalogRepo.FindByPublicID(ctx, publicID)
 	if err != nil {
-		// NotFound is expected for new catalogs - only treat other errors as fatal
 		if !platformerrors.IsErrorType(err, platformerrors.ErrorTypeNotFound) {
 			return nil, false, platformerrors.AsError(ctx, platformerrors.LayerDomain, err, "failed to find existing model catalog")
 		}
-		// Not found - proceed to create new catalog
 		existing = nil
 	}
 
@@ -50,12 +48,10 @@ func (s *ModelCatalogService) UpsertCatalog(ctx context.Context, provider *Provi
 	if existing != nil {
 		carryOverCatalog(catalog, existing)
 
-		// Only skip update if manually edited (status = "updated")
 		if existing.Status == ModelCatalogStatusUpdated {
 			return existing, false, nil
 		}
 
-		// Update if status is "init" or "filled"
 		if err := s.modelCatalogRepo.Update(ctx, catalog); err != nil {
 			return nil, false, platformerrors.AsError(ctx, platformerrors.LayerDomain, err, "failed to update model catalog")
 		}
@@ -69,9 +65,6 @@ func (s *ModelCatalogService) UpsertCatalog(ctx context.Context, provider *Provi
 	return catalog, true, nil
 }
 
-// BatchUpsertCatalogs performs batch upsertion of model catalogs with pre-fetched existing catalogs.
-// This eliminates N+1 queries by fetching all existing catalogs at once.
-// Returns a map of publicID -> (catalog, wasCreated, error)
 func (s *ModelCatalogService) BatchUpsertCatalogs(ctx context.Context, provider *Provider, models []chat.Model) (map[string]*ModelCatalog, map[string]bool, error) {
 	if len(models) == 0 {
 		return make(map[string]*ModelCatalog), make(map[string]bool), nil
@@ -82,25 +75,22 @@ func (s *ModelCatalogService) BatchUpsertCatalogs(ctx context.Context, provider 
 		kind = provider.Kind
 	}
 
-	// Step 1: Build public IDs for all models
 	publicIDs := make([]string, 0, len(models))
 	modelsByPublicID := make(map[string]chat.Model, len(models))
 	for _, model := range models {
 		publicID := catalogPublicID(kind, model.ID, model.CanonicalSlug)
 		if publicID == "" {
-			continue // Skip models with invalid IDs
+			continue
 		}
 		publicIDs = append(publicIDs, publicID)
 		modelsByPublicID[publicID] = model
 	}
 
-	// Step 2: Batch fetch existing catalogs (eliminates N+1 queries)
 	existingCatalogs, err := s.FindByPublicIDs(ctx, publicIDs)
 	if err != nil {
 		return nil, nil, platformerrors.AsError(ctx, platformerrors.LayerDomain, err, "failed to batch fetch existing catalogs")
 	}
 
-	// Step 3: Process each model
 	now := time.Now().UTC()
 	results := make(map[string]*ModelCatalog, len(models))
 	createdFlags := make(map[string]bool, len(models))
@@ -115,21 +105,18 @@ func (s *ModelCatalogService) BatchUpsertCatalogs(ctx context.Context, provider 
 		if existing != nil {
 			carryOverCatalog(catalog, existing)
 
-			// Skip update if manually edited (status = "updated")
 			if existing.Status == ModelCatalogStatusUpdated {
 				results[publicID] = existing
 				createdFlags[publicID] = false
 				continue
 			}
 
-			// Update if status is "init" or "filled"
 			if err := s.modelCatalogRepo.Update(ctx, catalog); err != nil {
 				return nil, nil, platformerrors.AsError(ctx, platformerrors.LayerDomain, err, "failed to update model catalog")
 			}
 			results[publicID] = catalog
 			createdFlags[publicID] = false
 		} else {
-			// Create new catalog
 			markSyncCreatedLive(catalog)
 			if err := s.modelCatalogRepo.Create(ctx, catalog); err != nil {
 				return nil, nil, platformerrors.AsError(ctx, platformerrors.LayerDomain, err, "failed to create model catalog")
@@ -142,10 +129,6 @@ func (s *ModelCatalogService) BatchUpsertCatalogs(ctx context.Context, provider 
 	return results, createdFlags, nil
 }
 
-// markSyncCreatedLive gives a model legacy sync creates the lifecycle that
-// matches what it is: active, so served, so live. A model created
-// inactive stays a draft. Only legacy sync creates models; inbox-mode sync
-// never does.
 func markSyncCreatedLive(catalog *ModelCatalog) {
 	if catalog.Active == nil || *catalog.Active {
 		catalog.Lifecycle = LifecycleLive
@@ -154,16 +137,10 @@ func markSyncCreatedLive(catalog *ModelCatalog) {
 	}
 }
 
-// carryOverCatalog keeps what a sync's rebuild of an existing catalog row must
-// not take from it: its identity, whether an operator disabled it, and a
-// context window the upstream does not report. A provider whose /v1/models
-// lists ids only (Model Router's carries no limits) would otherwise clear the
-// window on every sync, and clients that read it here first fall back to a
-// guess.
 func carryOverCatalog(built, existing *ModelCatalog) {
 	built.ID = existing.ID
 	built.CreatedAt = existing.CreatedAt
-	built.Active = existing.Active // don't override manually disabled catalogs
+	built.Active = existing.Active
 	if built.ContextLength == nil {
 		built.ContextLength = existing.ContextLength
 	}
@@ -243,8 +220,6 @@ func (s *ModelCatalogService) Update(ctx context.Context, catalog *ModelCatalog)
 	return catalog, nil
 }
 
-// UpdateEditableColumns writes only the named columns of the model, each one
-// of ModelCatalogEditableColumns.
 func (s *ModelCatalogService) UpdateEditableColumns(ctx context.Context, catalog *ModelCatalog, columns []string) error {
 	if catalog == nil {
 		return platformerrors.NewError(ctx, platformerrors.LayerDomain, platformerrors.ErrorTypeValidation, "catalog cannot be nil", nil, "4fddd809-deb1-4fd8-a378-a790e0ba54b3")
@@ -322,8 +297,6 @@ func buildModelCatalogFromModel(provider *Provider, model chat.Model) *ModelCata
 		"response_format",
 	}
 
-	// Upstream capability hints, e.g. {"vision":true,"function_calling":true}.
-	// Read once and reused for the tool/vision/reasoning flags below.
 	caps := capabilityFlags(model.Raw)
 
 	toolSupport := resolveToolSupport(provider, caps)
@@ -402,7 +375,6 @@ func buildModelCatalogFromModel(provider *Provider, model chat.Model) *ModelCata
 		}
 	}
 
-	// Extract capabilities (moved from provider_model)
 	inputModalities := extractStringSliceFromMap(model.Raw, "architecture", "input_modalities")
 	outputModalities := extractStringSliceFromMap(model.Raw, "architecture", "output_modalities")
 
@@ -412,7 +384,6 @@ func buildModelCatalogFromModel(provider *Provider, model chat.Model) *ModelCata
 	supportsVideo := containsString(inputModalities, "video") || containsString(outputModalities, "video")
 	supportsEmbeddings := detectEmbeddingSupport(model.ID, model.Raw)
 
-	// Extract family
 	family := extractFamily(model.ID)
 
 	return &ModelCatalog{
@@ -437,17 +408,6 @@ func buildModelCatalogFromModel(provider *Provider, model chat.Model) *ModelCata
 	}
 }
 
-// capabilityFlags reads the optional `capabilities` object from a provider's
-// /v1/models entry, e.g. {"vision": true, "function_calling": true}.
-//
-// This is not part of the OpenAI /v1/models schema, but OpenAI-compatible
-// servers (the Tokevo LLM proxy among them) use it to advertise what a model
-// can do. Without it the only capability signals available are OpenRouter-style
-// `architecture.input_modalities` and `supported_parameters`, which such
-// servers do not emit — so every synced model looked capability-less.
-//
-// A missing or malformed object yields an empty map, so callers can OR against
-// it unconditionally.
 func capabilityFlags(raw map[string]any) map[string]bool {
 	flags := map[string]bool{}
 	capsMap, ok := raw["capabilities"].(map[string]any)
@@ -462,13 +422,6 @@ func capabilityFlags(raw map[string]any) map[string]bool {
 	return flags
 }
 
-// resolveToolSupport decides the tool-support flag for a synced catalog row.
-//
-// Explicit operator intent wins: when the provider row carries the
-// `tool_support` metadata key we honour it verbatim, in either direction, so an
-// operator can still switch tools off for a provider whose upstream advertises
-// them. Only when the key is absent do we fall back to the upstream
-// `capabilities` hint, instead of silently recording the model as tool-less.
 func resolveToolSupport(provider *Provider, caps map[string]bool) bool {
 	if provider != nil && provider.Metadata != nil {
 		if _, explicit := provider.Metadata[MetadataKeyToolSupport]; explicit {

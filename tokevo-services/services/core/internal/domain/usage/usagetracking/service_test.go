@@ -74,12 +74,6 @@ func TestServiceRecordWritesNormalizedTokenUsage(t *testing.T) {
 	}
 }
 
-// TestServiceRecordFinalizesUsageLimitReservation pins the revenue-critical
-// hand-off: once the token_usage row lands, the reservation held by the
-// pre-flight limit check is finalized with the ACTUAL usage so windows
-// converge on real spend rather than the estimate.
-// An organization can set its internal price to zero. The stored row keeps that
-// zero; the catalog price would make usage reports disagree with usage limits.
 func TestServiceRecordKeepsAnExplicitZeroCost(t *testing.T) {
 	tokenRepo := &recordingTokenRepo{}
 	svc := NewService(tokenusage.NewService(tokenRepo), nil, nil, zerolog.Nop())
@@ -92,7 +86,6 @@ func TestServiceRecordKeepsAnExplicitZeroCost(t *testing.T) {
 	if len(tokenRepo.created) != 1 || !tokenRepo.created[0].EstimatedCostUSD.IsZero() {
 		t.Fatalf("stored rows = %+v, want one at cost 0", tokenRepo.created)
 	}
-	// Without an explicit price a zero still means "not worked out".
 	if err := svc.Record(context.Background(), UsageEvent{
 		UserID: 42, Model: "gpt-5", Provider: "openai", InputTokens: 1_000_000, RecordTokenUsage: true,
 	}); err != nil {
@@ -137,8 +130,6 @@ func TestServiceRecordFinalizesUsageLimitReservation(t *testing.T) {
 	}
 }
 
-// TestServiceRecordSkipsFinalizeWhenTokenWriteFails keeps the guard that a
-// lost analytics row does not silently consume the caller's reservation.
 func TestServiceRecordSkipsFinalizeWhenTokenWriteFails(t *testing.T) {
 	tokenRepo := &flakyTokenRepo{failures: 99}
 	finalizer := &recordingFinalizer{}
@@ -161,8 +152,6 @@ func TestServiceRecordSkipsFinalizeWhenTokenWriteFails(t *testing.T) {
 	}
 }
 
-// TestServiceRecordRetriesTransientFinalizeFailure mirrors the token_usage
-// retry policy for the reservation finalize step.
 func TestServiceRecordRetriesTransientFinalizeFailure(t *testing.T) {
 	tokenRepo := &recordingTokenRepo{}
 	finalizer := &recordingFinalizer{failures: 1}
@@ -185,8 +174,6 @@ func TestServiceRecordRetriesTransientFinalizeFailure(t *testing.T) {
 	}
 }
 
-// recordingFinalizer captures the reservation finalization the usage
-// tracker performs after a successful token_usage write.
 type recordingFinalizer struct {
 	failures   int
 	calls      int
@@ -383,9 +370,6 @@ func (r *recordingTokenRepo) Create(_ context.Context, usage *tokenusage.TokenUs
 	return nil
 }
 
-// CreateForSettlement is the AT-17 settle transaction's writer. These tests
-// exercise the ANALYTICS path, which uses Create, so it records identically and the
-// adoption behaviour is covered where it matters (the real repository).
 func (r *recordingTokenRepo) CreateForSettlement(ctx context.Context, usage *tokenusage.TokenUsage) error {
 	return r.Create(ctx, usage)
 }
@@ -539,8 +523,6 @@ func (r *recordingTokenRepo) GetAnalyticsReliabilitySeries(context.Context, toke
 	return nil, nil
 }
 
-// flakyTokenRepo fails the first `failures` Create calls with a transient
-// error, then delegates to the embedded recording repo.
 type flakyTokenRepo struct {
 	recordingTokenRepo
 	failures int
@@ -555,9 +537,6 @@ func (r *flakyTokenRepo) Create(ctx context.Context, usage *tokenusage.TokenUsag
 	return r.recordingTokenRepo.Create(ctx, usage)
 }
 
-// CreateBatchWithRollups must repeat the flaky behavior explicitly: the
-// promoted method from the embedded recording repo would bypass the Create
-// override (embedding is not virtual dispatch).
 func (r *flakyTokenRepo) CreateBatchWithRollups(ctx context.Context, usages []*tokenusage.TokenUsage) (int64, error) {
 	r.attempts++
 	if r.attempts <= r.failures {

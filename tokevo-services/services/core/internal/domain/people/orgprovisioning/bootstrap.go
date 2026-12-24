@@ -40,12 +40,10 @@ type PersonalOrgStatus struct {
 }
 
 type BootstrapService struct {
-	enabled bool
-	orgs    OrgLister
-	intents IntentRequester
-	log     zerolog.Logger
-	// waiting carries at most one hint that somebody is looking at a setup
-	// that is not finished, so the driver need not wait for its next tick.
+	enabled      bool
+	orgs         OrgLister
+	intents      IntentRequester
+	log          zerolog.Logger
 	waiting      chan struct{}
 	dispatchSync func()
 }
@@ -54,15 +52,11 @@ func NewBootstrapService(enabled bool, orgs OrgLister, intents IntentRequester, 
 	return &BootstrapService{enabled: enabled, orgs: orgs, intents: intents, log: log, waiting: make(chan struct{}, 1)}
 }
 
-// WithSyncDispatch sets what delivers core's pending facts to auth at once.
-// An intent only advances after auth has the organization.
 func (b *BootstrapService) WithSyncDispatch(dispatch func()) *BootstrapService {
 	b.dispatchSync = dispatch
 	return b
 }
 
-// Waiting fires when a user's browser asks about a setup that is still
-// pending. Hints arriving while one is unread are merged into it.
 func (b *BootstrapService) Waiting() <-chan struct{} {
 	if b == nil {
 		return nil

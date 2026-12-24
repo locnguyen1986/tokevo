@@ -1,15 +1,3 @@
-// Package appaccess is how an application such as example-app uses Tokevo
-// as its identity and organization authority:
-//
-//   - eligibility: may this signed-in person enter the application in this
-//     organization, right now;
-//   - directory: an organization's members and change feed, read with a
-//     directory token the organization issued to the application;
-//   - delegation: a member's consent that the application may act for them on
-//     the MCP resource.
-//
-// An application is registered by deployment configuration with the realm
-// client it signs people in with; an organization admin enables it.
 package appaccess
 
 import (
@@ -25,10 +13,7 @@ import (
 )
 
 const (
-	// DirectoryTokenPrefix marks a directory token.
-	DirectoryTokenPrefix = "tkdir_"
-	// MaxActiveDirectoryTokens bounds an organization's live tokens per
-	// application, so a rotation can overlap but tokens do not pile up.
+	DirectoryTokenPrefix     = "tkdir_"
 	MaxActiveDirectoryTokens = 5
 	MaxCredentialDays        = 365
 	DefaultCredentialDays    = 90
@@ -52,21 +37,16 @@ var (
 
 var applicationIDPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{1,39}$`)
 
-// Application is one registered application.
 type Application struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	ClientID string `json:"client_id"`
 }
 
-// Registry is the deployment's applications, in configuration order.
 type Registry struct {
 	apps []Application
 }
 
-// ParseRegistry reads TOKEVO_AUTH_APPLICATIONS: comma-separated
-// `id=client_id` or `id=client_id=Display name` entries. Each application
-// signs people in with its own realm client; ids and client ids are unique.
 func ParseRegistry(raw string) (Registry, error) {
 	var r Registry
 	for _, entry := range strings.Split(raw, ",") {
@@ -109,9 +89,6 @@ func (r Registry) Get(id string) (Application, bool) {
 	return Application{}, false
 }
 
-// ByAudience is the application a token's audience names. A token may carry
-// several audiences; it must name exactly one registered application, or the
-// caller cannot be told apart.
 func (r Registry) ByAudience(audience []string) (Application, bool) {
 	var found []Application
 	for _, app := range r.apps {
@@ -125,14 +102,10 @@ func (r Registry) ByAudience(audience []string) (Application, bool) {
 	return found[0], true
 }
 
-// DelegationScopes are the scopes a member may delegate: the reads a service
-// token can hold on the MCP resource. A delegated request never exceeds the
-// member's own permissions either (insightsaccess.DelegatedPermissions).
 func DelegationScopes() []string {
 	return []string{insightsaccess.UsageRead, insightsaccess.InsightsRead}
 }
 
-// NormalizeScopes validates and sorts delegated scopes.
 func NormalizeScopes(scopes []string) ([]string, error) {
 	allowed := DelegationScopes()
 	out := make([]string, 0, len(scopes))
@@ -152,13 +125,11 @@ func NormalizeScopes(scopes []string) ([]string, error) {
 	return out, nil
 }
 
-// ValidName checks a credential label.
 func ValidName(name string) bool {
 	name = strings.TrimSpace(name)
 	return name != "" && len([]rune(name)) <= MaxName
 }
 
-// Days resolves a requested lifetime in days.
 func Days(requested, fallback, max int) (int, error) {
 	if requested == 0 {
 		return fallback, nil
@@ -169,9 +140,6 @@ func Days(requested, fallback, max int) (int, error) {
 	return requested, nil
 }
 
-// Cursor is a position in the change feed: events are ordered by the
-// writing transaction, then by id. The feed serves only events of finished
-// transactions, so no event can later appear behind a cursor.
 type Cursor struct {
 	TxID uint64
 	ID   int64
@@ -181,7 +149,6 @@ func (c Cursor) String() string {
 	return strconv.FormatUint(c.TxID, 10) + "." + strconv.FormatInt(c.ID, 10)
 }
 
-// ParseCursor reads a cursor; empty is the start of the retained history.
 func ParseCursor(raw string) (Cursor, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -196,7 +163,6 @@ func ParseCursor(raw string) (Cursor, error) {
 	return Cursor{TxID: txid, ID: n}, nil
 }
 
-// Event is one change in an organization, in the feed's order.
 type Event struct {
 	Cursor       string         `json:"cursor"`
 	ID           int64          `json:"id"`
@@ -207,7 +173,6 @@ type Event struct {
 	OccurredAt   time.Time      `json:"occurred_at"`
 }
 
-// Member is one person in an organization's directory snapshot.
 type Member struct {
 	MembershipID  int64     `json:"membership_id"`
 	UserID        string    `json:"user_id"`
@@ -220,8 +185,6 @@ type Member struct {
 	JoinedAt      time.Time `json:"joined_at"`
 }
 
-// DirectoryToken is an organization's credential for an application's
-// directory sync.
 type DirectoryToken struct {
 	ID             string     `json:"id"`
 	OrganizationID int64      `json:"-"`
@@ -237,7 +200,6 @@ type DirectoryToken struct {
 	Status         string     `json:"status"`
 }
 
-// Delegation is a member's consent that an application may act for them.
 type Delegation struct {
 	ID             string     `json:"id"`
 	OrganizationID int64      `json:"-"`
@@ -251,7 +213,6 @@ type Delegation struct {
 	Status         string     `json:"status"`
 }
 
-// CredentialStatus is the single state a UI shows.
 func CredentialStatus(revoked *time.Time, expires, now time.Time) string {
 	switch {
 	case revoked != nil:

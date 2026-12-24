@@ -15,12 +15,6 @@ import (
 	"tokevo/core/internal/domain/usage/usagereport"
 )
 
-// Statement-count baseline for one usage-reports job tick. Baseline only: it
-// records what one tick costs today and does not tune cadence or batch sizes.
-
-// p5ReportStatementProbe counts statements that reached PostgreSQL. Repository
-// Raw(...).Scan goes through GORM's Row callback and Exec through the Raw
-// callback; both are registered after the database operation.
 type p5ReportStatementProbe struct {
 	mu     sync.Mutex
 	active bool
@@ -64,8 +58,6 @@ func (p *p5ReportStatementProbe) observe(tx *gorm.DB) {
 	p.counts[p5ReportStatementKind(tx.Statement.SQL.String())]++
 }
 
-// p5ReportStatementKind labels a statement by verb and first table, e.g.
-// "update org_usage_reports" or "select token_usage".
 func p5ReportStatementKind(sql string) string {
 	fields := strings.Fields(strings.ToLower(sql))
 	if len(fields) == 0 {
@@ -104,8 +96,6 @@ func p5ReportFormat(counts map[string]int) string {
 	return b.String()
 }
 
-// p5ReportTick is one iteration of usagereport.Job's loop: on a periodic tick
-// ScheduleOnce then NotifyOnce, then RunOnce until the queue is empty.
 func p5ReportTick(ctx context.Context, t testing.TB, svc *usagereport.Service, periodic bool) int {
 	t.Helper()
 	if periodic {
@@ -121,7 +111,6 @@ func p5ReportTick(ctx context.Context, t testing.TB, svc *usagereport.Service, p
 	return built
 }
 
-// Logs the statements of each tick shape. Two organizations are scheduled.
 func TestP5ReportTickStatementBaseline(t *testing.T) {
 	f := p5ReportTestDB(t)
 	ctx := context.Background()
@@ -151,7 +140,6 @@ func TestP5ReportTickStatementBaseline(t *testing.T) {
 	quiet := probe.stop()
 	t.Logf("periodic tick with nothing due: total=%d %s", p5ReportTotal(quiet), p5ReportFormat(quiet))
 
-	// One manual report over a month of synthetic usage.
 	for day := 1; day <= 30; day++ {
 		f.usage(t, p5ReportOrgOne, p5ReportOwnerOne, time.Date(2026, 9, day, 12, 0, 0, 0, time.UTC), "synthetic/model-a", "0.125000")
 	}
@@ -163,9 +151,6 @@ func TestP5ReportTickStatementBaseline(t *testing.T) {
 	t.Logf("non-periodic tick building 1 report (30 usage rows): total=%d %s", p5ReportTotal(one), p5ReportFormat(one))
 }
 
-// BenchmarkP5ReportGenerateTick queues one month-to-date report per iteration
-// (never deduplicated) and runs one non-periodic tick; statements/op is the
-// per-report statement cost including the empty claim that ends the drain.
 func BenchmarkP5ReportGenerateTick(b *testing.B) {
 	f := p5ReportTestDB(b)
 	ctx := context.Background()

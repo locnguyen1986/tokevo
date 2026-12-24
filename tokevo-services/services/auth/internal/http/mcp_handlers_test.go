@@ -103,8 +103,6 @@ func TestMCPHTTPGrantLifecycle(testContext *testing.T) {
 		if bearer != "" {
 			request.Header.Set("Authorization", "Bearer "+bearer)
 		}
-		// An empty email means no header: a present blank one is an
-		// assertion (see TestMCPStandardClientConnectsToPersonalOrganization).
 		if email != "" {
 			request.Header.Set(insightsaccess.EmailHeader, email)
 		}
@@ -179,7 +177,6 @@ func TestMCPHTTPGrantLifecycle(testContext *testing.T) {
 			if mismatch["code"] != "email_mismatch" {
 				testContext.Fatalf("mismatched email: %+v", mismatch)
 			}
-			// A standard MCP client sends no email: the grant names the account.
 			decode(testContext, call("GET", "/api/auth/mcp/identity", access, "", "", ""), 200)
 			resolved := decode(testContext, call("GET", "/api/auth/mcp/identity", access, email, "", ""), 200)
 			if resolved["email_verified"] != true {

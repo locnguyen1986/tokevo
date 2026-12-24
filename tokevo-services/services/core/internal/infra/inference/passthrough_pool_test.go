@@ -5,10 +5,6 @@ import (
 	"testing"
 )
 
-// A pooled credential is a shared subscription account: its rate-limit
-// utilization, reset times and organization/workspace ids describe the
-// account, not the caller, and must not reach members. The provider-key path
-// keeps forwarding them exactly as before.
 func TestCopyResponseHeaders_StripsPooledAccountHeaders(t *testing.T) {
 	src := http.Header{
 		"Content-Type": {"application/json"},
@@ -17,7 +13,7 @@ func TestCopyResponseHeaders_StripsPooledAccountHeaders(t *testing.T) {
 		"Anthropic-Ratelimit-Unified-Reset":          {"1788322200"},
 		"Anthropic-Organization-Id":                  {"94560350-0000-0000-0000-000000000000"},
 		"Anthropic-Workspace-Id":                     {"wrkspc_1"},
-		"Connection":                                 {"keep-alive"}, // hop-by-hop, always dropped
+		"Connection":                                 {"keep-alive"},
 	}
 
 	pooled := http.Header{}
@@ -41,9 +37,6 @@ func TestCopyResponseHeaders_StripsPooledAccountHeaders(t *testing.T) {
 	}
 }
 
-// The scanner keeps the head of a failure body so the credential source can
-// tell Anthropic's identity-shape 429 (body message "Error", no retry-after)
-// from a real rate limit. Success bodies are never captured.
 func TestUsageScanner_CapturesErrorBodyHeadOnly(t *testing.T) {
 	s := newUsageScanner("application/json")
 	s.captureError = true

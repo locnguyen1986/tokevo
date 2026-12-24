@@ -27,10 +27,6 @@ import { resolveActiveOrganization, useOrganizationStore } from "@/stores/organi
 import { APPLICATION_SCOPE_CHANGED, useApplicationScope } from "@/components/admin/application-scope";
 import { MCP_TOKEN_EXPIRY_OPTIONS, MCP_TOKEN_SCOPE_LABEL, loadMcpApplications, mcpApplicationSelectionError, mcpTokenErrorMessage, mcpTokenScopeSummary, type McpTokenLabels } from "./organization-tokens-model";
 
-/**
- * The organization's MCP service tokens, for its administrators. A token
- * belongs to the organization, not to a person or an agent.
- */
 export function OrganizationMcpTokens({ organizationId, onLabels }: { organizationId: number; onLabels?: (labels: McpTokenLabels) => void }) {
   const userId = useAuth((s) => s.user?.id);
   const switching = useOrganizationStore((s) => s.isSwitching);
@@ -143,7 +139,6 @@ export function CreateMcpTokenDialog({ organizationId, issuable, onClose, onCrea
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<CreatedOrganizationMcpToken | null>(null);
   const [application, setApplication] = useState("");
-  // Only the explicit no-registry capability permits organization-only selection.
   const apps = useLoaded(() => loadMcpApplications(organizationId), [organizationId], organizationId > 0);
   const applicationError = mcpApplicationSelectionError(apps, application);
 
@@ -160,7 +155,6 @@ export function CreateMcpTokenDialog({ organizationId, issuable, onClose, onCrea
       setError("Choose at least one kind of data.");
       return;
     }
-    // A write must act in the organization the dialog was opened in.
     if (!isCurrent()) {
       setError(APPLICATION_SCOPE_CHANGED);
       return;
@@ -255,7 +249,6 @@ export function CreateMcpTokenDialog({ organizationId, issuable, onClose, onCrea
   );
 }
 
-/** The one-time secret of a freshly minted MCP token. Never stored client-side. */
 function McpSecret({ secret }: { secret: string }) {
   const [revealed, setRevealed] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);

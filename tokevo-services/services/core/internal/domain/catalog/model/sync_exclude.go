@@ -9,10 +9,6 @@ import (
 	"tokevo/core/internal/utils/httpclients/chat"
 )
 
-// ExcludeSyncedModels drops the listed models whose upstream id matches the
-// provider's sync_exclude_pattern (MetadataKeySyncExcludePattern). A pattern
-// that no longer compiles (it was validated when saved) excludes nothing and
-// is logged, rather than failing the sync.
 func ExcludeSyncedModels(provider *Provider, models []chat.Model) []chat.Model {
 	if provider == nil || len(models) == 0 {
 		return models
@@ -36,10 +32,6 @@ func ExcludeSyncedModels(provider *Provider, models []chat.Model) []chat.Model {
 	return kept
 }
 
-// keepUnlisted returns a predicate over a provider's offerings that sync keeps
-// running while its listing omits them (MetadataKeySyncKeepUnlistedPattern),
-// matched on the upstream id the offering forwards to (its model key when it
-// stores none). Nil when the provider sets no usable pattern.
 func keepUnlisted(provider *Provider) func(*ProviderModel) bool {
 	if provider == nil {
 		return nil
@@ -65,7 +57,6 @@ func keepUnlisted(provider *Provider) func(*ProviderModel) bool {
 	}
 }
 
-// withoutKept drops the offerings keep reports.
 func withoutKept(offerings []*ProviderModel, keep func(*ProviderModel) bool) []*ProviderModel {
 	if keep == nil {
 		return offerings

@@ -22,12 +22,9 @@ interface ReasonDialogProps {
   confirmLabel: string;
   destructive?: boolean;
   children?: ReactNode;
-  // Throws to keep the dialog open; the message is shown in it.
   onConfirm: (reason: string) => Promise<void>;
 }
 
-// Every catalog write carries a reason, recorded with the version it writes
-// and in the audit log. This dialog asks for it and runs the write.
 export function ReasonDialog({
   open,
   onOpenChange,

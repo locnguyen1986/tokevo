@@ -29,7 +29,6 @@ const assignments: AgentAssignments = {
   agents: [
     { agent_id: "claude_code", agent_type: "claude_code", label: "Claude Code", linked_keys: 2, expired_keys: 4, disabled_keys: 0, revoked_keys: 1, linked_owners: 2, keys: [], keys_omitted: 0, inactive_keys_omitted: 5 },
     { agent_id: "custom:0123456789abcdef", agent_type: "custom", label: "Support assistant", linked_keys: 1, expired_keys: 0, disabled_keys: 0, revoked_keys: 0, linked_owners: 1, keys: [], keys_omitted: 0, inactive_keys_omitted: 0 },
-    // Configured, no calls in the period.
     { agent_id: "opencode", agent_type: "opencode", label: "OpenCode", linked_keys: 1, expired_keys: 0, disabled_keys: 1, revoked_keys: 0, linked_owners: 1, keys: [], keys_omitted: 0, inactive_keys_omitted: 1 },
   ],
   unassigned: { agent_id: "", agent_type: "", label: "Unassigned", linked_keys: 3, expired_keys: 4500, disabled_keys: 0, revoked_keys: 3, linked_owners: 2, keys: [], keys_omitted: 0, inactive_keys_omitted: 4503 },
@@ -41,28 +40,22 @@ describe("agent rows", () => {
   it("joins usage history to current assignments without conflating them", () => {
     const rows = buildAgentRows(usage, assignments, false);
     const byId = new Map(rows.map((r) => [r.agentId, r]));
-    // Current group with usage.
     expect(byId.get("claude_code")).toMatchObject({ label: "Claude Code", linkedKeys: 2, revokedKeys: 1, hasCalls: true, retired: false });
     expect(byId.get("claude_code")?.figures?.cost).toBeCloseTo(0.4);
-    // Configured agent with no calls is an explicit zero, not omitted.
     expect(byId.get("opencode")).toMatchObject({ hasCalls: false, retired: false, linkedKeys: 1 });
     expect(byId.get("opencode")?.figures).toEqual({ requests: 0, tokens: 0, cost: 0 });
-    // Retired identity keeps its usage and its historical label.
     expect(byId.get("custom:fedcba9876543210")).toMatchObject({ label: "Research bot", retired: true, linkedKeys: 0, hasCalls: true });
-    // Unassigned is last and carries both the current unassigned keys and the historical unassigned usage.
     expect(rows[rows.length - 1]).toMatchObject({ agentId: "none", label: "Unassigned", linkedKeys: 3, expiredKeys: 4500, revokedKeys: 3, hasCalls: true });
     expect(rows[rows.length - 1].figures?.requests).toBe(3);
   });
   it("counts and describes the inactive keys that still carry an agent", () => {
     const rows = buildAgentRows(usage, assignments, false);
     const byId = new Map(rows.map((r) => [r.agentId, r]));
-    // linkedKeys is the ACTIVE count; expired, disabled and revoked keys are kept apart from it.
     expect(byId.get("claude_code")).toMatchObject({ linkedKeys: 2, expiredKeys: 4, disabledKeys: 0, revokedKeys: 1 });
     expect(inactiveKeyCount(byId.get("claude_code")?.group)).toBe(5);
     expect(inactiveKeySummary(byId.get("claude_code")?.group)).toBe("4 expired · 1 revoked");
     expect(inactiveKeySummary(byId.get("opencode")?.group)).toBe("1 disabled");
     expect(inactiveKeySummary(byId.get("custom:0123456789abcdef")?.group)).toBe("");
-    // A retired identity has no current keys of any class.
     expect(inactiveKeyCount(byId.get("custom:fedcba9876543210")?.group)).toBe(0);
     expect(inactiveKeySummary(byId.get("none")?.group, (n) => n.toLocaleString("en-US"))).toBe("4,500 expired · 3 revoked");
   });

@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Mock the SERVICE, not fetch: the store's job is organization scoping, late
-// response handling and immutable patches.
 const svc = vi.hoisted(() => ({
   overview: vi.fn(),
   meta: vi.fn(),
@@ -75,7 +73,6 @@ describe("guardrail store scoping", () => {
     useGuardrailStore.getState().scope(ORG_A);
     await useGuardrailStore.getState().loadOverview(ORG_A);
     expect(useGuardrailStore.getState().overview.data?.policies).toHaveLength(1);
-    // Cached: a second load without force does not refetch.
     await useGuardrailStore.getState().loadOverview(ORG_A);
     expect(svc.overview).toHaveBeenCalledTimes(1);
   });
@@ -121,7 +118,6 @@ describe("guardrail store writes", () => {
     useGuardrailStore.getState().scope(ORG_A);
     svc.overview.mockResolvedValue(overview([policy(), policy({ id: "grd_b", name: "ci-strict", is_default: false })]));
     await useGuardrailStore.getState().loadOverview(ORG_A);
-    // The refetch a write triggers stays pending, so it never races the assertions.
     svc.overview.mockReturnValue(new Promise(() => {}));
   });
 

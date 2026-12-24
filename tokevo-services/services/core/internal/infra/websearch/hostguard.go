@@ -9,18 +9,12 @@ import (
 	domain "tokevo/core/internal/domain/content/websearch"
 )
 
-// DNSHostGuard implements domain.HostGuard by resolving the host and
-// refusing it when any address it resolves to is not public. The provider
-// resolves the name again on its side; this check exists so that a fetch
-// cannot name an internal host and learn from the answer whether it exists.
 type DNSHostGuard struct {
 	Resolver *net.Resolver
 }
 
-// NewHostGuard is the DI constructor.
 func NewHostGuard() *DNSHostGuard { return &DNSHostGuard{Resolver: net.DefaultResolver} }
 
-// CheckHost implements domain.HostGuard.
 func (g *DNSHostGuard) CheckHost(ctx context.Context, host string) error {
 	if ip := net.ParseIP(host); ip != nil {
 		if !domain.IsPublicIP(ip) {

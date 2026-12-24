@@ -9,8 +9,6 @@ import (
 	"tokevo/core/internal/domain/catalog/offeringprice"
 )
 
-// countingPrices serves no versions and counts the reads. The embedded
-// interface panics on any other method, which the resolver never calls.
 type countingPrices struct {
 	model.OfferingPriceRepository
 	reads atomic.Int64
@@ -26,9 +24,6 @@ func (c *countingPrices) OpenCosts(context.Context, []uint) (map[uint][]model.Co
 	return map[uint][]model.CostVersion{}, nil
 }
 
-// The offering price resolver keeps no cache: every
-// resolve reads the store, so no price write, on this replica or another,
-// needs an invalidation to reach the next request.
 func TestPriceResolverReadsTheStoreOnEveryResolve(t *testing.T) {
 	prices := &countingPrices{}
 	resolver := offeringprice.NewResolver(prices)

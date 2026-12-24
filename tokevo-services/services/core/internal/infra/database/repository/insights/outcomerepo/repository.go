@@ -1,5 +1,3 @@
-// Package outcomerepo persists usage_outcomes and reads the
-// fact table for attribution.
 package outcomerepo
 
 import (
@@ -15,20 +13,16 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// Repository is the gorm implementation of outcome.Repository.
 type Repository struct {
 	db *gorm.DB
 }
 
-// NewRepository wires the repository.
 func NewRepository(db *gorm.DB) *Repository {
 	return &Repository{db: db}
 }
 
 var _ outcome.Repository = (*Repository)(nil)
 
-// ListByReporter lists the reporter's own rows: by key when the reporter is a
-// key, else by user.
 func (r *Repository) ListByReporter(ctx context.Context, actor outcome.Actor, q outcome.ListQuery) ([]outcome.Outcome, int64, error) {
 	base := r.db.WithContext(ctx).Model(&outcome.Outcome{}).
 		Where("organization_id = ?", actor.OrganizationID).
@@ -65,9 +59,6 @@ func (a attributedRow) out() outcome.Attributed {
 	return outcome.Attributed{CostUSD: a.Cost, Tokens: a.Tokens, Requests: a.Requests}
 }
 
-// AttributeExecutions sums the fact table over the named executions. The time
-// bounds are what let the partitioned table prune; the organization is what
-// keeps a foreign execution id from counting.
 func (r *Repository) AttributeExecutions(ctx context.Context, orgID int64, executionIDs []string, since, until time.Time) (outcome.Attributed, error) {
 	if len(executionIDs) == 0 {
 		return outcome.Attributed{}, nil
@@ -88,7 +79,6 @@ SELECT coalesce(sum(estimated_cost_usd), 0) AS cost,
 	return row.out(), nil
 }
 
-// AttributeWindow sums the reporter's own usage in [start, end).
 func (r *Repository) AttributeWindow(ctx context.Context, actor outcome.Actor, start, end time.Time) (outcome.Attributed, error) {
 	q := r.db.WithContext(ctx).Table("token_usage").
 		Select("coalesce(sum(estimated_cost_usd), 0) AS cost, coalesce(sum(total_tokens), 0) AS tokens, count(*) AS requests").
@@ -109,9 +99,6 @@ func (r *Repository) AttributeWindow(ctx context.Context, actor outcome.Actor, s
 	return row.out(), nil
 }
 
-// scopeSQL is the analytics scope as a WHERE fragment on usage_outcomes,
-// prefixed with alias when given. Model and provider are refused upstream
-// (an outcome has neither); the other filters map onto the reporter columns.
 func scopeSQL(scope tokenusage.AnalyticsScope, alias string, start, end time.Time) (string, []interface{}) {
 	col := func(c string) string {
 		if alias == "" {
@@ -155,8 +142,6 @@ func scopeSQL(scope tokenusage.AnalyticsScope, alias string, start, end time.Tim
 	return clause, args
 }
 
-// metricNum reads one numeric metric from the jsonb, 0 when absent or not a
-// number — a bypassing writer could store a string, and a sum must not fail.
 func metricNum(key string) string {
 	return "CASE WHEN jsonb_typeof(metrics -> '" + key + "') = 'number' THEN (metrics ->> '" + key + "')::numeric ELSE 0 END"
 }
@@ -180,8 +165,6 @@ func toGroups(rows []groupRow) []outcome.GroupRow {
 	return out
 }
 
-// Aggregate reads the scope's outcomes: totals, by kind, by workload class,
-// and the sum of every numeric metric.
 func (r *Repository) Aggregate(ctx context.Context, scope tokenusage.AnalyticsScope, start, end time.Time) (outcome.Aggregate, error) {
 	where, args := scopeSQL(scope, "", start, end)
 	db := r.db.WithContext(ctx)
@@ -250,7 +233,6 @@ SELECT e.key AS key, sum((e.value)::text::numeric) AS total
 	}, nil
 }
 
-// Recent lists the newest outcomes in the scope and window.
 func (r *Repository) Recent(ctx context.Context, scope tokenusage.AnalyticsScope, start, end time.Time, limit int) ([]outcome.Outcome, error) {
 	where, args := scopeSQL(scope, "", start, end)
 	var rows []outcome.Outcome

@@ -1,23 +1,5 @@
 package usagetracking
 
-// Failure-path tests for the durable usage journal replay
-// (durable.go: replay / replayBatch). They pin the durable-usage contract:
-//
-//   - an entry is acknowledged only after its token_usage row is persisted and,
-//     when it carries a reservation group, that group is finalized;
-//   - replaying an entry twice has one effect (row identity is the execution id,
-//     finalization settles only reserved reservations);
-//   - a lost acknowledgement, lost commit receipt or failed finalization leads to
-//     a safe re-delivery rather than a double effect or a loss;
-//   - a poison entry is isolated by bisection and does not starve its page;
-//     the bisection resumes across ticks, and isolated poisons are retried last;
-//   - every step shares the caller's deadline.
-//
-// The fakes model the idempotency the real stores provide: record_usage_batch
-// deduplicates on execution_id (tokenusagerepo concurrency_pg_test) and
-// usagelimitsrepo.FinalizeReservationGroup only settles rows still in status
-// "reserved" (migrationtest usage_budget_test finalizes the same group twice).
-
 import (
 	"context"
 	"errors"
@@ -34,7 +16,6 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// p5Trace records the cross-component order of durable effects.
 type p5Trace struct {
 	mu  sync.Mutex
 	ops []string
@@ -52,7 +33,6 @@ func (t *p5Trace) snapshot() []string {
 	return append([]string(nil), t.ops...)
 }
 
-// p5Journal is an in-memory EventJournal whose Ack and Pending can fail.
 type p5Journal struct {
 	mu         sync.Mutex
 	trace      *p5Trace
@@ -118,9 +98,6 @@ func (j *p5Journal) pendingIDs() []string {
 	return ids
 }
 
-// p5Repo deduplicates on execution id like record_usage_batch. hook may fail a
-// call, optionally after committing it (a lost commit receipt). block makes the
-// call wait for its context, like a hung database.
 type p5Repo struct {
 	tokenusage.Repository
 	mu        sync.Mutex
@@ -180,8 +157,6 @@ func (r *p5Repo) rowCount() int {
 	return len(r.committed)
 }
 
-// p5Finalizer settles a group at most once, like the status='reserved' filter in
-// usagelimitsrepo.FinalizeReservationGroup. effects counts real settlements.
 type p5Finalizer struct {
 	mu      sync.Mutex
 	trace   *p5Trace
@@ -269,7 +244,6 @@ func (r *p5Rig) put(t *testing.T, events ...UsageEvent) {
 	}
 }
 
-// replay drives one tick of the durable loop: Pending → replayBatch → Ack.
 func (r *p5Rig) replay() { r.writer.replay() }
 
 func TestP5JournalAckOnlyAfterPersistAndFinalize(t *testing.T) {
@@ -295,8 +269,6 @@ func TestP5JournalPersistenceOutageRetainsEverything(t *testing.T) {
 	require.Empty(t, rig.journal.ackCalls, "Ack is never even attempted")
 	require.Empty(t, rig.finalizer.calls, "no reservation settles without its usage row")
 	require.Zero(t, rig.repo.rowCount())
-	// Observed: a full outage bisects down to every single entry, each with the
-	// full retry ladder — 2n-1 batch calls of 3 attempts each.
 	require.Equal(t, (2*3-1)*(len(recordRetryBackoff)+1), rig.repo.calls)
 
 	rig.repo.hook = nil
@@ -310,7 +282,7 @@ func TestP5JournalFinalizeFailureRedeliversWithoutDoubleEffect(t *testing.T) {
 	p5FastRetries(t)
 	rig := newP5Rig(t)
 	rig.finalizer.fail = func(group string, call int) error {
-		if group == "g1" && call <= len(recordRetryBackoff)+1 { // fail every attempt of the first pass
+		if group == "g1" && call <= len(recordRetryBackoff)+1 {
 			return errors.New("usage limits store unavailable")
 		}
 		return nil
@@ -347,9 +319,6 @@ func TestP5JournalLostAckRedeliversSafely(t *testing.T) {
 	rig.replay()
 	require.Empty(t, rig.journal.pendingIDs())
 	require.Equal(t, 2, rig.repo.rowCount(), "re-delivery after a lost Ack does not duplicate usage")
-	// Observed: the finalizer IS invoked again on re-delivery. Exactly-once
-	// settlement therefore relies on FinalizeReservationGroup being idempotent
-	// (it only settles status='reserved' rows).
 	require.Equal(t, 2, rig.finalizer.calls["g0"])
 	require.Equal(t, 1, rig.finalizer.effects["g0"])
 }
@@ -359,7 +328,7 @@ func TestP5JournalLostCommitReceiptRetriesAsReplay(t *testing.T) {
 	rig := newP5Rig(t)
 	rig.repo.hook = func(call int, _ []*tokenusage.TokenUsage) (bool, error) {
 		if call == 1 {
-			return true, errors.New("driver: bad connection") // committed, receipt lost
+			return true, errors.New("driver: bad connection")
 		}
 		return true, nil
 	}
@@ -375,7 +344,7 @@ func TestP5JournalLostCommitReceiptRetriesAsReplay(t *testing.T) {
 func TestP5JournalDuplicateExecutionInOnePageHasOneEffect(t *testing.T) {
 	rig := newP5Rig(t)
 	e := p5Event("m", "g0", "0.5")
-	rig.put(t, e, e) // the same evidence journaled twice under two ids
+	rig.put(t, e, e)
 	rig.replay()
 	require.Empty(t, rig.journal.pendingIDs(), "both copies are acknowledged")
 	require.Equal(t, 1, rig.repo.rowCount())
@@ -414,9 +383,6 @@ func TestP5JournalPoisonIsBisectedOut(t *testing.T) {
 			require.Equal(t, 7, rig.repo.rowCount())
 			require.Zero(t, rig.finalizer.calls["g5"], "poison never settles")
 			require.Len(t, rig.finalizer.effects, 7)
-			// Observed bisection over 8 entries with poison at index 5:
-			// [8]x  [4]ok  [4]x  [2]x  [1]ok [1]x  [2]ok — each failing call
-			// consumes its retry ladder.
 			failed := func(size int) []int {
 				out := make([]int, tc.attemptsEach)
 				for i := range out {
@@ -434,8 +400,6 @@ func TestP5JournalPoisonIsBisectedOut(t *testing.T) {
 			want = append(want, 2)
 			require.Equal(t, want, rig.repo.sizes)
 
-			// The retained poison keeps failing on later passes without blocking
-			// new evidence that arrives behind it.
 			rig.put(t, p5Event("late", "late", "0.002"))
 			rig.replay()
 			require.Equal(t, []string{"005.json"}, rig.journal.pendingIDs())
@@ -444,10 +408,6 @@ func TestP5JournalPoisonIsBisectedOut(t *testing.T) {
 	}
 }
 
-// p5PoisonTicks replays a 64-entry journal holding four slow-failing,
-// retried poisons, one tick at a time with the given per-tick deadline (the
-// production deadline is flushTimeout). Like the file journal when the backlog
-// fits in one page, Pending returns the same order every tick.
 func p5PoisonTicks(t *testing.T, deadline time.Duration, maxTicks int) (*p5Rig, int) {
 	t.Helper()
 	p5FastRetries(t)
@@ -463,7 +423,7 @@ func p5PoisonTicks(t *testing.T, deadline time.Duration, maxTicks int) (*p5Rig, 
 	rig.repo.hook = func(_ int, rows []*tokenusage.TokenUsage) (bool, error) {
 		for _, row := range rows {
 			if row.Model == "poison" {
-				time.Sleep(5 * time.Millisecond) // a slow failing statement
+				time.Sleep(5 * time.Millisecond)
 				return false, errors.New("pq: value too long for type")
 			}
 		}
@@ -481,27 +441,13 @@ func p5PoisonTicks(t *testing.T, deadline time.Duration, maxTicks int) (*p5Rig, 
 	return rig, ticks
 }
 
-// Several retried poisons in one page can exhaust the shared deadline before
-// the depth-first bisection reaches every sibling. When the budget covers one
-// root-to-poison path (~log2(n)+1 failing calls), each tick acknowledges what it
-// reached, the page shrinks, and the journal converges to only the poisons.
-// Production: 200-entry page, ~1.2s retry backoff per failing call, 15s budget
-// covers ~12 failing calls against a ~9-call path.
 func TestP5JournalRetriedPoisonsConvergeAcrossTicks(t *testing.T) {
-	// ~17ms per failing call (3 x 5ms + 2 x 1ms); 400ms covers the 7-call path.
 	rig, _ := p5PoisonTicks(t, 400*time.Millisecond, 30)
 	require.Equal(t, []string{"010.json", "030.json", "045.json", "060.json"}, rig.journal.pendingIDs())
 	require.Equal(t, 60, rig.repo.rowCount())
 	require.Len(t, rig.finalizer.effects, 60)
 }
 
-// When the per-tick budget is smaller than one root-to-poison path, the old
-// replay made NO progress: the depth-first bisection always descended into the
-// half holding the first poison, the deadline expired before any valid sibling
-// was written, and Pending handed back the same page next tick (observed with an
-// 80ms budget: 56 entries, 52 valid, pending after 30 ticks). Replay now keeps
-// the smallest failing batch per entry across ticks, so each tick resumes the
-// bisection where the last one stopped, and isolated poisons are retried last.
 func TestP5JournalSlowPoisonsCanStallReplay(t *testing.T) {
 	rig, ticks := p5PoisonTicks(t, 80*time.Millisecond, 30)
 	require.Equal(t, []string{"010.json", "030.json", "045.json", "060.json"}, rig.journal.pendingIDs())
@@ -515,9 +461,6 @@ func TestP5JournalSlowPoisonsCanStallReplay(t *testing.T) {
 		require.Zero(t, rig.finalizer.calls[fmt.Sprintf("g%02d", n)], "poison %d never settles", i)
 	}
 
-	// Once isolated, the poisons wait at the back of the page: a new valid entry
-	// is written by the first call of the very next tick, even with a budget
-	// that covers fewer failing calls than there are poisons.
 	rig.put(t, p5Event("late", "late", "0.002"))
 	before := len(rig.repo.sizes)
 	entries, err := rig.journal.Pending(200)
@@ -537,8 +480,6 @@ func TestP5JournalSlowPoisonsCanStallReplay(t *testing.T) {
 	require.Equal(t, 4, quarantined)
 }
 
-// Quarantine is a hint, not a verdict: after a full outage every entry has
-// failed alone, and recovery drains them in one batch.
 func TestP5JournalQuarantinedEntriesDrainTogetherAfterOutage(t *testing.T) {
 	p5FastRetries(t)
 	rig := newP5Rig(t)
@@ -558,7 +499,6 @@ func TestP5JournalQuarantinedEntriesDrainTogetherAfterOutage(t *testing.T) {
 	require.Empty(t, rig.writer.state.suspects, "persisted entries are forgotten")
 }
 
-// A failure caused by the expired deadline is not evidence against the batch.
 func TestP5JournalDeadlineFailureIsNotRecordedAsPoison(t *testing.T) {
 	rig := newP5Rig(t)
 	rig.repo.block = true
@@ -585,7 +525,6 @@ func TestP5JournalReplaySuspectsAreBounded(t *testing.T) {
 }
 
 func TestP5JournalSharedDeadlineBoundsReplay(t *testing.T) {
-	// Real retry ladder (200ms + 1s): the deadline, not the ladder, must win.
 	t.Run("failing_database", func(t *testing.T) {
 		rig := newP5Rig(t)
 		rig.repo.hook = func(int, []*tokenusage.TokenUsage) (bool, error) { return false, errors.New("database unavailable") }
@@ -623,8 +562,6 @@ func TestP5JournalSharedDeadlineBoundsReplay(t *testing.T) {
 		require.Less(t, time.Since(start), time.Second)
 		require.Equal(t, 2, rig.repo.rowCount(), "the page persisted before the deadline")
 		require.Zero(t, rig.journal.ackCalls["a.json"], "the unsettled entry is not acknowledged")
-		// Observed: an entry with no reservation group is acknowledged even after
-		// the deadline expired, because its required work (the row) is done.
 		require.Equal(t, 1, rig.journal.ackCalls["b.json"])
 	})
 	t.Run("expired_before_start", func(t *testing.T) {

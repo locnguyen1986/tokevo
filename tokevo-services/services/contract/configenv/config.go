@@ -1,6 +1,3 @@
-// Package configenv resolves service-owned runtime names before application boot.
-// The generated catalog is checked against service readers in CI. Values never
-// appear in diagnostics, including parse errors and conflicting migration aliases.
 package configenv
 
 import (
@@ -77,8 +74,6 @@ func environment(input map[string]string) (string, error) {
 	return e, nil
 }
 
-// Resolve is pure: a failed validation cannot partially alter the process.
-// Legacy reader names are supported for one coordinated deployment migration.
 func Resolve(service string, input map[string]string) (map[string]string, []string, error) {
 	switch service {
 	case "core", "gateway", "auth", "billing":
@@ -144,7 +139,6 @@ func Resolve(service string, input map[string]string) (map[string]string, []stri
 			}
 		}
 		if e.Key == "TOKEVO_DELEGATION_PERMISSIVE_REVOCATION" && v != "" {
-			// The shared middleware historically recognizes exactly "1".
 			enabled, _ := strconv.ParseBool(v)
 			v = "0"
 			if enabled {
@@ -153,9 +147,6 @@ func Resolve(service string, input map[string]string) (map[string]string, []stri
 		}
 		out[e.Key] = v
 	}
-	// Reject canonical settings owned by another service, including typos. OS,
-	// runtime and dependency variables are untouched. A recognized old reader
-	// name wins over the prefix heuristic during the compatibility window.
 	for key := range input {
 		if known[key] || key == "TOKEVO_ENVIRONMENT" {
 			continue
@@ -183,8 +174,6 @@ func Resolve(service string, input map[string]string) (map[string]string, []stri
 			return nil, nil, errors.New("environment prefixes are diagnostic labels, not runtime variable names")
 		}
 	}
-	// Check required fields against application defaults without exporting those
-	// defaults into the environment (SDKs and legacy loaders keep their semantics).
 	effective := func(key string) string {
 		if v := out[key]; v != "" {
 			return v
@@ -210,7 +199,6 @@ func Resolve(service string, input map[string]string) (map[string]string, []stri
 				required = required || v == condition.Equals
 			}
 		}
-		// Retain service DSN fallback while migrating existing deployments.
 		v := effective(e.Key)
 		if v == "" && (e.Key == "TOKEVO_AUTH_DB_DSN" || e.Key == "TOKEVO_BILLING_DB_DSN") {
 			v = out["DB_POSTGRESQL_WRITE_DSN"]
@@ -240,8 +228,6 @@ func Resolve(service string, input map[string]string) (map[string]string, []stri
 	return out, warnings, nil
 }
 
-// Configure runs once in the binary entrypoint, before goroutines or config
-// loaders. Only explicitly supplied aliases are projected into legacy readers.
 func Configure(service string) error {
 	input := map[string]string{}
 	for _, pair := range os.Environ() {

@@ -1,22 +1,9 @@
-// Grouped, labelled rows for the two model pickers (`launch claude` and the
-// per-tier picker in `config`).
-//
-// A row's group comes from the server when `/v1/models` sends one (the
-// `group: {id, name, order}` object designed for the server). Until a server
-// does, a built-in table groups by vendor, with Codex split out of OpenAI the same way the server's seed patterns do. The server's group order decides the order
-// of the groups; inside a group models sort A→Z (numbers numerically).
-//
-// An id ending in a bracketed tag (`anthropic/claude-opus-5-5[1m]`) is a
-// published alias: model ids never carry brackets (NormalizeModelKey strips
-// them), and the plain listing shows an alias in place of its model's id.
-
 use crate::claude::runtime::{ModelGroup, ModelInfo};
 use crate::ui::select::{opt_in, SelectOption};
 use crate::ui::style;
 
 type Matcher = fn(&str) -> bool;
 
-/// Groups for vendors the pickers know, in display order. First match wins.
 const BUILTIN_GROUPS: &[(&str, &str, Matcher)] = &[
     ("claude", "Claude", |id| {
         id.starts_with("anthropic/") || id.contains("claude")
@@ -32,11 +19,8 @@ const BUILTIN_GROUPS: &[(&str, &str, Matcher)] = &[
     ("jan", "Jan", |id| id.starts_with("jan/")),
 ];
 
-/// Unknown vendors sort after every known group, by name.
 const OTHER_GROUP_ORDER: i64 = 1_000;
 
-/// The heading a model sits under: the server's group, else the built-in
-/// table, else its vendor prefix (`mistral/x` → "Mistral"), else "Other".
 pub fn group_for(model: &ModelInfo) -> ModelGroup {
     if let Some(group) = &model.group {
         return group.clone();
@@ -69,10 +53,6 @@ pub fn group_for(model: &ModelInfo) -> ModelGroup {
     }
 }
 
-/// `models` in picker order: by group (order, then name), then A→Z inside
-/// each group. The server's listing order comes from admin order numbers that
-/// synced rows mostly leave at their default, so inside a group it reads as
-/// random; a predictable A→Z order is easier to scan.
 pub fn grouped(models: &[ModelInfo]) -> Vec<(&ModelInfo, ModelGroup)> {
     let mut rows: Vec<(&ModelInfo, ModelGroup)> = models
         .iter()
@@ -87,8 +67,6 @@ pub fn grouped(models: &[ModelInfo]) -> Vec<(&ModelInfo, ModelGroup)> {
     rows
 }
 
-/// A→Z for model ids: case-insensitive, digit runs compared as numbers
-/// (`gpt-9` before `gpt-10`), and an alias (`x[1m]`) right after its base `x`.
 pub fn compare_ids(a: &str, b: &str) -> std::cmp::Ordering {
     fn base(id: &str) -> &str {
         match id.rfind('[') {
@@ -141,10 +119,6 @@ pub fn is_alias(id: &str) -> bool {
     id.ends_with(']') && id.contains('[')
 }
 
-/// A context window the way catalogs write it: `1000000` → `1M`, `1050000` →
-/// `1.05M`, `200000` → `200k`, `128000` → `128k`. A binary size (a multiple
-/// of 1024 that is not a round thousand) uses binary units, so `131072` →
-/// `128k` and `1048576` → `1M`. Below 1000 the count is shown as is.
 pub fn format_context(tokens: i64) -> String {
     fn trim(value: f64) -> String {
         let text = format!("{value:.2}");
@@ -165,18 +139,12 @@ pub fn format_context(tokens: i64) -> String {
     }
 }
 
-/// Whether `name` only repeats the id: the whole id, or the id without its
-/// vendor prefix and alias tag (synced rows often carry `claude-fable-5` as
-/// the display name of `anthropic/claude-fable-5`).
 fn repeats_id(name: &str, id: &str) -> bool {
     let bare = id.split_once('/').map(|(_, rest)| rest).unwrap_or(id);
     let bare = bare.split_once('[').map(|(head, _)| head).unwrap_or(bare);
     name.eq_ignore_ascii_case(id) || name.eq_ignore_ascii_case(bare)
 }
 
-/// One picker row: the id padded to `id_width`, then the display name (when
-/// it says more than the id), the context window and an `alias` tag, the last
-/// two dimmed. `note` (for example "(saved default)") follows the display name.
 pub fn row_label(model: &ModelInfo, id_width: usize, note: Option<&str>) -> String {
     let mut label = format!("{:<id_width$}", model.id);
     let display = model
@@ -202,8 +170,6 @@ pub fn row_label(model: &ModelInfo, id_width: usize, note: Option<&str>) -> Stri
     label
 }
 
-/// Select options for `models`, grouped, with `note_for` adding a per-row note.
-/// Returns the options and the index of `default_id` among them, if listed.
 pub fn picker_options(
     models: &[ModelInfo],
     default_id: &str,
@@ -242,7 +208,6 @@ mod tests {
     }
 
     fn plain(text: &str) -> String {
-        // style::dim wraps in ANSI codes when colour is on; compare the text.
         let mut out = String::new();
         let mut chars = text.chars();
         while let Some(c) = chars.next() {
@@ -343,7 +308,6 @@ mod tests {
         );
 
         let mut same = model("anthropic/claude-haiku-4-5");
-        // A display name equal to the id is not repeated.
         same.display_name = Some("anthropic/claude-haiku-4-5".into());
         same.context_length = Some(200_000);
         assert_eq!(
@@ -351,7 +315,6 @@ mod tests {
             "anthropic/claude-haiku-4-5  200k"
         );
 
-        // Nor is the id without its vendor and alias tag, as synced rows carry.
         let mut synced = model("anthropic/claude-fable-5[1m]");
         synced.display_name = Some("claude-fable-5".into());
         synced.context_length = Some(1_000_000);

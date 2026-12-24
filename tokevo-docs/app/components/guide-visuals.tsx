@@ -2,7 +2,6 @@ import { ArrowDown, ArrowRight, BarChart3, Building2, Check, Code2, CreditCard, 
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
-/** Server-rendered diagrams: readable without JavaScript and responsive at narrow widths. */
 function Figure({ title, caption, children }: { title: string; caption: string; children: ReactNode }) {
   return <figure className="guide-figure not-prose" aria-label={title}>
     <div className="guide-figure-title">{title}</div>
@@ -35,7 +34,6 @@ export function QuickStartPath() {
 export function DocScreenshot({ src, alt, caption, width, height, compact = false }: { src: string; alt: string; caption: string; width: number; height: number; compact?: boolean }) {
   return <figure className={`guide-screenshot not-prose${compact ? ' guide-screenshot-compact' : ''}`}>
     <a href={src} target="_blank" rel="noreferrer" aria-label={`Open full-size screenshot: ${alt}`}>
-      {/* Native images preserve public /docs paths in both server and static exports. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={src} alt={alt} width={width} height={height} loading="lazy" decoding="async" />
     </a>
@@ -96,7 +94,6 @@ export function CreditLifecycle() {
   </Figure>;
 }
 
-/** The five steps of an auto-routed request; `base` is the how-it-works page when linking from elsewhere. */
 export function AutoRoutingPath({ base = '' }: { base?: string }) {
   const steps = [
     { title: 'Read the turns', detail: 'Only what the person wrote', anchor: '#1-read-the-human-turns', icon: MessageSquareText },
@@ -131,7 +128,6 @@ export function AutoFollowUps() {
   </Figure>;
 }
 
-/** Where a request goes when the organization has its own provider key. */
 export function ByokRequestPath() {
   return <Figure title="A request when your organization has its own key" caption="Model ids stay Tokevo ids. The key serves only models its template mapping enabled; everything else is served by Tokevo as before.">
     <div className="guide-flow">
@@ -143,7 +139,6 @@ export function ByokRequestPath() {
   </Figure>;
 }
 
-/** The money rule: what each source costs in reports and what reaches the wallet. */
 export function ByokMoney() {
   return <Figure title="Metered everywhere, charged only for Tokevo capacity" caption="Usage cost is what analytics, Insights and budgets count. Only the charged amount reaches your Tokevo credit, and only when billing is enforced on your deployment.">
     <div className="guide-checks guide-checks-3">

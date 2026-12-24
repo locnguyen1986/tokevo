@@ -13,14 +13,6 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// ── Fakes ───────────────────────────────────────────────────────────────────
-//
-// memRepo models the ONE property the dispatcher's correctness rests on: the
-// claim, and the fence on the claim. A fake that ignored claim_generation would
-// let every fenced-out test pass by accident, which is the opposite of useful —
-// the whole reason MarkDelivered is fenced is that a worker whose lease expired
-// cannot prove its own send is the one that landed.
-
 var testNow = time.Date(2026, 5, 6, 7, 8, 9, 0, time.UTC)
 
 type memRepo struct {
@@ -29,10 +21,6 @@ type memRepo struct {
 	claimCalls int
 	failGet    error
 
-	// failPending, failOldest and failDLQ break the three backlog queries
-	// INDEPENDENTLY, because they are three separate statements in production and
-	// the whole point of E1 is that a failure of any one of them must not publish a
-	// figure of zero on a money gauge.
 	failPending error
 	failOldest  error
 	failDLQ     error
@@ -49,8 +37,6 @@ func (r *memRepo) Append(_ context.Context, row Row) error {
 	return nil
 }
 
-// ClaimBatch bumps the claim generation, which is what makes the exclusion outlive
-// the transaction (and what a stale worker's fenced write then fails against).
 func (r *memRepo) ClaimBatch(_ context.Context, owner string, now, until time.Time, limit int) ([]Row, error) {
 	r.claimCalls++
 	var out []Row
@@ -176,8 +162,6 @@ func (r *memRepo) DeadLetterCount(context.Context) (int64, error) {
 	return n, nil
 }
 
-// stubResolver answers a scripted sequence, so a test can say "fail twice then
-// succeed" without a bespoke type per case.
 type stubResolver struct {
 	errs  []error
 	calls int
@@ -202,13 +186,10 @@ type stubClock struct{ at time.Time }
 
 func (c *stubClock) Now() time.Time { return c.at }
 
-// refusal is a peer answer the transport has proved terminal.
 type refusal struct{ code string }
 
 func (r refusal) Error() string   { return "billing refused: " + r.code }
 func (r refusal) Permanent() bool { return true }
-
-// ── Helpers ─────────────────────────────────────────────────────────────────
 
 func validRow(created time.Time) Row {
 	exec, charge := uuid.New(), uuid.New()
@@ -246,13 +227,6 @@ func testDispatcher(repo Repository, res Resolver, clock Clock, cfg DispatcherCo
 	return NewDispatcher(repo, res, openGate{on: true}, clock, "worker-1", cfg, zerolog.Nop())
 }
 
-// ── Tests ───────────────────────────────────────────────────────────────────
-
-// TestDeliveredOnlyOnABillingSuccess.
-//
-// The Resolver contract is "nil only on a 2xx", and the dispatcher's job is to
-// honour it: a row marked delivered that billing did not apply leaves a hold
-// standing or a charge untaken with a row that says otherwise.
 func TestDeliveredOnlyOnABillingSuccess(t *testing.T) {
 	repo := newMemRepo()
 	row := validRow(testNow)
@@ -273,7 +247,6 @@ func TestDeliveredOnlyOnABillingSuccess(t *testing.T) {
 		t.Fatal("the row was not marked delivered")
 	}
 
-	// A delivered row is TERMINAL: the next pass must not send it again.
 	out2, err := d.DispatchPending(context.Background())
 	if err != nil {
 		t.Fatalf("second pass: %v", err)
@@ -283,17 +256,9 @@ func TestDeliveredOnlyOnABillingSuccess(t *testing.T) {
 	}
 }
 
-// TestTheEnvelopeIsSentBYTE-IDENTICALLY, which is AT-19b/AT-I11a.
-//
-// Nothing downstream re-derives a resolution at delivery time: current attempt
-// state changes after settlement, so a re-derived envelope could silently differ
-// from one already delivered — and ADR-0001 AZ-22a is licensed to evaluate fence
-// precedence BEFORE payload equality only because a lower fence proves a
-// fenced-out writer rather than an artefact of re-derivation.
 func TestTheEnvelopeIsSentByteIdentically(t *testing.T) {
 	repo := newMemRepo()
 	row := validRow(testNow)
-	// Two failures, then success: three sends of the same stored bytes.
 	res := &stubResolver{errs: []error{errors.New("503"), errors.New("timeout")}}
 	if err := repo.Append(context.Background(), row); err != nil {
 		t.Fatalf("append: %v", err)
@@ -321,11 +286,6 @@ func TestTheEnvelopeIsSentByteIdentically(t *testing.T) {
 	}
 }
 
-// TestBackoffIsDeterministicAndCapped.
-//
-// The schedule is stored on the row, so a worker computing a random delay would
-// write a next_attempt_at another worker cannot reason about — and the operator
-// queue's "when will this retry" column would be a guess.
 func TestBackoffIsDeterministicAndCapped(t *testing.T) {
 	d := testDispatcher(newMemRepo(), &stubResolver{}, &stubClock{at: testNow},
 		DispatcherConfig{BackoffBase: 5 * time.Second, BackoffMax: time.Minute})
@@ -340,13 +300,6 @@ func TestBackoffIsDeterministicAndCapped(t *testing.T) {
 	}
 }
 
-// TestAPermanentRefusalSkipsTheRetryScheduleEntirely.
-//
-// A `noncanonical_payload` or a `capture_conflict` is a statement about the STORED
-// envelope, and the envelope is immutable — so every retry produces the identical
-// refusal forever. Those rows go straight to the DLQ where a human sees them,
-// instead of consuming the backoff schedule and hiding behind a lag metric that
-// only counts age.
 func TestAPermanentRefusalSkipsTheRetryScheduleEntirely(t *testing.T) {
 	repo := newMemRepo()
 	row := validRow(testNow)
@@ -378,8 +331,6 @@ func TestAPermanentRefusalSkipsTheRetryScheduleEntirely(t *testing.T) {
 	}
 }
 
-// TestATransportFailureIsNotPermanent is the other half, and getting it wrong the
-// other way would dead-letter every resolution during a peer restart.
 func TestATransportFailureIsNotPermanent(t *testing.T) {
 	repo := newMemRepo()
 	row := validRow(testNow)
@@ -401,18 +352,11 @@ func TestATransportFailureIsNotPermanent(t *testing.T) {
 	if stored.Attempts != 1 || !stored.NextAttemptAt.After(testNow) {
 		t.Fatalf("the backoff was not recorded on the row: %+v", stored)
 	}
-	// The claim was RELEASED, so the next pass can pick the row up rather than
-	// waiting for the lease to expire.
 	if stored.ClaimUntil != nil {
 		t.Error("a deferred row must release its claim")
 	}
 }
 
-// TestTheDLQCatchesAnExhaustedRetrySchedule.
-//
-// MaxAttempts zero would disable the DLQ, which is NOT the safe default: a
-// resolution that can never be delivered would then retry forever behind a lag
-// metric — the "alert nobody looks at" failure in slow motion.
 func TestTheDLQCatchesAnExhaustedRetrySchedule(t *testing.T) {
 	repo := newMemRepo()
 	row := validRow(testNow)
@@ -452,13 +396,6 @@ func TestTheDLQCatchesAnExhaustedRetrySchedule(t *testing.T) {
 	}
 }
 
-// TestAClaimExcludesASecondWorkerUntilItExpires.
-//
-// FOR UPDATE SKIP LOCKED alone serialises one PASS, and the pass ends when the
-// transaction commits — so two replicas whose passes do not overlap would both
-// pick up the same row and both send it. The claim is what makes the exclusion
-// outlive the transaction, and it EXPIRES so a worker that dies mid-send does not
-// park the row forever.
 func TestAClaimExcludesASecondWorkerUntilItExpires(t *testing.T) {
 	repo := newMemRepo()
 	row := validRow(testNow)
@@ -466,14 +403,12 @@ func TestAClaimExcludesASecondWorkerUntilItExpires(t *testing.T) {
 		t.Fatalf("append: %v", err)
 	}
 
-	// Worker A claims and its send hangs (no result recorded).
 	claimed, err := repo.ClaimBatch(context.Background(), "worker-A", testNow,
 		testNow.Add(2*time.Minute), 10)
 	if err != nil || len(claimed) != 1 {
 		t.Fatalf("worker A must claim the row (n=%d err=%v)", len(claimed), err)
 	}
 
-	// Worker B, one second later, sees nothing.
 	res := &stubResolver{}
 	b := NewDispatcher(repo, res, openGate{on: true}, &stubClock{at: testNow.Add(time.Second)},
 		"worker-B", DispatcherConfig{ClaimLease: 2 * time.Minute}, zerolog.Nop())
@@ -485,9 +420,6 @@ func TestAClaimExcludesASecondWorkerUntilItExpires(t *testing.T) {
 		t.Fatalf("a live claim must exclude the second worker: %+v", out)
 	}
 
-	// Once the claim EXPIRES, worker B takes it — and worker A's stale write is then
-	// fenced out, which is the property that keeps a dead worker from reporting a
-	// delivery it cannot prove.
 	b2 := NewDispatcher(repo, res, openGate{on: true}, &stubClock{at: testNow.Add(3 * time.Minute)},
 		"worker-B", DispatcherConfig{ClaimLease: 2 * time.Minute}, zerolog.Nop())
 	out2, err := b2.DispatchPending(context.Background())
@@ -509,10 +441,6 @@ func TestAClaimExcludesASecondWorkerUntilItExpires(t *testing.T) {
 	}
 }
 
-// TestAMalformedStoredEnvelopeIsParkedRatherThanSent.
-//
-// A malformed envelope is not a transport problem and retrying it is not a
-// recovery: the row is immutable, so every retry produces the identical refusal.
 func TestAMalformedStoredEnvelopeIsParkedRatherThanSent(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -556,12 +484,6 @@ func TestAMalformedStoredEnvelopeIsParkedRatherThanSent(t *testing.T) {
 	}
 }
 
-// TestTheGateSkipsDeliveryWithoutLosingTheBacklog.
-//
-// Settlement always writes its envelope, so a deployment that later enables
-// billing has the complete history rather than a hole. Skipped is reported
-// distinctly from "nothing to do" so a stuck deployment can be told from an idle
-// one.
 func TestTheGateSkipsDeliveryWithoutLosingTheBacklog(t *testing.T) {
 	repo := newMemRepo()
 	if err := repo.Append(context.Background(), validRow(testNow)); err != nil {
@@ -584,19 +506,11 @@ func TestTheGateSkipsDeliveryWithoutLosingTheBacklog(t *testing.T) {
 	if n, _ := repo.PendingCount(context.Background()); n != 1 {
 		t.Fatalf("the backlog was consumed while delivery was disabled (%d pending)", n)
 	}
-	// And it is REPORTED — see TestASkippedPassStillMeasuresTheBacklog for why that
-	// is the half that matters.
 	if out.Pending != 1 {
 		t.Errorf("pending = %d, want 1", out.Pending)
 	}
 }
 
-// TestASkippedPassStillMeasuresTheBacklog.
-//
-// The gate returning early before observe() was a defect with a specific shape: a
-// deployment holding undeliverable money messages reported a pending count of zero
-// and an oldest-age of zero, so the one state that most needs an alarm looked
-// identical to an idle system.
 func TestASkippedPassStillMeasuresTheBacklog(t *testing.T) {
 	repo := newMemRepo()
 	old := validRow(testNow.Add(-2 * time.Hour))
@@ -622,14 +536,10 @@ func TestASkippedPassStillMeasuresTheBacklog(t *testing.T) {
 	}
 }
 
-// TestOneBadRowDoesNotAbortThePass.
-//
-// One subject's resolution failing must not stop every other subject's from being
-// delivered.
 func TestOneBadRowDoesNotAbortThePass(t *testing.T) {
 	repo := newMemRepo()
 	bad := validRow(testNow)
-	bad.Envelope.Version = 99 // parked without a send
+	bad.Envelope.Version = 99
 	good := validRow(testNow)
 	for _, r := range []Row{bad, good} {
 		if err := repo.Append(context.Background(), r); err != nil {
@@ -647,16 +557,9 @@ func TestOneBadRowDoesNotAbortThePass(t *testing.T) {
 	}
 }
 
-// TestTheLagSLOReportsBothNumbers.
-//
-// A backlog of 10 000 young rows is a throughput problem; a backlog of one row
-// three hours old is a stuck resolution. An alert that can only see the first will
-// not fire on the second.
 func TestTheLagSLOReportsBothNumbers(t *testing.T) {
 	repo := newMemRepo()
 	old := validRow(testNow.Add(-3 * time.Hour))
-	// Not due yet, so the pass leaves it pending — which is exactly the row an
-	// age-based alert has to see.
 	old.NextAttemptAt = testNow.Add(time.Hour)
 	if err := repo.Append(context.Background(), old); err != nil {
 		t.Fatalf("append: %v", err)
@@ -675,23 +578,18 @@ func TestTheLagSLOReportsBothNumbers(t *testing.T) {
 	}
 }
 
-// TestDeliveryEnabledWithNoResolverIsAnError, because it is a wiring mistake with
-// money behind it: envelopes would accumulate silently while the deployment
-// believes it is delivering them.
 func TestDeliveryEnabledWithNoResolverIsAnError(t *testing.T) {
 	d := NewDispatcher(newMemRepo(), nil, openGate{on: true}, &stubClock{at: testNow}, "w",
 		DispatcherConfig{}, zerolog.Nop())
 	if _, err := d.DispatchPending(context.Background()); err == nil {
 		t.Fatal("delivery enabled with no resolver must be reported")
 	}
-	// And a nil dispatcher is inert, because the job registers unconditionally.
 	var nilD *Dispatcher
 	if _, err := nilD.DispatchPending(context.Background()); err != nil {
 		t.Fatalf("a nil dispatcher must be inert, got %v", err)
 	}
 }
 
-// TestASecondEnvelopeForOneAttemptIsRefused is AT-I11 at the port.
 func TestASecondEnvelopeForOneAttemptIsRefused(t *testing.T) {
 	repo := newMemRepo()
 	row := validRow(testNow)
@@ -703,11 +601,6 @@ func TestASecondEnvelopeForOneAttemptIsRefused(t *testing.T) {
 	}
 }
 
-// TestDecodeEnvelopeRefusesAnUnknownVersion.
-//
-// A redrive or a disaster replay may run against a build newer than the one that
-// stored the row, and an envelope from a version this build does not understand
-// must be refused rather than sent with fields it would silently drop.
 func TestDecodeEnvelopeRefusesAnUnknownVersion(t *testing.T) {
 	if _, err := DecodeEnvelope([]byte(`{"v":99}`)); err == nil {
 		t.Fatal("an envelope from an unknown version must be refused")

@@ -6,9 +6,6 @@ import (
 	pkgdelegation "tokevo/contract/authz/delegation"
 )
 
-// An agent key carries its agent's display name so core can label its usage.
-// The name never rides without the agent it names, and a malformed one is
-// refused rather than signed.
 func TestMintServiceAccountNameClaim(t *testing.T) {
 	m := newTestMinter(t)
 	agentReq := func() MintRequest {

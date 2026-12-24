@@ -5,24 +5,6 @@ import (
 	"strconv"
 )
 
-// This file is rule 5's exception: the bounded set of settings owned by a
-// PEER service that the platform console may nonetheless edit.
-//
-// Core cannot see another binary's environment, so a peer key can never be
-// applied to core's own config.Config — it is stored as an override and
-// delivered over GET /v1/internal/runtime-config/<service>, which the peer
-// polls and republishes into its own runtime. That makes the delivery path,
-// not the registry, the thing that decides whether a peer key can be hot: a
-// key belongs here only once its consumer reads the delivered snapshot per
-// use rather than a boot-time copy. A hot label on a boot-copied setting
-// would lie to the operator, exactly as it would for core (rule 6).
-//
-// These entries are keyed by the catalog RUNTIME name (TOKEVO_GATEWAY_…),
-// which is what buildRegistry uses as the ConfigKey for a non-core entry and
-// what the delivery endpoint returns. The core-key overlay maps cannot be
-// reused: TestOverlayReferencesExistingKeys pins every name in them to a core
-// catalog key.
-
 type peerEntry struct {
 	Category    string
 	Description string
@@ -31,12 +13,6 @@ type peerEntry struct {
 	Reload      ReloadClass
 }
 
-// nonNegativeRate validates a requests-per-minute setting. Zero is
-// deliberately legal: the gateway reads RPM 0 as "this dimension is off",
-// which is a real thing an operator may want for one dimension while leaving
-// the others enforcing. Negative values are rejected here rather than
-// silently clamped so the operator sees the refusal — the generic int
-// validator in validation.go accepts them.
 func nonNegativeRate(value string) error {
 	n, err := strconv.Atoi(value)
 	if err != nil {
@@ -48,13 +24,6 @@ func nonNegativeRate(value string) error {
 	return nil
 }
 
-// positiveCeiling validates a concurrency ceiling, where — unlike an RPM —
-// zero is NOT "unbounded". The gateway's normalize() rewrites a non-positive
-// inflight ceiling to its built-in default (2000 global, 500 inference), so
-// saving 0 here would not remove the limit; it would quietly restore the
-// default while the console showed 0. Refusing is the only answer that leaves
-// the operator with an accurate picture. To actually raise the ceiling, set a
-// large number.
 func positiveCeiling(value string) error {
 	n, err := strconv.Atoi(value)
 	if err != nil {
@@ -71,9 +40,6 @@ const (
 	catAdmissionControl = "Admission control"
 )
 
-// peerEditable promotes peer catalog keys from read-only metadata to editable.
-// Every key here MUST exist in the catalog for its service; a peer-service
-// pinning test in registry_build_test.go fails on a name that does not.
 var peerEditable = map[string]peerEntry{
 	"TOKEVO_GATEWAY_RATELIMIT_MODE": {
 		Category:    catRateLimiting,

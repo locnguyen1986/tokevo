@@ -16,10 +16,6 @@ func TestResolveSubjectUsesPrincipalOrgNotClientHeaders(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
-	// A client-supplied header must never attribute usage:
-	// usagelimits.ResolveSubject applies the explicit org without a
-	// membership check, so honoring the header would let a caller charge an
-	// arbitrary organization's quota.
 	c.Request.Header.Set("X-Tokevo-Organization-ID", "999")
 	c.Request.Header.Set("X-Tokevo-Team-ID", "999")
 
@@ -32,7 +28,6 @@ func TestResolveSubjectUsesPrincipalOrgNotClientHeaders(t *testing.T) {
 		t.Fatalf("user id lost: %d", subject.UserID)
 	}
 
-	// The org resolved by the auth middleware (principal attributes) applies.
 	c.Set("organization_id", uint(42))
 	subject = ResolveSubject(context.Background(), c, svc, 7)
 	if subject.OrganizationID == nil || *subject.OrganizationID != 42 {

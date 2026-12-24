@@ -11,14 +11,12 @@ import (
 	"strings"
 	"time"
 
-	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" database/sql driver
+	_ "github.com/jackc/pgx/v5/stdlib"
 
 	authdatabase "tokevo/auth/internal/infrastructure/database"
 	"tokevo/contract/dbutil"
 )
 
-// Install states printed by install-status, and claim results printed by
-// claim-keyring.
 const (
 	installFresh       = "fresh"
 	installInitialized = "initialized"
@@ -26,12 +24,8 @@ const (
 	keyringMismatch    = "mismatch"
 )
 
-// maxKeyringFingerprint bounds the stored fingerprint (a hash, not a secret).
 const maxKeyringFingerprint = 256
 
-// openAuthDB connects with the DSN and schema alone: these launcher commands
-// need no encryption secret and run no migrations. It returns the schema as
-// a quoted identifier.
 func openAuthDB(dsn, schema string) (*sql.DB, string, string, error) {
 	schema = strings.TrimSpace(schema)
 	if schema == "" {
@@ -47,9 +41,6 @@ func openAuthDB(dsn, schema string) (*sql.DB, string, string, error) {
 	return db, schema, `"` + strings.ReplaceAll(schema, `"`, `""`) + `"`, nil
 }
 
-// installStatusCmd prints exactly one line, "fresh" or "initialized", for the
-// installer to decide whether this database has ever been set up. It writes
-// nothing.
 func installStatusCmd(ctx context.Context, dsn, schema string, stdout io.Writer) error {
 	state, err := installStatus(ctx, dsn, schema)
 	if err != nil {
@@ -59,10 +50,6 @@ func installStatusCmd(ctx context.Context, dsn, schema string, stdout io.Writer)
 	return nil
 }
 
-// installStatus is "fresh" when the auth schema does not exist, or exists
-// with no users, no first-administrator bootstrap record and no installation
-// claim (tables that do not exist yet count as empty); otherwise
-// "initialized".
 func installStatus(ctx context.Context, dsn, schema string) (string, error) {
 	db, name, quoted, err := openAuthDB(dsn, schema)
 	if err != nil {
@@ -96,12 +83,6 @@ func installStatus(ctx context.Context, dsn, schema string) (string, error) {
 	return installFresh, nil
 }
 
-// claimKeyringCmd binds the database to the launcher's keyring fingerprint,
-// once: it prints "claimed" when the claim now holds the fingerprint (just
-// written, or written earlier with the same value) and "mismatch" when
-// another installation claimed it; both exit 0. It must run after migrate.
-// It holds the same installation advisory lock as migrate-and-claim, so a
-// "mismatch" from migrate-and-claim means nothing was migrated.
 func claimKeyringCmd(ctx context.Context, args []string, dsn, schema string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("claim-keyring", flag.ContinueOnError)
 	raw := fs.String("fingerprint", "", "fingerprint of the launcher's keyring")
@@ -120,11 +101,6 @@ func claimKeyringCmd(ctx context.Context, args []string, dsn, schema string, std
 	return nil
 }
 
-// checkKeyringCmd reports, without writing, how the installation claim
-// relates to fingerprint F: "match" (the claim holds F), "mismatch" (it holds
-// another fingerprint), "none" (the table exists, unclaimed) or "absent" (no
-// local_install table: no schema or not migrated); exit 0. It reads inside a
-// READ ONLY transaction.
 func checkKeyringCmd(ctx context.Context, args []string, dsn, schema string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("check-keyring", flag.ContinueOnError)
 	raw := fs.String("fingerprint", "", "fingerprint of the launcher's keyring")
@@ -143,12 +119,9 @@ func checkKeyringCmd(ctx context.Context, args []string, dsn, schema string, std
 	return nil
 }
 
-// Results printed by check-keyring.
 const (
-	keyringMatch = "match"
-	keyringNone  = "none"
-	// keyringAbsent: there is no local_install table (no schema, or not
-	// migrated yet), so nothing can have claimed the database.
+	keyringMatch  = "match"
+	keyringNone   = "none"
 	keyringAbsent = "absent"
 )
 
@@ -168,7 +141,6 @@ func checkKeyring(ctx context.Context, dsn, schema, fingerprint string) (string,
 		return "", fmt.Errorf("check local_install: %w", err)
 	}
 	if !exists {
-		// No schema or not migrated yet: nothing has claimed it.
 		return keyringAbsent, nil
 	}
 	var held string
@@ -201,9 +173,6 @@ func claimKeyring(ctx context.Context, dsn, schema, fingerprint string) (string,
 	return result, err
 }
 
-// claimOn writes the claim if the slot is empty (an earlier claim wins and is
-// never overwritten) and reports whether it now holds fingerprint. The
-// caller holds the installation lock on conn.
 func claimOn(ctx context.Context, conn *sql.Conn, quoted, fingerprint string) (string, error) {
 	stmt := "INSERT INTO " + quoted + ".local_install (id, keyring_fingerprint) VALUES (1, $1) ON CONFLICT (id) DO NOTHING" //nolint:gosec // G202: quoted is the validated, quoted schema identifier, never request input
 	if _, err := conn.ExecContext(ctx, stmt, fingerprint); err != nil {
@@ -219,11 +188,6 @@ func claimOn(ctx context.Context, conn *sql.Conn, quoted, fingerprint string) (s
 	return keyringMismatch, nil
 }
 
-// withInstallLock runs fn on one dedicated session holding the schema's
-// installation advisory lock (session level), the lock every claim and every
-// migrate-and-claim takes, so a claim never interleaves with another
-// installer's check, migration and claim. The lock is released explicitly;
-// if that fails the session is discarded, which releases it.
 func withInstallLock(ctx context.Context, dsn, schema string, fn func(conn *sql.Conn, name, quoted string) error) error {
 	db, name, quoted, err := openAuthDB(dsn, schema)
 	if err != nil {
@@ -248,12 +212,6 @@ func withInstallLock(ctx context.Context, dsn, schema string, fn func(conn *sql.
 	return fn(conn, name, quoted)
 }
 
-// migrateAndClaimCmd migrates the auth schema and claims it for fingerprint
-// F in one process, serialised with every other migrate-and-claim on the
-// same schema by a session-level advisory lock. A database that another
-// installation has already claimed is left exactly as it is: "mismatch" is
-// printed WITHOUT migrating. Otherwise the migrations run, the claim is
-// written if absent, and "claimed" is printed. Both exit 0.
 func migrateAndClaimCmd(ctx context.Context, args []string, dsn, schema string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("migrate-and-claim", flag.ContinueOnError)
 	raw := fs.String("fingerprint", "", "fingerprint of the launcher's keyring")
@@ -272,8 +230,6 @@ func migrateAndClaimCmd(ctx context.Context, args []string, dsn, schema string, 
 	return nil
 }
 
-// installLockKey is the session advisory lock migrate-and-claim holds; it
-// is namespaced by schema so two auth schemas never wait on each other.
 const installLockKey = `hashtextextended('tokevo-auth:local-install:' || $1, 0)`
 
 func migrateAndClaim(ctx context.Context, dsn, schema, fingerprint string) (string, error) {
@@ -287,8 +243,6 @@ func migrateAndClaim(ctx context.Context, dsn, schema, fingerprint string) (stri
 			result = keyringMismatch
 			return nil
 		}
-		// On the locked session itself: if that session is lost, the next
-		// migration statement fails instead of running unlocked elsewhere.
 		if err := authdatabase.RunMigrationsOn(ctx, conn, name); err != nil {
 			return fmt.Errorf("migrate: %w", err)
 		}
@@ -298,8 +252,6 @@ func migrateAndClaim(ctx context.Context, dsn, schema, fingerprint string) (stri
 	return result, err
 }
 
-// heldFingerprint returns the claimed fingerprint, or "" when the schema,
-// the table or the row does not exist.
 func heldFingerprint(ctx context.Context, conn *sql.Conn, quoted string) (string, error) {
 	var exists bool
 	if err := conn.QueryRowContext(ctx, `SELECT to_regclass($1) IS NOT NULL`, quoted+".local_install").Scan(&exists); err != nil {

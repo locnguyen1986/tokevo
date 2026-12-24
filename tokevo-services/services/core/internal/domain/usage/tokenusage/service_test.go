@@ -7,11 +7,8 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// TestBuildUsageResponse_CacheSavings verifies cache tokens are aggregated and
-// cache savings are attributed per model row and rolled up to the total, while
-// provider rows (which carry no model id) stay at zero.
 func TestBuildUsageResponse_CacheSavings(t *testing.T) {
-	svc := &Service{} // buildUsageResponse does not touch the repo
+	svc := &Service{}
 	now := time.Now()
 	fixture := fixturePrices().rates
 	t.Cleanup(func() { SetDefaultPriceLookup(nil) })
@@ -27,7 +24,6 @@ func TestBuildUsageResponse_CacheSavings(t *testing.T) {
 
 	resp := svc.buildUsageResponse(summaries, now, now)
 
-	// opus saves $13.50 (per the cache-read rate); gpt-4o has no cache rate ⇒ $0.
 	if !resp.TotalUsage.CacheSavingsUSD.Equal(decimal.NewFromFloat(13.5)) {
 		t.Fatalf("total cache savings = %s; want 13.5", resp.TotalUsage.CacheSavingsUSD)
 	}
@@ -54,7 +50,6 @@ func TestBuildUsageResponse_CacheSavings(t *testing.T) {
 		t.Errorf("gpt-4o row savings = %s; want 0", gpt.CacheSavingsUSD)
 	}
 
-	// Provider rows carry no model id, so per-row savings stays zero.
 	for _, p := range resp.ByProvider {
 		if !p.CacheSavingsUSD.Equal(decimal.Zero) {
 			t.Errorf("provider %s savings = %s; want 0 (no model attribution)", p.Provider, p.CacheSavingsUSD)

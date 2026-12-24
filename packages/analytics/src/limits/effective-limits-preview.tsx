@@ -4,10 +4,6 @@ import { Badge, Tooltip, TooltipContent, TooltipTrigger } from "@tokevo/ui";
 import { formatDimensionLimit, formatWindow } from "./format";
 import type { EffectiveLimitGroup, EffectiveLimitsResult, UsageLimitScopeKind } from "./types";
 
-// Renders the merged (min-wins) limits that already apply to a prospective
-// policy target, with the scope each binding limit comes from. The form
-// shows these values as inherited ceilings before the server enforces them.
-
 function groupFilterLabel(group: EffectiveLimitGroup): string {
   const parts = [group.provider, group.model, group.source].filter(Boolean);
   if (group.tag_match?.length) parts.push(`tagged ${group.tag_match.join(" + ")}`);
@@ -15,7 +11,6 @@ function groupFilterLabel(group: EffectiveLimitGroup): string {
 }
 
 type EffectiveLimitsPreviewProps = {
-  /** What this application calls each scope. */
   scopeLabels: Record<UsageLimitScopeKind, string>;
   result: EffectiveLimitsResult | null;
   isLoading: boolean;

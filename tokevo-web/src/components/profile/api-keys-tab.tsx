@@ -65,8 +65,6 @@ function ScopedApiKeys() {
   const [action, setAction] = useState<Action | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  // The key whose agent assignment is being edited. The Agents page links
-  // here with #agent-<key id>; the hash is consumed once the list is loaded.
   const [agentKeyId, setAgentKeyId] = useState<string | null>(null);
   const agentHash = location.hash.startsWith("agent-") ? location.hash.slice("agent-".length) : null;
   const agentKey = keys.find((k) => k.id === (agentKeyId ?? agentHash)) ?? null;
@@ -105,11 +103,6 @@ function ScopedApiKeys() {
   useEffect(() => {
     void reload();
   }, [reload]);
-  // Team names are resolved per payer organization: a key keeps its original
-  // payer when the browser switches workspaces, so the active organization's
-  // roster alone would leave every other key's team unnamed. An organization
-  // the user has since left answers 403 and is simply skipped — that key then
-  // shows its team id rather than a guessed name.
   const teamOrgs = teamNameOrganizations(keys, activeOrganizationId).join(",");
   useEffect(() => {
     let current = true;
@@ -380,12 +373,6 @@ function ScopedApiKeys() {
                       </p>
                     );
                   }
-                  // A key minted before the team question existed carries no
-                  // stored team, yet auth attributes its requests to the
-                  // owner's team from live membership (attributed_team_id).
-                  // Saying "no team attribution" for such a key was false:
-                  // its spend does land on a team on People — it just follows
-                  // the owner around instead of being fixed.
                   if (attribution.mode === "derived") {
                     return (
                       <p className="text-sm">
@@ -404,13 +391,6 @@ function ScopedApiKeys() {
                       </p>
                     );
                   }
-                  // A key with no team is the silent default, and nothing on this
-                  // page used to say so — which is why an organization can run for
-                  // months with every team reading $0.00 on People and nobody able
-                  // to tell why. The choice cannot be changed on an existing key
-                  // (the schema makes default_team_id immutable: revoke
-                  // and reissue), so the honest thing to say is what a new key
-                  // would do differently.
                   return key.kind !== "management" ? (
                     <p className="text-sm text-muted-foreground">
                       No team attribution: this key’s requests count toward the

@@ -1,19 +1,5 @@
 import { fetchJsonWithAuth, fetchWithAuth, ApiError } from "@tokevo/session/api-client";
 
-// Guardrails, organization side: the active organization's content policies
-// (flag, mask, cloak or block PII and secrets), which API keys carry their own
-// policy, the matches feed, the sandbox and the organization's settings. Every
-// route sits on the org-admin surface (`/v1/admin/active-org/guardrails*` and
-// `…/guardrail-settings*`, gated org.admin) and answers `{ "data": … }`; the
-// events list carries `next_cursor` next to it and the settings read carries
-// `cloak_available`. Mutating routes answer 403 `feature_disabled` while the
-// platform operator has the `guardrails` feature off, 400 `invalid_guardrail`
-// with the reason for a policy the engine refuses, and 409 `version_conflict`
-// when the policy changed since it was read.
-//
-// Matched values only ever travel in the sandbox answer and, when the
-// organization turned on content logging, an event's redacted `sample`.
-
 declare const TOKEVO_API_BASE_URL: string;
 
 const ADMIN = `${TOKEVO_API_BASE_URL}v1/admin/active-org`;
@@ -57,16 +43,12 @@ export interface GuardrailRule {
 }
 
 export interface GuardrailPolicy {
-  /** grd_… */
   id: string;
   name: string;
   description: string;
   enabled: boolean;
   is_default: boolean;
   rules: GuardrailRule[];
-  /** Realtime and file transcription, whose audio cannot be screened, are
-   * served to the keys this policy applies to only when true. Absent from
-   * servers older than the field: treated as false. */
   allow_unscreened_voice?: boolean;
   version: number;
   created_by: string;
@@ -105,12 +87,10 @@ export interface GuardrailStats {
   top_rules: GuardrailRuleCount[];
   blocked_requests: number;
   false_positives: number;
-  /** Matches per policy public id. */
   per_policy: Record<string, number>;
 }
 
 export interface GuardrailOverview {
-  /** The platform operator switched `guardrails` on for this organization. */
   feature_enabled: boolean;
   enforcement: GuardrailEnforcement;
   cloak_available: boolean;
@@ -161,7 +141,6 @@ export interface GuardrailPolicyInput {
 }
 
 export interface GuardrailPolicyUpdate extends GuardrailPolicyInput {
-  /** The version the edit started from; a stale one answers 409 version_conflict. */
   version: number;
   note?: string;
 }
@@ -195,7 +174,6 @@ export interface GuardrailTestResult {
   action: "none" | GuardrailAction;
   matches: GuardrailTestMatch[];
   output: string;
-  /** The refusal body (JSON text) a blocked request answers. */
   refusal?: string;
   truncated: boolean;
   elapsed_us: number;
@@ -250,7 +228,6 @@ interface GuardrailEventQuery {
   stage?: GuardrailStage | "";
   api_key_id?: string;
   rule_id?: string;
-  /** The cursor a previous page answered. */
   before?: string;
   limit?: number;
 }
@@ -282,7 +259,6 @@ export interface GuardrailSettingsView {
   cloak_available: boolean;
 }
 
-/** `?days=7&action=block`, dropping unset and empty values. */
 export function eventQuery(q: GuardrailEventQuery): string {
   const out = new URLSearchParams();
   for (const [k, v] of Object.entries(q)) {
@@ -293,18 +269,15 @@ export function eventQuery(q: GuardrailEventQuery): string {
   return s ? `?${s}` : "";
 }
 
-/** "guardrail-matches-20261002.csv" from Content-Disposition, else the fallback. */
 export function downloadName(disposition: string | null, fallback: string): string {
   const m = disposition ? /filename="?([^";]+)"?/i.exec(disposition) : null;
   return m?.[1] ?? fallback;
 }
 
-/** True for the 409 a stale policy edit answers. */
 export function isVersionConflict(err: unknown): boolean {
   return err instanceof ApiError && (err.code === "version_conflict" || err.status === 409);
 }
 
-/** True for the 403 every write answers while the platform operator has the feature off. */
 export function isFeatureDisabled(err: unknown): boolean {
   return err instanceof ApiError && err.code === "feature_disabled";
 }
@@ -351,12 +324,10 @@ export const guardrailService = {
   events: async (q: GuardrailEventQuery): Promise<GuardrailEventPage> => {
     const res = await fetchJsonWithAuth<{ data: GuardrailEvent[] | null; next_cursor?: string }>(`${GUARDRAILS}/events${eventQuery(q)}`);
     const events = res?.data ?? [];
-    // A short page is the last one, whatever cursor came with it.
     const full = q.limit === undefined || events.length >= q.limit;
     return { events, nextCursor: res?.next_cursor && events.length && full ? res.next_cursor : null };
   },
   stats: (days: number) => data<GuardrailStats>(`${GUARDRAILS}/events/stats?days=${days}`),
-  /** The CSV export of the filtered matches, as a file. */
   exportEvents: async (q: Omit<GuardrailEventQuery, "before" | "limit">): Promise<{ blob: Blob; filename: string }> => {
     const res = await fetchWithAuth(`${GUARDRAILS}/events/export${eventQuery(q)}`, { headers: { Accept: "text/csv" } });
     if (!res.ok) {
@@ -367,7 +338,6 @@ export const guardrailService = {
         message = body.error || body.message || message;
         code = body.code ?? "";
       } catch {
-        // keep the status message
       }
       throw new ApiError(res.status, message, code);
     }

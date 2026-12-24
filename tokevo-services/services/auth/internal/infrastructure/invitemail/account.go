@@ -8,15 +8,6 @@ import (
 	"strings"
 )
 
-// The account emails of the email-and-password sign-in. Each implements part
-// of application.AccountMailer.
-//
-// Links carry their signed token in the URL FRAGMENT, not the query string.
-// Browsers never send a fragment to a server, so the token stays out of
-// access logs, proxies and Referer headers; the page reads it client-side and
-// POSTs it to the auth service.
-
-// SendEmailVerification sends the "confirm your email" link.
 func (s *Sender) SendEmailVerification(ctx context.Context, to, name, token string) error {
 	link := s.fragmentLink(token, "auth", "verify-email")
 	plain := greeting(name) +
@@ -31,7 +22,6 @@ func (s *Sender) SendEmailVerification(ctx context.Context, to, name, token stri
 	return s.sendAccountMail(ctx, to, "Confirm your email for Tokevo", plain, html)
 }
 
-// SendPasswordReset sends the reset link.
 func (s *Sender) SendPasswordReset(ctx context.Context, to, name, token string) error {
 	link := s.fragmentLink(token, "auth", "reset-password")
 	plain := greeting(name) +
@@ -46,8 +36,6 @@ func (s *Sender) SendPasswordReset(ctx context.Context, to, name, token string) 
 	return s.sendAccountMail(ctx, to, "Reset your Tokevo password", plain, html)
 }
 
-// SendAccountExists answers a sign-up for an address that already has an
-// account, so the sign-up form itself never has to reveal that.
 func (s *Sender) SendAccountExists(ctx context.Context, to, name string) error {
 	signIn := s.appURL.JoinPath("login").String()
 	plain := greeting(name) +
@@ -63,8 +51,6 @@ func (s *Sender) SendAccountExists(ctx context.Context, to, name string) error {
 	return s.sendAccountMail(ctx, to, "You already have a Tokevo account", plain, html)
 }
 
-// SendLoginCode sends a one-time sign-in code and link. Both stop working
-// after one use or 10 minutes, and asking again replaces them.
 func (s *Sender) SendLoginCode(ctx context.Context, to, code, challengeID, linkSecret string) error {
 	link := s.appURL.JoinPath("auth", "email-login").String() +
 		"#c=" + url.QueryEscape(challengeID) + "&s=" + url.QueryEscape(linkSecret)
@@ -81,8 +67,6 @@ func (s *Sender) SendLoginCode(ctx context.Context, to, code, challengeID, linkS
 	return s.sendAccountMail(ctx, to, "Your Tokevo sign-in code", plain, html)
 }
 
-// displayName renders the empty name html/template produces for "Hello," (no
-// trailing name) the same way greeting() does for the plain-text body.
 func displayName(name string) string {
 	return strings.NewReplacer("\r", " ", "\n", " ").Replace(strings.TrimSpace(name))
 }

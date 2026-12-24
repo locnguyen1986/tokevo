@@ -20,11 +20,6 @@ import { BulkDiscountDialog, PriceEditDialog } from "./price-edit-dialog";
 
 const SOURCE_TONE = { list: "gray", discount: "blue", custom: "purple" } as const;
 
-/**
- * Tokevo list vs the organization's internal price, per model its keys
- * serve. Internal prices apply only to key-served traffic; they are read and
- * written under org.models.manage.
- */
 export function PricesTab({ orgId, canManagePrices, credentials, bulkOpen, onBulkOpenChange }: {
   orgId: number;
   canManagePrices: boolean;
@@ -168,7 +163,6 @@ function csvCell(value: string | number | null | undefined): string {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-/** A CSV of the loaded price table (list vs internal, per line); built client-side from what is shown. */
 function downloadPriceSheet(rows: ModelPriceRow[]) {
   const lines = [
     ["model", "served_by", "source", "discount_bps", "list_input_per_m", "list_output_per_m", "list_cache_write_per_m", "list_cache_read_per_m", "input_per_m", "output_per_m", "cache_write_per_m", "cache_read_per_m", "version", "effective_from"].join(","),

@@ -7,16 +7,6 @@ import (
 
 func uptr(v uint) *uint { return &v }
 
-// fixtureTree builds
-//
-//	Engineering (1, department)
-//	├── Platform (2, sub_department)
-//	│   ├── Field Tools (3)
-//	│   └── Basalt (4)
-//	└── Product (5, sub_department)
-//	    └── Jan (6)
-//	Business (7, department)
-//	Overall (8)
 func fixtureTeams() []Team {
 	return []Team{
 		{ID: 1, OrganizationID: 9, Name: "Engineering", Slug: "engineering", KindID: 1, AncestorIDs: []uint{}},
@@ -52,13 +42,13 @@ func equalIDs(a, b []uint) bool {
 
 func TestTreeRootsChildrenAndDescendants(t *testing.T) {
 	tr := NewTree(fixtureTeams())
-	if got := ids(tr.Roots()); !equalIDs(got, []uint{7, 1, 8}) { // Business, Engineering, Overall — by name
+	if got := ids(tr.Roots()); !equalIDs(got, []uint{7, 1, 8}) {
 		t.Fatalf("roots = %v", got)
 	}
 	if got := ids(tr.Children(1)); !equalIDs(got, []uint{2, 5}) {
 		t.Fatalf("children(Engineering) = %v", got)
 	}
-	if got := ids(tr.Descendants(1)); !equalIDs(got, []uint{2, 4, 3, 5, 6}) { // Platform, Basalt, Field Tools, Product, Jan
+	if got := ids(tr.Descendants(1)); !equalIDs(got, []uint{2, 4, 3, 5, 6}) {
 		t.Fatalf("descendants(Engineering) = %v", got)
 	}
 	if got := tr.SubtreeIDs(2); !equalIDs(got, []uint{2, 4, 3}) {
@@ -95,7 +85,7 @@ func TestTreePathsAndDepth(t *testing.T) {
 }
 
 func TestTreeTreatsAMissingParentAsARoot(t *testing.T) {
-	teams := fixtureTeams()[2:3] // Field Tools alone, parent 2 absent
+	teams := fixtureTeams()[2:3]
 	tr := NewTree(teams)
 	if got := ids(tr.Roots()); !equalIDs(got, []uint{3}) {
 		t.Fatalf("roots = %v", got)
@@ -118,14 +108,14 @@ func TestValidateMoveRules(t *testing.T) {
 	if _, err := tr.ValidateMove(ctx, 1, uptr(999)); err == nil {
 		t.Fatal("unknown parent must be refused")
 	}
-	anc, err := tr.ValidateMove(ctx, 4, uptr(5)) // Basalt -> Product
+	anc, err := tr.ValidateMove(ctx, 4, uptr(5))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !equalIDs(anc, []uint{1, 5}) {
 		t.Fatalf("ancestors = %v", anc)
 	}
-	anc, err = tr.ValidateMove(ctx, 4, nil) // Basalt -> root
+	anc, err = tr.ValidateMove(ctx, 4, nil)
 	if err != nil || len(anc) != 0 {
 		t.Fatalf("root move: %v %v", anc, err)
 	}
@@ -133,9 +123,6 @@ func TestValidateMoveRules(t *testing.T) {
 
 func TestValidateMoveEnforcesMaxDepth(t *testing.T) {
 	ctx := context.Background()
-	// A chain 10 -> 11 -> 12 -> 13 (depth 3 at the leaf) plus a two-level
-	// subtree 20 -> 21. Moving 20 under 13 would put 21 at depth 5 (six
-	// levels), which exceeds MaxDepth; moving 20 under 12 fits exactly.
 	teams := []Team{
 		{ID: 10, OrganizationID: 1, Name: "a", Slug: "a", AncestorIDs: []uint{}},
 		{ID: 11, OrganizationID: 1, Name: "b", Slug: "b", ParentID: uptr(10), AncestorIDs: []uint{10}},

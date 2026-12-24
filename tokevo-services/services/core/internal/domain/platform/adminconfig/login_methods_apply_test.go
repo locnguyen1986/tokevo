@@ -7,8 +7,6 @@ import (
 	"tokevo/core/internal/config"
 )
 
-// The live list must be what boot would produce from the same value, not a
-// plain comma split of it.
 func TestLoginMethodsApplyUsesTheBootParser(t *testing.T) {
 	cfg := &config.Config{LoginMethods: []string{"google"}}
 	applyToConfig(cfg, "LOGIN_METHODS", " Microsoft ,google,MICROSOFT")

@@ -9,12 +9,6 @@ import (
 	"tokevo/core/internal/domain/insights/clientsessions"
 )
 
-// insightsEventsCustomPlan runs insightsEvents planned for this request's
-// bounds. Once a connection caches the statement, PostgreSQL may switch to a
-// generic plan that assumes a couple of events per session; on a large
-// organization's data that plan was about three times slower. SET LOCAL confines the
-// setting to one read-only transaction, so it never leaks to pooled
-// connections or to other queries.
 func (repository *Repository) insightsEventsCustomPlan(ctx context.Context, where string, arguments []interface{}, out *clientsessions.Insights) error {
 	return repository.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec("SET LOCAL plan_cache_mode = force_custom_plan").Error; err != nil {

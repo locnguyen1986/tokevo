@@ -13,8 +13,6 @@ import (
 	domain "tokevo/core/internal/domain/routing/claudepool"
 )
 
-// ListModels handles Anthropic cursor pagination atomically. No partial result
-// is returned on a failed page, redirect, malformed response or repeated cursor.
 func (v *Validator) ListModels(ctx context.Context, endpoint, token string, aliases ...string) ([]domain.NativeModel, error) {
 	if !domain.HostAllowed(endpoint, v.allowedHosts) {
 		return nil, fmt.Errorf("native discovery endpoint is not allowlisted")
@@ -43,8 +41,6 @@ func (v *Validator) ListModels(ctx context.Context, endpoint, token string, alia
 		}
 		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 		_ = resp.Body.Close()
-		// Subscription credentials may support messages/count_tokens but not
-		// the Models API. Verify configured, priced IDs without generating.
 		if page == 0 && (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusNotFound) {
 			return v.probePricedModels(ctx, endpoint, token, aliases)
 		}
@@ -128,9 +124,6 @@ func (v *Validator) probePricedModels(ctx context.Context, endpoint, token strin
 	return models, nil
 }
 
-// Anthropic's list can contain snapshots while Claude sends an undated alias.
-// Verify each configured alias through the upstream's own model lookup. Keep
-// the caller-facing alias as its upstream ID; never guess a snapshot mapping.
 func (v *Validator) resolveAliases(ctx context.Context, endpoint, token string, models []domain.NativeModel, aliases []string) ([]domain.NativeModel, error) {
 	seen := map[string]bool{}
 	for _, m := range models {

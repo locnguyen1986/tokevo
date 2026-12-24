@@ -12,8 +12,6 @@ import (
 	"tokevo/core/internal/infra/database"
 )
 
-// extraPool opens another pool on db's schema, for tests that need more
-// concurrent connections than a fixture's pool of two.
 func extraPool(t *testing.T, db *gorm.DB, size int) *gorm.DB {
 	t.Helper()
 	var schema string
@@ -30,9 +28,6 @@ func extraPool(t *testing.T, db *gorm.DB, size int) *gorm.DB {
 	return pool
 }
 
-// waitForLockWaiters waits, up to 30 s, until at least n backends of this
-// database are waiting on a heavyweight lock (a row, transaction or advisory
-// lock) while running a statement that contains like.
 func waitForLockWaiters(t *testing.T, db *gorm.DB, n int, like string) {
 	t.Helper()
 	deadline := time.Now().Add(30 * time.Second)

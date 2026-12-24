@@ -1,37 +1,3 @@
-// Package stripegw is the Stripe bridge: the only package in this service that
-// imports the Stripe SDK.
-//
-// # SDK pin
-//
-// ONE major, pinned: `github.com/stripe/stripe-go/v84`. The donor carried v82
-// and v84 in one module and one binary (the "two SDK majors"), which
-// meant two incompatible client shapes, two sets of `stripe.String` helpers and
-// — the part that actually bit — two webhook verifiers with DIFFERENT default
-// behaviour on API-version skew. v84 is chosen over v82/v83 because it is the
-// current major and its client is the context-aware one
-// (`stripe.NewClient(key)`, `client.V1CheckoutSessions.Create(ctx, params)`),
-// so a request deadline actually reaches the HTTP call instead of being smuggled
-// through a `params.Context` field.
-//
-// # Upgrade policy
-//
-// A Stripe SDK major bump changes the wire API version it pins
-// (`stripe.APIVersion`, today `2026-02-25.clover`), which changes the shape of
-// objects inside webhook payloads. So an upgrade is a code change, not a
-// dependency bump:
-//
-//  1. bump the single import path in this package (nothing outside it imports
-//     the SDK — that is the whole reason the bridge exists as a package);
-//  2. re-check every field this package reads off a Stripe object against the
-//     new major's struct definitions;
-//  3. re-record the httptest fake's fixtures against the new API version, since
-//     they are the only thing that would otherwise still pass;
-//  4. deploy with the Stripe dashboard's webhook endpoint moved to the new API
-//     version, or leave [ignoreAPIVersionMismatch] doing its job through the
-//     transition.
-//
-// Two majors are never in the module at once. If a migration genuinely needs
-// both, it needs two deployments.
 package stripegw
 
 import (
@@ -40,24 +6,15 @@ import (
 	"strings"
 )
 
-// Band is a deployment's declared Stripe band. Ported from the donor's
-// `cloudsvc/deploymentband.go`.
 type Band string
 
 const (
-	// BandTest is a deployment that must only ever hold test-mode money.
 	BandTest Band = "test"
-	// BandLive is a deployment that handles real customer money.
 	BandLive Band = "live"
 )
 
-// ErrBandMismatch is the boot failure.
 var ErrBandMismatch = errors.New("the deployment band disagrees with the Stripe key's livemode")
 
-// ParseBand parses a declared band. There is deliberately NO default in either
-// direction: guessing `test` lets a live key into a test deployment, and
-// guessing `live` does the reverse. An undeclared band is an error here, and the
-// caller decides whether that is fatal.
 func ParseBand(s string) (Band, error) {
 	switch Band(strings.ToLower(strings.TrimSpace(s))) {
 	case BandTest:
@@ -70,21 +27,6 @@ func ParseBand(s string) (Band, error) {
 	return "", fmt.Errorf("unknown deployment band %q: expected \"test\" or \"live\"", s)
 }
 
-// BandOfKey reads the band a Stripe secret key announces about ITSELF.
-//
-// Prefix only, no API call. That is the donor's reasoning and it holds here: the
-// check runs at boot, so it must not depend on Stripe being reachable, and a
-// key's prefix cannot disagree with the key. `rk_` is a restricted key and is
-// accepted alongside `sk_`.
-//
-// An unreadable prefix returns "" — which this package treats as a boot failure,
-// NOT as a pass. That is the one place it diverges from the donor deliberately:
-// the donor's key arrived from an encrypted database column through a fail-open
-// decryptor, so an unreadable key usually meant "ciphertext", and it had a
-// separate warning for that. Ours arrives from the environment. An env var that
-// does not look like a Stripe key is a misconfiguration with no other
-// explanation, and passing it through would mean discovering it when a customer
-// tries to pay.
 func BandOfKey(key string) Band {
 	k := strings.TrimSpace(key)
 	switch {
@@ -96,9 +38,6 @@ func BandOfKey(key string) Band {
 	return ""
 }
 
-// BandOfPublishableKey reads the band a PUBLISHABLE key announces about itself
-// (`pk_test_` / `pk_live_`). Same contract as BandOfKey: an unreadable prefix is
-// "" and the caller treats it as a boot failure.
 func BandOfPublishableKey(key string) Band {
 	k := strings.TrimSpace(key)
 	switch {
@@ -110,10 +49,6 @@ func BandOfPublishableKey(key string) Band {
 	return ""
 }
 
-// VerifyPublishableKeyBand is the boot check for the publishable key (P2). The
-// key is handed to every browser, so a live one on a test deployment would have
-// customers' browsers confirming real charges against intents this service
-// created in test mode — a payment the customer made and nobody recorded.
 func VerifyPublishableKeyBand(declared Band, key string) error {
 	if declared != BandTest && declared != BandLive {
 		return fmt.Errorf("%w: no valid deployment band was declared", ErrBandMismatch)
@@ -129,22 +64,6 @@ func VerifyPublishableKeyBand(declared Band, key string) error {
 	return nil
 }
 
-// VerifyBandAgainstKey is the BOOT check.
-//
-// The donor could only run this per-request (its key lived in an encrypted
-// document unreadable before the database was up), so a mismatched deployment
-// booted healthy and failed at the first payment. Our key is env-provided, so
-// the check runs before the process serves anything — which is the difference
-// between a deployment that refuses to start and one that takes traffic it must
-// not take.
-//
-// BOTH directions are fatal, and the message says which way round the danger
-// runs, because "mismatch" alone tells an operator nothing:
-//
-//   - live band + test key: revenue that looks recorded and does not exist. The
-//     symptom appears a month later, in a reconciliation.
-//   - test band + live key: real customers charged by a deployment nobody is
-//     watching.
 func VerifyBandAgainstKey(declared Band, key string) error {
 	if declared != BandTest && declared != BandLive {
 		return fmt.Errorf("%w: no valid deployment band was declared", ErrBandMismatch)

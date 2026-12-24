@@ -20,15 +20,13 @@ func notFoundCtx(method string) (*gin.Context, *httptest.ResponseRecorder) {
 
 var notFoundKey = identityResponse{ID: "7", AuthMethod: "api_key", APIKeyID: "key-1", KeyClass: "inference"}
 
-// Observe (the default): a key that keeps getting 404s drains its bucket and
-// is counted as would_block, but nothing is refused, and a 2xx never charges.
 func TestNotFoundBudgetObservesWithoutRefusing(t *testing.T) {
 	now := time.Unix(1700000000, 0)
 	l := testLimiter(t, &now)
 	cfg := Config{NotFoundLimitMode: rateLimitObserve, RLKeyNotFoundRPM: 3}
 	before := rateEventCount(t, notFoundDimension, "would_block")
 
-	for i := 0; i < 10; i++ { // successes never charge
+	for i := 0; i < 10; i++ {
 		c, _ := notFoundCtx(http.MethodPost)
 		b, ok := checkNotFoundBudget(c, cfg, l, notFoundKey, true, classInference)
 		if !ok || b == nil {
@@ -52,7 +50,6 @@ func TestNotFoundBudgetObservesWithoutRefusing(t *testing.T) {
 	if got := rateEventCount(t, notFoundDimension, "would_block") - before; got != 1 {
 		t.Fatalf("would_block delta %v, want 1", got)
 	}
-	// The bucket refills at the configured rate.
 	now = now.Add(time.Minute)
 	c, _ = notFoundCtx(http.MethodPost)
 	checkNotFoundBudget(c, cfg, l, notFoundKey, true, classInference)
@@ -72,7 +69,6 @@ func TestNotFoundBudgetEnforceRefusesWith429(t *testing.T) {
 	if _, ok := checkNotFoundBudget(c, cfg, l, notFoundKey, true, classInference); ok || rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("enforce: admitted=%v status=%d, want a 429", ok, rec.Code)
 	}
-	// Another key is unaffected.
 	other := notFoundKey
 	other.APIKeyID = "key-2"
 	c, _ = notFoundCtx(http.MethodPost)
@@ -108,7 +104,7 @@ func TestNotFoundBudgetGovernsOnlyAPIKeyInferencePosts(t *testing.T) {
 		}
 	}
 	var nilBudget *notFoundBudget
-	nilBudget.settle(http.StatusNotFound) // must not panic
+	nilBudget.settle(http.StatusNotFound)
 }
 
 func TestRequestOutcomeLabelsAreBounded(t *testing.T) {
@@ -120,7 +116,6 @@ func TestRequestOutcomeLabelsAreBounded(t *testing.T) {
 			t.Fatalf("requestOutcome(%d) = %q, want %q", status, got, want)
 		}
 	}
-	// The outcome series is observed beside the unchanged class-only series.
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	r.Use(observeRequests())

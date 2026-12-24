@@ -36,8 +36,6 @@ func TestPlatformRoleHoldersParsesTheCompleteSet(t *testing.T) {
 	}
 }
 
-// An auth that does not promise completeness (an older auth answering a
-// different route, a proxy page) must not be mistaken for "nobody holds it".
 func TestPlatformRoleHoldersRefusesAnIncompleteAnswer(t *testing.T) {
 	c, _ := platformRoleClient(t, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"data":[]}`))

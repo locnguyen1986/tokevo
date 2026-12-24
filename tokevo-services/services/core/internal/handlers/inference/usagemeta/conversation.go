@@ -16,47 +16,22 @@ import (
 	middlewares "tokevo/core/internal/middleware"
 )
 
-// ConversationSessionPrefix names the session id usagemeta derives for a
-// request that carried no session id and no launch id. Agents resend their
-// whole history on every turn, so the opening turn (system text and first
-// user message) is the same on every request of one conversation and differs
-// between conversations an agent runs side by side. The derived id stands in
-// for the session id the client did not send; it is a label like every other
-// session id here, never authorization, routing or pricing.
 const ConversationSessionPrefix = clientsessions.ConversationSessionPrefix
 
-// conversationKeyHexLength keeps the derived id well under
-// MaxClientSessionIDLength while leaving 128 bits of the keyed digest.
 const conversationKeyHexLength = 32
 
-// MaxPromptLength bounds a request prompt kept for summaries, the same bound
-// the telemetry capture applies (client_prompt_captures CHECK).
 const MaxPromptLength = 16384
 
-// Turn is one user message of a conversation: its position in the request's
-// message list and its text.
 type Turn struct {
 	Index int
 	Text  string
 }
 
-// Conversation is what one request body says about the conversation it
-// belongs to.
 type Conversation struct {
-	// Digest is SHA-256 over the opening turn's text; nil when the body has no
-	// user text to anchor on.
-	Digest []byte
-	// MultiTurn reports that the body continues past its first user message,
-	// i.e. this is not the conversation's opening request. A one-shot call is
-	// never given a derived session: it would make every independent request
-	// a session of its own.
+	Digest    []byte
 	MultiTurn bool
-	// First is the conversation's first user message.
-	First *Turn
-	// Latest is the newest message when it is a person's turn: a user message
-	// with text and no tool result. Nil when the newest message is a tool
-	// result, an assistant turn or anything else an agent loop produces.
-	Latest *Turn
+	First     *Turn
+	Latest    *Turn
 }
 
 type conversationItem struct {
@@ -65,9 +40,6 @@ type conversationItem struct {
 	Content json.RawMessage `json:"content"`
 }
 
-// ConversationFromBody reads the opening and newest turns of an Anthropic
-// Messages, OpenAI Chat or OpenAI Responses body without decoding it into a
-// request type. A body that is not a JSON object yields the zero value.
 func ConversationFromBody(raw []byte) Conversation {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	if open, err := dec.Token(); err != nil {
@@ -100,7 +72,6 @@ func ConversationFromBody(raw []byte) Conversation {
 func conversationItems(value json.RawMessage) []conversationItem {
 	var s string
 	if json.Unmarshal(value, &s) == nil {
-		// Responses accepts a bare string as the whole input: one user turn.
 		return []conversationItem{{Role: "user", Content: value}}
 	}
 	var items []conversationItem
@@ -113,9 +84,6 @@ func conversationItems(value json.RawMessage) []conversationItem {
 func conversationOf(system string, items []conversationItem) Conversation {
 	var out Conversation
 	first := -1
-	// Chat (and Responses item lists) carry the system prompt as leading
-	// system/developer messages rather than a top-level key; they belong to
-	// the opening turn as much as Anthropic's `system` does.
 	instructions := []string{}
 	if system != "" {
 		instructions = append(instructions, system)
@@ -156,11 +124,6 @@ func conversationOf(system string, items []conversationItem) Conversation {
 	return out
 }
 
-// textOf is the text of a content value: a string as is, or the text parts of
-// a content array (Anthropic text blocks, Chat text parts, Responses
-// input_text) joined by newlines. Images, cache markers and tool blocks are
-// not text and are skipped, so a cache breakpoint moving between turns does
-// not change the result.
 func textOf(value json.RawMessage) string {
 	var s string
 	if json.Unmarshal(value, &s) == nil {
@@ -185,8 +148,6 @@ func textOf(value json.RawMessage) string {
 	return strings.Join(texts, "\n")
 }
 
-// hasToolResult reports an Anthropic content array carrying a tool_result
-// block: the user message an agent loop sends back, not a person's turn.
 func hasToolResult(value json.RawMessage) bool {
 	var parts []struct {
 		Type string `json:"type"`
@@ -202,9 +163,6 @@ func hasToolResult(value json.RawMessage) bool {
 	return false
 }
 
-// clipPrompt drops NUL characters, which a PostgreSQL text column refuses (a
-// JSON "\u0000" in a message decodes to one), and truncates at a rune
-// boundary: the summariser wants the ask, not the paste.
 func clipPrompt(s string) string {
 	s = strings.ReplaceAll(s, "\x00", "")
 	if len(s) <= MaxPromptLength {
@@ -217,7 +175,6 @@ func clipPrompt(s string) string {
 	return s
 }
 
-// conversationMemoKey memoizes ConversationFor per request.
 const conversationMemoKey = "tokevo.conversation"
 
 type conversationMemo struct {
@@ -225,12 +182,6 @@ type conversationMemo struct {
 	sessionID string
 }
 
-// ConversationFor is the conversation of a request that named no session of
-// its own: no session id in its headers or body, no launch id, and a client
-// label this deployment recognises (an unlabelled SDK or script is usage,
-// not a session, as in the reconciler). sessionID is the derived
-// ConversationSessionPrefix id, "" when the request is the opening one-shot
-// turn or does not qualify. Read at most once per request.
 func ConversationFor(c *gin.Context) (conv Conversation, sessionID string) {
 	if c == nil {
 		return Conversation{}, ""
@@ -264,9 +215,6 @@ func ConversationFor(c *gin.Context) (conv Conversation, sessionID string) {
 	return memo.conv, memo.sessionID
 }
 
-// clientNameOf is the client label Collect stamps: the declared X-Client-Name,
-// else the User-Agent's product token, reconciled for clients that share a
-// config file. Nil when neither names anything.
 func clientNameOf(c *gin.Context) *string {
 	ua := c.GetHeader("User-Agent")
 	var name *string

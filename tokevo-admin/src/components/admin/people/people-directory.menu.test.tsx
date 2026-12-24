@@ -1,8 +1,4 @@
 // @vitest-environment jsdom
-//
-// With one search result the row ⋮ menu was cut off by the table's
-// scroller. The menu must now render in a portal under <body>, outside the
-// overflow container, so no ancestor can clip it.
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -59,7 +55,6 @@ vi.mock("@/services/admin-service", () => ({ userManagementService: {} }));
 import { PeopleDirectory } from "./people-directory";
 
 beforeAll(() => {
-  // Radix positions with ResizeObserver and pointer capture, which jsdom lacks.
   globalThis.ResizeObserver ??= class {
     observe() {}
     unobserve() {}
@@ -93,10 +88,8 @@ describe("People row menu", () => {
     ]);
     expect(document.body.contains(menu)).toBe(true);
     expect(scroller!.contains(menu)).toBe(false);
-    // Nothing between the menu and <body> clips it.
     expect(menu.closest(".overflow-x-auto, .overflow-hidden")).toBeNull();
 
-    // Esc closes it (Radix keyboard handling, no hand-rolled backdrop).
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).toBeNull();
   });

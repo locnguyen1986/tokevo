@@ -1,6 +1,3 @@
-// Template install, 3-tier lookup, {var} rendering, step-setting resolution.
-// Port of src/orchestrator/templates.ts (+ skills.ts sync).
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -29,9 +26,6 @@ You MUST end your response with a verdict in this exact format:
 - Issue 2: description
 (or "None" if no issues)"#;
 
-/// Sync built-in templates into <global>/templates/. Built-ins are always
-/// overwritten so they track the CLI version; unknown (user-created) template
-/// directories are never touched.
 pub fn install_default_templates(global_dir: &Path) -> Result<(), String> {
     let user_dir = global_dir.join(TEMPLATES_SUBDIR);
     for (name, file, content) in EMBEDDED_TEMPLATES {
@@ -42,9 +36,6 @@ pub fn install_default_templates(global_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Sync built-in skills into <global>/skills/ (referenced by {skills_dir}).
-/// Some skills carry more than a SKILL.md — plan_verification ships the
-/// validate_checklist.py the planner templates tell agents to run.
 pub fn sync_skills(global_dir: &Path) -> Result<(), String> {
     let skills_dir = global_dir.join(SKILLS_SUBDIR);
     for (name, file, content) in EMBEDDED_SKILLS {
@@ -55,9 +46,6 @@ pub fn sync_skills(global_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// 3-tier lookup: project-local .tokevo/templates/, then the user's global
-/// dir. The embedded copy is the final fallback (the "package" tier — a
-/// compiled binary has no package directory on disk).
 fn template_dirs(template_name: &str, work_dir: &Path) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     let project = work_dir.join(".tokevo").join(TEMPLATES_SUBDIR);
@@ -87,8 +75,6 @@ pub fn template_has_prompt(template_name: &str, work_dir: &Path) -> bool {
     }
     embedded_template_file(template_name, PROMPT_FILENAME).is_some()
 }
-
-// ── Template config.yaml ─────────────────────────────────────────────
 
 #[derive(Debug, Clone, Default)]
 pub struct TemplateSettings {
@@ -144,7 +130,6 @@ pub fn load_template_settings(template_name: &str, work_dir: &Path) -> TemplateS
     }
 }
 
-/// Effective settings: explicit step values win over template defaults.
 pub struct ResolvedStep {
     pub profile: String,
     pub can_run_commands: bool,
@@ -188,10 +173,6 @@ pub fn build_tools_section(step: &ResolvedStep) -> String {
     lines.join("\n")
 }
 
-// ── Rendering ────────────────────────────────────────────────────────
-
-/// Replace {variable} placeholders; unresolved placeholders are stripped and
-/// warned about, exactly like the TS renderer.
 pub fn render_template(
     template_name: &str,
     vars: &BTreeMap<&str, String>,
@@ -233,8 +214,6 @@ pub fn render_template(
     Ok(rendered)
 }
 
-/// Replace `{word}` placeholders using the callback; anything else, including
-/// braces around non-word content (JSON examples in prompts), stays verbatim.
 fn replace_placeholders<F: FnMut(&str) -> Option<String>>(input: &str, mut lookup: F) -> String {
     let bytes = input.as_bytes();
     let mut out = String::with_capacity(input.len());
@@ -255,7 +234,6 @@ fn replace_placeholders<F: FnMut(&str) -> Option<String>>(input: &str, mut looku
                 }
             }
         }
-        // Advance one whole UTF-8 character, not one byte.
         let ch_len = input[i..].chars().next().map(char::len_utf8).unwrap_or(1);
         out.push_str(&input[i..i + ch_len]);
         i += ch_len;
@@ -282,7 +260,6 @@ mod tests {
                 "missing embedded prompt for {required}"
             );
         }
-        // Validators must carry their verdict contract.
         assert!(embedded_template_file("reviewer", PROMPT_FILENAME)
             .unwrap()
             .contains("{verdict_format}"));

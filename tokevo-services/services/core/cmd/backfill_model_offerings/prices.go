@@ -14,25 +14,13 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// priceWriter writes the backfill's cost and sell versions through the price
-// repository (modelrepo.OfferingPriceRepository), in the backfill's own
-// transaction, so they follow the one set of rules every other writer of the
-// version tables follows: the parent rows FOR KEY SHARE and the key's
-// advisory lock, a start never before any version of the key starts or ends
-// (closed versions included), and the open version closed by id. The
-// repository times a version when it is written, which is after the
-// backfill holds the key's model and offering rows FOR UPDATE: a writer that
-// committed while the backfill waited for them is behind it.
 type priceWriter struct {
 	t    tables
 	tx   *sql.Tx
-	ctx  context.Context // carries tx as the repository's caller transaction
+	ctx  context.Context
 	repo *modelrepo.OfferingPriceRepository
 }
 
-// newPriceWriter wraps tx for the repository. The repository names its
-// tables without a schema, so the transaction's search_path is set to the
-// backfill's schema (validated by main; SET LOCAL ends with the transaction).
 func newPriceWriter(ctx context.Context, tx *sql.Tx, t tables) (*priceWriter, error) {
 	if _, err := tx.ExecContext(ctx, "SET LOCAL search_path TO "+t.schema); err != nil {
 		return nil, fmt.Errorf("set search_path: %w", err)
@@ -50,8 +38,6 @@ func newPriceWriter(ctx context.Context, tx *sql.Tx, t tables) (*priceWriter, er
 	}, nil
 }
 
-// catalogID resolves ref; a model this transaction created is read by its
-// public id.
 func (w *priceWriter) catalogID(ref catalogRef) (uint, error) {
 	if ref.id != 0 {
 		return ref.id, nil
@@ -61,8 +47,6 @@ func (w *priceWriter) catalogID(ref catalogRef) (uint, error) {
 	return id, err
 }
 
-// versionPrice is the price as the backfill writes it: an empty price has an
-// empty list of lines, never null.
 func versionPrice(p domainmodel.Pricing) domainmodel.Pricing {
 	if p.Lines == nil {
 		p.Lines = []domainmodel.PriceLine{}
@@ -70,8 +54,6 @@ func versionPrice(p domainmodel.Pricing) domainmodel.Pricing {
 	return p
 }
 
-// costOp appends a cost version: the repository closes the open version of
-// the same offering and source, then inserts.
 func costOp(r row, source domainmodel.CostSource, reason string) op {
 	p := versionPrice(r.pricing)
 	return op{
@@ -85,9 +67,6 @@ func costOp(r row, source domainmodel.CostSource, reason string) op {
 	}
 }
 
-// sellOps appends a sell-price version, the model default when offering is
-// nil: the repository closes the open version for the same key, then
-// inserts.
 func sellOps(ref catalogRef, offering *uint, p domainmodel.Pricing, reason string) []op {
 	target := "default"
 	if offering != nil {
@@ -109,8 +88,6 @@ func sellOps(ref catalogRef, offering *uint, p domainmodel.Pricing, reason strin
 	}}
 }
 
-// closeSellOp closes an offering's open sell override, so it inherits the
-// default again.
 func closeSellOp(ref catalogRef, offering uint, reason string) op {
 	return op{
 		desc: fmt.Sprintf("close sell override for offering %d of %s (%s)", offering, ref, reason),

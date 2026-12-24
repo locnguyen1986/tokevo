@@ -74,9 +74,6 @@ type GitHubRepository interface {
 	GitHubMappings(context.Context, int64) ([]GitHubMapping, error)
 	GitHubEvidence(context.Context, int64) ([]GitHubEvidence, error)
 	NoticeGitHub(context.Context, GitHubNotice) error
-	// GitHubJobs takes the due refreshes of the approved installations
-	// (installation id to organization id). Work of any other installation
-	// stays queued and takes no slot.
 	GitHubJobs(ctx context.Context, approved map[int64]int64) ([]GitHubJob, error)
 	GitHubMapping(context.Context, int64) (GitHubMapping, error)
 	SaveGitHub(context.Context, GitHubJob, GitHubSnapshot, time.Time) (GitHubCheck, error)

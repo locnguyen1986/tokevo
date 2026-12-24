@@ -24,7 +24,6 @@ func TestParseTimeFormats(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, zero.IsZero(), "absent is the zero time")
 
-	// What the web sends: Date.prototype.toISOString, and RFC3339 from JSON.
 	for _, v := range []string{"2026-09-01T00:00:00.000Z", "2026-09-01T00:00:00Z", "2026-09-01T07:00:00+07:00"} {
 		got, err := parseTime(v)
 		require.NoError(t, err, v)
@@ -55,8 +54,6 @@ func TestMalformedRangeIsABadRequest(t *testing.T) {
 	require.True(t, f.To.IsZero())
 }
 
-// The preview reads the same selection the create-export body carries,
-// session_keys included (case kept: a session key is an opaque client id).
 func TestPreviewRequestReadsSessionKeys(t *testing.T) {
 	c, _ := queryContext(t, "from=2026-09-01T00:00:00.000Z&to=2026-09-30T00:00:00.000Z&tags=Task:A,exp-1&user_ids=42"+
 		"&session_keys=Sess-A,%20sess-b%20,&format=lerobot&media=omit&resolved_only=true&max_turns=12&max_tokens=900&drop_limit_exits=true&one_per_task=true")

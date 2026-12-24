@@ -1,4 +1,3 @@
-// Package teamrepo persists organization teams.
 package teamrepo
 
 import (
@@ -40,10 +39,6 @@ func (r *PostgresRepository) ListTeams(ctx context.Context, organizationID uint,
 	return out, nil
 }
 
-// GetTeamByID returns (nil, nil) when no such row exists. "Not found" is a
-// domain decision here — the service turns it into a 404 only after checking
-// the team's organization, so that a team in another org is indistinguishable
-// from one that does not exist.
 func (r *PostgresRepository) GetTeamByID(ctx context.Context, id uint) (*team.Team, error) {
 	var row dbschema.Team
 	err := r.db.WithContext(ctx).Where("id = ?", id).First(&row).Error
@@ -57,8 +52,6 @@ func (r *PostgresRepository) GetTeamByID(ctx context.Context, id uint) (*team.Te
 	return row.EtoD(), nil
 }
 
-// CreateTeam inserts the row and copies the assigned id back onto the domain
-// value — the service needs it immediately to seed the RBAC owner grant.
 func (r *PostgresRepository) CreateTeam(ctx context.Context, t *team.Team) error {
 	row := dbschema.TeamDtoE(t)
 	if err := r.db.WithContext(ctx).Create(row).Error; err != nil {
@@ -102,9 +95,6 @@ func (r *PostgresRepository) SetTeamArchived(ctx context.Context, id uint, archi
 	return nil
 }
 
-// DeleteTeam removes the team. team_members rows go with it through the FK's
-// ON DELETE CASCADE; the RBAC assignments are purged separately by the service
-// before this runs.
 func (r *PostgresRepository) DeleteTeam(ctx context.Context, id uint) error {
 	if err := r.db.WithContext(ctx).
 		Where("id = ?", id).
@@ -129,13 +119,6 @@ func (r *PostgresRepository) SetTeamOwner(ctx context.Context, teamID, ownerUser
 	return nil
 }
 
-// ListTeamMembers joins users so the roster carries identity in one query
-// rather than N lookups from the handler.
-//
-// An INNER JOIN is correct here: team_members.user_id is ON DELETE CASCADE, so
-// a row without a live user cannot persist, and excluding soft-deleted users
-// matches every other roster in the product (a deactivated account is not a
-// member anyone can act on).
 func (r *PostgresRepository) ListTeamMembers(ctx context.Context, teamID uint) ([]team.MemberView, error) {
 	type row struct {
 		dbschema.TeamMember
@@ -164,8 +147,6 @@ func (r *PostgresRepository) ListTeamMembers(ctx context.Context, teamID uint) (
 	return out, nil
 }
 
-// ListTeamsForUser joins the roster to the team rows once, so the member-facing
-// picker is one round trip rather than a roster read per team.
 func (r *PostgresRepository) ListTeamsForUser(ctx context.Context, organizationID, userID uint) ([]team.UserTeam, error) {
 	type row struct {
 		dbschema.Team
@@ -190,7 +171,6 @@ func (r *PostgresRepository) ListTeamsForUser(ctx context.Context, organizationI
 	return out, nil
 }
 
-// GetTeamMembership returns (nil, nil) when the user is not on the team.
 func (r *PostgresRepository) GetTeamMembership(ctx context.Context, teamID, userID uint) (*team.Member, error) {
 	var row dbschema.TeamMember
 	err := r.db.WithContext(ctx).
@@ -206,16 +186,6 @@ func (r *PostgresRepository) GetTeamMembership(ctx context.Context, teamID, user
 	return row.EtoD(), nil
 }
 
-// UpsertTeamMember inserts or re-roles a membership, keyed on the
-// (team_id, user_id) unique index so a concurrent add cannot duplicate a row.
-//
-// The re-role path carries the existing primary key, and that is safe rather
-// than an oversight. A pkey conflict would only escape the ON CONFLICT arbiter
-// if it named a DIFFERENT row than the arbiter match — but the service reads
-// the existing member by (team_id, user_id) and copies that row's id, so the
-// two always identify the same row and DO UPDATE resolves it. Carrying the id
-// also avoids burning a sequence value on every re-role, which dropping it
-// would do: nextval is evaluated before the conflict is detected.
 func (r *PostgresRepository) UpsertTeamMember(ctx context.Context, m *team.Member) error {
 	row := dbschema.TeamMemberDtoE(m)
 	if err := r.db.WithContext(ctx).
@@ -241,8 +211,6 @@ func (r *PostgresRepository) RemoveTeamMember(ctx context.Context, teamID, userI
 	return nil
 }
 
-// CountMembersByTeam counts members for many teams at once. One grouped query
-// replaces the per-team roster reads the list view used to issue.
 func (r *PostgresRepository) CountMembersByTeam(ctx context.Context, teamIDs []uint) (map[uint]int, error) {
 	out := make(map[uint]int, len(teamIDs))
 	if len(teamIDs) == 0 {

@@ -8,11 +8,6 @@ import { errorMessage } from "./byok-hooks";
 import { PRECEDENCE_OPTIONS } from "./byok-model";
 import { Callout, Pill, RadioCard } from "./byok-ui";
 
-/**
- * What happens when the organization's key cannot serve a request. The
- * choice is org-wide (PUT settings); the platform's own switch and fee are
- * shown next to it because they bound what the choice can do.
- */
 export function RoutingCard({ settings, onChanged, detailed }: { settings: ByokSettings; onChanged: () => void; detailed?: boolean }) {
   const [saving, setSaving] = useState<Precedence | null>(null);
   const choose = async (precedence: Precedence) => {

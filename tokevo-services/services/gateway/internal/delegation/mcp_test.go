@@ -95,8 +95,6 @@ func TestMCPDelegatedGrantMintRestrictions(testContext *testing.T) {
 	}
 }
 
-// An organization's service token names its organization as
-// owner and no agent; it carries no email unless it acts for a member.
 func TestMCPOrganizationGrantMintRestrictions(testContext *testing.T) {
 	valid := func() MintRequest {
 		return MintRequest{Subject: "88", Type: pkgdelegation.PrincipalUser, Audience: contract.AudienceCore, Purpose: contract.PurposeCoreAccess, OrganizationID: 42, RequestID: "request-a", MCPGrant: &insightsaccess.Grant{ID: "token-a", OrganizationID: 42, Scopes: []string{insightsaccess.UsageRead}, Permissions: []string{insightsaccess.UsagePermission}, Owner: insightsaccess.OwnerOrganization, TokenName: "example-app"}}

@@ -11,19 +11,6 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// TestBatchColumnsAndArgsStayInLockstep is the guard the execution_id regression
-// needed and did not have.
-//
-// `batchInsertColumns` and `batchRowArgs` are two hand-maintained lists that must
-// agree in LENGTH and ORDER. Nothing enforces that: a column omitted from the
-// first is simply never written — no error, no NULL violation, no failing test —
-// and a value omitted from the second silently shifts every later column into the
-// wrong slot, which is worse.
-//
-// That is exactly how the A0 EX-3 fix reached production doing nothing:
-// `execution_id` was written by the row-at-a-time `Create` (and by every test
-// that used it) while `Submit()` -> the batch writer -> `CreateBatchWithRollups`,
-// the path real traffic takes, dropped it on every insert.
 func TestBatchColumnsAndArgsStayInLockstep(t *testing.T) {
 	args := batchRowArgs(&tokenusage.TokenUsage{CreatedAt: time.Now()})
 	if len(args) != len(batchInsertColumns) {
@@ -33,9 +20,6 @@ func TestBatchColumnsAndArgsStayInLockstep(t *testing.T) {
 	}
 }
 
-// TestBatchInsertCarriesExecutionID pins the specific column, by position rather
-// than by presence — a column can be listed and still receive the wrong value if
-// the two lists drift.
 func TestBatchInsertCarriesExecutionID(t *testing.T) {
 	idx := -1
 	for i, c := range batchInsertColumns {
@@ -56,9 +40,6 @@ func TestBatchInsertCarriesExecutionID(t *testing.T) {
 	}
 }
 
-// TestBatchInsertCarriesCredentialSource pins the Claude Pool's two attribution
-// columns by position, the same way execution_id is pinned:
-// listed-but-misaligned is the failure mode the lockstep test alone cannot see.
 func TestBatchInsertCarriesCredentialSource(t *testing.T) {
 	pos := map[string]int{}
 	for i, c := range batchInsertColumns {
@@ -83,10 +64,6 @@ func TestBatchInsertCarriesCredentialSource(t *testing.T) {
 	}
 }
 
-// TestBatchInsertCarriesInsightsLinkIdentities pins the three client-attached
-// identities Insights joins telemetry by by position: launch id, client
-// session id and the request id the client saw. Listed-but-misaligned is the
-// failure the lockstep test alone cannot see.
 func TestBatchInsertCarriesInsightsLinkIdentities(t *testing.T) {
 	pos := map[string]int{}
 	for i, c := range batchInsertColumns {
@@ -105,8 +82,6 @@ func TestBatchInsertCarriesInsightsLinkIdentities(t *testing.T) {
 	}
 }
 
-// TestBatchInsertCarriesCacheCreation1h pins the one-hour cache-write column
-// by position.
 func TestBatchInsertCarriesCacheCreation1h(t *testing.T) {
 	idx := -1
 	for i, c := range batchInsertColumns {
@@ -123,9 +98,6 @@ func TestBatchInsertCarriesCacheCreation1h(t *testing.T) {
 	}
 }
 
-// TestBatchPayloadKeepsRoutingDecisionAnObject: the jsonb payload must carry
-// routing_decision as the JSON object it is, not as a string of escaped JSON —
-// record_usage_batch's jsonb_to_recordset stores whatever JSON value it finds.
 func TestBatchPayloadKeepsRoutingDecisionAnObject(t *testing.T) {
 	doc := `{"policy_version":"request-quote-v1","model_route":{"requested":"tokevo/auto","tier":"fast"}}`
 	raw, err := json.Marshal(batchPayload([]*tokenusage.TokenUsage{{RoutingDecision: &doc, CreatedAt: time.Now()}}))
@@ -146,7 +118,6 @@ func TestBatchPayloadKeepsRoutingDecisionAnObject(t *testing.T) {
 	}
 }
 
-// TestBatchInsertCarriesTags pins the caller-tags column by position.
 func TestBatchInsertCarriesTags(t *testing.T) {
 	idx := -1
 	for i, c := range batchInsertColumns {

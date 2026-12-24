@@ -17,8 +17,6 @@ async function fixture(page: Page, persona: Persona) {
   }, version: 0 })));
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());
-    // The MCP client's own loopback callback: answered here so the test sees
-    // the browser arrive with the code.
     if (url.origin === 'http://localhost:61234' || url.origin === 'http://127.0.0.1:51234') return route.fulfill({ status: 200, contentType: 'text/html', body: '<p>client callback received</p>' });
     if (url.origin !== 'http://127.0.0.1:3127') return route.abort();
     if (!url.pathname.startsWith('/auth/') && !url.pathname.startsWith('/v1/')) return route.continue();
@@ -81,14 +79,10 @@ async function fixture(page: Page, persona: Persona) {
   return state;
 }
 
-// An old CLI-printed consent link (organization pinned); it forwards to the
-// standalone /mcp/authorize with the query intact.
 function consentLink(organization = 42, page = '/settings/integrations/mcp') {
   return `${page}?${new URLSearchParams({ client_id: 'tokevo-cli', redirect_uri: 'http://127.0.0.1:51234/callback', response_type: 'code', code_challenge: 'a'.repeat(43), code_challenge_method: 'S256', resource, scope: scopes.join(' '), state: 'synthetic-state-long-enough', organization_id: String(organization) })}`;
 }
 
-// What auth's authorize redirect sends a standard MCP client (Claude Code)
-// to: a self-registered client, a loopback callback, no organization_id.
 function standardClientLink() {
   return `/mcp/authorize?${new URLSearchParams({ client_id: registeredClient, redirect_uri: 'http://localhost:61234/callback', response_type: 'code', code_challenge: 'b'.repeat(43), code_challenge_method: 'S256', resource, scope: scopes.join(' '), state: 'standard-client-state-0001' })}`;
 }
@@ -162,7 +156,6 @@ test('a standard MCP client can be denied and the member may pick another organi
   await page.getByLabel('Organization the client may read').selectOption('42');
   await page.getByRole('button', { name: 'Deny', exact: true }).click();
   await expect(page).toHaveURL(/^http:\/\/localhost:61234\/callback\?error=access_denied/);
-  // A denial sends the request as the client made it: no organization.
   expect(state.approvals[0]).toMatchObject({ client_id: registeredClient, approve: false });
   expect(state.approvals[0]).not.toHaveProperty('organization_id');
 });
@@ -237,7 +230,6 @@ for (const persona of ['owner', 'admin', 'billing', 'member'] as const) {
   test(`${persona} sees permission-based scope, configuration and provenance`, async ({ page }) => {
     const state = await fixture(page, persona);
     await page.goto('/settings/integrations/mcp');
-    // The page is Organization settings → MCP now; the old path forwards there.
     await expect(page.getByRole('heading', { name: 'Organization settings' })).toBeVisible();
     await expect(page).toHaveURL(/\/admin\/organization\/mcp$/);
     await expect(page.getByText(persona === 'member' ? 'Your usage only' : 'Your usage and all members’ usage', { exact: true })).toBeVisible();
@@ -273,7 +265,6 @@ test('consent starts without summaries and rejects an untrusted callback', async
   expect(state.approvals).toHaveLength(1);
   expect(state.approvals[0].organization_id).toBe(42);
   expect(state.approvals[0].scope).toBe(scopes.join(' '));
-  // The consent link names the old path; it lands on /mcp/authorize with its query.
   expect(page.url()).toContain('/mcp/authorize?');
   expect(page.url()).toContain('client_id=tokevo-cli');
   expect(page.url()).toContain('state=synthetic-state-long-enough');
@@ -308,8 +299,6 @@ test('foreign organization connections and consent are refused', async ({ page }
   await page.goto(consentLink(99));
   await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeDisabled();
   await expect(page.getByText('Organization 99 (you are not a member)')).toBeVisible();
-  // Deny still works: it sends the original request, pinned organization
-  // included, and returns to the client.
   state.callback = `http://127.0.0.1:51234/callback?${new URLSearchParams({ error: 'access_denied', state: 'synthetic-state-long-enough', iss: 'https://gateway.example.test' })}`;
   await page.getByRole('button', { name: 'Deny', exact: true }).click();
   await expect(page).toHaveURL(/^http:\/\/127\.0\.0\.1:51234\/callback\?error=access_denied/);

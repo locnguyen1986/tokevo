@@ -4,10 +4,6 @@ import { Bot, Building2, User } from "lucide-react";
 import { userManagementService } from "@/services/admin-service";
 import { peopleService, type OrgOption } from "@/services/people-service";
 
-// Shared helpers for the usage-limit management page.
-// Extracted from the original usage-limits-management.tsx so the form,
-// table, and windows panel can be composed per surface.
-
 export type ScopeTargetOption = {
   value: string;
   label: string;
@@ -116,10 +112,6 @@ export function decisionProgress(decision?: UsageLimitDecision): {
   }
   return { label: "No limit", percent: 0, used: "-", limit: "-" };
 }
-
-// ---------------------------------------------------------------------------
-// Scope target options + loaders
-// ---------------------------------------------------------------------------
 
 export function scopeTargetPlaceholder(scopeKind: UsageLimitScopeKind): string {
   switch (scopeKind) {
@@ -239,8 +231,6 @@ export function organizationTargetOption(
   ]);
 }
 
-// The server searches names, slugs and public ids; a numeric query also finds
-// the organization with that id.
 async function loadOrganizationTargetOptions(
   query: string,
 ): Promise<ScopeTargetOption[]> {
@@ -255,7 +245,6 @@ async function loadOrganizationTargetOptions(
     .filter((option): option is ScopeTargetOption => option != null);
 }
 
-/** Platform administrators pick any organization or any user. */
 export const loadPlatformScopeTargets: ScopeTargetLoader = async (
   scopeKind,
   query,
@@ -270,10 +259,6 @@ export const loadPlatformScopeTargets: ScopeTargetLoader = async (
   }
 };
 
-// ---------------------------------------------------------------------------
-// Templates
-// ---------------------------------------------------------------------------
-
 export type UsageLimitTemplate = {
   id: string;
   label: string;
@@ -283,11 +268,8 @@ export type UsageLimitTemplate = {
   values: Partial<PolicyFormValuesShape>;
 };
 
-/** The scopes this console creates policies for; agents belong to an organization's own budgets. */
 export type PolicyScopeKind = Exclude<UsageLimitScopeKind, "agent">;
 
-/** Mirror of the zod form values; declared here to avoid a cycle with
- * policy-form-schema.ts. */
 export type PolicyFormValuesShape = {
   scope_kind: PolicyScopeKind;
   scope_id: string;
@@ -364,7 +346,6 @@ export const usageLimitTemplates: UsageLimitTemplate[] = [
   },
 ];
 
-/** Templates whose target scope a surface may create policies for. */
 export function templatesForScopes(
   allowedScopes: PolicyScopeKind[],
 ): UsageLimitTemplate[] {

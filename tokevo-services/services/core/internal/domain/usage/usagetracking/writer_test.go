@@ -19,10 +19,6 @@ func newWriterTestService(repo tokenusage.Repository, finalizer *recordingFinali
 	return svc
 }
 
-// syncRecordingRepo is a mutex-guarded recording repo for tests that read
-// while a goroutine may still be writing (the no-writer fallback path). The
-// embedded recordingTokenRepo only satisfies the rest of the interface —
-// its storage is unused.
 type syncRecordingRepo struct {
 	recordingTokenRepo
 	mu   sync.Mutex
@@ -69,7 +65,6 @@ func TestBatchWriterFlushesAndFinalizesReservations(t *testing.T) {
 	if !ok {
 		t.Fatal("submit rejected with room in the queue")
 	}
-	// Not recorded: RecordTokenUsage=false events never persist.
 	svc.Submit(UsageEvent{UserID: 7, Model: "m", Provider: "p"})
 
 	svc.Stop()
@@ -133,7 +128,6 @@ func TestSubmitWithoutWriterFallsBackSynchronously(t *testing.T) {
 	if !svc.Submit(UsageEvent{UserID: 1, Model: "m", Provider: "p", InputTokens: 5, RecordTokenUsage: true}) {
 		t.Fatal("fallback submit must accept")
 	}
-	// The fallback is a fire-and-forget goroutine; poll briefly.
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		if repo.count() == 1 {
@@ -151,8 +145,6 @@ func TestBatchWriterSettlesReservationsOfUnrecordedEvents(t *testing.T) {
 	svc.Start()
 
 	group := "0d2f6a44-2f4e-4d0c-9e0a-000000000003"
-	// RecordTokenUsage deliberately false: no row is written, but Submit
-	// returns true, so the pipeline owns the reservation and must settle it.
 	ok := svc.Submit(UsageEvent{
 		UserID:                       7,
 		Model:                        "m",
@@ -179,15 +171,9 @@ func TestBatchWriterSettlesReservationsOfUnrecordedEvents(t *testing.T) {
 	}
 }
 
-// TestLegacyFallbackSettlesReservationsOfUnrecordedEvents is the same
-// guarantee as the batch writer's, on the path Submit takes before Start()
-// is called — the one gateway-mode binaries run. Record returns nil for an
-// event it deliberately does not persist, so a nil error there must not be
-// read as "the reservation settled".
 func TestLegacyFallbackSettlesReservationsOfUnrecordedEvents(t *testing.T) {
 	repo := &syncRecordingRepo{}
 	finalizer := &recordingFinalizer{}
-	// No ConfigureWriter/Start: Submit falls through to the legacy goroutine.
 	svc := NewService(tokenusage.NewService(repo), finalizer, nil, zerolog.Nop())
 
 	group := "0d2f6a44-2f4e-4d0c-9e0a-000000000004"

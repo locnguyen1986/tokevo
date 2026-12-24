@@ -42,7 +42,6 @@ VALUES ($1, $2, $3, $4, CASE WHEN $5 THEN now() END, CASE WHEN $6 THEN now() END
 		if row.UserID != ids[index] || row.Name != fmt.Sprintf("agent-%03d", index) {
 			t.Fatalf("unexpected principal at %d: %+v", index, row)
 		}
-		// Core checks a budget's target agent against these two fields.
 		if row.OrganizationID != uint(901+index%2) || row.Deleted != (index == 1) {
 			t.Fatalf("unexpected organization or deletion at %d: %+v", index, row)
 		}

@@ -12,8 +12,6 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// baselinePrices is a catalog that prices the strongest tier's model and
-// nothing else.
 type baselinePrices struct{}
 
 func (baselinePrices) Lookup(string) (tokenusage.ModelPrice, bool) {
@@ -41,8 +39,6 @@ func routedTo(model string) *string {
 	return &doc
 }
 
-// settledBaseline settles one auto-routed request and returns the settled row's
-// baseline_cost_usd, if it carries one.
 func settledBaseline(t *testing.T, s *memStores, a *billingattempt.Attempt, model string, observed Observed) (string, bool) {
 	t.Helper()
 	req := SettleRequest{
@@ -74,9 +70,6 @@ func settledBaseline(t *testing.T, s *memStores, a *billingattempt.Attempt, mode
 	return cost, ok
 }
 
-// A billed request's row is written by the settlement, not the analytics
-// recorder, and it used to carry no baseline: the routing report then showed no
-// saving at all on any environment where billing gates requests.
 func TestASettledCapturePricesTheRoutedRequestAtItsBaseline(t *testing.T) {
 	withBaselinePrices(t)
 
@@ -102,8 +95,6 @@ func TestASettledCapturePricesTheRoutedRequestAtItsBaseline(t *testing.T) {
 	})
 }
 
-// Only a charge that IS the tokens' price can stand beside the baseline, or the
-// report shows a saving nobody made.
 func TestNoBaselineWhenTheChargeIsNotTheTokensPrice(t *testing.T) {
 	withBaselinePrices(t)
 

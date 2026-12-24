@@ -13,11 +13,6 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// The reconcile verb's two candidate shapes:
-// `checkout_session_id` for a hosted-session provider, `provider_payment_id`
-// for a payment-intent one. Both reach the audit row and the reconciler; both at
-// once is refused before either is written.
-
 type candidateRecorder struct {
 	audited    billing.OperatorReconcileCommand
 	reconciled billing.ReconcileCandidate
@@ -76,7 +71,6 @@ func TestReconcileAcceptsACandidateIntentBesideACandidateSession(t *testing.T) {
 		t.Fatalf("audit = %+v, reconciled = %+v", rec.audited, rec.reconciled)
 	}
 
-	// Both at once: refused BEFORE the audit row and the reconciler.
 	w, rec = postReconcile(t, `{"reason":"both","checkout_session_id":"cs_1","provider_payment_id":"int_1"}`)
 	if w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("both candidates: status = %d, body = %s", w.Code, w.Body.String())

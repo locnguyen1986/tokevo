@@ -2,8 +2,6 @@ package tokenusagerepo
 
 import "fmt"
 
-// The Tools inference statement as it read before the per-owner fold (2026-10), kept verbatim as the oracle the current statement is compared with.
-
 const legacyInferenceColumns = `COUNT(*) AS requests, COUNT(DISTINCT r.user_id) AS active_owners,
  COUNT(DISTINCT r.api_key_id) AS active_keys, COALESCE(SUM(r.total_tokens),0) AS tokens,
  COALESCE(SUM(r.estimated_cost_usd),0) AS usage_cost_usd,

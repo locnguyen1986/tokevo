@@ -11,9 +11,6 @@ import (
 	"tokevo/core/internal/domain/people/user"
 )
 
-// An agent key reaches core as its agent's backing principal,
-// which has no email. The gateway-signed service account id admits it, and it
-// is mirrored WITHOUT the person bootstrap hooks.
 func TestEnsureAppUser_AdmitsAgentPrincipalWithoutPersonBootstrap(t *testing.T) {
 	repo := &fakeProvisionRepo{}
 	svc := user.NewService(repo)
@@ -48,8 +45,6 @@ func TestEnsureAppUser_AdmitsAgentPrincipalWithoutPersonBootstrap(t *testing.T) 
 	}
 }
 
-// The service account id only admits an api_key principal: a session
-// delegation claiming one is still refused without an email.
 func TestEnsureAppUser_ServiceAccountClaimNeedsAPIKeyPrincipal(t *testing.T) {
 	repo := &fakeProvisionRepo{}
 	h := NewAuthHandler(user.NewService(repo), zerolog.Nop())
@@ -69,8 +64,6 @@ func TestEnsureAppUser_ServiceAccountClaimNeedsAPIKeyPrincipal(t *testing.T) {
 	}
 }
 
-// A newly mirrored agent row is named after the agent the gateway signed, so
-// analytics label its usage "invoice-reader" rather than its sa_… id.
 func TestEnsureAppUser_NamesAgentPrincipalAfterTheAgent(t *testing.T) {
 	repo := &fakeProvisionRepo{}
 	h := NewAuthHandler(user.NewService(repo), zerolog.Nop())
@@ -90,9 +83,6 @@ func TestEnsureAppUser_NamesAgentPrincipalAfterTheAgent(t *testing.T) {
 	}
 }
 
-// A row mirrored before the name claim existed (named sa_…), or an agent
-// renamed since, is renamed on the agent's next request, and only when the
-// name differs.
 func TestEnsureAppUser_RenamesExistingAgentPrincipal(t *testing.T) {
 	old := "sa_0123456789abcdef0123"
 	repo := &fakeProvisionRepo{provisioned: &user.User{ID: 4245, AuthProvider: "service_account", Name: &old}}
@@ -112,7 +102,7 @@ func TestEnsureAppUser_RenamesExistingAgentPrincipal(t *testing.T) {
 	}
 	run("invoice-reader")
 	run("invoice-reader")
-	run("") // an older gateway signs no name: keep the current one
+	run("")
 	run("bill-reader")
 	if got := repo.renames; len(got) != 2 || got[0] != "invoice-reader" || got[1] != "bill-reader" {
 		t.Fatalf("renames = %v, want [invoice-reader bill-reader]", got)
@@ -122,7 +112,6 @@ func TestEnsureAppUser_RenamesExistingAgentPrincipal(t *testing.T) {
 	}
 }
 
-// A person's row is never renamed, whatever the claims say.
 func TestEnsureAppUser_NeverRenamesAPerson(t *testing.T) {
 	name := "Ada"
 	repo := &fakeProvisionRepo{provisioned: &user.User{ID: 4246, AuthProvider: "jwt", Name: &name}}

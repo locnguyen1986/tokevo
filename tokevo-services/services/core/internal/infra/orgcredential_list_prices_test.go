@@ -44,10 +44,6 @@ func linePrice(prompt model.MicroUSD) model.Pricing {
 	}}
 }
 
-// TestBYOKListPriceFollowsThePriceSource: the
-// default internal price of an organization's own key is
-// provider_models.pricing until PRICE_SOURCE=offerings, then the sell
-// price of the offering the admins' route order serves.
 func TestBYOKListPriceFollowsThePriceSource(t *testing.T) {
 	t.Cleanup(func() { pricesource.Install(nil) })
 	first, second := 1, 2
@@ -72,7 +68,6 @@ func TestBYOKListPriceFollowsThePriceSource(t *testing.T) {
 	require.NotContains(t, got, "acme/none", "a model nothing serves has no list price")
 }
 
-// activeProviders answers GetByIDs: each id it names, active or not.
 type activeProviders map[uint]bool
 
 func (a activeProviders) GetByIDs(_ context.Context, ids []uint) (map[uint]*model.Provider, error) {
@@ -85,10 +80,6 @@ func (a activeProviders) GetByIDs(_ context.Context, ids []uint) (map[uint]*mode
 	return out, nil
 }
 
-// TestBYOKListPriceUsesInferencesCandidates: the
-// list price is chosen among the rows inference may route to (model
-// .ServableRows), so an offering ordered first on an inactive provider, or
-// one with no provider, never sets it.
 func TestBYOKListPriceUsesInferencesCandidates(t *testing.T) {
 	t.Cleanup(func() { pricesource.Install(nil) })
 	first, second := 1, 2

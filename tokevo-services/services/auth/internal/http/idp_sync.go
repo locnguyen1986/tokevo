@@ -18,38 +18,19 @@ import (
 	"tokevo/contract/serviceruntime"
 )
 
-// IdPSyncConfig is the IdP lifecycle sync's slice of the auth Config.
 type IdPSyncConfig struct {
-	// Enabled (IDP_SYNC_ENABLED, default false) starts the periodic sync.
-	// It requires the Keycloak settings and service client that password
-	// sign-in uses, KEYCLOAK_ISSUER and the auth database; boot fails when
-	// it is on without them.
-	Enabled bool
-	// Interval (IDP_SYNC_INTERVAL, default 5m, minimum 30s) between runs.
-	Interval time.Duration
-	// BatchSize (100) is the candidate page size.
-	BatchSize int
-	// RequestsPerSecond (IDP_SYNC_REQUESTS_PER_SECOND, default 20; 0 =
-	// unthrottled) caps Keycloak admin reads.
-	RequestsPerSecond int
-	// MaxSuspensionsPerRun (IDP_SYNC_MAX_SUSPENSIONS_PER_RUN, default 25; 0
-	// = no absolute cap) and MaxSuspensionPercent
-	// (IDP_SYNC_MAX_SUSPENSION_PERCENT, default 10; 0 = off) form the
-	// mass-suspension guard.
+	Enabled              bool
+	Interval             time.Duration
+	BatchSize            int
+	RequestsPerSecond    int
 	MaxSuspensionsPerRun int
 	MaxSuspensionPercent int
-	// RunTimeout (IDP_SYNC_RUN_TIMEOUT, default 2h) bounds one sweep. A run
-	// reads every candidate before it writes anything, so the budget must
-	// cover candidates / IDP_SYNC_REQUESTS_PER_SECOND: 2h at the default 20/s
-	// is 144,000 accounts. A run that hits it changes nothing and says so.
-	RunTimeout time.Duration
+	RunTimeout           time.Duration
 }
 
 const (
-	defaultIdPSyncInterval = 5 * time.Minute
-	minIdPSyncInterval     = 30 * time.Second
-	// idpSyncFirstRunDelay lets a fresh replica finish booting (and a
-	// rolling deploy settle) before the first pass.
+	defaultIdPSyncInterval   = 5 * time.Minute
+	minIdPSyncInterval       = 30 * time.Second
 	idpSyncFirstRunDelay     = 20 * time.Second
 	defaultIdPSyncRunTimeout = 2 * time.Hour
 )
@@ -66,10 +47,6 @@ func loadIdPSyncConfig() IdPSyncConfig {
 	}
 }
 
-// newIdPSyncService builds the sync when it is switched on. A switch that is
-// on while a dependency is missing stops boot, as the sign-in switches do: a
-// deployment that believes directory disables are enforced and silently does
-// not enforce them is the failure this feature exists to remove.
 func newIdPSyncService(cfg Config, store *authpostgres.Store, dir *keycloakdir.Directory, dirReason string) *application.IdPSyncService {
 	if !cfg.IdPSync.Enabled {
 		return nil
@@ -98,8 +75,6 @@ func newIdPSyncService(cfg Config, store *authpostgres.Store, dir *keycloakdir.D
 	return svc
 }
 
-// startIdPSync runs the sync on its interval until ctx ends. Every replica
-// ticks; the advisory lock lets one of them work.
 func startIdPSync(parent context.Context, svc *application.IdPSyncService, interval, runTimeout time.Duration) {
 	if svc == nil {
 		return
@@ -128,8 +103,6 @@ func startIdPSync(parent context.Context, svc *application.IdPSyncService, inter
 		}
 	}()
 }
-
-// ── metrics ─────────────────────────────────────────────────────────────
 
 type idpSyncCollectors struct {
 	runs        *prometheus.CounterVec
@@ -180,13 +153,6 @@ func (m *idpSyncCollectors) observe(r idpsync.Report) {
 	}
 }
 
-// ── internal routes ─────────────────────────────────────────────────────
-
-// handleIdPSyncRoutes serves the operator surface, service-token gated with
-// the same audience as the user-admin routes:
-//
-//	GET  /api/auth/internal/idp-sync/status   settings, recent runs, users the sync holds suspended
-//	POST /api/auth/internal/idp-sync/run      run now; {"allow_mass_suspension": true} overrides the guard once
 func handleIdPSyncRoutes(c *gin.Context, svc *application.IdPSyncService, cfg IdPSyncConfig, store *authpostgres.Store, serviceTokens *application.ServiceTokenService) bool {
 	path := c.Request.URL.Path
 	switch path {

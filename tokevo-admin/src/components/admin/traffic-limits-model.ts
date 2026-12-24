@@ -7,14 +7,6 @@ import {
   type TrafficScope,
 } from "@/services/traffic-policy-service";
 
-// The pure half of the traffic-limits page: turning a policy into editable
-// text, validating it, and describing what a save would change.
-//
-// It is separated from the component because this is the part that must not be
-// wrong. These limits are the platform's admission control; a form that
-// silently coerces a bad value into a number is how a stray keystroke removes
-// a limit. Every rule below is tested directly.
-
 export type Dimension = "concurrent" | "rpm" | "tpm";
 
 export const DIMENSIONS: Dimension[] = ["concurrent", "rpm", "tpm"];
@@ -43,29 +35,19 @@ export const SCOPE_HINT: Record<TrafficScope, string> = {
   provider: "All traffic Tokevo sends to one upstream provider.",
 };
 
-/** A limit while it is being edited: the raw strings from the inputs, so a
- * half-typed or emptied field stays exactly what the operator typed instead of
- * collapsing to 0 — which would mean unlimited. */
 export type DraftLimit = Record<Dimension, string>;
 
 export interface DraftOverride {
-  /** Stable across re-renders so React keys survive editing the scope or
-   * target; not sent to the server. */
   rowId: string;
   scope: TrafficScope;
   target: string;
   limit: DraftLimit;
 }
 
-/** The three refusals a switch can suppress, in the order the page lists them:
- * the one that comes from upstream first, then our own. */
 export const REFUSALS = ["cooldown", "concurrency", "rate"] as const;
 
 export type Refusal = (typeof REFUSALS)[number];
 
-/** Field name on the wire. The mapping is written out, but its value type is
- * `keyof TrafficEnforcement`, so renaming a field on the wire interface fails
- * to compile here rather than silently sending a key the server ignores. */
 export const REFUSAL_FIELD: Record<Refusal, keyof TrafficEnforcement> = {
   cooldown: "disable_cooldown",
   concurrency: "disable_concurrency",
@@ -91,17 +73,12 @@ export const REFUSAL_HINT: Record<Refusal, string> = {
   rate: "Refuse callers over the requests- and tokens-per-minute limits above.",
 };
 
-/** The page edits ENFORCEMENT; the wire carries DISABLES. Kept as enforcement
- * in the draft because that is what the operator is deciding, and inverted at
- * exactly one place in each direction. */
 export type DraftEnforcement = Record<Refusal, boolean>;
 
 export interface Draft {
   scopes: Record<TrafficScope, DraftLimit>;
   overrides: DraftOverride[];
   enforce: DraftEnforcement;
-  /** Raw text, for the same reason the limits are: an emptied box must stay
-   * empty rather than collapse to 0, which here means "a 429 parks nothing". */
   cooldownSeconds: string;
 }
 
@@ -113,13 +90,6 @@ export function limitToDraft(limit: TrafficLimit): DraftLimit {
   };
 }
 
-/** Splits a stored override key into its scope and target.
- *
- * Keys are `kind:id` and the id may itself contain a colon (provider account
- * identifiers do), so only the FIRST colon separates. A key whose kind is not
- * one of the six buckets cannot be produced by the router and is surfaced as
- * an organization row rather than dropped — silently discarding a stored
- * override on load would delete it on the next save. */
 export function splitOverrideKey(key: string): {
   scope: TrafficScope;
   target: string;
@@ -139,20 +109,11 @@ function nextRowId(): string {
   return `row-${rowCounter}`;
 }
 
-/** Builds the editable draft.
- *
- * The cooldown is a SEPARATE argument because it is a separate setting
- * (INFERENCE_COOLDOWN_MAX) that this page edits alongside the policy. It is
- * required rather than defaulted so every call site has to say which cooldown
- * it means — the one in force, or the shipped default. */
 export function enforcementToDraft(
   enforce: TrafficEnforcement | undefined,
 ): DraftEnforcement {
   const out = {} as DraftEnforcement;
   for (const refusal of REFUSALS) {
-    // Absent means ENFORCED, matching the server. Reading a missing field as
-    // "off" would show admission control disabled on a deployment that has it
-    // fully on, and then save that back.
     out[refusal] = !(enforce?.[REFUSAL_FIELD[refusal]] ?? false);
   }
   return out;
@@ -206,10 +167,6 @@ const MAX_BY_DIMENSION = (
   tpm: bounds.max_tpm,
 });
 
-/** Validates one field, returning an operator-readable message or null.
- *
- * Empty is an error rather than a zero: the difference between "I have not
- * filled this in" and "I mean unlimited" is the whole point of the field. */
 export function fieldError(
   raw: string,
   dimension: Dimension,
@@ -225,12 +182,6 @@ export function fieldError(
   return null;
 }
 
-/** Validates the cooldown box against the range the ROUTER honours.
- *
- * Both ends are real. The router parks a refused scope for at least a second
- * whatever it is told, and clamps at the maximum, so a value outside the range
- * would be saved, echoed back, and then ignored — the worst outcome for a
- * field someone reaches for mid-incident. */
 export function cooldownError(
   raw: string,
   bounds: TrafficPolicyBounds,
@@ -249,7 +200,6 @@ export function cooldownError(
   return null;
 }
 
-/** Renders a cooldown the way an operator reads it: as a duration. */
 export function formatCooldown(seconds: number): string {
   const parts: string[] = [];
   const hours = Math.floor(seconds / 3600);
@@ -261,9 +211,6 @@ export function formatCooldown(seconds: number): string {
   return parts.join(" ");
 }
 
-/** The cooldown line for the confirmation table, or null when it is unchanged.
- * Kept out of diffPolicy because the cooldown is not part of the policy — it
- * is a second setting saved in the same request. */
 export function diffCooldown(from: number, to: number): PolicyChange | null {
   if (from === to) return null;
   return {
@@ -273,22 +220,15 @@ export function diffCooldown(from: number, to: number): PolicyChange | null {
   };
 }
 
-/** True when a target looks like a full `scope:id` key rather than a bare id.
- * Ids may legitimately contain colons (upstream account identifiers do), so
- * only a known scope prefix counts. */
 function looksLikeAWholeKey(target: string): boolean {
   return TRAFFIC_SCOPES.some((scope) => target.startsWith(`${scope}:`));
 }
 
-/** Field path -> message. Paths are `<scope>.<dimension>` for the scope grid
- * and `<rowId>.<dimension>` / `<rowId>.target` for overrides. */
 export type DraftErrors = Record<string, string>;
 
 export interface ValidationResult {
   errors: DraftErrors;
-  /** Present only when errors is empty. */
   policy?: TrafficPolicy;
-  /** Present only when errors is empty. Seconds. */
   cooldownSeconds?: number;
 }
 
@@ -317,9 +257,6 @@ export function validateDraft(
     if (target === "") {
       errors[`${row.rowId}.target`] = "Required";
     } else if (looksLikeAWholeKey(target)) {
-      // A whole key pasted into the id box would be stored as
-      // `organization:organization:42` and match nothing — the override would
-      // appear saved and do nothing at all.
       errors[`${row.rowId}.target`] = "Enter the id only, without the scope prefix";
     } else if (`${row.scope}:${target}`.length > 256) {
       errors[`${row.rowId}.target`] = "Too long";
@@ -351,8 +288,6 @@ export function validateDraft(
 
   const policy = { ...scopes } as TrafficPolicy;
   if (Object.keys(overrides).length > 0) policy.overrides = overrides;
-  // Always sent, never omitted: leaving it out would silently re-enable
-  // whatever the operator had switched off.
   policy.enforce = draftToEnforcement(draft.enforce);
   return {
     errors,
@@ -361,17 +296,6 @@ export function validateDraft(
   };
 }
 
-/** A value identity for a draft, used to decide whether anything has been
- * edited.
- *
- * "Has it changed?" CANNOT be answered by diffing the parsed policies, because
- * an invalid draft has no policy to parse: typing a bad value would then read
- * as "no changes", the Save button would grey out, and the operator would have
- * no way to reach the message explaining what is wrong. Comparing the raw text
- * keeps an invalid edit visible as an edit.
- *
- * Row order is not part of the identity — overrides are stored as a map, so
- * dragging rows around changes nothing. */
 export function draftFingerprint(draft: Draft): string {
   const scopes = TRAFFIC_SCOPES.map(
     (scope) =>
@@ -394,16 +318,10 @@ export interface PolicyChange {
   to: string;
 }
 
-/** Formats a limit value the way the page speaks about it: 0 is the absence of
- * a limit, not the number zero. */
 export function formatLimitValue(value: number): string {
   return value === 0 ? "Unlimited" : value.toLocaleString();
 }
 
-/** Every difference between two policies, as lines an operator can read before
- * confirming a save. Removed overrides are reported explicitly, because
- * deleting a row raises that target's limits back to its scope default — the
- * least obvious thing this page can do. */
 export function diffPolicy(
   current: TrafficPolicy,
   next: TrafficPolicy,
@@ -424,9 +342,6 @@ export function diffPolicy(
     }
   }
 
-  // Listed FIRST in the change table. Switching enforcement off is the single
-  // most consequential thing this page does, and it must not scroll away below
-  // a list of number changes.
   const before = enforcementToDraft(current.enforce);
   const after = enforcementToDraft(next.enforce);
   const switched = REFUSALS.filter((r) => before[r] !== after[r]).map((r) => ({

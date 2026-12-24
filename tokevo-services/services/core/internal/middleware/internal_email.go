@@ -15,9 +15,6 @@ import (
 	"tokevo/core/internal/domain/people/invite"
 )
 
-// RequireInternalEmail ensures the authenticated principal has a verified email from one of the allowed internal domains.
-// The allowed domains are configured via the INTERNAL_EMAIL environment variable (comma-separated).
-// Default: none (empty), so no address is internal unless configured.
 func RequireInternalEmail() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		principal, ok := PrincipalFromContext(c)
@@ -36,7 +33,6 @@ func RequireInternalEmail() gin.HandlerFunc {
 			return
 		}
 
-		// Log with masked email to avoid PII exposure
 		log.Warn().
 			Str("user_id", principal.ID).
 			Str("email_domain", extractEmailDomain(principal.Email)).
@@ -52,7 +48,6 @@ func RequireInternalEmail() gin.HandlerFunc {
 	}
 }
 
-// isInternalEmail checks if the email belongs to one of the allowed internal domains.
 func isInternalEmail(email string) bool {
 	if email == "" {
 		return false
@@ -60,9 +55,6 @@ func isInternalEmail(email string) bool {
 
 	email = strings.ToLower(strings.TrimSpace(email))
 
-	// Explicit override for preview user — internal access for sandbox testing.
-	// Controlled by env-var gate so preview@tokevo.local never gets unconditional
-	// internal access in production.
 	if email == "preview@tokevo.local" {
 		if os.Getenv("ENABLE_PREVIEW_BYPASS") == "true" {
 			return true
@@ -76,7 +68,6 @@ func isInternalEmail(email string) bool {
 		if domain == "" {
 			continue
 		}
-		// Check if email ends with @domain
 		suffix := "@" + domain
 		if strings.HasSuffix(email, suffix) {
 			return true
@@ -86,9 +77,6 @@ func isInternalEmail(email string) bool {
 	return false
 }
 
-// getInternalEmailDomains returns the list of allowed internal email domains from config.
-// Falls back to invite.InternalEmailDomains (empty by default) when no
-// env override is configured.
 func getInternalEmailDomains() []string {
 	cfg := config.GetGlobal()
 	if cfg == nil || cfg.InternalEmailDomains == "" {
@@ -111,13 +99,10 @@ func getInternalEmailDomains() []string {
 	return result
 }
 
-// InviteChecker checks whether an email has an approved invite.
 type InviteChecker interface {
 	HasApprovedInvite(ctx context.Context, email string) bool
 }
 
-// RequireInternalOrInvited ensures the authenticated principal has a verified
-// email from an internal domain or with an approved invite. Returns 403 otherwise.
 func RequireInternalOrInvited(checker InviteChecker) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if skipsInternalOrInvitedGate(c.Request.Method, c.Request.URL.Path) {
@@ -142,42 +127,27 @@ func RequireInternalOrInvited(checker InviteChecker) gin.HandlerFunc {
 			return
 		}
 
-		// Allow internal email users
 		email := verifiedEmail(c)
 		if isInternalEmail(email) {
 			c.Next()
 			return
 		}
 
-		// Allow invited users
 		if checker != nil && email != "" && checker.HasApprovedInvite(c.Request.Context(), email) {
 			c.Next()
 			return
 		}
 
-		// Allow an organization's agents. An agent is not a
-		// person and has no email or invitation; its access comes from the
-		// organization that owns it, where only a member holding
-		// org.agents.manage (who passed this gate) could create it. Admitted
-		// only on the gateway-signed service account claim of an api_key
-		// principal. RequireInternalEmail stays closed to agents.
 		if isAgentKeyPrincipal(c) {
 			c.Next()
 			return
 		}
 
-		// Allow an MCP service token on the MCP resource only. Like an agent
-		// key it has no email: it acts as its organization's MCP principal,
-		// and only an administrator who passed this gate could
-		// issue it. The gateway has already checked the grant's shape, scopes
-		// and organization.
 		if isMCPServicePrincipal(c) {
 			c.Next()
 			return
 		}
 
-		// Allow the gateway's own calls: runtime settings, session clean-up and
-		// its environment report.
 		if isGatewayServicePrincipal(c) {
 			c.Next()
 			return
@@ -202,10 +172,6 @@ func skipsInternalOrInvitedGate(method, path string) bool {
 	return strings.EqualFold(method, http.MethodPost) && path == "/v1/me/bootstrap"
 }
 
-// verifiedEmail returns the caller's address when auth vouches that it is
-// theirs, and "" otherwise. An address nobody proved, one a person typed or an
-// identity provider passed on without email_verified, opens nothing: anyone can
-// type an address of an internal domain or of an invited person.
 func verifiedEmail(c *gin.Context) string {
 	ar, ok := contract.AuthorizedRequestFromContext(c)
 	if !ok || !ar.Principal.EmailVerified {
@@ -214,8 +180,6 @@ func verifiedEmail(c *gin.Context) string {
 	return strings.TrimSpace(ar.Principal.Email)
 }
 
-// extractEmailDomain extracts the domain portion from an email address.
-// Returns empty string if email format is invalid.
 func extractEmailDomain(email string) string {
 	if email == "" {
 		return ""
@@ -227,17 +191,11 @@ func extractEmailDomain(email string) string {
 	return parts[1]
 }
 
-// isAgentKeyPrincipal reports whether the request authenticated with an
-// organization's agent key: an api_key principal whose verified delegation
-// carries tokevo.principal.service_account_id.
 func isAgentKeyPrincipal(c *gin.Context) bool {
 	ar, ok := contract.AuthorizedRequestFromContext(c)
 	return ok && ar.Principal.Type == contract.PrincipalAPIKey && ar.Principal.ServiceAccountID != ""
 }
 
-// isMCPServicePrincipal reports whether the request authenticated on the MCP
-// resource with a service token: a gateway-signed user principal
-// carrying a service grant for its own organization.
 func isMCPServicePrincipal(c *gin.Context) bool {
 	if c.Request.URL.Path != insightsaccess.Endpoint {
 		return false
@@ -250,9 +208,6 @@ func isMCPServicePrincipal(c *gin.Context) bool {
 	return grant.Service() && grant.OrganizationID > 0 && grant.OrganizationID == ar.Principal.OrgID
 }
 
-// isGatewayServicePrincipal reports whether the request is the gateway calling
-// core for itself: the identity it signs for its own calls, on /v1/internal/
-// only. A caller the gateway forwards never carries this subject and email.
 func isGatewayServicePrincipal(c *gin.Context) bool {
 	if !strings.HasPrefix(c.Request.URL.Path, "/v1/internal/") {
 		return false

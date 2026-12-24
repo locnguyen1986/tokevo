@@ -44,7 +44,6 @@ func TestDelegatedGrant(t *testing.T) {
 		{both, []string{UsagePermission, InsightsPermission}, []string{UsagePermission, InsightsPermission}},
 		{both, nil, []string{}},
 		{both, []string{InsightsPermission, "org.billing.manage"}, []string{InsightsPermission}},
-		// The member's authority never widens the token's.
 		{[]string{UsageRead}, []string{UsagePermission, InsightsPermission}, []string{UsagePermission}},
 	} {
 		if got := DelegatedPermissions(tc.scopes, tc.member); !slices.Equal(got, tc.want) {

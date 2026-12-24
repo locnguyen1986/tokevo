@@ -25,9 +25,6 @@ func TestValidatePolicyAcceptsValidPolicy(t *testing.T) {
 }
 
 func TestValidatePolicyRejectsLimitUSDAtColumnCeiling(t *testing.T) {
-	// limit_usd is numeric(12,6): six integer digits, so 10^6 overflows the
-	// column. The pre-write check must catch it with a clean message instead
-	// of letting the raw SQLSTATE 22003 error surface.
 	for _, raw := range []string{"1000000", "2501000", "999999.9999995"} {
 		policy := validPlatformPolicy()
 		limit, _ := decimal.NewFromString(raw)

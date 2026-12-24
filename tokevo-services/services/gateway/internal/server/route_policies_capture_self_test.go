@@ -7,12 +7,6 @@ import (
 	"tokevo/contract"
 )
 
-// TestCaptureSelfRoutesArePinnedAndManagementOnly — a member's own captured
-// data (/v1/me/captures/*) needs no permission, because the subject is the
-// caller, but the organization must be the caller's own (STATIC: a query or
-// body organization_id never chooses it) and the key class management: an
-// inference key never reads captured prompts. The organization-wide capture
-// routes stay org.admin.
 func TestCaptureSelfRoutesArePinnedAndManagementOnly(t *testing.T) {
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodGet, "/v1/me/captures/summary"},

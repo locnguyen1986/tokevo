@@ -75,8 +75,6 @@ function injectIcons(nodes: Node[]): Node[] {
 }
 
 function withAgentIcons(tree: Root): Root {
-  // Fumadocs adds unlisted pages back as fallback tabs. Keep legacy URLs
-  // available through the source, but show only the configured navigation.
   return { ...tree, fallback: undefined, children: injectIcons(tree.children) };
 }
 

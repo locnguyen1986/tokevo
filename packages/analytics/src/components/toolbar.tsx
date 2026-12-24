@@ -31,14 +31,11 @@ export interface RangeToolbarProps {
   onCustomWindow: (start: string, end: string) => void;
   onGranularityChange: (g: Granularity) => void;
   onRefresh: () => void;
-  /** Rendered after the window description: filters that narrow the whole page (the tag picker). */
   filters?: ReactNode;
-  /** Rendered in the right-hand group, before Refresh: export and the like. */
   trailing?: ReactNode;
   className?: string;
 }
 
-/** Range presets, a custom-window popover, the bucket size and a refresh. */
 export function RangeToolbar({
   range,
   start,

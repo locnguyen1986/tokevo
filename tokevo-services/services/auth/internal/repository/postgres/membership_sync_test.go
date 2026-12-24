@@ -25,7 +25,6 @@ func mustUser(t *testing.T, store *Store, subject, email string) identity.User {
 
 func ctx() context.Context { return context.Background() }
 
-// roleAtScope returns the system role name the user holds at the scope, or "".
 func roleAtScope(t *testing.T, store *Store, userID int64, scopeKind string, scopeID int64) string {
 	t.Helper()
 	rows, err := store.db.QueryContext(ctx(), `
@@ -59,9 +58,6 @@ WHERE a.principal_kind = 'user' AND a.principal_id = $1
 	return names[0]
 }
 
-// TestTeamMembershipSync pins the single-writer team membership semantics:
-// replace-at-scope role changes, owner never demoted by member sync, owner
-// floor on removal, purge on team deletion.
 func TestTeamMembershipSync(t *testing.T) {
 	store := openTestStore(t)
 	const teamID, orgID = 42, 7
@@ -69,7 +65,6 @@ func TestTeamMembershipSync(t *testing.T) {
 	owner := mustUser(t, store, "owner", "owner@example.com")
 	member := mustUser(t, store, "member", "member@example.com")
 
-	// Team creation seeds the owner.
 	if err := store.SyncTeamOwner(ctx(), teamID, owner.ID, orgID); err != nil {
 		t.Fatalf("seed owner: %v", err)
 	}
@@ -77,15 +72,6 @@ func TestTeamMembershipSync(t *testing.T) {
 		t.Fatalf("owner role = %q, want owner", got)
 	}
 
-	// Every synced member lands on the role core sent, and replace-at-scope
-	// means a second sync OVERWRITES rather than accumulating.
-	//
-	// The two syncs must use DIFFERENT roles or this proves nothing: with the
-	// same role either side, an insert-only regression that never replaced
-	// anything would still leave the expected row and pass. member -> admin is
-	// a real transition. (It used to be manager -> admin; when the schema retired
-	// manager, substituting admin on both sides quietly removed the
-	// assertion's teeth.)
 	if err := store.SyncTeamMember(ctx(), teamID, member.ID, orgID, "member"); err != nil {
 		t.Fatalf("add member: %v", err)
 	}
@@ -98,13 +84,10 @@ func TestTeamMembershipSync(t *testing.T) {
 	if got := roleAtScope(t, store, member.ID, "team", teamID); got != "admin" {
 		t.Fatalf("member role after promote = %q, want admin — replace-at-scope did not overwrite", got)
 	}
-	// And exactly one assignment survives: a replace that inserted instead of
-	// replacing would leave both.
 	if n := assignmentCountAtScope(t, store, member.ID, "team", teamID); n != 1 {
 		t.Fatalf("assignments after promote = %d, want 1 — the sync accumulated instead of replacing", n)
 	}
 
-	// Member sync never demotes the standing owner.
 	if err := store.SyncTeamMember(ctx(), teamID, owner.ID, orgID, "member"); err != nil {
 		t.Fatalf("member-sync owner: %v", err)
 	}
@@ -112,11 +95,9 @@ func TestTeamMembershipSync(t *testing.T) {
 		t.Fatalf("owner role after member sync = %q, want owner (must not demote)", got)
 	}
 
-	// Removing the last healthy owner violates the floor (R8).
 	if err := store.SyncTeamMemberRemoval(ctx(), teamID, owner.ID); !errors.Is(err, rbac.ErrScopeOwnerFloor) {
 		t.Fatalf("remove last owner err = %v, want ErrScopeOwnerFloor", err)
 	}
-	// Non-owners can leave freely.
 	if err := store.SyncTeamMemberRemoval(ctx(), teamID, member.ID); err != nil {
 		t.Fatalf("remove member: %v", err)
 	}
@@ -124,7 +105,6 @@ func TestTeamMembershipSync(t *testing.T) {
 		t.Fatalf("member role after removal = %q, want none", got)
 	}
 
-	// Ownership replacement (transfer-style): seed a new owner, old owner can leave.
 	if err := store.SyncTeamOwner(ctx(), teamID, member.ID, orgID); err != nil {
 		t.Fatalf("transfer owner: %v", err)
 	}
@@ -132,7 +112,6 @@ func TestTeamMembershipSync(t *testing.T) {
 		t.Fatalf("old owner leaves after transfer: %v", err)
 	}
 
-	// Team deletion purges the scope without floor checks.
 	if err := store.PurgeScopeAssignments(ctx(), "team", teamID); err != nil {
 		t.Fatalf("purge team scope: %v", err)
 	}
@@ -140,15 +119,11 @@ func TestTeamMembershipSync(t *testing.T) {
 		t.Fatalf("role after purge = %q, want none", got)
 	}
 
-	// Platform scope is never purgeable.
 	if err := store.PurgeScopeAssignments(ctx(), "platform", 1); !errors.Is(err, rbac.ErrInvalidScopeKind) {
 		t.Fatalf("purge platform err = %v, want ErrInvalidScopeKind", err)
 	}
 }
 
-// TestOrgMemberRemovalSync pins removal of org membership: both the
-// membership mirror row and the org-scope grant disappear; the last org
-// owner is floor-protected.
 func TestOrgMemberRemovalSync(t *testing.T) {
 	store := openTestStore(t)
 	const orgID = 9
@@ -166,12 +141,10 @@ func TestOrgMemberRemovalSync(t *testing.T) {
 		t.Fatalf("admin membership: %v", err)
 	}
 
-	// The org's only owner cannot be removed.
 	if err := store.SyncOrgMemberRemoval(ctx(), orgID, ownerU.ID); !errors.Is(err, rbac.ErrScopeOwnerFloor) {
 		t.Fatalf("remove last org owner err = %v, want ErrScopeOwnerFloor", err)
 	}
 
-	// A non-owner removal clears grant + membership row.
 	if err := store.SyncOrgMemberRemoval(ctx(), orgID, adminU.ID); err != nil {
 		t.Fatalf("remove org admin: %v", err)
 	}
@@ -188,10 +161,6 @@ SELECT COUNT(*) FROM memberships WHERE organization_id = $1 AND user_id = $2`, o
 	}
 }
 
-// TestRemoveOwnerFloorConcurrent pins the FOR UPDATE serialization of the
-// owner-floor check: two sessions concurrently removing a scope's last two
-// owners must not both succeed (the unlocked two-SELECT form let each count
-// the other as "remaining" and strip the scope of every owner).
 func TestRemoveOwnerFloorConcurrent(t *testing.T) {
 	store := openTestStore(t)
 	c := ctx()
@@ -203,10 +172,6 @@ func TestRemoveOwnerFloorConcurrent(t *testing.T) {
 		if err := store.SyncTeamOwner(c, teamID, a.ID, 0); err != nil {
 			t.Fatalf("seed owner a: %v", err)
 		}
-		// Two live owners is the state this test needs. Direct Owner
-		// assignment is refused since Phase 2, but the state still occurs —
-		// a transfer holds two owners between its promote and demote — so it
-		// is seeded directly rather than through the refused API.
 		seedOwnerAssignmentDirect(t, store, b.ID, "team", teamID)
 
 		errs := make(chan error, 2)
@@ -247,9 +212,6 @@ WHERE a.scope_kind = 'team' AND a.scope_id = $1 AND r.name = 'owner'
 	}
 }
 
-// assignmentCountAtScope counts a principal's live assignments at one scope.
-// Replace-at-scope is only observable as a COUNT: checking the role name alone
-// cannot tell a replace from an insert that happens to be read back first.
 func assignmentCountAtScope(t *testing.T, store *Store, userID int64, scopeKind string, scopeID int64) int {
 	t.Helper()
 	var n int
@@ -263,9 +225,6 @@ WHERE principal_kind = 'user' AND principal_id = $1
 	return n
 }
 
-// An admin can hold a second role at a scope through a direct assignment, and
-// an assignment can lapse. The mirrored role must still end up as the only
-// live one, or a demotion leaves the old permissions in place.
 func TestMemberSyncLeavesExactlyTheMirroredRole(t *testing.T) {
 	store := openTestStore(t)
 	const orgID, teamID = 71, 72
@@ -319,8 +278,6 @@ WHERE principal_id = $1 AND scope_kind = $2`, strconv.FormatInt(u.ID, 10), scope
 	}
 }
 
-// A member write that starts while an ownership transfer to the same person is
-// committing must not take the ownership away again.
 func TestMemberSyncWaitsForAnOwnershipTransfer(t *testing.T) {
 	store := openTestStore(t)
 	const orgID, teamID = 81, 82
@@ -332,7 +289,6 @@ func TestMemberSyncWaitsForAnOwnershipTransfer(t *testing.T) {
 	if err := store.SyncTeamMember(ctx(), teamID, successor.ID, orgID, "admin"); err != nil {
 		t.Fatal(err)
 	}
-	// The transfer pauses after writing the new owner, on this advisory lock.
 	gate, err := store.db.Conn(ctx())
 	if err != nil {
 		t.Fatal(err)

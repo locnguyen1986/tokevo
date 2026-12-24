@@ -17,7 +17,6 @@ import (
 	"tokevo/core/internal/domain/routing/credentialsource"
 )
 
-// ProbeResult is what one side-effect-free call against a provider showed.
 type ProbeResult struct {
 	OK           bool
 	Status       int
@@ -27,28 +26,16 @@ type ProbeResult struct {
 	Listed       []string
 }
 
-// Prober talks to a provider with a key without generating anything
-// (infra/orgcredential). ListModels is GET {base}/models; CheckModel is a probe
-// that proves the key may use one model (Anthropic count_tokens, OpenAI
-// GET /models/{id}) and returns the access verdict.
-//
-// headers are the key's configured upstream headers, sent with every probe so
-// a key that needs one (anthropic-workspace-id) is tested as it will serve.
 type Prober interface {
 	ListModels(ctx context.Context, ep Endpoint, secret string, headers map[string]string) ProbeResult
 	CheckModel(ctx context.Context, ep Endpoint, secret string, headers map[string]string, upstream string) (access, detail string)
 }
 
-// Config is the service's deployment configuration.
 type Config struct {
-	Endpoints EndpointConfig
-	// DefaultFeeBPS is the platform fee on key-served list value for an org
-	// that has no explicit fee (TOKEVO_BYOK_FEE_BPS). Recorded, never charged
-	// while it is zero.
+	Endpoints     EndpointConfig
 	DefaultFeeBPS int
 }
 
-// Service is the BYOK domain service.
 type Service struct {
 	repo     Repository
 	cipher   Cipher
@@ -56,15 +43,15 @@ type Service struct {
 	features FeatureChecker
 	cfg      Config
 
-	secrets       sync.Map // cacheKey → cachedSecret
-	hasKeys       sync.Map // orgID → hasKeysEntry
+	secrets       sync.Map
+	hasKeys       sync.Map
 	strict        strictSet
-	background    func(func()) // runs upkeep off the request; tests run it inline
-	touched       sync.Map     // credentialID → time.Time (last TouchUsed write)
-	undecryptable sync.Map     // "publicID@updatedAt" → time.Time until which decrypt is not retried
+	background    func(func())
+	touched       sync.Map
+	undecryptable sync.Map
 
 	refusalsMu sync.Mutex
-	refusals   map[string][]time.Time // "credID:model" → recent 403s (refusedRepeatedly)
+	refusals   map[string][]time.Time
 	now        func() time.Time
 }
 
@@ -78,16 +65,11 @@ type hasKeysEntry struct {
 	expires time.Time
 }
 
-// NewService wires the service. A nil cipher leaves reads and routing working
-// for nothing (there can be no stored key without one) and refuses writes with
-// ErrEncryptionUnconfigured.
 func NewService(repo Repository, cipher Cipher, prober Prober, features FeatureChecker, cfg Config) *Service {
 	return &Service{repo: repo, cipher: cipher, prober: prober, features: features, cfg: cfg, now: time.Now,
 		background: func(f func()) { go f() }}
 }
 
-// aad binds a ciphertext to its organization and row, so a row copied to
-// another org, or a ciphertext pasted onto another row, does not decrypt.
 func aad(orgID uint, publicID string) string {
 	return fmt.Sprintf("org_credential:org:%d:cred:%s", orgID, publicID)
 }
@@ -98,8 +80,6 @@ func newPublicID() string {
 	return "opc_" + hex.EncodeToString(b)
 }
 
-// SecretHint is the only form of a secret the API returns: the provider's
-// prefix ("sk-ant", "sk-proj") and the last four characters.
 func SecretHint(secret string) string {
 	s := strings.TrimSpace(secret)
 	if len(s) <= 8 {
@@ -120,7 +100,6 @@ func fingerprint(kind, secret string) string {
 	return hex.EncodeToString(sum[:16])
 }
 
-// requireEnabled refuses every customer operation while the feature is off.
 func (s *Service) requireEnabled(ctx context.Context, orgID uint) error {
 	if orgID == 0 {
 		return ErrFeatureDisabled
@@ -135,7 +114,6 @@ func (s *Service) requireEnabled(ctx context.Context, orgID uint) error {
 	return nil
 }
 
-// Enabled reports whether the organization has BYOK on.
 func (s *Service) Enabled(ctx context.Context, orgID uint) bool {
 	return s.requireEnabled(ctx, orgID) == nil
 }
@@ -148,12 +126,8 @@ func (s *Service) settings(ctx context.Context, orgID uint) (Settings, error) {
 	return st, nil
 }
 
-// invalidate drops the org's routing caches after a local write, so this
-// replica sees an added or removed key immediately.
 func (s *Service) invalidate(orgID uint, publicID string) {
 	s.hasKeys.Delete(orgID)
-	// A local write may make the org strict or lift it: re-read the set now
-	// rather than wait for the next periodic refresh.
 	s.refreshStrictAsync()
 	if publicID != "" {
 		s.secrets.Range(func(k, _ any) bool {
@@ -171,9 +145,6 @@ func (s *Service) event(ctx context.Context, c *Credential, kind, detail string,
 	}
 }
 
-// ── Keys ────────────────────────────────────────────────────────────────────
-
-// Discovery is the Test + template result for a pasted key.
 type Discovery struct {
 	Probe           ProbeResult
 	TemplateVersion string
@@ -181,7 +152,6 @@ type Discovery struct {
 	ClientDefaults  ClientDefaults
 }
 
-// ProposedModel is one template entry and what the key can do with it.
 type ProposedModel struct {
 	ModelPublicID   string
 	UpstreamModelID string
@@ -192,8 +162,6 @@ type ProposedModel struct {
 	ListPrice       *Price
 }
 
-// Discover probes a pasted key and proposes the template mapping for it.
-// Nothing is stored and nothing is metered.
 func (s *Service) Discover(ctx context.Context, orgID uint, kind, apiKey string, upstreamHeaders map[string]string) (Discovery, error) {
 	if err := s.requireEnabled(ctx, orgID); err != nil {
 		return Discovery{}, err
@@ -220,7 +188,6 @@ func (s *Service) Discover(ctx context.Context, orgID uint, kind, apiKey string,
 	return s.discover(ctx, t, apiKey, headers)
 }
 
-// normalizeHeaders validates a key's upstream headers as an input error.
 func normalizeHeaders(in map[string]string) (map[string]string, error) {
 	h, err := credentialsource.NormalizeUpstreamHeaders(in)
 	if err != nil {
@@ -276,28 +243,22 @@ func (s *Service) discover(ctx context.Context, t Template, secret string, heade
 	return out, nil
 }
 
-// ModelInput is one mapping the caller chose.
 type ModelInput struct {
 	ModelPublicID   string
 	UpstreamModelID string
 	Enabled         bool
 }
 
-// CreateInput is a new key.
 type CreateInput struct {
-	Kind      string
-	Alias     string
-	APIKey    string
-	Pinned    bool
-	SortOrder *int
-	// Models, when nil, is the template's recommended set among the models the
-	// key was verified to reach.
-	Models []ModelInput
-	// UpstreamHeaders are sent with this key on every call (and every probe).
+	Kind            string
+	Alias           string
+	APIKey          string
+	Pinned          bool
+	SortOrder       *int
+	Models          []ModelInput
 	UpstreamHeaders map[string]string
 }
 
-// Create stores a new key after proving it works.
 func (s *Service) Create(ctx context.Context, orgID uint, actor *uint, in CreateInput) (*Detail, error) {
 	if err := s.requireEnabled(ctx, orgID); err != nil {
 		return nil, err
@@ -389,8 +350,6 @@ func countEnabled(ms []Model) int {
 	return n
 }
 
-// modelsFor validates the caller's chosen mapping against the catalog and the
-// discovery verdicts, or derives the recommended set.
 func (s *Service) modelsFor(ctx context.Context, t Template, orgID uint, chosen []ModelInput, disc Discovery) ([]Model, error) {
 	verdict := map[string]ProposedModel{}
 	for _, m := range disc.Models {
@@ -461,29 +420,22 @@ func strPtr(s string) *string {
 	return &s
 }
 
-// Detail is a credential with its mappings and feed.
 type Detail struct {
-	Credential Credential
-	Models     []DetailModel
-	Events     []EventView
-	Requests7d int64
-	CreatedBy  string
-	// NewTemplateModels are the kind's template models the catalog has and this
-	// key does not map yet (a newer template, or models left out at setup).
-	// They are offered, never applied without the owner.
+	Credential        Credential
+	Models            []DetailModel
+	Events            []EventView
+	Requests7d        int64
+	CreatedBy         string
 	NewTemplateModels []TemplateModel
-	// RotatedAt is the key's last rotation; nil when it never was.
-	RotatedAt *time.Time
+	RotatedAt         *time.Time
 }
 
-// DetailModel is a mapping with its traffic and list price.
 type DetailModel struct {
 	Model
 	Requests7d int64
 	ListPrice  *Price
 }
 
-// EventView is an event with its actor's email.
 type EventView struct {
 	Event
 	ActorEmail string
@@ -500,7 +452,6 @@ func (s *Service) load(ctx context.Context, orgID uint, publicID string) (*Crede
 	return c, nil
 }
 
-// Detail reads one credential.
 func (s *Service) Detail(ctx context.Context, orgID uint, publicID string) (*Detail, error) {
 	if err := s.requireEnabled(ctx, orgID); err != nil {
 		return nil, err
@@ -562,7 +513,7 @@ func (s *Service) Detail(ctx context.Context, orgID uint, publicID string) (*Det
 	if c.CreatedBy != nil {
 		d.CreatedBy = emails[*c.CreatedBy]
 	}
-	for _, e := range events { // newest first
+	for _, e := range events {
 		if e.Kind == EventRotated {
 			at := e.CreatedAt
 			d.RotatedAt = &at
@@ -595,14 +546,12 @@ func (s *Service) Detail(ctx context.Context, orgID uint, publicID string) (*Det
 	return d, nil
 }
 
-// ListResult is the Keys tab.
 type ListResult struct {
 	Settings    Settings
 	Credentials []ListItem
 	KPIs        KPIs
 }
 
-// ListItem is a credential with its roll-ups.
 type ListItem struct {
 	Credential    Credential
 	ModelsEnabled int
@@ -611,7 +560,6 @@ type ListItem struct {
 	CreatedBy     string
 }
 
-// KPIs are the Keys tab's tiles.
 type KPIs struct {
 	WindowDays         int
 	RequestsTotal      int64
@@ -623,7 +571,6 @@ type KPIs struct {
 	FallbackChargedUSD string
 }
 
-// List reads every key of the organization.
 func (s *Service) List(ctx context.Context, orgID uint) (ListResult, error) {
 	if err := s.requireEnabled(ctx, orgID); err != nil {
 		return ListResult{}, err
@@ -690,19 +637,14 @@ func (s *Service) List(ctx context.Context, orgID uint) (ListResult, error) {
 	return out, nil
 }
 
-// UpdateInput changes a key's metadata or status.
 type UpdateInput struct {
-	Alias     *string
-	Status    *string
-	Pinned    *bool
-	SortOrder *int
-	// UpstreamHeaders replaces the key's whole header set when non-nil; an
-	// empty map clears it. The key is not re-probed: Test does that.
+	Alias           *string
+	Status          *string
+	Pinned          *bool
+	SortOrder       *int
 	UpstreamHeaders *map[string]string
 }
 
-// Update changes alias, status (active | disabled), pin, order or upstream
-// headers.
 func (s *Service) Update(ctx context.Context, orgID uint, actor *uint, publicID string, in UpdateInput) (*Detail, error) {
 	if err := s.requireEnabled(ctx, orgID); err != nil {
 		return nil, err
@@ -737,8 +679,6 @@ func (s *Service) Update(ctx context.Context, orgID uint, actor *uint, publicID 
 			return nil, err
 		}
 		c.UpstreamHeaders, in.UpstreamHeaders = h, &h
-		// Names only: the feed is read by every key manager, and a value can
-		// be an account identifier.
 		changes = append(changes, "upstream headers: "+headerNames(h))
 	}
 	statusEvent := ""
@@ -749,8 +689,6 @@ func (s *Service) Update(ctx context.Context, orgID uint, actor *uint, publicID 
 			statusEvent = EventDisabled
 		case StatusActive:
 			if c.Status == StatusInvalid {
-				// An invalid key is re-enabled by a rotation, which proves the new
-				// secret; re-enabling the rejected one would just fail again.
 				return nil, invalid("an invalid key is re-enabled by rotating it")
 			}
 			c.Status = StatusActive
@@ -775,8 +713,6 @@ func (s *Service) Update(ctx context.Context, orgID uint, actor *uint, publicID 
 	return s.Detail(ctx, orgID, publicID)
 }
 
-// Rotate replaces the secret in place after proving the new one, and
-// re-enables a key the request path had disabled.
 func (s *Service) Rotate(ctx context.Context, orgID uint, actor *uint, publicID, apiKey string) (*Detail, error) {
 	if err := s.requireEnabled(ctx, orgID); err != nil {
 		return nil, err
@@ -825,7 +761,6 @@ func (s *Service) Rotate(ctx context.Context, orgID uint, actor *uint, publicID,
 	return s.Detail(ctx, orgID, publicID)
 }
 
-// Test runs the probe against the stored secret.
 func (s *Service) Test(ctx context.Context, orgID uint, actor *uint, publicID string) (ProbeResult, error) {
 	if err := s.requireEnabled(ctx, orgID); err != nil {
 		return ProbeResult{}, err
@@ -848,7 +783,6 @@ func (s *Service) Test(ctx context.Context, orgID uint, actor *uint, publicID st
 	return res, nil
 }
 
-// ReplaceModels sets the key's mapping.
 func (s *Service) ReplaceModels(ctx context.Context, orgID uint, actor *uint, publicID string, in []ModelInput) (*Detail, error) {
 	if err := s.requireEnabled(ctx, orgID); err != nil {
 		return nil, err
@@ -862,7 +796,6 @@ func (s *Service) ReplaceModels(ctx context.Context, orgID uint, actor *uint, pu
 	if err != nil {
 		return nil, err
 	}
-	// Existing verdicts carry over for an unchanged mapping.
 	disc := Discovery{}
 	for _, m := range current {
 		detail := ""
@@ -886,12 +819,6 @@ func (s *Service) ReplaceModels(ctx context.Context, orgID uint, actor *uint, pu
 	return s.Detail(ctx, orgID, publicID)
 }
 
-// Delete removes a key. Its use stops with the next request on every replica:
-// the route reads active keys per request.
-//
-// It works while the feature is off, too: switching BYOK off stops a key
-// serving, and must not leave an organization's third-party secret stored with
-// no way to remove it. The console deletes through the same method.
 func (s *Service) Delete(ctx context.Context, orgID uint, actor *uint, publicID string) error {
 	c, err := s.load(ctx, orgID, publicID)
 	if err != nil {
@@ -905,7 +832,6 @@ func (s *Service) Delete(ctx context.Context, orgID uint, actor *uint, publicID 
 	return nil
 }
 
-// Settings reads the organization's settings.
 func (s *Service) Settings(ctx context.Context, orgID uint) (Settings, error) {
 	if err := s.requireEnabled(ctx, orgID); err != nil {
 		return Settings{}, err
@@ -913,7 +839,6 @@ func (s *Service) Settings(ctx context.Context, orgID uint) (Settings, error) {
 	return s.settings(ctx, orgID)
 }
 
-// UpdatePrecedence changes the organization's routing precedence.
 func (s *Service) UpdatePrecedence(ctx context.Context, orgID uint, actor *uint, precedence string) (Settings, error) {
 	if err := s.requireEnabled(ctx, orgID); err != nil {
 		return Settings{}, err
@@ -932,7 +857,6 @@ func (s *Service) UpdatePrecedence(ctx context.Context, orgID uint, actor *uint,
 	if err := s.repo.UpsertSettings(ctx, st); err != nil {
 		return Settings{}, err
 	}
-	// Switching to or from org_only changes whether the org is strict.
 	if st.ForbidsFallback() {
 		s.markStrict(orgID)
 	}
@@ -940,15 +864,12 @@ func (s *Service) UpdatePrecedence(ctx context.Context, orgID uint, actor *uint,
 	return s.settings(ctx, orgID)
 }
 
-// PlatformUpdate is the platform console's edit of an org's BYOK policy.
 type PlatformUpdate struct {
 	FeeBPS        *int
 	AllowFallback *bool
 	AllowedKinds  []string
 }
 
-// PlatformSettings reads an org's settings and key metadata for the console,
-// whether or not the feature is on.
 func (s *Service) PlatformSettings(ctx context.Context, orgID uint) (Settings, bool, []ListItem, error) {
 	st, err := s.settings(ctx, orgID)
 	if err != nil {
@@ -987,15 +908,12 @@ func (s *Service) PlatformSettings(ctx context.Context, orgID uint) (Settings, b
 	return st, on, items, nil
 }
 
-// UpdatePlatform applies the console's edit.
 func (s *Service) UpdatePlatform(ctx context.Context, orgID uint, actor *uint, in PlatformUpdate) (Settings, error) {
 	st, err := s.settings(ctx, orgID)
 	if err != nil {
 		return Settings{}, err
 	}
 	if in.FeeBPS != nil {
-		// The column is ready for a fee, but nothing charges one yet: a stored
-		// fee that no request pays would tell the console something untrue.
 		if *in.FeeBPS != 0 {
 			return Settings{}, invalid("a platform fee on key-served requests is not charged yet; fee_bps must be 0")
 		}
@@ -1005,8 +923,6 @@ func (s *Service) UpdatePlatform(ctx context.Context, orgID uint, actor *uint, i
 		st.AllowFallback = *in.AllowFallback
 	}
 	if in.AllowedKinds != nil {
-		// An empty list would refuse every kind while both UIs read it as "no
-		// restriction"; switching BYOK off is the way to allow none.
 		if len(in.AllowedKinds) == 0 {
 			return Settings{}, invalid("allowed_kinds must name at least one provider kind; switch the byok feature off to allow none")
 		}
@@ -1030,13 +946,10 @@ func (s *Service) UpdatePlatform(ctx context.Context, orgID uint, actor *uint, i
 	return s.settings(ctx, orgID)
 }
 
-// PlatformOrganizations is the console's fleet view.
 func (s *Service) PlatformOrganizations(ctx context.Context) ([]OrgSummary, error) {
 	return s.repo.OrgSummaries(ctx, s.now().Add(-7*24*time.Hour))
 }
 
-// decrypt opens a credential's secret, cached per (row, updated_at) so a
-// rotation or delete misses the cache immediately.
 func (s *Service) decrypt(c *Credential) (string, error) {
 	if s.cipher == nil {
 		return "", ErrEncryptionUnconfigured
@@ -1057,8 +970,6 @@ func (s *Service) decrypt(c *Credential) (string, error) {
 	return secret, nil
 }
 
-// headerNames lists a header set's names for an event detail, sorted; "none"
-// for an empty set.
 func headerNames(h map[string]string) string {
 	if len(h) == 0 {
 		return "none"

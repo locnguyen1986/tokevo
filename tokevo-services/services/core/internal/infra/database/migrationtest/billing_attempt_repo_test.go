@@ -20,25 +20,9 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// repoHarness wires the real Postgres repository against the migrated schema.
-//
-// The concurrency properties this file tests are not expressible against an
-// in-memory fake: FOR UPDATE, unique-constraint aborts and statement-level
-// atomicity are all properties of the database, and a fake that modelled them
-// would just be a worse Postgres.
 func repoHarness(t *testing.T) (*billingattemptrepo.PostgresRepository, *billing.UnitOfWork, *gorm.DB) {
 	t.Helper()
 	h := New(t)
-	// The newest billing migration, so the repository is always exercised against
-	// the schema it will actually run on — the parent-state trigger and
-	// one-in-flight-child index, the provider-call identity, the
-	// provider-call lease, and the settlement columns.
-	//
-	// IT HAS TO MOVE WITH EVERY MIGRATION THAT TOUCHES THESE TABLES. Pinning it to an
-	// older version is what makes the tests pass while the repository writes a column
-	// production has and the test schema does not — a green suite over a schema
-	// nothing runs on. The baseline carries the settlement columns this repository
-	// writes, including usage_user_id.
 	h.MigrateTo(t, baselineVersion)
 
 	gdb, err := gorm.Open(postgres.Open(BoundDSN(t)), &gorm.Config{})
@@ -75,24 +59,6 @@ func seedRepoAttempt(t *testing.T, repo *billingattemptrepo.PostgresRepository, 
 	return a
 }
 
-// TestAppendProvider_SerialisesSequentialFallbacks is the reason AppendProvider
-// locks the parent attempt.
-//
-// Computing MAX(child_seq)+1 inside the INSERT is atomic per statement but not
-// serialised across transactions: two appends can both read the same maximum and
-// the second loses to uq_billing_attempt_providers_seq. That is not a retryable
-// nuisance — a unique violation aborts the whole Postgres transaction, so the
-// caller cannot loop — and the child that lost carries the provider request id,
-// the pricing snapshot and the billability evidence for a provider that WAS
-// contacted. AT-39 makes a customer charge require durable evidence attributable
-// to the serving provider, so losing that child turns a real provider cost into
-// an evidence-free release.
-//
-// The fallbacks are SEQUENTIAL here — resolve, then append the successor — and
-// that is not a weakening of the test. It is what AT-13 describes: a fallback
-// succeeds a finished interaction. Six SIMULTANEOUS in-flight children are the
-// duplication the schema forbids outright, and the test below asserts that
-// instead.
 func TestAppendProvider_SerialisesSequentialFallbacks(t *testing.T) {
 	repo, uow, _ := repoHarness(t)
 	a := seedRepoAttempt(t, repo, uow)
@@ -116,8 +82,6 @@ func TestAppendProvider_SerialisesSequentialFallbacks(t *testing.T) {
 			return err
 		}))
 		require.Equal(t, i, seq, "child_seq must advance by one per interaction")
-		// Resolve it, so the next append is a lawful successor rather than a second
-		// simultaneous interaction.
 		require.NoError(t, repo.RecordProviderOutcome(ctx, billingattempt.ProviderOutcome{
 			ExecutionID: a.ExecutionID, ChildSeq: seq,
 			State: billingattempt.ProviderFailed, Outcome: "provider down", At: time.Now().UTC(),
@@ -138,20 +102,6 @@ func TestAppendProvider_SerialisesSequentialFallbacks(t *testing.T) {
 	}
 }
 
-// TestAppendProvider_RefusesASecondSimultaneousInteraction runs at the layer where it cannot be argued with.
-//
-// A DISPATCHING child means "a provider call was issued and its outcome is
-// unknown". Two of them means either two simultaneous calls under one credit
-// authorization — which v1 does not have, since AT-13's fallback SUCCEEDS a
-// resolved child and the single authorization covers the route-plan maximum — or,
-// far more likely, a retry that minted a second identity for one call. That is
-// the case that costs money: provider_request_key exists so a provider honouring
-// request idempotency cannot bill the generation twice, and a second key throws
-// exactly that away.
-//
-// Six concurrent appenders, exactly one winner. Concurrency is the point: the
-// exclusion has to be the DATABASE's, because two processes cannot agree with
-// each other in Go.
 func TestAppendProvider_RefusesASecondSimultaneousInteraction(t *testing.T) {
 	repo, uow, _ := repoHarness(t)
 	a := seedRepoAttempt(t, repo, uow)
@@ -198,14 +148,6 @@ func TestAppendProvider_RefusesASecondSimultaneousInteraction(t *testing.T) {
 	require.Equal(t, billingattempt.ProviderDispatching, kids[0].State)
 }
 
-// TestClaimStaleProviderCall_HasExactlyOneWinner runs against the real predicate.
-//
-// Resuming an unresolved provider call used to be a read: the caller compared the
-// child's age, decided no live caller could still own it, and returned its
-// committed request key. Two retriers past the bound therefore both decided they
-// had won — and the schema's unique index cannot stop them, because neither APPENDS
-// anything. The exclusion has to be a WHERE clause, so this test is against
-// Postgres rather than a fake: six concurrent takeovers, one winner.
 func TestClaimStaleProviderCall_HasExactlyOneWinner(t *testing.T) {
 	repo, uow, _ := repoHarness(t)
 	ctx := context.Background()
@@ -214,8 +156,6 @@ func TestClaimStaleProviderCall_HasExactlyOneWinner(t *testing.T) {
 
 	key := uuid.New()
 	opened := time.Now().UTC()
-	// The opening caller's lease, already expired: every retrier below is entitled
-	// to try, which is the only arrangement in which a read-then-act loses.
 	expired := opened.Add(-time.Minute)
 	require.NoError(t, uow.Within(ctx, func(txCtx context.Context) error {
 		_, err := repo.AppendProvider(txCtx, &billingattempt.ProviderAttempt{
@@ -268,8 +208,6 @@ func TestClaimStaleProviderCall_HasExactlyOneWinner(t *testing.T) {
 			"provider without request idempotency, and their racing annotations would strand an "+
 			"attempt whose provider answered")
 
-	// The winner refreshed the lease, which is what refuses everyone else — now and
-	// for another full bound.
 	kids, err := repo.ListProviders(ctx, a.ExecutionID)
 	require.NoError(t, err)
 	require.Len(t, kids, 1)
@@ -280,7 +218,6 @@ func TestClaimStaleProviderCall_HasExactlyOneWinner(t *testing.T) {
 	require.NotNil(t, kids[0].CallOwner)
 	require.NotEqual(t, "worker-0", *kids[0].CallOwner, "ownership moves to the winner")
 
-	// And nobody may take it over again while that lease is live.
 	_, ok, err := repo.ClaimStaleProviderCall(ctx, billingattempt.ProviderCallClaim{
 		ExecutionID: a.ExecutionID, ProviderKey: "anthropic",
 		OwnerID: "worker-late", Now: time.Now(), Lease: time.Minute,
@@ -289,15 +226,10 @@ func TestClaimStaleProviderCall_HasExactlyOneWinner(t *testing.T) {
 	require.False(t, ok)
 }
 
-// TestClaimStaleProviderCall_RefusesWhatIsNotResumable covers the rest of the
-// predicate. Every clause is there because resuming under it would attribute one
-// provider's interaction to another, or resurrect an interaction whose outcome is
-// already recorded.
 func TestClaimStaleProviderCall_RefusesWhatIsNotResumable(t *testing.T) {
 	repo, uow, _ := repoHarness(t)
 	ctx := context.Background()
 
-	// open appends an already-expired DISPATCHING child and returns the attempt.
 	open := func(t *testing.T, withKey bool) *billingattempt.Attempt {
 		t.Helper()
 		a := seedRepoAttempt(t, repo, uow)
@@ -365,24 +297,14 @@ func TestClaimStaleProviderCall_RefusesWhatIsNotResumable(t *testing.T) {
 
 func ptrOf[T any](v T) *T { return &v }
 
-// TestAppendProvider_ValidatesTheLockedParentState is the other half of finding
-// 1: AppendProvider locked the parent and never looked at it, so a child could be
-// appended to an attempt in any state at all.
-//
-// Both layers are asserted, because they fail for different reasons and a future
-// writer will only meet one of them: the repository's own check gives a readable
-// state conflict, and the trigger is what a repair command or a second service
-// cannot route around.
 func TestAppendProvider_ValidatesTheLockedParentState(t *testing.T) {
 	repo, uow, gdb := repoHarness(t)
 	ctx := context.Background()
 
-	// Refused: every state where a provider call is either unauthorised or already
-	// accounted for.
 	for _, state := range []billingcontract.AttemptState{
-		billingcontract.AttemptLimitReserved, // no admission: unmetered spend
-		billingcontract.AttemptUncertain,     // the finalizer is resolving from evidence
-		billingcontract.AttemptSettling,      // owned by a fence holder (AT-I11)
+		billingcontract.AttemptLimitReserved,
+		billingcontract.AttemptUncertain,
+		billingcontract.AttemptSettling,
 	} {
 		a := seedRepoAttempt(t, repo, uow)
 		walkTo(t, repo, a, state)
@@ -404,7 +326,6 @@ func TestAppendProvider_ValidatesTheLockedParentState(t *testing.T) {
 		require.Contains(t, err.Error(), "admits no provider child")
 	}
 
-	// Allowed: the states from which a provider call may be issued or resumed.
 	for _, state := range []billingcontract.AttemptState{
 		billingcontract.AttemptAdmitted,
 		billingcontract.AttemptDispatching,
@@ -426,8 +347,6 @@ func TestAppendProvider_ValidatesTheLockedParentState(t *testing.T) {
 		}), "%s must admit a provider child", state)
 	}
 
-	// And the trigger holds against a writer that never goes through the
-	// repository at all.
 	a := seedRepoAttempt(t, repo, uow)
 	walkTo(t, repo, a, billingcontract.AttemptUncertain)
 	err := gdb.Exec(`
@@ -440,10 +359,6 @@ func TestAppendProvider_ValidatesTheLockedParentState(t *testing.T) {
 	require.Contains(t, err.Error(), "admits no provider child")
 }
 
-// TestAppendProvider_RefusesOutsideATransaction. The FOR UPDATE lock is only
-// meaningful inside a transaction — outside one it is taken and released by the
-// same statement — so degrading silently would lose the serialisation the test
-// above depends on, without anything failing to say so.
 func TestAppendProvider_RefusesOutsideATransaction(t *testing.T) {
 	repo, uow, _ := repoHarness(t)
 	a := seedRepoAttempt(t, repo, uow)
@@ -459,9 +374,6 @@ func TestAppendProvider_RefusesOutsideATransaction(t *testing.T) {
 	require.Contains(t, err.Error(), "must run inside a transaction")
 }
 
-// TestAppendProvider_RefusesAnOrphanChild: without a parent the insert would fail
-// on the foreign key anyway; reporting ErrNotFound distinguishes "the attempt is
-// gone" from a constraint name.
 func TestAppendProvider_RefusesAnOrphanChild(t *testing.T) {
 	repo, uow, _ := repoHarness(t)
 
@@ -478,13 +390,6 @@ func TestAppendProvider_RefusesAnOrphanChild(t *testing.T) {
 	require.ErrorIs(t, err, billingattempt.ErrNotFound)
 }
 
-// TestClaimOneForCompensation_IsMutuallyExclusiveWithDispatch runs against the real predicates.
-//
-// The synchronous compensation paths read the state and then called billing, so a
-// dispatcher could win ADMITTED -> DISPATCHING between the read and the release.
-// The fix is a claim on the SAME row the dispatch transition updates, so Postgres
-// serialises the two and exactly one wins. Asserting it here rather than only
-// against a fake matters because the exclusion IS the two WHERE clauses.
 func TestClaimOneForCompensation_IsMutuallyExclusiveWithDispatch(t *testing.T) {
 	repo, uow, _ := repoHarness(t)
 	ctx := context.Background()
@@ -496,9 +401,6 @@ func TestClaimOneForCompensation_IsMutuallyExclusiveWithDispatch(t *testing.T) {
 		a := seedRepoAttempt(t, repo, uow)
 		walkTo(t, repo, a, billingcontract.AttemptAdmitted)
 
-		// NO age floor applies: this claim is taken by the worker that already owns
-		// the attempt, so a seconds-old admission is claimable — unlike the batch
-		// claim, which is speculatively picking rows that MIGHT be abandoned.
 		row, claimed, err := repo.ClaimOneForCompensation(ctx, a.ExecutionID, claim("handler-1", time.Now()))
 		require.NoError(t, err)
 		require.True(t, claimed, "the worker that owns a live admission may claim it immediately")
@@ -517,8 +419,6 @@ func TestClaimOneForCompensation_IsMutuallyExclusiveWithDispatch(t *testing.T) {
 				"compensating in response would be irreversible money work on somebody else's attempt")
 		require.ErrorIs(t, err, billingattempt.ErrStateConflict)
 
-		// Re-claiming is write-once on both the instant and the owner, so a second
-		// compensator cannot erase the identity of one stuck mid-cancel.
 		row, claimed, err = repo.ClaimOneForCompensation(ctx, a.ExecutionID,
 			claim("handler-2", time.Now().Add(time.Minute)))
 		require.NoError(t, err)
@@ -565,9 +465,6 @@ func TestClaimOneForCompensation_IsMutuallyExclusiveWithDispatch(t *testing.T) {
 	})
 }
 
-// TestApply_IsConditionalAndIdempotentAgainstPostgres exercises the three
-// outcomes of the conditional transition against the real triggers, which is
-// where the edge set and the terminal-state rule actually live.
 func TestApply_IsConditionalAndIdempotentAgainstPostgres(t *testing.T) {
 	repo, uow, _ := repoHarness(t)
 	a := seedRepoAttempt(t, repo, uow)
@@ -583,8 +480,6 @@ func TestApply_IsConditionalAndIdempotentAgainstPostgres(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, billingattempt.OutcomeApplied, out)
 
-	// Idempotent: the same step again is a no-op, which is what makes every saga
-	// step safely retryable after a crash.
 	out, err = repo.Apply(ctx, billingattempt.Transition{
 		ExecutionID:      a.ExecutionID,
 		From:             []billingcontract.AttemptState{billingcontract.AttemptLimitReserved},
@@ -594,8 +489,6 @@ func TestApply_IsConditionalAndIdempotentAgainstPostgres(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, billingattempt.OutcomeAlreadyAtTarget, out)
 
-	// A transition from a state the row is not in is a conflict, not a silent
-	// no-op: the caller's view of the world is wrong and it must not proceed.
 	_, err = repo.Apply(ctx, billingattempt.Transition{
 		ExecutionID: a.ExecutionID,
 		From:        []billingcontract.AttemptState{billingcontract.AttemptDispatching},
@@ -603,8 +496,6 @@ func TestApply_IsConditionalAndIdempotentAgainstPostgres(t *testing.T) {
 	})
 	require.ErrorIs(t, err, billingattempt.ErrStateConflict)
 
-	// AT-12: the ceiling is frozen at admission. The database trigger is what
-	// enforces it, and the repository surfaces the failure rather than masking it.
 	raised := decimal.RequireFromString("999.000000000000")
 	_, err = repo.Apply(ctx, billingattempt.Transition{
 		ExecutionID:      a.ExecutionID,
@@ -615,13 +506,6 @@ func TestApply_IsConditionalAndIdempotentAgainstPostgres(t *testing.T) {
 	require.Error(t, err, "authorized_amount may only be written on the edge into ADMITTED")
 }
 
-// TestApply_ReportsFenceLostBeforeAlreadyAtTarget pins the classification order.
-//
-// A fenced-out worker MUST abort without retrying (AT-24). Reporting "already at
-// target" invites the opposite — the caller reads it as success and carries on
-// issuing writes under a token it no longer holds. The window is real because the
-// re-read is a second statement: between the failed UPDATE and it, the winning
-// worker can have moved the row to exactly this target.
 func TestApply_ReportsFenceLostBeforeAlreadyAtTarget(t *testing.T) {
 	dispatchStale := time.Now().UTC().Add(11 * time.Minute)
 	repo, uow, _ := repoHarness(t)
@@ -640,12 +524,10 @@ func TestApply_ReportsFenceLostBeforeAlreadyAtTarget(t *testing.T) {
 		ExecutionID: a.ExecutionID,
 		From:        []billingcontract.AttemptState{billingcontract.AttemptAdmitted},
 		To:          billingcontract.AttemptDispatching,
-		// stale_after, because the schema makes it a CHECK on every post-dispatch state.
-		StaleAfter: &dispatchStale,
+		StaleAfter:  &dispatchStale,
 	})
 	require.NoError(t, err)
 
-	// A finalizer claims the fence at token 5.
 	claimed, err := repo.ClaimFence(ctx, billingattempt.FenceClaim{
 		ExecutionID: a.ExecutionID,
 		NewToken:    5,
@@ -656,9 +538,6 @@ func TestApply_ReportsFenceLostBeforeAlreadyAtTarget(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, claimed)
 
-	// Another worker steals it at 6 and drives the row to UNCERTAIN.
-	// worker-1's lease has expired by this later "now", so worker-2 may take over
-	// with a strictly higher token (AT-23).
 	later := time.Now().Add(2 * time.Minute)
 	claimed, err = repo.ClaimFence(ctx, billingattempt.FenceClaim{
 		ExecutionID: a.ExecutionID,
@@ -670,8 +549,6 @@ func TestApply_ReportsFenceLostBeforeAlreadyAtTarget(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, claimed)
 
-	// worker-2 drives the row to the state worker-1 was about to write, through a
-	// legal edge (forcing the column would trip the transition trigger).
 	_, err = repo.Apply(ctx, billingattempt.Transition{
 		ExecutionID: a.ExecutionID,
 		From:        []billingcontract.AttemptState{billingcontract.AttemptDispatching},
@@ -679,9 +556,6 @@ func TestApply_ReportsFenceLostBeforeAlreadyAtTarget(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// The evicted worker now attempts the transition it was going to make, under
-	// its stale token, to the state the row has ALREADY reached. State-first
-	// classification would answer "already at target" and let it carry on.
 	held := int64(5)
 	_, err = repo.Apply(ctx, billingattempt.Transition{
 		ExecutionID:    a.ExecutionID,
@@ -693,10 +567,6 @@ func TestApply_ReportsFenceLostBeforeAlreadyAtTarget(t *testing.T) {
 		"a worker that lost the lease must be told so, not told it succeeded (AT-24)")
 }
 
-// TestClaimFence_HonoursTheADRPredicate covers AT-23 against the real table,
-// including AT-23a's requirement that SETTLING be claimable — excluding it made
-// crash point K11 unrecoverable, leaving the attempt in SETTLING forever with a
-// dead owner and the customer's credit held.
 func TestClaimFence_HonoursTheADRPredicate(t *testing.T) {
 	repo, uow, _ := repoHarness(t)
 	ctx := context.Background()
@@ -712,7 +582,6 @@ func TestClaimFence_HonoursTheADRPredicate(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, claimed, "%s must be claimable (AT-23b)", state)
 
-		// A live lease blocks a second claim.
 		claimed, err = repo.ClaimFence(ctx, billingattempt.FenceClaim{
 			ExecutionID: a.ExecutionID, NewToken: 2, OwnerID: "w2",
 			LeaseUntil: time.Now().Add(time.Minute), Now: time.Now(),
@@ -720,9 +589,6 @@ func TestClaimFence_HonoursTheADRPredicate(t *testing.T) {
 		require.NoError(t, err)
 		require.False(t, claimed, "a live lease must not be stolen")
 
-		// And once it expires, the token must still strictly increase: a claim at
-		// the CURRENT token would let a superseded worker become current again,
-		// which is the exact failure the fence exists to stop.
 		later := time.Now().Add(2 * time.Minute)
 		claimed, err = repo.ClaimFence(ctx, billingattempt.FenceClaim{
 			ExecutionID: a.ExecutionID, NewToken: 1, OwnerID: "w3",
@@ -731,8 +597,6 @@ func TestClaimFence_HonoursTheADRPredicate(t *testing.T) {
 		require.NoError(t, err)
 		require.False(t, claimed, "the token must strictly increase (AT-23)")
 
-		// A higher token after expiry does win — otherwise K11 would be
-		// unrecoverable and the attempt would hold credit forever.
 		claimed, err = repo.ClaimFence(ctx, billingattempt.FenceClaim{
 			ExecutionID: a.ExecutionID, NewToken: 2, OwnerID: "w3",
 			LeaseUntil: later.Add(time.Minute), Now: later,
@@ -741,8 +605,6 @@ func TestClaimFence_HonoursTheADRPredicate(t *testing.T) {
 		require.True(t, claimed, "an expired lease must be takeable at a higher token (AT-23a)")
 	}
 
-	// The pre-dispatch states are NOT claimable: there is no provider work to
-	// finalize (AT-23b).
 	for _, state := range []billingcontract.AttemptState{
 		billingcontract.AttemptLimitReserved,
 		billingcontract.AttemptAdmitted,
@@ -759,21 +621,11 @@ func TestClaimFence_HonoursTheADRPredicate(t *testing.T) {
 	}
 }
 
-// walkTo drives an attempt from its birth state to target through LEGAL edges
-// only. Forcing the column instead trips the schema's transition trigger —
-// which is the trigger working — so the test walks, and the walk itself proves
-// the claimable set is reachable.
 func walkTo(t *testing.T, repo *billingattemptrepo.PostgresRepository, a *billingattempt.Attempt, target billingcontract.AttemptState) {
 	t.Helper()
 	ctx := context.Background()
 	ceiling := decimal.RequireFromString("60.000000000000")
 
-	// The DISPATCHING edge carries stale_after, exactly as Coordinator.markDispatching
-	// writes it (`now + max_request_duration + clock_skew`). It is not decoration
-	// here: the schema makes it a CHECK on every post-dispatch state, because a
-	// post-dispatch row without one is invisible to both the reaper and the finalizer
-	// — an invisible, permanently held customer credit. A test helper that skipped it
-	// would be writing a row the real coordinator cannot produce.
 	staleAfter := time.Now().UTC().Add(11 * time.Minute)
 
 	step := func(from billingcontract.AttemptState, to billingcontract.AttemptState, amount *decimal.Decimal) {

@@ -6,9 +6,6 @@ import (
 	"strings"
 )
 
-// SignInSettingKeys are the only switches the table can hold. Mirrored by the
-// table's CHECK constraint; checked here too so a bad key is a clear error
-// rather than a constraint violation.
 var SignInSettingKeys = []string{"password", "email_code", "self_signup"}
 
 func ValidSignInKey(key string) bool {
@@ -20,7 +17,6 @@ func ValidSignInKey(key string) bool {
 	return false
 }
 
-// ListSignInOverrides returns every stored override, keyed by switch name.
 func (s *Store) ListSignInOverrides(ctx context.Context) (map[string]bool, error) {
 	if s == nil {
 		return nil, ErrNoCredential
@@ -42,8 +38,6 @@ func (s *Store) ListSignInOverrides(ctx context.Context) (map[string]bool, error
 	return out, rows.Err()
 }
 
-// SetSignInOverrides stores several overrides in one transaction, so a save
-// that changes two switches never lands half-applied.
 func (s *Store) SetSignInOverrides(ctx context.Context, values map[string]bool, updatedBy string) error {
 	if s == nil {
 		return ErrNoCredential
@@ -68,8 +62,6 @@ ON CONFLICT (key) DO UPDATE SET enabled = EXCLUDED.enabled, updated_by = EXCLUDE
 	return tx.Commit()
 }
 
-// ClearSignInOverrides removes the named overrides, or every override when no
-// key is given. A cleared switch falls back to the env default.
 func (s *Store) ClearSignInOverrides(ctx context.Context, keys ...string) error {
 	if s == nil {
 		return ErrNoCredential

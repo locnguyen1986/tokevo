@@ -13,14 +13,10 @@ import (
 	"github.com/google/uuid"
 )
 
-// DefaultFailureGrace is how long a verified domain's record may stay missing
-// before the domain returns to pending. DNS edits and provider outages are
-// routine; three days covers a weekend.
 const DefaultFailureGrace = 72 * time.Hour
 
 const lookupTimeout = 10 * time.Second
 
-// Service manages an organization's domain claims.
 type Service struct {
 	store        Store
 	orgs         OrganizationReader
@@ -30,7 +26,6 @@ type Service struct {
 	releaser     DomainReleaser
 }
 
-// SetDomainReleaser wires the SSO side; nil leaves domains unshared.
 func (s *Service) SetDomainReleaser(r DomainReleaser) {
 	if s != nil {
 		s.releaser = r
@@ -44,7 +39,6 @@ func (s *Service) release(ctx context.Context, d *Domain) error {
 	return s.releaser.ReleaseDomain(ctx, d.OrganizationID, d.Domain)
 }
 
-// NewService builds the service. failureGrace <= 0 uses DefaultFailureGrace.
 func NewService(store Store, orgs OrganizationReader, resolver Resolver, failureGrace time.Duration) *Service {
 	if failureGrace <= 0 {
 		failureGrace = DefaultFailureGrace
@@ -55,14 +49,10 @@ func NewService(store Store, orgs OrganizationReader, resolver Resolver, failure
 	return &Service{store: store, orgs: orgs, resolver: resolver, failureGrace: failureGrace, now: time.Now}
 }
 
-// List returns the organization's claims, verified first.
 func (s *Service) List(ctx context.Context, organizationID uint) ([]Domain, error) {
 	return s.store.ListDomains(ctx, organizationID)
 }
 
-// Add records a pending claim and its verification token. It refuses public
-// mailbox providers, personal or archived organizations, and domains another
-// organization has already verified.
 func (s *Service) Add(ctx context.Context, organizationID, actorUserID uint, raw string) (*Domain, error) {
 	name, err := Normalize(raw)
 	if err != nil {
@@ -103,12 +93,6 @@ func (s *Service) Add(ctx context.Context, organizationID, actorUserID uint, raw
 	return d, nil
 }
 
-// Verify looks the TXT record up now. A found record verifies the claim
-// (ErrClaimed if another organization won the race). A missing one is recorded
-// on the row and returned as ErrDNSMismatch or ErrDNSUnavailable with the row,
-// so the caller can show what was checked. On a DNS-verified claim a failed
-// check counts toward the grace period exactly like a scheduled one, so
-// checking by hand can never postpone the loss of verification.
 func (s *Service) Verify(ctx context.Context, organizationID uint, publicID string) (*Domain, error) {
 	d, err := s.store.GetDomain(ctx, organizationID, publicID)
 	if err != nil {
@@ -137,7 +121,6 @@ func (s *Service) Verify(ctx context.Context, organizationID uint, publicID stri
 	return s.store.GetDomain(ctx, organizationID, publicID)
 }
 
-// SetAutoJoin switches email-domain auto-join for a verified claim.
 func (s *Service) SetAutoJoin(ctx context.Context, organizationID uint, publicID string, autoJoin bool) (*Domain, error) {
 	d, err := s.store.GetDomain(ctx, organizationID, publicID)
 	if err != nil {
@@ -153,10 +136,6 @@ func (s *Service) SetAutoJoin(ctx context.Context, organizationID uint, publicID
 	return d, nil
 }
 
-// Remove deletes the claim, after releasing it from the organization's SSO
-// connection. Members it enrolled keep their membership. It holds the
-// organization's domain lock, so an SSO save cannot re-attach the domain
-// between the release and the delete.
 func (s *Service) Remove(ctx context.Context, organizationID uint, publicID string) error {
 	return s.store.WithOrganizationDomainLock(ctx, organizationID, func(ctx context.Context) error {
 		d, err := s.store.GetDomain(ctx, organizationID, publicID)
@@ -170,14 +149,10 @@ func (s *Service) Remove(ctx context.Context, organizationID uint, publicID stri
 	})
 }
 
-// WithDomainLock runs fn holding the organization's domain lock — the lock
-// Remove and un-verification take — so a caller that reads the verified
-// domains and acts on them (an SSO save) sees no domain disappear meanwhile.
 func (s *Service) WithDomainLock(ctx context.Context, organizationID uint, fn func(ctx context.Context) error) error {
 	return s.store.WithOrganizationDomainLock(ctx, organizationID, fn)
 }
 
-// RecheckStats summarizes one re-verification pass.
 type RecheckStats struct {
 	Checked    int
 	Passed     int
@@ -185,9 +160,6 @@ type RecheckStats struct {
 	Unverified int
 }
 
-// RecheckDue re-verifies up to limit DNS-proven domains not checked since
-// interval ago. A failure starts (or continues) the grace clock; one that
-// outlasts the grace returns the domain to pending and turns auto-join off.
 func (s *Service) RecheckDue(ctx context.Context, interval time.Duration, limit int) (RecheckStats, error) {
 	var stats RecheckStats
 	now := s.now()
@@ -216,7 +188,6 @@ func (s *Service) RecheckDue(ctx context.Context, interval time.Duration, limit 
 		case failureRecorded:
 			stats.Failing++
 		default:
-			// values not listed above need no handling here
 		}
 	}
 	return stats, nil
@@ -230,12 +201,6 @@ const (
 	failureUnverified
 )
 
-// applyFailure records a failed lookup on a claim. A pending or legacy claim
-// only stores the error. A DNS-verified claim starts or continues its grace
-// clock and, once the clock passes the grace, returns to pending. Every write
-// is conditional on the row still having the last_checked_at this lookup
-// started from, so a lookup that finishes after a newer check — a successful
-// re-verification in particular — changes nothing (failureStale).
 func (s *Service) applyFailure(ctx context.Context, d *Domain, now time.Time, checkErr error) (failureOutcome, error) {
 	if !d.Verified() || d.Method != MethodDNSTXT {
 		applied, err := s.store.RecordDomainCheck(ctx, d.ID, d.LastCheckedAt, now, checkErr.Error(), d.FailingSince)
@@ -258,15 +223,12 @@ func (s *Service) applyFailure(ctx context.Context, d *Domain, now time.Time, ch
 	return failureRecorded, nil
 }
 
-// revoke returns a DNS-verified claim to pending under the organization's
-// domain lock. SSO stops trusting the domain first; if that cannot be done
-// now, the claim stays verified with the failure recorded and is retried.
 func (s *Service) revoke(ctx context.Context, d *Domain, now, since time.Time, checkErr error) (failureOutcome, error) {
 	outcome := failureStale
 	err := s.store.WithOrganizationDomainLock(ctx, d.OrganizationID, func(ctx context.Context) error {
 		current, err := s.store.GetDomain(ctx, d.OrganizationID, d.PublicID)
 		if err != nil || !current.Verified() || !sameInstant(current.LastCheckedAt, d.LastCheckedAt) {
-			return nil // removed, already pending, or checked again since
+			return nil
 		}
 		if err := s.release(ctx, d); err != nil {
 			applied, recErr := s.store.RecordDomainCheck(ctx, d.ID, d.LastCheckedAt, now, "could not release from single sign-on: "+err.Error(), &since)
@@ -303,16 +265,11 @@ func (s *Service) requireEligible(ctx context.Context, organizationID uint) erro
 	return nil
 }
 
-// lookup checks the dedicated label first, then the apex. A definitive "no
-// such record" on both is ErrDNSMismatch; anything else is ErrDNSUnavailable.
 func (s *Service) lookup(ctx context.Context, d *Domain) error {
 	want := d.RecordValue()
 	var unavailable error
 	for _, name := range []string{d.RecordName(), d.Domain} {
 		lctx, cancel := context.WithTimeout(ctx, lookupTimeout)
-		// Fully qualified: a relative name would also be tried under the
-		// resolver's search domains, and a server refusing those turns a
-		// plain "no such record" into a lookup failure.
 		records, err := s.resolver.LookupTXT(lctx, name+".")
 		cancel()
 		if err != nil {

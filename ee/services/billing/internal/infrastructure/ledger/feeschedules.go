@@ -1,9 +1,5 @@
 package ledger
 
-// Fee schedules (plan D4, LG-27): the versioned, effective-dated pricing policy
-// a deposit quotes against, plus the exact-rational parse that keeps the rate
-// out of a float64.
-
 import (
 	"context"
 	"errors"
@@ -18,23 +14,6 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Fee schedules
-// ─────────────────────────────────────────────────────────────────────────────
-
-// ActiveFeeSchedule returns the schedule covering `at`.
-//
-// `percentage_rate` is read as TEXT and parsed into an exact rational, never
-// scanned into a float64. numeric(9,6) renders as a fixed six-digit decimal, so
-// "0.055000" becomes 55000/1000000 exactly — whereas a float64 scan would make
-// 0.055 an approximation and every fee derived from it off by a fraction of a
-// cent that rounding sometimes turns into a whole one.
-//
-// The TIER (P2): a `personal` or `organization` schedule covering the instant is
-// preferred over the `any` one, and `any` is the fallback rather than a second
-// candidate — `launch-usd-v1` keeps pricing every subject until finance inserts
-// a tier row. Two tiers never compete: the query admits exactly the caller's
-// tier and `any`, and orders the tier first.
 func (s *Store) ActiveFeeSchedule(ctx context.Context, currency string, at time.Time, isPersonal bool) (billing.FeeSchedule, error) {
 	cur := strings.ToUpper(strings.TrimSpace(currency))
 	if len(cur) != 3 {
@@ -96,11 +75,6 @@ LIMIT 1`, cur, at, tier).Scan(
 	return sc, nil
 }
 
-// parseDecimalRational turns a plain decimal string into an exact rational.
-//
-// "0.055000" → (55000, 1000000). No float ever appears. The denominator is
-// 10^(fraction digits), which for numeric(9,6) is at most 1e6 — comfortably
-// inside int64 and inside the mulDiv headroom the fee computation needs.
 func parseDecimalRational(s string) (num, den int64, err error) {
 	s = strings.TrimSpace(s)
 	neg := strings.HasPrefix(s, "-")
@@ -112,8 +86,6 @@ func parseDecimalRational(s string) (num, den int64, err error) {
 	if intPart == "" && fracPart == "" {
 		return 0, 0, errors.New("empty decimal")
 	}
-	// The numerator is every digit with the point removed; the denominator is
-	// 10^(fraction digits). "0.055000" therefore becomes 55000 / 1000000.
 	den = 1
 	var acc int64
 	for _, digits := range []string{intPart, fracPart} {
@@ -122,18 +94,12 @@ func parseDecimalRational(s string) (num, den int64, err error) {
 			if c < '0' || c > '9' {
 				return 0, 0, errors.New("not a decimal: " + s)
 			}
-			// 1e17 bounds the accumulator well inside int64 while covering every
-			// rate a numeric(9,6) column can hold, and the check runs BEFORE the
-			// multiply so it cannot overflow on the way to detecting overflow.
 			if acc > 1e17 {
 				return 0, 0, errors.New("decimal out of range: " + s)
 			}
 			acc = acc*10 + int64(c-'0')
 		}
 	}
-	// AND AFTER THE LAST DIGIT, which the pre-multiply check cannot see: a value
-	// that crossed the bound on its final digit left the loop with an accumulator
-	// the check never examined.
 	if acc > 1e17 {
 		return 0, 0, errors.New("decimal out of range: " + s)
 	}

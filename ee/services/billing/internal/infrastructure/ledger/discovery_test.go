@@ -9,9 +9,6 @@ import (
 	"tokevo/billing/internal/domain/billing"
 )
 
-// TestDisputeDiscoveryWatermarkRoundTrips pins the store half of dispute discovery: one
-// row per provider, absent until the first pass writes it, and the window's
-// CHECK refused with a message.
 func TestDisputeDiscoveryWatermarkRoundTrips(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -41,8 +38,6 @@ func TestDisputeDiscoveryWatermarkRoundTrips(t *testing.T) {
 	if !got.UpdatedAt.Equal(wm.UpdatedAt) || got.Window != time.Hour || got.AdvancedAt == nil || !got.AdvancedAt.Equal(advanced) {
 		t.Fatalf("advanced watermark = %+v", got)
 	}
-	// A STALE write — an overlapping pass or a retry carrying an earlier
-	// watermark — never moves it backwards.
 	stale := wm
 	stale.UpdatedAt = wm.UpdatedAt.Add(-time.Hour)
 	stale.Window = 2 * time.Hour
@@ -64,8 +59,6 @@ func TestDisputeDiscoveryWatermarkRoundTrips(t *testing.T) {
 	}
 }
 
-// TestBindParkedProviderCustomerOnlyMovesAParkedRow pins the operator
-// verb: a parked row binds and audits in one transaction; anything else refuses.
 func TestBindParkedProviderCustomerOnlyMovesAParkedRow(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -76,12 +69,10 @@ func TestBindParkedProviderCustomerOnlyMovesAParkedRow(t *testing.T) {
 		SubjectID: subject, Provider: billing.ProviderAirwallex, CustomerID: "cus_found",
 		Actor: "oncall", OnBehalfOf: "ticket-1", Reason: "found at the provider", Now: fixedNow,
 	}
-	// No row at all: refused, nothing written.
 	if err := h.store.BindParkedProviderCustomer(ctx, cmd); billing.AsProtocolError(err) == nil ||
 		billing.AsProtocolError(err).Code != billing.CodeOperatorReview {
 		t.Fatalf("no binding row must refuse with operator_review, got %v", err)
 	}
-	// A creating row: refused (it recovers on the next purchase).
 	if _, err := pool.Exec(ctx, fmt.Sprintf(`INSERT INTO %q.wallet_provider_customers
   (wallet_id, provider, state, attempts, created_at, updated_at)
 VALUES ($1::uuid, 'airwallex', 'creating', 1, now(), now())`, h.schema), w.WalletID); err != nil {
@@ -121,12 +112,10 @@ WHERE action = 'provider_customer_bind' AND target_id = $1 AND actor = 'oncall' 
 	if audits != 1 {
 		t.Fatalf("audit rows = %d, want 1", audits)
 	}
-	// Bound is write-once: a second bind is refused.
 	cmd.CustomerID = "cus_other"
 	if err := h.store.BindParkedProviderCustomer(ctx, cmd); err == nil {
 		t.Fatal("a bound row must not be re-bound")
 	}
-	// The Stripe mirror column is untouched by an Airwallex bind.
 	if got := h.wallet(t, subject); got.StripeCustomerID != "" {
 		t.Fatalf("stripe mirror = %q, want empty", got.StripeCustomerID)
 	}

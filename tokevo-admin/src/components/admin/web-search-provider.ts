@@ -1,8 +1,3 @@
-// Pure helpers for web search providers (category "web_search") in the admin
-// Providers page. A web search provider is an ordinary provider row whose
-// settings all live in string-valued metadata; the keys and vendor strings
-// below must match the core service's provider metadata contract.
-
 export const WEB_SEARCH_CATEGORY = "web_search";
 
 export type WebSearchVendor = "serper" | "exa" | "deepseek_search";
@@ -19,7 +14,6 @@ export const WEB_SEARCH_VENDORS: readonly WebSearchVendorOption[] = [
     value: "serper",
     label: "Serper",
     defaultBaseUrl: "https://google.serper.dev",
-    // Serper's page-fetch API is unverified, so fetch starts disabled.
     defaultSupportsFetch: false,
   },
   {
@@ -98,7 +92,6 @@ export function defaultWebSearchForm(vendor?: string): WebSearchFormFields {
   };
 }
 
-/** Coerces provider metadata (typed loosely in API responses) to strings. */
 export function stringMetadata(
   metadata: Record<string, unknown> | undefined | null,
 ): Record<string, string> {
@@ -137,11 +130,6 @@ export function webSearchFormFromMetadata(
   };
 }
 
-/**
- * Builds the managed web search metadata keys from the form. Keys that should
- * be absent are sent as "" — the core service drops empty values, so an empty
- * string removes a previously stored key when merged into an update.
- */
 export function webSearchMetadataFromForm(
   form: WebSearchFormFields,
   vendor: string,
@@ -160,7 +148,6 @@ export function webSearchMetadataFromForm(
   };
 }
 
-/** Overlays `updates` onto `existing`, keeping keys the form does not manage. */
 export function mergeMetadata(
   existing: Record<string, unknown> | undefined | null,
   updates: Record<string, string>,
@@ -168,7 +155,6 @@ export function mergeMetadata(
   return { ...stringMetadata(existing), ...updates };
 }
 
-/** Drops empty values (what the backend would drop anyway), for create payloads. */
 export function compactMetadata(metadata: Record<string, string>): Record<string, string> {
   return Object.fromEntries(
     Object.entries(metadata).filter(([, value]) => value.trim() !== ""),
@@ -177,7 +163,6 @@ export function compactMetadata(metadata: Record<string, string>): Record<string
 
 const PRICE_PATTERN = /^\d+(\.\d{1,3})?$/;
 
-/** A per-1k USD price: non-negative decimal with at most 3 decimal places. */
 export function isValidPricePer1k(value: string): boolean {
   return PRICE_PATTERN.test(value.trim());
 }
@@ -245,11 +230,6 @@ export function validateWebSearchForm(
   return errors;
 }
 
-/**
- * Base URL to show after the type changes: prefill the new type's default when
- * the field is empty or still holds another web search type's default, and
- * keep anything the admin typed.
- */
 export function baseUrlForVendorChange(currentBaseUrl: string, nextVendor: string): string {
   const next = webSearchVendorOption(nextVendor);
   const current = currentBaseUrl.trim();
@@ -259,7 +239,6 @@ export function baseUrlForVendorChange(currentBaseUrl: string, nextVendor: strin
   return next ? next.defaultBaseUrl : "";
 }
 
-/** Summary used by the provider list: type label, Exa mode and default flags. */
 export interface WebSearchProviderSummary {
   typeLabel: string | undefined;
   mode: string | undefined;

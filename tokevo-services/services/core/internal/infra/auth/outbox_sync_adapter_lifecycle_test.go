@@ -64,21 +64,11 @@ func TestAdapterOrgArchivedCarriesTheBillingSubjectAndArchivedAt(t *testing.T) {
 	if payload.Actor != "usr_9" {
 		t.Errorf("actor = %q", payload.Actor)
 	}
-	// The version is stamped at dispatch from the outbox row id, so the
-	// enqueued payload must NOT claim one.
 	if payload.SubjectVersion != 0 {
 		t.Errorf("subject_version = %d on the enqueued row, want 0 (stamped at dispatch)", payload.SubjectVersion)
 	}
 }
 
-// TestAdapterFailsForAnOrgWithNoPublicID: an org with no public_id has no
-// billing subject (BS-1), so a lifecycle fact about it is unattributable and
-// can never be replayed to billing.
-//
-// It must FAIL, not skip. Returning nil reported success for a fact that was
-// never enqueued, which is the silently-dropped lifecycle event BS-11 forbids —
-// indistinguishable from one that never arrived, and reported to a caller that
-// may already have mutated state.
 func TestAdapterFailsForAnOrgWithNoPublicID(t *testing.T) {
 	adapter, outbox := newLifecycleAdapter()
 	err := adapter.OrgDeleted(context.Background(), &organization.Organization{ID: 7}, "")
@@ -90,9 +80,6 @@ func TestAdapterFailsForAnOrgWithNoPublicID(t *testing.T) {
 	}
 }
 
-// TestAdapterWithoutARecorderIsANoOp: the port is documented as optional, so an
-// unwired adapter must stay silent rather than error. That is distinct from an
-// org that cannot produce a fact, which errors.
 func TestAdapterWithoutARecorderIsANoOp(t *testing.T) {
 	adapter := NewOutboxSyncAdapter(nil)
 	if err := adapter.OrgDeleted(context.Background(), &organization.Organization{ID: 7}, ""); err != nil {

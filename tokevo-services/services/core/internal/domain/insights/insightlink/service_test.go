@@ -10,7 +10,6 @@ import (
 	"tokevo/core/internal/domain/insights/clientsessions"
 )
 
-// fakeRepo answers the lookups from maps and records what Apply received.
 type fakeRepo struct {
 	unlinked  []Request
 	stale     []Request
@@ -89,26 +88,16 @@ func TestResolveLinksStrongestEvidenceFirst(t *testing.T) {
 	t0 := time.Date(2026, 9, 18, 9, 0, 0, 0, time.UTC)
 	team := uint(4)
 	reqs := []Request{
-		// Request tier: the telemetry recorded this request id.
 		{ID: 1, CreatedAt: t0, OrganizationID: 7, UserID: 3, APIKeyID: "k", ClientName: "claude-code", UpstreamRequestID: "req_1", ClientSessionID: "sess-a", LaunchID: "L1"},
-		// Session tier onto an existing telemetry session.
 		{ID: 2, CreatedAt: t0.Add(time.Minute), OrganizationID: 7, UserID: 3, APIKeyID: "k", ClientName: "claude-code", ClientSessionID: "sess-a", LaunchID: "L1"},
-		// Session tier with no session row yet: a request-derived row is built.
 		{ID: 3, CreatedAt: t0.Add(2 * time.Minute), OrganizationID: 7, UserID: 3, TeamID: &team, APIKeyID: "k", ClientName: "codex-cli", ClientSessionID: "conv-9", Model: "gpt-5"},
-		// Launch tier onto a telemetry session.
 		{ID: 4, CreatedAt: t0.Add(3 * time.Minute), OrganizationID: 7, UserID: 3, APIKeyID: "k", ClientName: "oh-my-pi", LaunchID: "L2"},
-		// Launch tier with no telemetry: the launch session is built.
 		{ID: 5, CreatedAt: t0.Add(4 * time.Minute), OrganizationID: 7, UserID: 3, APIKeyID: "k", ClientName: "oh-my-pi", LaunchID: "L3"},
-		// Window tier onto a telemetry session.
 		{ID: 6, CreatedAt: t0.Add(5 * time.Minute), OrganizationID: 7, UserID: 3, APIKeyID: "k", ClientName: "claude-code"},
-		// No identity, known client: a gap session.
 		{ID: 7, CreatedAt: t0.Add(6 * time.Minute), OrganizationID: 7, UserID: 3, APIKeyID: "k2", ClientName: "droid", Model: "m"},
 		{ID: 8, CreatedAt: t0.Add(7 * time.Minute), OrganizationID: 7, UserID: 3, APIKeyID: "k2", ClientName: "droid", Model: "m"},
-		// No identity, unknown client: usage, not a session.
 		{ID: 9, CreatedAt: t0.Add(8 * time.Minute), OrganizationID: 7, UserID: 3, APIKeyID: "k2", ClientName: "", UserAgent: "python-requests/2.31"},
-		// No label but a User-Agent that names the client: joins the gap session.
 		{ID: 11, CreatedAt: t0.Add(8 * time.Minute), OrganizationID: 7, UserID: 3, APIKeyID: "k2", ClientName: "", UserAgent: "claude-cli/2.1.274 (external, cli)"},
-		// No key at all.
 		{ID: 10, CreatedAt: t0.Add(9 * time.Minute), OrganizationID: 7, UserID: 3, ClientName: "claude-code", PriorSession: "old-row"},
 	}
 	sessA := clientsessions.RowID(7, 3, "sess-a")
@@ -139,7 +128,6 @@ func TestResolveLinksStrongestEvidenceFirst(t *testing.T) {
 	if tiers[4].SessionRowID != "tel-L2" || tiers[6].SessionRowID != "tel-W" || tiers[9].SessionRowID != "" {
 		t.Fatalf("targets: %+v", tiers)
 	}
-	// Built sessions: conv-9 (session tier), launch:L3, one gap session for k2.
 	built := map[string]APISession{}
 	for _, a := range res.Sessions {
 		built[a.SessionID] = a
@@ -162,7 +150,6 @@ func TestResolveLinksStrongestEvidenceFirst(t *testing.T) {
 	if gap.SessionID == "" || gap.APIKeyID != "k2" || !gap.StartedAt.Equal(t0.Add(6*time.Minute)) || !gap.LastSeenAt.Equal(t0.Add(8*time.Minute)) || tiers[7].SessionRowID != gap.RowID || tiers[8].SessionRowID != gap.RowID || tiers[11].SessionRowID != gap.RowID {
 		t.Fatalf("gap session: %+v links %+v %+v", gap, tiers[7], tiers[8])
 	}
-	// Touched covers new targets and the prior session of a re-evaluated row.
 	touched := map[string]bool{}
 	for _, id := range res.Touched {
 		touched[id] = true
@@ -203,9 +190,8 @@ func TestSessionizeSplitsOnSilenceAndContinuesExistingSessions(t *testing.T) {
 	}
 	gap := 30 * time.Minute
 	reqs := []Request{mk(1, t0), mk(2, t0.Add(10*time.Minute)), mk(3, t0.Add(29*time.Minute)),
-		mk(4, t0.Add(65*time.Minute)), // 36 minutes of silence: a new session
+		mk(4, t0.Add(65*time.Minute)),
 		mk(5, t0.Add(70*time.Minute)),
-		// another owner interleaved
 		{ID: 6, CreatedAt: t0.Add(5 * time.Minute), OrganizationID: 7, UserID: 9, APIKeyID: "k", ClientName: "codex-cli"},
 	}
 	out := Sessionize(reqs, nil, gap)
@@ -224,13 +210,10 @@ func TestSessionizeSplitsOnSilenceAndContinuesExistingSessions(t *testing.T) {
 	if ids[1] != ids[2] || ids[2] != ids[3] || ids[3] == ids[4] || ids[4] != ids[5] || ids[6] == ids[1] {
 		t.Fatalf("grouping: %+v", ids)
 	}
-	// Stable: the same requests name the same sessions on a second pass.
 	again := Sessionize(reqs, nil, gap)
 	if again[0].SessionID != out[0].SessionID {
 		t.Fatal("session id not stable")
 	}
-	// An existing session is continued when the new request is within the gap
-	// of its window, and a request beyond it opens a new one.
 	existing := []APISession{{SessionID: out[1].SessionID, OrganizationID: 7, UserID: 3, APIKeyID: "k", StartedAt: t0.Add(65 * time.Minute), LastSeenAt: t0.Add(70 * time.Minute)}}
 	next := Sessionize([]Request{mk(7, t0.Add(90*time.Minute)), mk(8, t0.Add(150*time.Minute))}, existing, gap)
 	if len(next) != 2 || next[0].SessionID != out[1].SessionID || next[1].SessionID == out[1].SessionID {

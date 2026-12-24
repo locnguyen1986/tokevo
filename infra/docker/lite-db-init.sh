@@ -1,19 +1,4 @@
 #!/bin/sh
-# Tokevo Lite database provisioning, run once by the postgres image on an
-# empty data directory (/docker-entrypoint-initdb.d), as the bootstrap
-# superuser. It creates one login role per service, each owning only its
-# own schema:
-#
-#   auth  LITE_AUTH_DB_USER  owns tokevo_auth
-#   core  LITE_CORE_DB_USER  owns llm_api
-#
-# Neither role is a superuser, creates roles or databases, or has any right
-# on the other's schema: core reaches auth's data only through auth's HTTP
-# API. The database and its public schema stay with the superuser, whose
-# password Lite never receives.
-#
-# Values arrive through psql variables, so quoting is psql's (:"ident" and
-# :'literal'), whatever characters the passwords contain.
 set -eu
 
 : "${LITE_AUTH_DB_USER:?LITE_AUTH_DB_USER is required}"
@@ -22,9 +7,6 @@ set -eu
 : "${LITE_CORE_DB_PASSWORD:?LITE_CORE_DB_PASSWORD is required}"
 : "${LITE_APP_DB:?LITE_APP_DB is required}"
 
-# Lite's database must be its own: not the maintenance database the image
-# already created (POSTGRES_DB, or the superuser's name when unset), and not
-# a template.
 maintenance_db="${POSTGRES_DB:-$POSTGRES_USER}"
 case "$LITE_APP_DB" in
 	"$maintenance_db" | postgres | template0 | template1)

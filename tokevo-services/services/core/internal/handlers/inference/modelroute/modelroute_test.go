@@ -121,9 +121,6 @@ func TestResolve_PassesTheHandlersOptions(t *testing.T) {
 	require.Equal(t, cont, r.got.Continuation)
 }
 
-// An api_key-scoped access policy can only apply if the subject names the key.
-// Through the gateway the key id arrives as a delegation claim bridged into
-// the principal's credentials (middlewares.principalFromAuthorizedRequest).
 func TestResolve_SubjectCarriesTheAPIKey(t *testing.T) {
 	c, _, ctx := newCtx(`{"model":"tokevo/auto"}`)
 	c.Set("principal", domain.Principal{ID: "7", AuthMethod: domain.AuthMethodAPIKey,
@@ -140,9 +137,6 @@ func TestResolve_SubjectCarriesTheAPIKey(t *testing.T) {
 	require.Empty(t, r.got.Subject.APIKeyID, "a session has no key to match")
 }
 
-// The router keeps its per-session memory under the client's own session id:
-// a header, or what an agent puts in the body (Claude Code's metadata.user_id,
-// Codex's prompt_cache_key).
 func TestResolve_PassesTheClientSession(t *testing.T) {
 	c, _, ctx := newCtx(`{"model":"tokevo/auto","metadata":{"user_id":"{\"session_id\":\"0f8e6c1a-2b3d-4e5f-8a9b-7c6d5e4f3a2b\"}"}}`)
 	r := &fakeRouter{decision: &modelrouter.Decision{Model: "x/y"}}
@@ -162,9 +156,6 @@ func TestResolve_PassesTheClientSession(t *testing.T) {
 	require.Empty(t, r.got.Session)
 }
 
-// A request handed to the router is timed as route_kind=auto; any other id
-// stays direct, so the classifier's wait never inflates direct requests'
-// model_resolution.
 func TestResolve_LabelsTheAdmissionRouteKind(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, tc := range []struct {

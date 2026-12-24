@@ -88,7 +88,6 @@ export function ModelsStep({ catalog, demoOnly, canAdd, canBringKeys, onSaved }:
 function AddProvider({ intro, onCancel, onSaved }: { intro: string | null; onCancel?: () => void; onSaved: () => Promise<void> }) {
   const [source, setSource] = useState<"key" | "own">("key");
   const [advanced, setAdvanced] = useState(false);
-  // In the simple form, empty until the person corrects or fills in the provider.
   const [presetId, setPresetId] = useState("");
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
@@ -267,7 +266,6 @@ function Field({ id, label, value, onChange, placeholder, disabled, secret, hint
       <Input
         id={id}
         type={secret ? "password" : "text"}
-        // "new-password" keeps password managers from filling a sign-in here.
         autoComplete={secret ? "new-password" : "off"}
         spellCheck={false}
         value={value}

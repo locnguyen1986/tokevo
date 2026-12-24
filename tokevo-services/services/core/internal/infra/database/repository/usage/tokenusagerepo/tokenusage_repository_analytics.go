@@ -11,14 +11,6 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// Analytics A10 — the scope-generic query family. Two predicate builders
-// spell the scope once for each table shape (the rollups store sentinels for
-// "unattributed"; the raw fact table stores NULL), and every reader below
-// goes through one of them so a level can never be half-applied.
-
-// applyRollupScope adds the scope's predicates against a rollup table
-// (token_usage_5min / token_usage_daily), whose dimension columns are NOT
-// NULL with sentinels: organization_id 0, team_id 0, api_key_id all-zeros.
 func applyRollupScope(q *gorm.DB, scope tokenusage.AnalyticsScope) *gorm.DB {
 	if scope.UserID != "" {
 		q = q.Where("user_id = ?", scope.UserID)
@@ -38,9 +30,6 @@ func applyRollupScope(q *gorm.DB, scope tokenusage.AnalyticsScope) *gorm.DB {
 	default:
 		q = q.Where("api_key_id = ?", scope.APIKeyID)
 	}
-	// agent_id is not a rollup column: a scope carrying it is only ever
-	// answered from rawRollup, whose projection spells the sentinel ''. The
-	// source selectors (sourceForWindow / sourceForSeries) guarantee that.
 	switch scope.AgentID {
 	case "":
 	case tokenusage.UnattributedBreakdownKey:
@@ -48,8 +37,6 @@ func applyRollupScope(q *gorm.DB, scope tokenusage.AnalyticsScope) *gorm.DB {
 	default:
 		q = q.Where("agent_id = ?", scope.AgentID)
 	}
-	// tags, like agent_id, exists only on rawRollup's projection, which keeps
-	// the fact table's text[] (NULL when untagged).
 	switch scope.Tag {
 	case "":
 	case tokenusage.UnattributedBreakdownKey:
@@ -66,15 +53,10 @@ func applyRollupScope(q *gorm.DB, scope tokenusage.AnalyticsScope) *gorm.DB {
 	return q
 }
 
-// tagContainsSQL is the one-tag predicate on a text[] tags column. It is
-// spelled as containment, not `? = ANY(tags)`, so a GIN index on the column
-// (none today; see the schema) could serve it.
 func tagContainsSQL(col string) string {
 	return col + " @> ARRAY[?]::text[]"
 }
 
-// applyRawScope adds the scope's predicates against token_usage, where an
-// unattributed dimension is NULL rather than a sentinel.
 func applyRawScope(q *gorm.DB, scope tokenusage.AnalyticsScope) *gorm.DB {
 	if scope.UserID != "" {
 		q = q.Where("user_id = ?", scope.UserID)
@@ -125,8 +107,6 @@ func applyRawScope(q *gorm.DB, scope tokenusage.AnalyticsScope) *gorm.DB {
 	return q
 }
 
-// rollupSource is the rollup table a window is best answered from, with the
-// column that carries its time.
 type rollupSource struct {
 	model   interface{}
 	table   string
@@ -138,8 +118,6 @@ var (
 	rollupDaily = rollupSource{model: &tokenusage.TokenUsageDaily{}, table: "token_usage_daily", timeCol: "usage_date"}
 )
 
-// Complete UTC days use daily rollups, complete five-minute ranges use five-minute
-// rollups, and partial buckets use exact raw facts with the same scope predicates.
 func rollupForWindow(start, end time.Time) rollupSource {
 	if tokenusage.DayAligned(start, end) {
 		return rollupDaily
@@ -150,8 +128,6 @@ func rollupForWindow(start, end time.Time) rollupSource {
 	return edgeRollup(start, end)
 }
 
-// timeBounds selects exact half-open bounds. A raw projection is used when
-// a window cannot be represented by complete rollup buckets.
 func timeBounds(src rollupSource, alias string, start, end time.Time) (string, []interface{}) {
 	col := src.timeCol
 	if alias != "" {
@@ -160,7 +136,6 @@ func timeBounds(src rollupSource, alias string, start, end time.Time) (string, [
 	return col + " >= ? AND " + col + " < ?", []interface{}{start.UTC(), end.UTC()}
 }
 
-// Series use the same exact window as totals; only the output bucket size changes.
 func rollupForSeries(g tokenusage.ActivityGranularity, start, end time.Time) rollupSource {
 	if g == tokenusage.ActivityDay && tokenusage.DayAligned(start, end) {
 		return rollupDaily
@@ -171,11 +146,6 @@ func rollupForSeries(g tokenusage.ActivityGranularity, start, end time.Time) rol
 	return edgeRollup(start, end)
 }
 
-// sourceForWindow is rollupForWindow with the scope in hand: a predicate the
-// rollups cannot express (the agent identity) is answered from the
-// fact-table projection, which carries the same shape and the same exact
-// predicates, so an agent's totals reconcile with the unfiltered rollup
-// figures they are a part of.
 func sourceForWindow(scope tokenusage.AnalyticsScope, start, end time.Time) rollupSource {
 	if scope.ReadsFactTable() {
 		return rawRollup
@@ -183,7 +153,6 @@ func sourceForWindow(scope tokenusage.AnalyticsScope, start, end time.Time) roll
 	return rollupForWindow(start, end)
 }
 
-// sourceForSeries is rollupForSeries with the scope in hand; see sourceForWindow.
 func sourceForSeries(scope tokenusage.AnalyticsScope, g tokenusage.ActivityGranularity, start, end time.Time) rollupSource {
 	if scope.ReadsFactTable() {
 		return rawRollup
@@ -191,11 +160,6 @@ func sourceForSeries(scope tokenusage.AnalyticsScope, g tokenusage.ActivityGranu
 	return rollupForSeries(g, start, end)
 }
 
-// bucketExpr is the SQL that buckets a rollup row's time at a granularity.
-// The daily table's usage_date is already day-grained; the 5-minute table's
-// bucket_time is truncated to the requested grain (including day, for the
-// non-aligned series above). An empty alias reads the bare column, which the
-// gorm-built readers need.
 func bucketExpr(src rollupSource, alias string, g tokenusage.ActivityGranularity) string {
 	col := src.timeCol
 	if alias != "" {
@@ -217,8 +181,6 @@ func bucketExpr(src rollupSource, alias string, g tokenusage.ActivityGranularity
 	}
 }
 
-// rawBucketExpr buckets token_usage.created_at at a granularity; the
-// 5-minute form mirrors the batch writer's bucketing exactly.
 func rawBucketExpr(g tokenusage.ActivityGranularity) string {
 	switch g {
 	case tokenusage.ActivityDay:
@@ -230,7 +192,6 @@ func rawBucketExpr(g tokenusage.ActivityGranularity) string {
 	}
 }
 
-// GetAnalyticsTotals implements tokenusage.Repository from the rollups.
 func (r *TokenUsageGormRepository) GetAnalyticsTotals(ctx context.Context, q tokenusage.AnalyticsQuery) (tokenusage.AnalyticsTotals, error) {
 	src := sourceForWindow(q.Scope, q.StartDate, q.EndDate)
 	where, args := timeBounds(src, "", q.StartDate, q.EndDate)
@@ -246,8 +207,6 @@ func (r *TokenUsageGormRepository) GetAnalyticsTotals(ctx context.Context, q tok
 			COUNT(DISTINCT user_id) FILTER (WHERE agents.uid IS NOT NULL) AS active_agents,
 			COUNT(DISTINCT api_key_id) FILTER (WHERE api_key_id <> ?) AS active_keys,
 			COUNT(DISTINCT model) AS active_models`, tokenusage.UnattributedKeySentinel).
-		// Agents are counted apart from people. The agent set is small, so
-		// this is a hash join against a handful of ids, not a lookup per row.
 		Joins("LEFT JOIN (SELECT id::text AS uid FROM users WHERE auth_provider = 'service_account') agents ON agents.uid = usage_source.user_id").
 		Where(where, args...)
 	db = applyRollupScope(db, q.Scope)
@@ -255,10 +214,6 @@ func (r *TokenUsageGormRepository) GetAnalyticsTotals(ctx context.Context, q tok
 	return totals, err
 }
 
-// breakdownColumn maps a dimension to its rollup column, the expression
-// that yields the row's Key, and the label join when core owns the entity.
-// Every value here is a literal from this switch, never caller input, so
-// interpolating it into SQL is safe.
 func breakdownColumn(by tokenusage.BreakdownDimension) (groupCol, keyExpr, labelExpr, join string, ok bool) {
 	switch by {
 	case tokenusage.BreakdownModel:
@@ -268,12 +223,6 @@ func breakdownColumn(by tokenusage.BreakdownDimension) (groupCol, keyExpr, label
 	case tokenusage.BreakdownAPIKey:
 		return "r.api_key_id", "r.api_key_id::text", "''", "", true
 	case tokenusage.BreakdownUser:
-		// The group key fixes one user per group, so MAX() is only the
-		// aggregate Postgres requires for a column outside GROUP BY. An
-		// organization's agent has no email; its backing
-		// principal carries the agent's name (mirrored from the delegation)
-		// and the row is marked by principalKindExpr, so it never reads as
-		// a person.
 		return "r.user_id", "r.user_id", "COALESCE(NULLIF(MAX(u.email), ''), MAX(CASE WHEN u.auth_provider = 'service_account' THEN u.name END), '')",
 			"LEFT JOIN users u ON u.id = CAST(r.user_id AS BIGINT)", true
 	case tokenusage.BreakdownTeam:
@@ -283,14 +232,10 @@ func breakdownColumn(by tokenusage.BreakdownDimension) (groupCol, keyExpr, label
 		return "r.organization_id", "r.organization_id::text", "COALESCE(MAX(o.name), '')",
 			"LEFT JOIN organizations o ON o.id = r.organization_id", true
 	default:
-		// dimensions without a rollup column are unsupported
 	}
 	return "", "", "", "", false
 }
 
-// principalKindExpr marks a member row whose principal is an organization's
-// agent rather than a person: "agent", else "". Only the user
-// dimension joins users; every other dimension has no principal.
 func principalKindExpr(by tokenusage.BreakdownDimension) string {
 	if by == tokenusage.BreakdownUser {
 		return "CASE WHEN BOOL_OR(u.auth_provider = 'service_account') THEN '" + tokenusage.PrincipalKindAgent + "' ELSE '' END"
@@ -298,8 +243,6 @@ func principalKindExpr(by tokenusage.BreakdownDimension) string {
 	return "''"
 }
 
-// normalizeBreakdownKey folds the rollup sentinels into the caller-facing
-// "none" so a row's Key round-trips as a filter value.
 func normalizeBreakdownKey(by tokenusage.BreakdownDimension, key string) string {
 	switch by {
 	case tokenusage.BreakdownAPIKey:
@@ -315,7 +258,6 @@ func normalizeBreakdownKey(by tokenusage.BreakdownDimension, key string) string 
 			return tokenusage.UnattributedBreakdownKey
 		}
 	default:
-		// the remaining dimensions keep their key unchanged
 	}
 	return key
 }
@@ -331,10 +273,6 @@ func breakdownOrder(sort tokenusage.BreakdownSort) string {
 	}
 }
 
-// scopeSQL renders the scope as a raw WHERE fragment for the hand-written
-// queries below (grouped series and breakdown need joins and CTEs gorm's
-// builder does not express cleanly). Column names are prefixed for the
-// aliased rollup table.
 func rollupScopeSQL(scope tokenusage.AnalyticsScope, alias string) (string, []interface{}) {
 	clause := ""
 	var args []interface{}
@@ -360,8 +298,6 @@ func rollupScopeSQL(scope tokenusage.AnalyticsScope, alias string) (string, []in
 	default:
 		add("api_key_id = ?", scope.APIKeyID)
 	}
-	// Only reachable on rawRollup (see applyRollupScope), where the projection
-	// spells "no agent" as ''.
 	switch scope.AgentID {
 	case "":
 	case tokenusage.UnattributedBreakdownKey:
@@ -385,8 +321,6 @@ func rollupScopeSQL(scope tokenusage.AnalyticsScope, alias string) (string, []in
 	return clause, args
 }
 
-// GetAnalyticsBreakdown implements tokenusage.Repository from the rollups:
-// one page of groups plus the distinct-key total for pagination.
 func (r *TokenUsageGormRepository) GetAnalyticsBreakdown(ctx context.Context, q tokenusage.AnalyticsQuery, by tokenusage.BreakdownDimension, sort tokenusage.BreakdownSort, limit, offset int) ([]tokenusage.BreakdownRow, int64, error) {
 	if limit <= 0 {
 		limit = 50
@@ -441,9 +375,6 @@ func (r *TokenUsageGormRepository) GetAnalyticsBreakdown(ctx context.Context, q 
 	return rows, total, nil
 }
 
-// GetAnalyticsGroupedSeries implements tokenusage.Repository: the activity
-// series split by the top N groups of a dimension (by tokens over the whole
-// window), from the rollups.
 func (r *TokenUsageGormRepository) GetAnalyticsGroupedSeries(ctx context.Context, q tokenusage.AnalyticsQuery, g tokenusage.ActivityGranularity, by tokenusage.BreakdownDimension, top int) ([]tokenusage.GroupedSeriesPoint, error) {
 	if top <= 0 {
 		top = 5
@@ -460,7 +391,6 @@ func (r *TokenUsageGormRepository) GetAnalyticsGroupedSeries(ctx context.Context
 	timeClause, timeArgs := timeBounds(src, "r", q.StartDate, q.EndDate)
 	bucket := bucketExpr(src, "r", g)
 
-	// Arguments appear twice: once in the top-N CTE, once in the series.
 	windowArgs := append(append([]interface{}{}, timeArgs...), scopeArgs...)
 	args := append(append([]interface{}{}, windowArgs...), top)
 	args = append(args, windowArgs...)
@@ -500,13 +430,7 @@ func (r *TokenUsageGormRepository) GetAnalyticsGroupedSeries(ctx context.Context
 	return points, nil
 }
 
-// GetAnalyticsReliability implements tokenusage.Repository from the raw fact
-// table: outcomes, latency percentiles and cache traffic, plus the error
-// classes seen. Ordered-set aggregates skip NULL, so rows that could not
-// measure latency do not drag the percentiles down.
 func (r *TokenUsageGormRepository) GetAnalyticsReliability(ctx context.Context, q tokenusage.AnalyticsQuery) (tokenusage.AnalyticsReliability, error) {
-	// Scanned into a flat row first: gorm reads the domain type's Errors
-	// slice as a relation and refuses to scan into it.
 	var row struct {
 		RequestCount        int64
 		ErrorCount          int64
@@ -517,9 +441,8 @@ func (r *TokenUsageGormRepository) GetAnalyticsReliability(ctx context.Context, 
 		P50DurationMS       *float64
 		P95DurationMS       *float64
 		P99DurationMS       *float64
-		// gorm derives avg_ttftms from AvgTTFTMS; the aliases say avg_ttft_ms.
-		AvgTTFTMS *float64 `gorm:"column:avg_ttft_ms"`
-		P95TTFTMS *float64 `gorm:"column:p95_ttft_ms"`
+		AvgTTFTMS           *float64 `gorm:"column:avg_ttft_ms"`
+		P95TTFTMS           *float64 `gorm:"column:p95_ttft_ms"`
 	}
 	var rel tokenusage.AnalyticsReliability
 	db := r.db.WithContext(ctx).Model(&tokenusage.TokenUsage{}).
@@ -566,8 +489,6 @@ func (r *TokenUsageGormRepository) GetAnalyticsReliability(ctx context.Context, 
 	return rel, nil
 }
 
-// GetAnalyticsReliabilitySeries implements tokenusage.Repository: outcomes
-// and latency per bucket from the raw fact table.
 func (r *TokenUsageGormRepository) GetAnalyticsReliabilitySeries(ctx context.Context, q tokenusage.AnalyticsQuery, g tokenusage.ActivityGranularity) ([]tokenusage.ReliabilityPoint, error) {
 	bucket := rawBucketExpr(g)
 	var points []tokenusage.ReliabilityPoint

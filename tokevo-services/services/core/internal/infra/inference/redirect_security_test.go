@@ -18,8 +18,6 @@ import (
 	chatclient "tokevo/core/internal/utils/httpclients/chat"
 )
 
-// Keep the original response available to Resty callers, rather than turning a
-// redirect into a transport error or replaying credentials at its destination.
 func TestRestyProviderClientPreservesResponsesWithoutFollowing(t *testing.T) {
 	for _, status := range []int{200, 301, 302, 303, 307, 308, 401, 500} {
 		for _, header := range []string{"Authorization", "X-API-Key", "api-key"} {
@@ -104,7 +102,6 @@ func TestProviderModelListingDoesNotFollowRedirects(t *testing.T) {
 					var models []chatclient.Model
 					var err error
 					if explicitKey {
-						// A different stored key proves the preview uses its supplied key.
 						provider.EncryptedAPIKey = "not-used-by-preview"
 						models, err = ip.ListModelsWithAPIKey(t.Context(), provider, "fixture-key")
 					} else {

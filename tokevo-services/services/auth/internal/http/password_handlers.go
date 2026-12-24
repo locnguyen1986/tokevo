@@ -14,15 +14,6 @@ import (
 	"tokevo/auth/internal/domain/passwordauth"
 )
 
-// Tokevo's own email-and-password sign-in. Every route is public — the
-// caller holds no credential yet — and reaches this service through the
-// gateway's plain /auth mount, which IP-limits it and counts a 401 from here
-// toward its brute-force gate. The limiters below add per-account bounds
-// that an IP limit cannot express.
-//
-// Error bodies carry a stable `code` the clients branch on, and never echo a
-// password or say whether an address has an account.
-
 const passwordRequestMaxBytes = 8 << 10
 
 var (
@@ -162,8 +153,6 @@ func handlePasswordVerifyEmail(c *gin.Context, svc *application.PasswordAuthServ
 	writeTokenSet(c, http.StatusOK, tokens, "email_verified")
 }
 
-// handlePasswordEmailRequest serves the two "email me a link" routes. Both
-// answer 202 whether or not the address has an account.
 func handlePasswordEmailRequest(c *gin.Context, send func(ctx context.Context, email string) error) {
 	var req passwordEmailRequest
 	if !bindPasswordRequest(c, &req) {
@@ -198,9 +187,6 @@ func handlePasswordReset(c *gin.Context, svc *application.PasswordAuthService) {
 		writePasswordServiceError(c, err)
 		return
 	}
-	// sessions_ended is the truth about the other sessions: false means the
-	// password changed but at least one kind could not be ended, and the page
-	// must say so rather than claim they were.
 	if result.Tokens == nil {
 		c.Header("Cache-Control", "no-store")
 		c.JSON(http.StatusOK, gin.H{"status": "password_updated", "sessions_ended": result.SessionsEnded})
@@ -209,8 +195,6 @@ func handlePasswordReset(c *gin.Context, svc *application.PasswordAuthService) {
 	writeTokenSet(c, http.StatusOK, *result.Tokens, "password_updated", gin.H{"sessions_ended": result.SessionsEnded})
 }
 
-// writeTokenSet answers with the same shape as the OIDC token response the
-// redirect flow produces, so both clients store and refresh it unchanged.
 func writeTokenSet(c *gin.Context, status int, t passwordauth.TokenSet, outcome string, extra ...gin.H) {
 	c.Header("Cache-Control", "no-store")
 	c.Header("Pragma", "no-cache")
@@ -238,9 +222,6 @@ func writePasswordError(c *gin.Context, status int, code, message string) {
 	c.JSON(status, gin.H{"error": message, "code": code})
 }
 
-// writePasswordServiceError maps the flow's typed refusals to HTTP. A wrong
-// password and an outage are deliberately different answers: the first is
-// the caller's to fix, the second is ours.
 func writePasswordServiceError(c *gin.Context, err error) {
 	if msg, ok := passwordauth.IsWeakPassword(err); ok {
 		writePasswordError(c, http.StatusBadRequest, "weak_password", msg)

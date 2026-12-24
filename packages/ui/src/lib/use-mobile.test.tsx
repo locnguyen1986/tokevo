@@ -2,8 +2,6 @@ import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useIsMobile } from "./use-mobile";
 
-// jsdom doesn't implement matchMedia or a real viewport, so stub both to a
-// chosen width before rendering the hook.
 function setViewport(width: number) {
   Object.defineProperty(window, "innerWidth", {
     writable: true,

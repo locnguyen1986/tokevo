@@ -1,18 +1,3 @@
-// repository_pg_test.go — the SQL in this package against a real Postgres.
-//
-// The queries here are the kind that compile and typecheck perfectly and then
-// fail at runtime: a varchar user_id cast, a partitioned fact table, named
-// parameters, FILTER clauses and a recursive-free CTE chain. None of that is
-// exercised by a fake, so these tests run in the throwaway schema of
-// TOKEVO_CORE_TEST_DB_DSN and skip without one.
-//
-// Run against a database with data:
-//
-//	PERSONDIRECTORY_TEST_DSN='postgres://user:pass@localhost:5432/db?sslmode=disable&search_path=tokevo_core' \
-//	  go test ./internal/infra/database/repository/people/persondirectoryrepo/ -run TestPG -v
-//
-// They are READ-ONLY apart from the login-event test, which writes rows for a
-// synthetic user id far outside the real range and deletes them again.
 package persondirectoryrepo
 
 import (
@@ -28,8 +13,6 @@ import (
 	"tokevo/core/internal/domain/people/persondirectory"
 )
 
-// syntheticUser is well above any real id in a restored database, so the
-// write test cannot collide with a person's actual history.
 const syntheticUser = uint(2_000_000_001)
 
 func openTestDB(t *testing.T) *gorm.DB {
@@ -62,9 +45,6 @@ func TestPGStats(t *testing.T) {
 	if stats.Total <= 0 {
 		t.Fatalf("expected a populated database, got total=%d", stats.Total)
 	}
-	// Each bucket is a subset of the whole, so none can exceed it. This is the
-	// check that catches a join fanning out — a LEFT JOIN onto a non-unique
-	// CTE would inflate a FILTER count past the row count.
 	for name, value := range map[string]int64{
 		"active_today":    stats.ActiveToday,
 		"idle_14d":        stats.Idle14d,
@@ -94,7 +74,6 @@ func TestPGListAndFilters(t *testing.T) {
 		t.Fatalf("expected people, got total=%d len=%d", base.Total, len(base.People))
 	}
 
-	// Newest-first by last activity, with people never seen sorted last.
 	var previous *time.Time
 	for _, p := range base.People {
 		at := p.LastActivity.At
@@ -125,7 +104,6 @@ func TestPGListAndFilters(t *testing.T) {
 		t.Logf("filter %-16s -> %d", filter, res.Total)
 	}
 
-	// Every sort must at least execute; an invalid ORDER BY is a runtime error.
 	for _, sort := range []string{
 		persondirectory.SortCreated,
 		persondirectory.SortRequests,
@@ -136,7 +114,6 @@ func TestPGListAndFilters(t *testing.T) {
 		}
 	}
 
-	// The individuals filter must narrow, never widen.
 	personal, err := repo.List(ctx, persondirectory.ListQuery{Limit: 3, Window: w, PersonalOnly: true})
 	if err != nil {
 		t.Fatalf("List(personal_only): %v", err)
@@ -145,7 +122,6 @@ func TestPGListAndFilters(t *testing.T) {
 		t.Fatalf("personal_only widened the result: %d > %d", personal.Total, base.Total)
 	}
 
-	// Search narrows too, and matches case-insensitively.
 	if base.People[0].Email != "" {
 		found, serr := repo.List(ctx, persondirectory.ListQuery{
 			Limit: 5, Window: w, Search: base.People[0].Email,
@@ -168,8 +144,6 @@ func TestPGFindAndEnrichment(t *testing.T) {
 	if err != nil || len(page.People) == 0 {
 		t.Fatalf("List: %v", err)
 	}
-	// Sorted by requests, so the first row is the busiest person in the
-	// window — the one whose enrichment actually has something in it.
 	target := page.People[0].ID
 
 	person, err := repo.Find(ctx, target)
@@ -210,7 +184,6 @@ func TestPGFindAndEnrichment(t *testing.T) {
 	for _, d := range daily {
 		dailyRequests += d.Requests
 	}
-	// Both read the same rollup over the same window, so they must agree.
 	if u, ok := usage[target]; ok && dailyRequests != u.Requests {
 		t.Fatalf("daily series (%d) disagrees with the window total (%d)", dailyRequests, u.Requests)
 	}
@@ -235,8 +208,6 @@ func TestPGTimelineSources(t *testing.T) {
 	}
 	target := page.People[0].ID
 
-	// Each source must execute against the real schema. Emptiness is fine;
-	// an error is not.
 	if _, err := repo.RequestEvents(ctx, target, w, 20); err != nil {
 		t.Fatalf("RequestEvents: %v", err)
 	}
@@ -246,8 +217,6 @@ func TestPGTimelineSources(t *testing.T) {
 	if _, err := repo.MembershipEvents(ctx, target, w, 20); err != nil {
 		t.Fatalf("MembershipEvents: %v", err)
 	}
-	// SessionEvents swallows its error by design (Insights tables may be absent),
-	// so the assertion is only that it returns.
 	_, _ = repo.SessionEvents(ctx, target, w, 20)
 }
 
@@ -297,7 +266,6 @@ func TestPGLoginEventsRoundTrip(t *testing.T) {
 		t.Fatal("the first login was not recorded")
 	}
 
-	// A second bootstrap a minute later is the same session, not a new login.
 	ev.OccurredAt = now.Add(time.Minute)
 	wrote, err = repo.RecordLogin(ctx, ev, persondirectory.DedupeWindow)
 	if err != nil {
@@ -307,7 +275,6 @@ func TestPGLoginEventsRoundTrip(t *testing.T) {
 		t.Fatal("a repeat inside the dedupe window was recorded as a separate login")
 	}
 
-	// Coming back after the window counts again.
 	ev.OccurredAt = now.Add(persondirectory.DedupeWindow + time.Minute)
 	wrote, err = repo.RecordLogin(ctx, ev, persondirectory.DedupeWindow)
 	if err != nil {
@@ -344,9 +311,6 @@ func TestPGLoginEventsRoundTrip(t *testing.T) {
 	}
 }
 
-// TestPGSuspendedFilter pins the Enabled / Disabled predicate against a real
-// Postgres, including the two empty-set edge cases that a naive `IN ()` would
-// turn into a syntax error or, worse, into "everybody".
 func TestPGSuspendedFilter(t *testing.T) {
 	repo := New(openTestDB(t))
 	ctx := context.Background()
@@ -360,7 +324,6 @@ func TestPGSuspendedFilter(t *testing.T) {
 		t.Skip("need at least two accounts to exercise the filter")
 	}
 
-	// Borrow two real ids to stand in for the suspended set.
 	page, err := repo.List(ctx, persondirectory.ListQuery{Limit: 2, Window: w, Sort: persondirectory.SortCreated})
 	if err != nil || len(page.People) < 2 {
 		t.Fatalf("List: %v", err)
@@ -385,14 +348,11 @@ func TestPGSuspendedFilter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List(enabled): %v", err)
 	}
-	// The two halves must partition the whole: this is what makes paging
-	// through a filtered directory trustworthy.
 	if only.Total+rest.Total != all.Total {
 		t.Fatalf("filtered halves do not partition the set: %d + %d != %d",
 			only.Total, rest.Total, all.Total)
 	}
 
-	// Nothing suspended: "suspended only" is empty, "enabled only" is everyone.
 	empty, err := repo.List(ctx, persondirectory.ListQuery{
 		Limit: 5, Window: w, Suspended: &yes, SuspendedIDs: nil,
 	})
@@ -414,8 +374,6 @@ func TestPGSuspendedFilter(t *testing.T) {
 			everyone.Total, all.Total)
 	}
 
-	// The filter must narrow before LIMIT: a one-row page of a two-row
-	// filtered set still reports two.
 	oneRow, err := repo.List(ctx, persondirectory.ListQuery{
 		Limit: 1, Window: w, Suspended: &yes, SuspendedIDs: suspended,
 	})

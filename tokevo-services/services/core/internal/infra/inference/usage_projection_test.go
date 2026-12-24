@@ -36,9 +36,6 @@ func TestNestedUsageCannotImpersonateEnvelope(t *testing.T) {
 	require.Less(t, s.projection.out.Len(), 1024)
 }
 
-// An Images API answer evidences its work with the images: the projection
-// counts the top-level data[] members without retaining them, and a response
-// with images is Found even when the upstream sent no usage block.
 func TestImagesAreCountedFromTheDataArray(t *testing.T) {
 	s := newUsageScanner("application/json")
 	body := `{"created":1791024000,"data":[{"b64_json":"` + strings.Repeat("A", 2<<20) + `","revised_prompt":"x"},{"b64_json":"QUJD"}],"usage":{"input_tokens":31,"output_tokens":4160,"total_tokens":4191,"input_tokens_details":{"text_tokens":31,"image_tokens":0}}}`

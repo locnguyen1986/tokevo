@@ -1,7 +1,3 @@
-// Package ledgerjobs runs the background work that concerns wallets rather than
-// payments: writing off credit whose term has elapsed, and re-deriving each
-// wallet's invariants from its rows. It runs whether or not a payment provider
-// is configured, because credit lapses either way.
 package ledgerjobs
 
 import (
@@ -26,14 +22,10 @@ const (
 	expiryInterval    = 15 * time.Minute
 	reconcileInterval = 15 * time.Minute
 
-	// expiryLimit and reconcileLimit bound one pass, so a backlog drains over
-	// several passes instead of holding a lease for as long as it takes.
 	expiryLimit    = 500
 	reconcileLimit = 200
 )
 
-// Store is what the jobs need from the ledger. Every write goes through the
-// typed ExpireGrant operation.
 type Store interface {
 	ListLapsedGrants(ctx context.Context, now time.Time, limit int) ([]billing.LapsedGrant, error)
 	LapsedCreditTotals(ctx context.Context, now time.Time) (billing.LapsedCreditTotals, error)
@@ -42,7 +34,6 @@ type Store interface {
 	CheckWalletInvariants(ctx context.Context, subjectID string) ([]billing.InvariantFailure, error)
 }
 
-// Leaser is the ShedLock surface: one replica runs a pass at a time.
 type Leaser interface {
 	Guarded(ctx context.Context, name string, atMostFor, atLeastFor time.Duration,
 		now func() time.Time, fn func(context.Context) error) (bool, error)
@@ -90,26 +81,19 @@ func newMetrics() *metrics {
 	return m
 }
 
-// Runner holds the two jobs.
 type Runner struct {
-	store Store
-	lock  Leaser
-	now   func() time.Time
-	// writeOff is TOKEVO_BILLING_CREDIT_EXPIRY_WRITEOFF. Off, the expiry job only
-	// publishes how much credit has lapsed.
-	writeOff bool
-	metrics  *metrics
-	// reconcileAfter is where the next reconcile pass resumes. It is in memory: a
-	// restart starts the rotation again, which costs only repeated reads.
+	store          Store
+	lock           Leaser
+	now            func() time.Time
+	writeOff       bool
+	metrics        *metrics
 	reconcileAfter string
 }
 
-// New builds the runner.
 func New(store Store, lock Leaser, writeOff bool, now func() time.Time) *Runner {
 	return &Runner{store: store, lock: lock, now: now, writeOff: writeOff, metrics: newMetrics()}
 }
 
-// Start launches one goroutine per job and returns. They stop when ctx is done.
 func (r *Runner) Start(ctx context.Context) {
 	go r.loop(ctx, jobCreditExpiry, expiryInterval, r.expireOnce)
 	go r.loop(ctx, jobWalletReconcile, reconcileInterval, r.reconcileOnce)
@@ -129,8 +113,6 @@ func (r *Runner) loop(ctx context.Context, job string, interval time.Duration, f
 	}
 }
 
-// runCycle runs one pass under the job's lease. A panic is contained to the
-// pass: these goroutines share a process with every payment job.
 func (r *Runner) runCycle(ctx context.Context, job string, interval time.Duration, fn func(context.Context) error) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -139,7 +121,6 @@ func (r *Runner) runCycle(ctx context.Context, job string, interval time.Duratio
 				Msg("PAGE: a billing wallet job panicked; the pass was abandoned and the loop continues")
 		}
 	}()
-	// The pass ends before its lease does, so two replicas never overlap.
 	atMostFor := interval * 2
 	ran, err := r.lock.Guarded(ctx, "billing:"+job, atMostFor, interval/2, r.now,
 		func(ctx context.Context) error {
@@ -156,8 +137,6 @@ func (r *Runner) runCycle(ctx context.Context, job string, interval time.Duratio
 	}
 }
 
-// expireOnce writes off lapsed lots when the operator asked for it, then
-// publishes what is still lapsed and on the books.
 func (r *Runner) expireOnce(ctx context.Context) error {
 	var errs []error
 	if r.writeOff {
@@ -198,8 +177,6 @@ func (r *Runner) writeOffLapsed(ctx context.Context) error {
 			written++
 			r.metrics.expiries.WithLabelValues("written").Inc()
 		case deferred(err):
-			// A hold, a refund or a freeze arrived after the list was read. Nothing
-			// was written, so a later pass picks the lot up again.
 			r.metrics.expiries.WithLabelValues("deferred").Inc()
 		default:
 			r.metrics.expiries.WithLabelValues("error").Inc()
@@ -212,8 +189,6 @@ func (r *Runner) writeOffLapsed(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// deferred reports whether ExpireGrant refused a lot because of its state right
-// now, having written nothing. Any other refusal is a fault to report.
 func deferred(err error) bool {
 	var pe *billing.ProtocolError
 	if !errors.As(err, &pe) {
@@ -226,8 +201,6 @@ func deferred(err error) bool {
 	return false
 }
 
-// reconcileOnce re-derives the invariants of the next page of wallets. It only
-// reads: a divergence is reported for a person, never repaired here.
 func (r *Runner) reconcileOnce(ctx context.Context) error {
 	subjects, err := r.store.ListWalletSubjects(ctx, r.reconcileAfter, reconcileLimit)
 	if err != nil {

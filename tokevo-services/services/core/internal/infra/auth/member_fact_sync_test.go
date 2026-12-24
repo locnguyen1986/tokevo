@@ -13,13 +13,10 @@ import (
 	"tokevo/core/internal/domain/people/organization"
 )
 
-// memOutbox is an in-memory authsync.Outbox + MemberFactOutbox. The
-// dispatch "lock" is a mutex, like the advisory lock it stands for.
 type memOutbox struct {
-	mu     sync.Mutex
-	lock   sync.Mutex
-	events []authsync.Event
-	// teamIDs is what OrgTeamIDs answers for any organization.
+	mu      sync.Mutex
+	lock    sync.Mutex
+	events  []authsync.Event
 	teamIDs []uint
 }
 
@@ -81,7 +78,6 @@ func (o *memOutbox) LatestMemberStateFact(context.Context, uint, uint, bool) (ui
 	return 0, nil
 }
 
-// recordingSender records what it delivered; respond decides the answer.
 type recordingSender struct {
 	mu      sync.Mutex
 	seen    []uint
@@ -113,7 +109,6 @@ func newFactSync(sender authsync.Sender, bound time.Duration) (*MemberFactSync, 
 	return NewMemberFactSync(ob, authsync.NewDispatcher(ob, sender), bound), ob
 }
 
-// Applied only after the sender delivered THIS fact (and the ones before it).
 func TestAwaitAppliedReturnsAppliedOnlyAfterTheSenderSawTheFact(t *testing.T) {
 	sender := &recordingSender{}
 	ms, _ := newFactSync(sender, 30*time.Second)
@@ -134,7 +129,6 @@ func TestAwaitAppliedReturnsAppliedOnlyAfterTheSenderSawTheFact(t *testing.T) {
 	}
 }
 
-// A state fact carries no role on the wire (D2).
 func TestStateFactHasNoRoleOnTheWire(t *testing.T) {
 	ms, ob := newFactSync(&recordingSender{}, time.Second)
 	if _, err := ms.RecordMemberState(context.Background(), 1, 5, true); err != nil {
@@ -145,7 +139,6 @@ func TestStateFactHasNoRoleOnTheWire(t *testing.T) {
 	}
 }
 
-// An auth that never acknowledges -> pending at the bound, fact still queued.
 func TestAwaitAppliedIsPendingWhenAuthNeverAcknowledges(t *testing.T) {
 	sender := &recordingSender{respond: func(authsync.Event) error { return errors.New("connection refused") }}
 	ms, ob := newFactSync(sender, 300*time.Millisecond)
@@ -163,7 +156,6 @@ func TestAwaitAppliedIsPendingWhenAuthNeverAcknowledges(t *testing.T) {
 	}
 }
 
-// A backed-off UNRELATED head event cannot hold the request past the bound.
 func TestAwaitAppliedBackedOffHeadDoesNotDelayPastTheBound(t *testing.T) {
 	sender := &recordingSender{}
 	ms, ob := newFactSync(sender, 300*time.Millisecond)
@@ -184,7 +176,6 @@ func TestAwaitAppliedBackedOffHeadDoesNotDelayPastTheBound(t *testing.T) {
 	}
 }
 
-// A refusal -> rejected with auth's code.
 func TestAwaitAppliedReportsAuthsRefusalCode(t *testing.T) {
 	sender := &recordingSender{respond: func(authsync.Event) error {
 		return fmt.Errorf("%w: auth returned 409: %s", authsync.ErrPermanent,

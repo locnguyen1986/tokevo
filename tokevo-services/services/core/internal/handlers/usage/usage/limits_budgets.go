@@ -15,12 +15,6 @@ import (
 	"tokevo/core/internal/responses"
 )
 
-// Budgets v2 reads: a budget's alert log and spend
-// breakdown for its administrators, and "your budgets" for a member.
-
-// orgPolicy loads a policy the active organization manages, answering 404 for
-// one it does not — the same answer as a missing policy, so ids of another
-// tenant's budgets are not probeable.
 func (h *UsageHandler) orgPolicy(c *gin.Context) (*usagelimits.Policy, bool) {
 	orgID, ok := requireActiveOrg(c)
 	if !ok {
@@ -52,8 +46,6 @@ func (h *UsageHandler) orgPolicy(c *gin.Context) (*usagelimits.Policy, bool) {
 	return policy, true
 }
 
-// ListOrgBudgetEvents is a budget's threshold events with each delivery
-// attempt: the notification delivery log.
 func (h *UsageHandler) ListOrgBudgetEvents(c *gin.Context) {
 	policy, ok := h.orgPolicy(c)
 	if !ok {
@@ -70,8 +62,6 @@ func (h *UsageHandler) ListOrgBudgetEvents(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"events": events, "email_configured": h.budgetAlerts.EmailConfigured()})
 }
 
-// GetOrgBudgetBreakdown is a budget's current-period spend by member and
-// model. Per-member figures are for budget administrators only (D4).
 func (h *UsageHandler) GetOrgBudgetBreakdown(c *gin.Context) {
 	policy, ok := h.orgPolicy(c)
 	if !ok {
@@ -85,13 +75,8 @@ func (h *UsageHandler) GetOrgBudgetBreakdown(c *gin.Context) {
 	c.JSON(http.StatusOK, breakdown)
 }
 
-// myBudget is one budget as the member it applies to sees it: the totals, the
-// caller's own spend in it, and never another member's.
 type myBudget struct {
-	Policy usagelimits.Policy `json:"policy"`
-	// AppliesVia says why it applies: "organization" (every request in the
-	// organization), "team" (requests from a key attributed to Team), or
-	// "member" (the caller's own budget).
+	Policy         usagelimits.Policy          `json:"policy"`
 	AppliesVia     string                      `json:"applies_via"`
 	Team           *myBudgetTeam               `json:"team,omitempty"`
 	SubjectKey     string                      `json:"subject_key"`
@@ -110,10 +95,6 @@ type myBudgetTeam struct {
 	Name string `json:"name"`
 }
 
-// GetMyBudgets lists every budget that applies to the caller's requests in an
-// organization: its caps, each team they belong to (a team budget binds the
-// requests of keys attributed to that team), and their own. It explains; it
-// never nominates a subject for admission.
 func (h *UsageHandler) GetMyBudgets(c *gin.Context) {
 	user, ok := contract.AppUserFromContext(c)
 	if !ok {
@@ -176,7 +157,6 @@ func (h *UsageHandler) GetMyBudgets(c *gin.Context) {
 			if d.Policy.ScopeKind == usagelimits.ScopePlatform {
 				b.AppliesVia = "platform"
 			}
-			// A per-member allowance is already the caller's own spend.
 			if d.SubjectKey == usagelimits.SharedSubjectKey {
 				own, err := h.limitService.OwnSpend(ctx, d.Policy, user.ID, now)
 				if err != nil {

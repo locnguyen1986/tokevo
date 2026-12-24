@@ -12,13 +12,10 @@ function HomePage() {
     () => useAuth.persist.hasHydrated(),
   );
 
-  // Wait for the persisted auth state to rehydrate before deciding what to
-  // render, otherwise a signed-in user briefly flashes the landing page.
   if (!isHydrated) {
     return null;
   }
 
-  // Signed-in users get the app home; everyone else sees the marketing landing.
   if (isAuthenticated) {
     return (
       <AppShell>

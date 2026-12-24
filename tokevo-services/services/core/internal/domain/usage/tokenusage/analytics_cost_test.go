@@ -8,14 +8,11 @@ import (
 
 func d(s string) decimal.Decimal { return decimal.RequireFromString(s) }
 
-// TestFinalizeCostToServe_MarginOverPricedRowsOnly pins the one rule that
-// keeps the margin honest: it is computed over the requests whose provider
-// cost is KNOWN, and coverage says how much of the window that was.
 func TestFinalizeCostToServe_MarginOverPricedRowsOnly(t *testing.T) {
 	c := AnalyticsCostToServe{
 		RequestCount: 100, PricedRequests: 80,
-		EstimatedCostUSD:       d("125.00"), // all rows
-		PricedEstimatedCostUSD: d("100.00"), // the 80 priced rows
+		EstimatedCostUSD:       d("125.00"),
+		PricedEstimatedCostUSD: d("100.00"),
 		ProviderCostUSD:        d("64.00"),
 		ByModel: []CostToServeRow{
 			{Model: "a", RequestCount: 80, PricedRequests: 80, EstimatedCostUSD: d("100.00"), ProviderCostUSD: d("64.00")},

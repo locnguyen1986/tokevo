@@ -20,8 +20,6 @@ import (
 	"tokevo/contract"
 )
 
-// AppAccessStore is the persistence AppAccessService needs (repository
-// postgres).
 type AppAccessStore interface {
 	IdentityFromOIDCClaims(ctx context.Context, claims oidc.Claims) (authpostgres.Identity, error)
 	UserAccountState(ctx context.Context, issuer, subject string) (int64, string, string, bool, error)
@@ -43,22 +41,16 @@ type AppAccessStore interface {
 	IsOrgMember(ctx context.Context, userID, orgID int64) (bool, error)
 }
 
-// TokenValidator validates a realm token without an audience rule; the
-// service applies the strict application audience itself.
 type TokenValidator interface {
 	Validate(ctx context.Context, rawToken string) (oidc.Claims, error)
 }
 
 type AppAccessConfig struct {
-	Registry appaccess.Registry
-	// EligibilityTTL bounds an allow.
+	Registry       appaccess.Registry
 	EligibilityTTL time.Duration
-	// EventRetention is how long the change feed keeps events
-	// (TOKEVO_AUTH_IDENTITY_EVENT_RETENTION).
 	EventRetention time.Duration
 }
 
-// AppAccessService serves connected applications (domain/appaccess).
 type AppAccessService struct {
 	store     AppAccessStore
 	validator TokenValidator
@@ -67,10 +59,7 @@ type AppAccessService struct {
 }
 
 var (
-	// ErrAppToken is a credential the eligibility endpoint cannot accept:
-	// invalid, expired, or not issued to exactly one registered application.
-	ErrAppToken = errors.New("invalid application token")
-	// ErrAppUnavailable is a dependency failure: the answer is unknown.
+	ErrAppToken       = errors.New("invalid application token")
 	ErrAppUnavailable = errors.New("application access unavailable")
 )
 
@@ -90,7 +79,6 @@ func (s *AppAccessService) Configured() bool {
 
 func (s *AppAccessService) Applications() []appaccess.Application { return s.cfg.Registry.All() }
 
-// Registry is the registered applications.
 func (s *AppAccessService) Registry() appaccess.Registry {
 	if s == nil {
 		return appaccess.Registry{}
@@ -98,7 +86,6 @@ func (s *AppAccessService) Registry() appaccess.Registry {
 	return s.cfg.Registry
 }
 
-// EligibilityAccount is the person an eligibility answer is about.
 type EligibilityAccount struct {
 	ID     string `json:"id"`
 	Status string `json:"status"`
@@ -106,7 +93,6 @@ type EligibilityAccount struct {
 	Name   string `json:"name,omitempty"`
 }
 
-// EligibilityOrganization is one organization's answer.
 type EligibilityOrganization struct {
 	Organization struct {
 		ID       string `json:"id"`
@@ -123,23 +109,14 @@ type EligibilityOrganization struct {
 	Decision appaccess.Decision `json:"decision"`
 }
 
-// Eligibility is the whole answer.
 type Eligibility struct {
 	SchemaVersion string                    `json:"schema_version"`
 	Application   appaccess.Application     `json:"application"`
 	Account       EligibilityAccount        `json:"account"`
 	Organizations []EligibilityOrganization `json:"organizations"`
-	// Decision is the account-wide answer: deny when the account itself is
-	// not usable, otherwise allow (each organization has its own).
-	Decision appaccess.Decision `json:"decision"`
+	Decision      appaccess.Decision        `json:"decision"`
 }
 
-// Eligibility answers whether the person a realm token names may enter the
-// application the token was issued to: in orgPublicID, or in each of their
-// organizations when it is empty. The token must carry the application's
-// client as its audience AND authorized party; one does not stand in for
-// the other. The account goes through the same resolution as a Tokevo
-// session (suspension, re-keying, sign-in rules).
 func (s *AppAccessService) Eligibility(ctx context.Context, rawToken, orgPublicID string) (Eligibility, error) {
 	if !s.Configured() || s.validator == nil {
 		return Eligibility{}, ErrAppUnavailable
@@ -172,8 +149,6 @@ func (s *AppAccessService) Eligibility(ctx context.Context, rawToken, orgPublicI
 			return Eligibility{}, fmt.Errorf("%w: %w", ErrAppUnavailable, lookupErr)
 		}
 		out.Account = EligibilityAccount{ID: publicID, Status: state}
-		// Keep the existing unusable-account denial reason; Status distinguishes
-		// suspension from deletion. Neither may expose organization grants.
 		out.Decision = deny(appaccess.ReasonAccountSuspended)
 		return out, nil
 	case errors.Is(err, sso.ErrRequired):
@@ -199,7 +174,6 @@ func (s *AppAccessService) Eligibility(ctx context.Context, rawToken, orgPublicI
 		return Eligibility{}, fmt.Errorf("%w: %w", ErrAppUnavailable, err)
 	}
 	if orgPublicID != "" && len(facts) == 0 {
-		// Not a member, or no such organization: the same answer either way.
 		entry := EligibilityOrganization{Decision: deny(appaccess.ReasonNotMember)}
 		entry.Organization.ID = orgPublicID
 		entry.Organization.Status = "unknown"
@@ -247,7 +221,6 @@ func parseUserID(raw string) (int64, error) {
 	return id, nil
 }
 
-// requireOrgAdmin checks org.admin at the organization.
 func requireOrgAdmin(userID, orgID int64, snapshot rbac.Snapshot) error {
 	if userID <= 0 || orgID <= 0 || snapshot.UserID != uint(userID) {
 		return appaccess.ErrForbidden
@@ -267,16 +240,12 @@ func (s *AppAccessService) application(id string) (appaccess.Application, error)
 	return app, nil
 }
 
-// OrganizationApplication is one registered application as an organization
-// admin sees it.
 type OrganizationApplication struct {
 	appaccess.Application
 	Enabled   bool       `json:"enabled"`
 	EnabledAt *time.Time `json:"enabled_at,omitempty"`
 }
 
-// OrganizationApplications lists the registered applications with the
-// organization's enablement and its directory tokens.
 func (s *AppAccessService) OrganizationApplications(ctx context.Context, userID, orgID int64, snapshot rbac.Snapshot) ([]OrganizationApplication, []appaccess.DirectoryToken, error) {
 	if err := requireOrgAdmin(userID, orgID, snapshot); err != nil {
 		return nil, nil, err
@@ -311,7 +280,6 @@ func (s *AppAccessService) SetApplicationEnabled(ctx context.Context, userID, or
 	return s.store.SetApplicationEnabled(ctx, orgID, app.ID, enabled, userID)
 }
 
-// CreateDirectoryToken issues a directory token and returns its secret once.
 func (s *AppAccessService) CreateDirectoryToken(ctx context.Context, userID, orgID int64, applicationID, name string, days int, snapshot rbac.Snapshot) (appaccess.DirectoryToken, string, error) {
 	if err := requireOrgAdmin(userID, orgID, snapshot); err != nil {
 		return appaccess.DirectoryToken{}, "", err
@@ -358,7 +326,6 @@ func randomSecret(prefix string) (string, error) {
 	return prefix + base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
-// CreateDelegation records the caller's consent for one organization.
 func (s *AppAccessService) CreateDelegation(ctx context.Context, userID int64, orgPublicID, applicationID string, scopes []string, days int) (appaccess.Delegation, error) {
 	app, err := s.application(applicationID)
 	if err != nil {
@@ -394,7 +361,6 @@ func (s *AppAccessService) RevokeDelegation(ctx context.Context, userID int64, d
 	return s.store.RevokeDelegation(ctx, userID, delegationID)
 }
 
-// DirectoryCaller is a resolved directory token.
 type DirectoryCaller struct {
 	Token        appaccess.DirectoryToken
 	Organization string
@@ -411,9 +377,6 @@ func (s *AppAccessService) ResolveDirectoryToken(ctx context.Context, raw string
 	return DirectoryCaller{Token: token, Organization: org}, nil
 }
 
-// MembersPage is one page of a member snapshot. Watermark is the feed
-// position taken when the snapshot started: read invalidations from it and
-// refresh authoritative state, never replay notifications as permission deltas.
 type MembersPage struct {
 	Organization  string             `json:"organization_id"`
 	ApplicationID string             `json:"application_id"`
@@ -462,7 +425,6 @@ func (s *AppAccessService) Members(ctx context.Context, caller DirectoryCaller, 
 	return page, nil
 }
 
-// EventsPage is one page of the change feed.
 type EventsPage struct {
 	ApplicationID string            `json:"application_id"`
 	Organization  string            `json:"organization_id"`
@@ -498,13 +460,10 @@ func pageLimit(limit int) int {
 	return min(limit, appaccess.MaxPageSize)
 }
 
-// PruneEvents drops events past the retention window.
 func (s *AppAccessService) PruneEvents(ctx context.Context) (int64, error) {
 	return s.store.PruneEvents(ctx, s.now().Add(-s.cfg.EventRetention))
 }
 
-// AvailableApplication is an application the person may delegate to: it is
-// enabled in an organization they are an active member of.
 type AvailableApplication struct {
 	OrganizationID   string `json:"organization_id"`
 	OrganizationName string `json:"organization_name"`

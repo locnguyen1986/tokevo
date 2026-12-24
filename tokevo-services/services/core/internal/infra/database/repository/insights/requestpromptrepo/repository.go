@@ -1,5 +1,3 @@
-// Package requestpromptrepo stages request prompts for the session
-// summariser, which adopts them once their session row exists.
 package requestpromptrepo
 
 import (
@@ -16,8 +14,6 @@ type Repository struct{ db *gorm.DB }
 
 func NewRepository(db *gorm.DB) requestprompt.Store { return &Repository{db: db} }
 
-// StagePrompts inserts captures in one statement; a replayed event id stores
-// nothing.
 func (r *Repository) StagePrompts(ctx context.Context, captures []requestprompt.Capture) error {
 	if len(captures) == 0 {
 		return nil

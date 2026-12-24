@@ -5,10 +5,6 @@ import (
 	"testing"
 )
 
-// TestPopulateAdminFlags_FromEmailAllowlist pins the SYSTEM_ADMIN_EMAIL
-// path: any email in the configured allowlist (case-insensitive,
-// whitespace-trimmed) gets is_admin=true regardless of RBAC state.
-// Frontend's /admin/* route guard depends on this field.
 func TestPopulateAdminFlags_FromEmailAllowlist(t *testing.T) {
 	a := newAuthorizer("", false, []string{"casey@example.com", " ADMIN@CORP.TEST "})
 	cases := []struct {
@@ -25,16 +21,12 @@ func TestPopulateAdminFlags_FromEmailAllowlist(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			got := a.populateAdminFlags(context.Background(), identityResponse{
-				ID:    "0", // no DB lookup will be performed (store is nil)
+				ID:    "0",
 				Email: tc.email, EmailVerified: true,
 			})
 			if got.IsAdmin != tc.want {
 				t.Fatalf("is_admin = %v, want %v (email=%q)", got.IsAdmin, tc.want, tc.email)
 			}
-			// For these emails internal-access aligns with admin status:
-			// the admin cases are internal domains and the false cases are
-			// non-internal. Internal-but-not-admin is covered separately in
-			// internal_email_test.go.
 			if got.HasInternalAccess != tc.want {
 				t.Fatalf("has_internal_access: got %v want %v",
 					got.HasInternalAccess, tc.want)
@@ -43,7 +35,6 @@ func TestPopulateAdminFlags_FromEmailAllowlist(t *testing.T) {
 	}
 }
 
-// An allowlisted address nobody verified proves nothing about its holder.
 func TestAllowlistNeedsAVerifiedAddress(t *testing.T) {
 	a := newAuthorizer("", false, []string{"casey@example.com"})
 	for _, verified := range []bool{true, false} {
@@ -57,11 +48,6 @@ func TestAllowlistNeedsAVerifiedAddress(t *testing.T) {
 	}
 }
 
-// TestIsAdminEmail pins the helper the authorize permission gate uses to
-// bypass the RBAC snapshot for SYSTEM_ADMIN_EMAIL operators. It must apply
-// the same normalization as populateAdminFlags (lowercase, trim) and fail
-// closed on empty input — a regression here either locks allowlisted
-// admins out of every /admin API or, worse, lets non-admins through.
 func TestIsAdminEmail(t *testing.T) {
 	a := newAuthorizer("", false, []string{"casey@example.com", " ADMIN@CORP.TEST "})
 	cases := []struct {
@@ -85,8 +71,6 @@ func TestIsAdminEmail(t *testing.T) {
 	}
 }
 
-// TestIsAdminEmail_EmptyAllowlist confirms the gate is inert when no
-// SYSTEM_ADMIN_EMAIL is configured.
 func TestIsAdminEmail_EmptyAllowlist(t *testing.T) {
 	a := newAuthorizer("", false, nil)
 	if a.isAdminEmail("anyone@example.com") {
@@ -94,11 +78,8 @@ func TestIsAdminEmail_EmptyAllowlist(t *testing.T) {
 	}
 }
 
-// TestPopulateAdminFlags_NoStoreNoEmailMatch_ReturnsFalse confirms the
-// fail-closed default: with neither an email match nor a store-backed
-// RBAC lookup, is_admin stays false.
 func TestPopulateAdminFlags_NoStoreNoEmailMatch_ReturnsFalse(t *testing.T) {
-	a := newAuthorizer("", false, nil) // empty allowlist
+	a := newAuthorizer("", false, nil)
 	out := a.populateAdminFlags(context.Background(), identityResponse{
 		ID:    "42",
 		Email: "alice@example.com",
@@ -111,8 +92,6 @@ func TestPopulateAdminFlags_NoStoreNoEmailMatch_ReturnsFalse(t *testing.T) {
 	}
 }
 
-// TestPopulateAdminFlags_IdentityFieldsPreserved verifies the populator
-// only sets the two admin booleans and doesn't clobber unrelated fields.
 func TestPopulateAdminFlags_IdentityFieldsPreserved(t *testing.T) {
 	a := newAuthorizer("", false, []string{"x@y.z"})
 	in := identityResponse{

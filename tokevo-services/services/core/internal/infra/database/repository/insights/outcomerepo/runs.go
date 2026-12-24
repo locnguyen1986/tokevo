@@ -42,8 +42,6 @@ func (r *Repository) BeginRun(ctx context.Context, a outcome.Actor, in outcome.R
 	return run, err
 }
 
-// ReadRun allows an owner session to inspect its own API-key runs in this org.
-// Admission and mutation remain bound to the original reporter namespace.
 func (r *Repository) ReadRun(ctx context.Context, a outcome.Actor, id string) (outcome.RunReport, error) {
 	out := outcome.RunReport{SchemaVersion: "tokevo.run.v1", Details: []outcome.RunExecution{}, Children: []outcome.ProviderChild{}, Costs: map[string]decimal.Decimal{}}
 	db := r.db.WithContext(ctx)

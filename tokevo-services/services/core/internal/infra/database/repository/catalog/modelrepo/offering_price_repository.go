@@ -20,39 +20,6 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// OfferingPriceRepository stores the append-only cost and sell-price versions
-// with plain GORM on the transaction-aware handle.
-//
-// An append closes the open version with the same key and inserts the new
-// one in one transaction: the caller's, or its own (READ COMMITTED, bounded
-// by a 5 s lock_timeout). Every append and close of a key takes, in order:
-//
-//  1. the parent rows the key's versions reference, FOR KEY SHARE: the
-//     model (sell prices), then the offering (costs, and a sell override).
-//     The insert's foreign key check takes this same lock anyway; taking it
-//     first means a writer that must wait for a parent row lock held by
-//     inbox sync or the catalog admin (LockByModelKey, LockForUpdate) waits
-//     before it holds the key's lock, so it cannot deadlock with that
-//     holder writing the same key. It blocks only a FOR UPDATE, a delete or
-//     a key change of the parent until the writer's transaction ends.
-//  2. the key's transaction-scoped advisory lock (versionKey.lock), which
-//     blocks only other appends and closes of the same key until the
-//     writer's transaction ends.
-//
-// Under the locks it reads every version of the key and refuses a start
-// before any earlier version starts or ends, then closes by id the one open
-// version it read.
-//
-// That relies on READ COMMITTED, where each statement after the lock sees
-// what the previous lock holder committed. An older snapshot (REPEATABLE
-// READ, SERIALIZABLE) can miss a version another writer appended and
-// closed, and commit an overlapping version that neither the one-open
-// unique index nor the per-row interval CHECK catches. So a caller's
-// transaction at another level is refused (ErrPriceVersionIsolation) before
-// anything is written. A unique violation or serialization failure that
-// still occurs comes back as ErrPriceVersionConflict, and nothing is
-// written. The interval CHECK of the schema refuses any version that
-// would end before it starts.
 type OfferingPriceRepository struct {
 	db *transaction.Database
 }
@@ -224,14 +191,6 @@ func (r *OfferingPriceRepository) OpenSells(ctx context.Context, modelCatalogIDs
 	return out, nil
 }
 
-// openPricesSQL reads the open sell versions of a set of models, the open
-// cost versions of a set of offerings and those offerings' identity (the
-// fields routing selects by and the forwarder sends, with their provider's
-// state) in ONE statement: every statement reads one snapshot at any
-// isolation level, so a sell and a cost published together are never
-// paired with the other's old version, nor a price with the
-// upstream id it did not belong to, with no
-// transaction of its own and one round trip.
 const openPricesSQL = `
 SELECT 'sell' AS kind, id, model_catalog_id, provider_model_id, price, '' AS source,
        effective_from, superseded_at, created_by, reason,
@@ -255,7 +214,6 @@ SELECT 'offering' AS kind, pm.id, pm.model_catalog_id, pm.id, NULL, '',
  WHERE pm.id = ANY(?::bigint[]) AND pm.deleted_at IS NULL
 ORDER BY kind, model_catalog_id, provider_model_id NULLS FIRST, source`
 
-// openPriceRow is one row of openPricesSQL.
 type openPriceRow struct {
 	Kind            string
 	ID              uint
@@ -267,26 +225,14 @@ type openPriceRow struct {
 	SupersededAt    *time.Time
 	CreatedBy       *uint
 	Reason          string
-	// The identity columns, set on an 'offering' row only.
-	ModelPublicID  *string
-	Upstream       *string
-	Active         *bool
-	PausedAt       *time.Time
-	ProviderActive *bool
-	RoutePosition  *int
+	ModelPublicID   *string
+	Upstream        *string
+	Active          *bool
+	PausedAt        *time.Time
+	ProviderActive  *bool
+	RoutePosition   *int
 }
 
-// OpenPrices reads the open sell versions of modelCatalogIDs, the open
-// cost versions of providerModelIDs and those offerings' identity
-// (domainmodel.OfferingIdentity; an offering that is gone has none) in ONE
-// statement (openPricesSQL), so they come from one snapshot whatever the
-// isolation level: a publication committed while it runs cannot pair a new
-// sell with an old cost or the reverse, nor a new price with
-// an old upstream id. Inference reads every
-// request's prices and identity through it, with no cache, so every core
-// replica charges the versions open when the request is priced and forwards to the upstream id read with them. It takes no
-// lock and writes nothing; inside a caller's transaction it reads in that
-// transaction.
 func (r *OfferingPriceRepository) OpenPrices(ctx context.Context, modelCatalogIDs, providerModelIDs []uint) (map[uint][]domainmodel.SellPriceVersion, map[uint][]domainmodel.CostVersion, map[uint]domainmodel.OfferingIdentity, error) {
 	sells := map[uint][]domainmodel.SellPriceVersion{}
 	costs := map[uint][]domainmodel.CostVersion{}
@@ -294,9 +240,6 @@ func (r *OfferingPriceRepository) OpenPrices(ctx context.Context, modelCatalogID
 	if len(modelCatalogIDs) == 0 && len(providerModelIDs) == 0 {
 		return sells, costs, identities, nil
 	}
-	// Each list is ONE array parameter: an IN list
-	// binds one parameter per id and a large catalog passes Postgres'
-	// 65,535 bind parameter limit. An empty array matches nothing.
 	models, offerings := pq.Array(int64IDs(modelCatalogIDs)), pq.Array(int64IDs(providerModelIDs))
 	var rows []openPriceRow
 	if err := r.conn(ctx).Raw(openPricesSQL, models, offerings, offerings).Scan(&rows).Error; err != nil {
@@ -369,21 +312,13 @@ func (r *OfferingPriceRepository) SellHistory(ctx context.Context, modelCatalogI
 	return out, nil
 }
 
-// versionKey is one key of a version table: every version of one offering
-// and source, or of one model and offering-or-default. At most one of a
-// key's versions is open.
 type versionKey struct {
-	table any
-	// lock names the key's advisory lock.
-	lock string
-	// parents are the rows the key's versions reference, in lock order
-	// (model before offering); lockAndRead locks them FOR KEY SHARE before
-	// the advisory lock.
+	table   any
+	lock    string
 	parents []parentRow
 	scope   func(*gorm.DB) *gorm.DB
 }
 
-// parentRow is one row a version's foreign key references.
 type parentRow struct {
 	table string
 	id    uint
@@ -400,9 +335,6 @@ func costKey(providerModelID uint, source domainmodel.CostSource) versionKey {
 	}
 }
 
-// sellKey is the platform-wide key for a model and an offering, or the model
-// default when providerModelID is nil (0 in the lock name, as in the unique
-// index).
 func sellKey(modelCatalogID uint, providerModelID *uint) versionKey {
 	var pm uint
 	parents := []parentRow{{"model_catalogs", modelCatalogID}}
@@ -424,18 +356,11 @@ func sellKey(modelCatalogID uint, providerModelID *uint) versionKey {
 	}
 }
 
-// versionState is what an append or close needs of a key's versions: the
-// open one, if any, and the latest instant any version starts or ends.
 type versionState struct {
 	OpenID *uint      `gorm:"column:open_id"`
 	Bound  *time.Time `gorm:"column:bound"`
 }
 
-// inTx runs fn in the caller's transaction when it is READ COMMITTED
-// (another level is refused with ErrPriceVersionIsolation before fn runs),
-// or in its own READ COMMITTED transaction with a 5 s lock_timeout, so a
-// writer blocked on a lock fails instead of hanging. A caller's transaction
-// keeps the caller's timeouts.
 func (r *OfferingPriceRepository) inTx(ctx context.Context, fn func(ctx context.Context) error) error {
 	if tx, ok := ctx.Value(transaction.TransactionContextKey{}).(*gorm.DB); ok && tx != nil {
 		var level string
@@ -456,14 +381,6 @@ func (r *OfferingPriceRepository) inTx(ctx context.Context, fn func(ctx context.
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
-// lockAndRead takes the key's locks in the repository's order and reads the
-// key's state. First the parent rows FOR KEY SHARE (the lock the insert's
-// foreign key check takes; a parent row already deleted is simply absent,
-// and the insert then fails on the key), then the advisory lock
-// (pg_advisory_xact_lock on a hash of the key's name), which blocks only
-// other appends and closes of a key with the same hash. Both are held until
-// this transaction ends. Rows of the version table are not locked by the
-// read.
 func (r *OfferingPriceRepository) lockAndRead(ctx context.Context, key versionKey) (versionState, error) {
 	for _, p := range key.parents {
 		var ids []uint
@@ -483,9 +400,6 @@ func (r *OfferingPriceRepository) lockAndRead(ctx context.Context, key versionKe
 	return st, nil
 }
 
-// closeVersion closes the open version id that lockAndRead returned, and
-// only it, at the instant at. A version another writer closed meanwhile is a
-// conflict, never a reason to close a different one.
 func (r *OfferingPriceRepository) closeVersion(ctx context.Context, key versionKey, id uint, at time.Time) error {
 	res := r.conn(ctx).Model(key.table).Where("id = ? AND superseded_at IS NULL", id).UpdateColumn("superseded_at", at)
 	if res.Error != nil {
@@ -498,8 +412,6 @@ func (r *OfferingPriceRepository) closeVersion(ctx context.Context, key versionK
 	return nil
 }
 
-// closeOpen closes the key's open version now, by the same rules as an
-// append: never before any version of the key starts or ends.
 func (r *OfferingPriceRepository) closeOpen(ctx context.Context, key versionKey, notFound, notFoundUUID string) error {
 	return r.inTx(ctx, func(ctx context.Context) error {
 		st, err := r.lockAndRead(ctx, key)
@@ -518,10 +430,6 @@ func (r *OfferingPriceRepository) closeOpen(ctx context.Context, key versionKey,
 	})
 }
 
-// versionWriteError types a write failure: a unique violation (another open
-// version of the key) or a serialization failure (a version this snapshot
-// read was changed) is ErrPriceVersionConflict; anything else is a database
-// error.
 func versionWriteError(ctx context.Context, msg string, err error, errUUID string) error {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && (pgErr.Code == "23505" || pgErr.Code == "40001") {
@@ -531,8 +439,6 @@ func versionWriteError(ctx context.Context, msg string, err error, errUUID strin
 	return platformerrors.NewError(ctx, platformerrors.LayerRepository, platformerrors.ErrorTypeDatabaseError, msg, err, errUUID)
 }
 
-// logClose starts the structured line a close writes: a version keeps its
-// creator and reason, so who closed it and why are recorded here.
 func logClose(by *uint, reason string) *zerolog.Event {
 	ev := log.Info().Str("reason", reason)
 	if by != nil {

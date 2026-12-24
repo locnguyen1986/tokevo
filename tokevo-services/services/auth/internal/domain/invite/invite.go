@@ -1,8 +1,3 @@
-// Package invite owns the invite-request lifecycle in Auth.
-//
-// The table is `tokevo_auth.invite_requests`. It holds two kinds of row:
-// platform access requests, and organization invitations, which name their
-// organization.
 package invite
 
 import (
@@ -13,8 +8,6 @@ import (
 	"time"
 )
 
-// Status enumerates the persistable invite states. Mirrors the legacy Core
-// strings so a future backfill is a column-for-column copy.
 type Status string
 
 const (
@@ -24,7 +17,6 @@ const (
 	StatusUsed     Status = "used"
 )
 
-// IsValid reports whether s is a known status.
 func (s Status) IsValid() bool {
 	switch s {
 	case StatusPending, StatusApproved, StatusRejected, StatusUsed:
@@ -33,12 +25,8 @@ func (s Status) IsValid() bool {
 	return false
 }
 
-// DefaultExpiry is the time-to-validate window applied when an invite is
-// approved without an explicit expiry. Two weeks balances email latency
-// with token-leak blast radius.
 const DefaultExpiry = 14 * 24 * time.Hour
 
-// Errors returned by the package. The HTTP layer maps these to status codes.
 var (
 	ErrInvalidEmail    = errors.New("invite: email is invalid")
 	ErrInvalidStatus   = errors.New("invite: status is invalid")
@@ -50,12 +38,6 @@ var (
 	ErrInvalidToken    = errors.New("invite: token is invalid")
 )
 
-// Role is the organization role an invitation confers on acceptance.
-//
-// 'owner' is deliberately not a member of this set. Ownership moves only
-// through auth's atomic transfer-ownership endpoint, which promotes and
-// demotes inside one transaction so the owner floor is never momentarily
-// empty; an invitation that could mint a second owner would defeat that.
 type Role string
 
 const (
@@ -64,7 +46,6 @@ const (
 	RoleMember       Role = "member"
 )
 
-// IsValid reports whether r is a role an invitation may confer.
 func (r Role) IsValid() bool {
 	switch r {
 	case RoleAdmin, RoleBillingAdmin, RoleMember:
@@ -73,7 +54,6 @@ func (r Role) IsValid() bool {
 	return false
 }
 
-// Invite is one row of tokevo_auth.invite_requests.
 type Invite struct {
 	ID          string     `json:"id"`
 	Email       string     `json:"email"`
@@ -88,15 +68,8 @@ type Invite struct {
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
 
-	// OrganizationID is set when this row is an invitation INTO an
-	// organization rather than a request for platform access. Nil keeps the
-	// pre-existing access-request behaviour untouched.
-	OrganizationID *int64 `json:"organization_id,omitempty"`
-	// RoleName is the org role acceptance confers. Meaningless (and left at
-	// its 'member' default) on a platform access request.
-	RoleName Role `json:"role_name,omitempty"`
-	// InvitedByUserID is the org admin who issued the invitation. Nil on a
-	// self-submitted access request, and cleared if that account is deleted.
+	OrganizationID        *int64     `json:"organization_id,omitempty"`
+	RoleName              Role       `json:"role_name,omitempty"`
 	InvitedByUserID       *int64     `json:"invited_by_user_id,omitempty"`
 	OrganizationName      string     `json:"organization_name,omitempty"`
 	TeamIDs               []int64    `json:"team_ids"`
@@ -108,40 +81,28 @@ type Invite struct {
 	AcceptanceCompletedAt *time.Time `json:"acceptance_completed_at,omitempty"`
 }
 
-// EmailSender is supplied by infrastructure. Delivery failure never erases the
-// invitation; its persisted state lets the organizer retry the same link.
 type EmailSender interface {
 	SendInvitation(ctx context.Context, invitation Invite) error
 }
 
-// IsOrganizationInvite reports whether this row invites into an organization.
 func (i Invite) IsOrganizationInvite() bool {
 	return i.OrganizationID != nil && *i.OrganizationID > 0
 }
 
-// CreateRequestInput is the validated payload for the public submission
-// endpoint.
 type CreateRequestInput struct {
 	Email string
 	Notes string
 }
 
-// ApproveInput captures optional admin notes when approving an invite. The
-// reviewer id is provided separately by the handler from the auth context.
 type ApproveInput struct {
 	ExpiresAt *time.Time
 	Notes     string
 }
 
-// RejectInput captures optional notes when rejecting an invite.
 type RejectInput struct {
 	Notes string
 }
 
-// CreateOrgInviteInput is the validated payload for inviting an address into
-// an organization. Unlike a platform access request — which the prospective
-// user submits and an admin approves — this is issued BY an org admin and is
-// therefore born approved: there is nobody left to approve it.
 type CreateOrgInviteInput struct {
 	Email            string
 	OrganizationID   int64
@@ -152,7 +113,6 @@ type CreateOrgInviteInput struct {
 	TeamIDs          []int64
 }
 
-// Errors specific to the organization-invite lifecycle.
 var (
 	ErrInvalidRole    = errors.New("invite: role must be admin, billing_admin or member")
 	ErrInvalidOrg     = errors.New("invite: organization_id is required")
@@ -161,9 +121,6 @@ var (
 	ErrInvalidTeams   = errors.New("invite: choose at most 100 distinct positive team IDs")
 )
 
-// Validate normalises and validates the CreateOrgInviteInput. An empty role
-// defaults to member — the least-privileged choice, so a caller that omits it
-// cannot accidentally hand out admin.
 func (in *CreateOrgInviteInput) Validate() error {
 	email, err := NormalizeEmail(in.Email)
 	if err != nil {
@@ -203,21 +160,17 @@ func ValidateTeamIDs(ids []int64) error {
 	return nil
 }
 
-// NormalizeEmail trims whitespace, lowercases, and validates the address.
 func NormalizeEmail(raw string) (string, error) {
 	value := strings.ToLower(strings.TrimSpace(raw))
 	if value == "" {
 		return "", ErrInvalidEmail
 	}
-	// The value is compared with the account's address later, so a form with a
-	// display name ("Ann <ann@example.com>") would never match anyone.
 	if parsed, err := mail.ParseAddress(value); err != nil || parsed.Address != value {
 		return "", ErrInvalidEmail
 	}
 	return value, nil
 }
 
-// Validate normalises and validates the CreateRequestInput.
 func (in *CreateRequestInput) Validate() error {
 	email, err := NormalizeEmail(in.Email)
 	if err != nil {

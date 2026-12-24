@@ -16,7 +16,6 @@ import (
 	"github.com/rs/zerolog"
 )
 
-// Export formats (docs §7).
 const (
 	FormatATIF     = "atif"
 	FormatTRL      = "trl"
@@ -25,7 +24,6 @@ const (
 	FormatNative   = "native"
 )
 
-// ExportFilters are flags, never deletions.
 type ExportFilters struct {
 	ResolvedOnly         bool `json:"resolved_only"`
 	MaxTurns             int  `json:"max_turns"`
@@ -35,45 +33,32 @@ type ExportFilters struct {
 	StripEphemeralSystem bool `json:"strip_ephemeral_system"`
 }
 
-// ExportRequest is what an admin asks for.
 type ExportRequest struct {
-	From        time.Time     `json:"from"`
-	To          time.Time     `json:"to"`
-	Tags        []string      `json:"tags"`
-	UserIDs     []string      `json:"user_ids"`
-	SessionKeys []string      `json:"session_keys,omitempty"`
-	Format      string        `json:"format"`
-	Filters     ExportFilters `json:"filters"`
-	// Media is ref (typed blob references, default), inline (data URIs) or omit.
-	Media       string `json:"media"`
-	Annotations bool   `json:"annotations"`
-	// SubjectUserID makes the export a member's own (scope self): only that
-	// user's records are selected and written, even from a session another
-	// person also wrote to. Server-set from the caller, never bound from a
-	// request body, and stored in its own column rather than in request.
-	SubjectUserID string `json:"-"`
+	From          time.Time     `json:"from"`
+	To            time.Time     `json:"to"`
+	Tags          []string      `json:"tags"`
+	UserIDs       []string      `json:"user_ids"`
+	SessionKeys   []string      `json:"session_keys,omitempty"`
+	Format        string        `json:"format"`
+	Filters       ExportFilters `json:"filters"`
+	Media         string        `json:"media"`
+	Annotations   bool          `json:"annotations"`
+	SubjectUserID string        `json:"-"`
 }
 
-// Export scopes.
 const (
-	// ExportScopeOrg is an administrator's export of the organization's data.
-	ExportScopeOrg = "org"
-	// ExportScopeSelf is a member's export of the requests they sent.
+	ExportScopeOrg  = "org"
 	ExportScopeSelf = "self"
 )
 
-// ExportFile is one object an export wrote.
 type ExportFile struct {
-	Name  string `json:"name"`
-	Key   string `json:"key"`
-	Bytes int64  `json:"bytes"`
-	URL   string `json:"url,omitempty"`
-	// Served is set when the store cannot presign (local storage): the HTTP
-	// layer then links URL to its own authenticated download route.
-	Served bool `json:"-"`
+	Name   string `json:"name"`
+	Key    string `json:"key"`
+	Bytes  int64  `json:"bytes"`
+	URL    string `json:"url,omitempty"`
+	Served bool   `json:"-"`
 }
 
-// Export is one export job.
 type Export struct {
 	ID              string        `json:"id"`
 	OrganizationID  uint          `json:"-"`
@@ -82,32 +67,22 @@ type Export struct {
 	Request         ExportRequest `json:"request"`
 	StorageProvider string        `json:"storage_provider"`
 	ObjectPrefix    string        `json:"object_prefix"`
-	// Scope is ExportScopeOrg or ExportScopeSelf; SubjectUserID is the
-	// member a self export is limited to.
-	Scope         string `json:"scope"`
-	SubjectUserID string `json:"subject_user_id,omitempty"`
-	// CreatedByEmail names who asked for the export (read side only).
-	CreatedByEmail string       `json:"created_by_email,omitempty"`
-	Files          []ExportFile `json:"files"`
-	Sessions       int          `json:"sessions"`
-	Steps          int          `json:"steps"`
-	// Skipped counts records the export selected but could not read back
-	// from the bucket (object missing, unreadable, undecodable). They are
-	// left out of the dataset; an export that skipped everything fails.
-	Skipped    int        `json:"skipped"`
-	Bytes      int64      `json:"bytes"`
-	Error      *string    `json:"error"`
-	CreatedBy  *uint      `json:"-"`
-	CreatedAt  time.Time  `json:"created_at"`
-	StartedAt  *time.Time `json:"started_at"`
-	FinishedAt *time.Time `json:"finished_at"`
-	// LeaseUntil is the lease a claimant holds on a running export. It is the
-	// fencing token: renewals and FinishExport match on the exact value, so a
-	// worker whose lease was reclaimed cannot write over the new claimant.
-	LeaseUntil *time.Time `json:"-"`
+	Scope           string        `json:"scope"`
+	SubjectUserID   string        `json:"subject_user_id,omitempty"`
+	CreatedByEmail  string        `json:"created_by_email,omitempty"`
+	Files           []ExportFile  `json:"files"`
+	Sessions        int           `json:"sessions"`
+	Steps           int           `json:"steps"`
+	Skipped         int           `json:"skipped"`
+	Bytes           int64         `json:"bytes"`
+	Error           *string       `json:"error"`
+	CreatedBy       *uint         `json:"-"`
+	CreatedAt       time.Time     `json:"created_at"`
+	StartedAt       *time.Time    `json:"started_at"`
+	FinishedAt      *time.Time    `json:"finished_at"`
+	LeaseUntil      *time.Time    `json:"-"`
 }
 
-// Validate normalises and checks an export request.
 func (r *ExportRequest) Validate() error {
 	switch r.Format {
 	case "":
@@ -150,8 +125,6 @@ func newExportID() string {
 	return "cex_" + hex.EncodeToString(b)
 }
 
-// CreateExport queues an export. It lands in the organization's current
-// destination.
 func (s *Service) CreateExport(ctx context.Context, orgID uint, req ExportRequest, by *uint) (Export, error) {
 	br, err := s.browse()
 	if err != nil {
@@ -160,8 +133,6 @@ func (s *Service) CreateExport(ctx context.Context, orgID uint, req ExportReques
 	if err := req.Validate(); err != nil {
 		return Export{}, err
 	}
-	// An administrator's export is the organization's: a subject is only
-	// ever set by CreateSelfExport.
 	req.SubjectUserID = ""
 	e, err := s.newExport(ctx, orgID, req, by)
 	if err != nil {
@@ -173,10 +144,6 @@ func (s *Service) CreateExport(ctx context.Context, orgID uint, req ExportReques
 	return e, nil
 }
 
-// newExport builds a queued export row for a validated request. It lands in
-// the organization's current destination: only a missing row means the
-// platform bucket; a transient lookup error fails the request rather than
-// writing the organization's export to the platform.
 func (s *Service) newExport(ctx context.Context, orgID uint, req ExportRequest, by *uint) (Export, error) {
 	provider := DestinationPlatform
 	switch _, err := s.repo.GetDestination(ctx, orgID); {
@@ -194,7 +161,6 @@ func (s *Service) newExport(ctx context.Context, orgID uint, req ExportRequest, 
 		CreatedAt: time.Now().UTC()}, nil
 }
 
-// Exports lists an organization's exports, newest first.
 func (s *Service) Exports(ctx context.Context, orgID uint) ([]Export, error) {
 	br, err := s.browse()
 	if err != nil {
@@ -203,7 +169,6 @@ func (s *Service) Exports(ctx context.Context, orgID uint) ([]Export, error) {
 	return br.Exports(ctx, orgID, 50)
 }
 
-// ExportWithLinks returns one export with presigned download links.
 func (s *Service) ExportWithLinks(ctx context.Context, orgID uint, id string, ttl time.Duration) (Export, error) {
 	br, err := s.browse()
 	if err != nil {
@@ -216,7 +181,6 @@ func (s *Service) ExportWithLinks(ctx context.Context, orgID uint, id string, tt
 	return s.withLinks(ctx, orgID, e, ttl), nil
 }
 
-// withLinks presigns a finished export's files.
 func (s *Service) withLinks(ctx context.Context, orgID uint, e Export, ttl time.Duration) Export {
 	if e.State == "done" {
 		if store, err := s.StoreFor(ctx, orgID, e.StorageProvider); err == nil {
@@ -229,28 +193,17 @@ func (s *Service) withLinks(ctx context.Context, orgID uint, e Export, ttl time.
 	return e
 }
 
-// ExportPreview is the count an export request would produce.
 type ExportPreview struct {
-	Sessions    int   `json:"sessions"`
-	Steps       int   `json:"steps"`
-	Labelled    int   `json:"labelled"`
-	ApproxBytes int64 `json:"approx_bytes"`
-	// UpperBound is true when a filter the index cannot answer (max_tokens,
-	// drop_limit_exits, one_per_task) is set: the export applies it to the
-	// bodies, so it can select fewer sessions than counted here.
-	UpperBound bool `json:"upper_bound"`
-	// MetadataOnly counts a member's own selected records that hold no
-	// content (sent with --capture=metadata, or recorded in metadata-only
-	// mode): an export skips them. Self scope only.
-	MetadataOnly int `json:"metadata_only,omitempty"`
+	Sessions     int   `json:"sessions"`
+	Steps        int   `json:"steps"`
+	Labelled     int   `json:"labelled"`
+	ApproxBytes  int64 `json:"approx_bytes"`
+	UpperBound   bool  `json:"upper_bound"`
+	MetadataOnly int   `json:"metadata_only,omitempty"`
 }
 
-// approxStepBytes is the preview's per-step size estimate.
 const approxStepBytes = 6 << 10
 
-// PreviewExport counts sessions and steps an export would select (before
-// the per-trajectory filters that need the bodies), in one aggregate query:
-// the export dialog calls it on every (debounced) change.
 func (s *Service) PreviewExport(ctx context.Context, orgID uint, req ExportRequest) (ExportPreview, error) {
 	br, err := s.browse()
 	if err != nil {
@@ -269,21 +222,15 @@ func (s *Service) PreviewExport(ctx context.Context, orgID uint, req ExportReque
 	return p, nil
 }
 
-// ── the job ─────────────────────────────────────────────────────────────────
-
-// Exporter runs queued exports one at a time per replica (row lease).
 type Exporter struct {
 	svc      *Service
 	interval time.Duration
-	// lease is how long a claim lasts without renewal; a running export
-	// renews it every lease/3.
-	lease time.Duration
-	log   zerolog.Logger
-	stop  chan struct{}
-	done  chan struct{}
+	lease    time.Duration
+	log      zerolog.Logger
+	stop     chan struct{}
+	done     chan struct{}
 }
 
-// NewExporter builds the export job.
 func NewExporter(svc *Service, interval time.Duration, log zerolog.Logger) *Exporter {
 	if interval <= 0 {
 		interval = 5 * time.Second
@@ -325,11 +272,8 @@ func (x *Exporter) Stop() {
 
 const defaultExportLease = 30 * time.Minute
 
-// errExportLeaseLost aborts a running export whose lease another worker took.
 var errExportLeaseLost = errors.New("capture export lease lost")
 
-// exportLease heartbeats one claimed export's lease until released. The held
-// value changes on every renewal; it is what FinishExport fences on.
 type exportLease struct {
 	mu   sync.Mutex
 	held time.Time
@@ -344,8 +288,6 @@ func (l *exportLease) current() time.Time {
 	return l.held
 }
 
-// release stops the heartbeat, waits for it, and returns the lease held and
-// whether it was lost.
 func (l *exportLease) release() (time.Time, bool) {
 	close(l.stop)
 	<-l.done
@@ -354,9 +296,6 @@ func (l *exportLease) release() (time.Time, bool) {
 	return l.held, l.lost
 }
 
-// holdLease renews e's lease every lease/3 with the value last held. A
-// renewal that finds the lease gone (reclaimed), or a lease that runs out
-// while renewals fail, cancels the run.
 func (x *Exporter) holdLease(ctx context.Context, cancel context.CancelCauseFunc, br BrowseRepository, id string, held time.Time) *exportLease {
 	l := &exportLease{held: held, stop: make(chan struct{}), done: make(chan struct{})}
 	every := x.lease / 3
@@ -398,7 +337,6 @@ func (x *Exporter) holdLease(ctx context.Context, cancel context.CancelCauseFunc
 	return l
 }
 
-// RunOnce claims and runs one export; it reports whether it found one.
 func (x *Exporter) RunOnce(ctx context.Context) bool {
 	br, err := x.svc.browse()
 	if err != nil {
@@ -419,8 +357,6 @@ func (x *Exporter) RunOnce(ctx context.Context) bool {
 	held, lost := lease.release()
 	cancel(nil)
 	if lost {
-		// Losing a lease is ordinary on N replicas: the row may have a new
-		// claimant, and this run's result must not overwrite it.
 		x.log.Info().Str("export", e.ID).Msg("capture export lease lost (reclaimed, or expired unrenewed); result not saved")
 		return true
 	}
@@ -444,21 +380,18 @@ func (x *Exporter) RunOnce(ctx context.Context) bool {
 	return true
 }
 
-// Trajectory is one exportable session.
 type Trajectory struct {
 	Session    SessionRow
 	Steps      []Step
 	Annotation *Annotation
 }
 
-// Annotation is the machine-generated Insights summary of a session.
 type Annotation struct {
 	Summary string   `json:"summary"`
 	Themes  []string `json:"themes"`
 	Model   string   `json:"model"`
 }
 
-// AnnotationSource reads Insights summaries (optional on the repository).
 type AnnotationSource interface {
 	SessionAnnotation(ctx context.Context, orgID uint, sessionKey string) (*Annotation, error)
 }
@@ -481,13 +414,9 @@ func (x *Exporter) run(ctx context.Context, e *Export) error {
 	w := newExportWriter(ctx, store, e)
 	seenTask := map[string]bool{}
 	cache := newBlockCache()
-	// A record is read from the bucket it was written to, which is not the
-	// export's when the organization's destination changed in between.
 	sources := svc.newStoreCache()
 	var lastSkip error
 	skip := func(r Row, cause error, msg string) {
-		// Counted and logged, never silent: a dataset missing content must
-		// say so on the export row.
 		e.Skipped++
 		lastSkip = cause
 		if e.Skipped <= skipLogLimit {
@@ -495,7 +424,7 @@ func (x *Exporter) run(ctx context.Context, e *Export) error {
 				Str("object_key", r.ObjectKey).Msg(msg)
 		}
 	}
-	read := 0 // records loaded from the bucket, whether or not a filter later kept their session
+	read := 0
 	subject := e.Request.SubjectUserID
 	shared := map[string]bool{}
 	if subject != "" {
@@ -514,8 +443,6 @@ func (x *Exporter) run(ctx context.Context, e *Export) error {
 	for _, se := range sessions {
 		var recs []Row
 		if subject != "" {
-			// A member's own export: their records only, whatever else the
-			// session holds, and session facts recomputed from them.
 			recs, err = br.UserSessionRecords(ctx, e.OrganizationID, se.SessionKey, subject, 2000)
 			se = ownSession(se, recs, subject, shared[se.SessionKey])
 		} else {
@@ -573,20 +500,13 @@ func (x *Exporter) run(ctx context.Context, e *Export) error {
 			Msg("capture export left records out of the dataset")
 	}
 	if e.Skipped > 0 && read == 0 {
-		// Every selected record was unreadable: the dataset would be empty
-		// with a clean state. Fail with the cause instead. Readable records
-		// whose sessions a filter then dropped are not this case; that
-		// export finishes done with its skipped count.
 		return fmt.Errorf("every selected record was unreadable (%d skipped); last error: %w", e.Skipped, lastSkip)
 	}
 	return w.finish()
 }
 
-// skipLogLimit bounds per-record skip warnings for one export; the total is
-// logged once at the end and stored on the row.
 const skipLogLimit = 20
 
-// keep applies the export flags to one trajectory.
 func keep(tr Trajectory, f ExportFilters, seenTask map[string]bool) bool {
 	if f.ResolvedOnly && (tr.Session.Resolved == nil || !*tr.Session.Resolved) {
 		return false
@@ -637,13 +557,11 @@ func exitReason(s Step) string {
 	return s.StopReason
 }
 
-// mediaSource is where a hoisted blob is stored and what it holds.
 type mediaSource struct {
 	store     ObjectStore
 	mediaType string
 }
 
-// mediaSources are the blobs a session's envelopes reference, by hash.
 type mediaSources map[string]mediaSource
 
 func (m mediaSources) collect(v any, store ObjectStore) {
@@ -665,11 +583,6 @@ func (m mediaSources) collect(v any, store ObjectStore) {
 
 const omittedMedia = "[OMITTED:image]"
 
-// resolveMedia rewrites blob references in a trajectory's messages to typed
-// references (ref), data URIs (inline) or an omission marker (omit). A blob
-// that cannot be read stays a reference. An image is either a typed reference
-// already (mediaRef) or, in an OpenAI chat body, the object HoistMedia left in
-// place of its URL.
 func resolveMedia(ctx context.Context, media mediaSources, orgID uint, tr *Trajectory, mode string) {
 	fix := func(v any) any {
 		if m, ok := v.(map[string]any); ok {
@@ -677,7 +590,7 @@ func resolveMedia(ctx context.Context, media mediaSources, orgID uint, tr *Traje
 				return v
 			}
 			if v = mediaRef(m); v == "" {
-				return omittedMedia // dropped at capture
+				return omittedMedia
 			}
 		}
 		s, ok := v.(string)
@@ -718,10 +631,6 @@ func resolveMedia(ctx context.Context, media mediaSources, orgID uint, tr *Traje
 	}
 }
 
-// ── output ──────────────────────────────────────────────────────────────────
-
-// exportWriter writes parts (rolled at ~64 MiB), then the dataset card, then
-// manifest.json LAST: a reader that finds the manifest finds every part.
 type exportWriter struct {
 	ctx      context.Context
 	store    ObjectStore

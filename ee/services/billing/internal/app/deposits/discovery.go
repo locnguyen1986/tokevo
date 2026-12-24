@@ -14,69 +14,22 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// The per-provider dispute DISCOVERY pass.
-//
-// The dispute sweep (disputesweep.go) re-reads disputes we already have rows
-// for. A dispute whose OPENING notification never arrived has no row, and its
-// deposit is SUCCEEDED so no deposit sweep visits it either — so nothing local
-// can find it. A provider whose adapter declares DisputeListingByTime closes the
-// gap: a closed window of the provider's dispute list, by update time, every
-// full sweep, under the same lease.
-//
-// # The window rule
-//
-// Progress is guaranteed by SHRINKING the window, never by paging further. A
-// pass that spends its page or time budget before the window is complete advances
-// nothing and halves the window (floor 1 h); a pass that completes a window
-// advances the watermark to its end and doubles the window back toward 7 days.
-// A 1 h window that still exceeds the budget is an incident — alerted, not
-// looped on. Every item goes through the idempotent dispute settlement, so an
-// item seen twice (inside the 24 h overlap, or on a re-run after a crash) is
-// free, and the pass assumes nothing about the order items arrive in.
-//
-// # What prevents watermark advancement
-//
-// A settlement error leaves the watermark where it was but remaining items are
-// still processed, so one bad item cannot starve healthy disputes. The next pass
-// retries the window; repeated failure surfaces through the watermark-age alert. An item that
-// resolves to NO deposit does not stop the pass: it is recorded as a failed
-// inbox event (`<provider>:discovery:<id>:<ms>`, reason unattributable), where
-// the ops stuck list shows it and a replay re-reads it — the same disposition
-// B4a gives an unattributable withdrawal.
-//
-// # What it cannot promise
-//
-// Cursor completeness is the provider's property, UNVERIFIED for Airwallex (plan
-// §10 Q11) as it is for Stripe's list endpoints. The pass is defence in depth
-// behind the webhook, not a guarantee; the activation runbook requires the
-// provider's own dispute e-mails routed to the operations channel as well.
-
 const jobDisputeDiscovery = "dispute-discovery"
 
-// DiscoveryReport is what one pass over every discovering provider did.
 type DiscoveryReport struct {
-	Providers      int
-	Settled        int
-	Unattributable int
-	// Truncated counts provider windows that exhausted their listing budget.
+	Providers        int
+	Settled          int
+	Unattributable   int
 	Truncated        int
 	ItemFailures     int
 	ProviderFailures int
 	Advanced         int
 }
 
-// activationReader is the optional adapter surface naming when the adapter came
-// up. The first watermark starts there: disputes on payments taken before the
-// adapter existed cannot be ours.
 type activationReader interface {
 	ActivatedAt() time.Time
 }
 
-// DiscoverDisputes runs the pass for every provider that declares the
-// capability. `stuckAfter` is the watermark lag that is an alert: with the
-// shrinking rule it means discovery could not complete even small windows.
-// Errors are joined, not first-wins, so one provider's outage does not hide
-// another's settlement failure.
 func (s *Service) DiscoverDisputes(ctx context.Context, stuckAfter time.Duration) (DiscoveryReport, error) {
 	var rep DiscoveryReport
 	if s.disputes == nil || s.providers == nil {
@@ -127,8 +80,6 @@ func (s *Service) discoverFor(
 		log.Info().Str("provider", name).Time("watermark", start).
 			Msg("dispute discovery watermark initialised at the adapter's activation time")
 	}
-	// The gauge is published whatever happens below, from the watermark as it
-	// stands when the pass ends; the alert reads the lag, not the pass outcome.
 	defer func() { s.publishDiscoveryAge(name, passStart, wm, stuckAfter) }()
 
 	windowEnd := wm.UpdatedAt.Add(wm.Window)
@@ -136,8 +87,6 @@ func (s *Service) discoverFor(
 		windowEnd = passStart
 	}
 	if !windowEnd.After(wm.UpdatedAt) {
-		// The watermark is at (or, with a skewed clock, past) our clock: nothing
-		// new to list. Not an error and not truncation.
 		return nil
 	}
 	from := wm.UpdatedAt.Add(-billing.DisputeDiscoveryOverlap)
@@ -173,8 +122,6 @@ func (s *Service) discoverFor(
 			continue
 		}
 		if facts.Livemode != p.Livemode() {
-			// The band guard on the authoritative object, as readDisputeFacts applies
-			// it to a retrieve.
 			recordFailure(facts.DisputeID, &billing.ProtocolError{
 				Code: billing.CodeVerificationFailed, Status: http.StatusConflict,
 				Message: "dispute " + facts.DisputeID + " is livemode=" + boolStr(facts.Livemode) +
@@ -216,18 +163,13 @@ func (s *Service) discoverFor(
 			recordFailure(facts.DisputeID, serr)
 		}
 	}
-	// Retry incomplete coverage on the next pass, including failed items. Healthy
-	// items already committed and replay idempotently; none are starved behind a
-	// malformed item. A listing budget still shrinks the window below.
 	if len(itemErrors) > 0 {
-		// Count a blocked pass once per reason, independently of the item count.
 		s.metrics.DisputeDiscoveryTruncated.WithLabelValues(name, "settlement_error").Inc()
 		if res.Complete {
 			return errors.Join(itemErrors...)
 		}
 	}
 	if !res.Complete {
-		// Budget spent before the window ended. Nothing advances; the window halves.
 		rep.Truncated++
 		s.metrics.DisputeDiscoveryTruncated.WithLabelValues(name, "budget").Inc()
 		next := wm.Window / 2
@@ -245,8 +187,6 @@ func (s *Service) discoverFor(
 		wm.Window = next
 		return errors.Join(errors.Join(itemErrors...), store.PutDisputeDiscoveryWatermark(ctx, wm))
 	}
-	// The whole window was listed and every item settled: advance, once, after the
-	// last settlement committed, and grow the window back.
 	advanced := s.now()
 	wm.UpdatedAt = windowEnd
 	wm.AdvancedAt = &advanced
@@ -264,7 +204,6 @@ func (s *Service) discoverFor(
 	return nil
 }
 
-// publishDiscoveryAge writes the watermark-lag gauge and fires the stuck alert.
 func (s *Service) publishDiscoveryAge(provider string, passStart time.Time, wm billing.DisputeDiscoveryWatermark, stuckAfter time.Duration) {
 	age := passStart.Sub(wm.UpdatedAt)
 	if age < 0 {
@@ -278,16 +217,6 @@ func (s *Service) publishDiscoveryAge(provider string, passStart time.Time, wm b
 	}
 }
 
-// recordUnattributableDiscovery files a discovered dispute that resolves to no
-// deposit as a FAILED inbox event, replayable from the ops surface.
-//
-// The row is inserted through the ordinary inbox and then processed by the
-// ordinary drain, which re-reads the dispute through the event's adapter,
-// attributes it, and fails it with `dispute_unattributable` — so a replay does
-// exactly what a replay of a real webhook does. The event type is Tokevo's own
-// ([billing.EventTypeDisputeDiscovered]) and the drain classifies it itself, so
-// no adapter has to recognise a shape it never emits; nothing in the payload is
-// trusted, because the drain re-reads before it does anything.
 func (s *Service) recordUnattributableDiscovery(ctx context.Context, p billing.PaymentProvider, item billing.DiscoveredDispute) error {
 	facts := item.Facts
 	eventID := billing.DisputeDiscoveryEventID(p.Name(), facts.DisputeID, item.UpdatedAt)
@@ -313,9 +242,6 @@ func (s *Service) recordUnattributableDiscovery(ctx context.Context, p billing.P
 	if err != nil {
 		return err
 	}
-	// Every occurrence is logged — a re-listing inside the overlap window or after
-	// a crash is a repeat signal an operator tailing logs needs, not silence. The
-	// first sighting is the error; a repeat says it is one.
 	entry := log.Error()
 	if duplicate {
 		entry = log.Warn().Bool("duplicate", true)

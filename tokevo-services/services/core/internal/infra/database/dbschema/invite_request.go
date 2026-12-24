@@ -8,7 +8,6 @@ import (
 	"tokevo/core/internal/domain/people/invite"
 )
 
-// InviteRequest represents the database schema for invite requests
 type InviteRequest struct {
 	ID             string         `gorm:"type:varchar(36);primaryKey"`
 	OrganizationID *uint          `gorm:"column:organization_id;index"`
@@ -27,12 +26,10 @@ type InviteRequest struct {
 	DeletedAt      gorm.DeletedAt `gorm:"index"`
 }
 
-// TableName returns the table name for invite requests
 func (InviteRequest) TableName() string {
 	return "invite_requests"
 }
 
-// NewSchemaInviteRequest converts a domain InviteRequest to database schema
 func NewSchemaInviteRequest(inv *invite.InviteRequest) *InviteRequest {
 	schema := &InviteRequest{
 		ID:             inv.ID,
@@ -61,7 +58,6 @@ func NewSchemaInviteRequest(inv *invite.InviteRequest) *InviteRequest {
 	return schema
 }
 
-// EtoD converts the database schema to domain InviteRequest (Entity to Domain)
 func (i *InviteRequest) EtoD() *invite.InviteRequest {
 	inv := &invite.InviteRequest{
 		ID:             i.ID,

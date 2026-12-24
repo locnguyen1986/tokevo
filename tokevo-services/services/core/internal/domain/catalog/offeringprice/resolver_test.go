@@ -7,8 +7,6 @@ import (
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
-// fakePrices serves open versions from memory and counts reads. The embedded
-// nil interface makes any other call panic.
 type fakePrices struct {
 	domainmodel.OfferingPriceRepository
 	sells map[uint][]domainmodel.SellPriceVersion
@@ -106,9 +104,6 @@ func TestCostPrefersManualThenSyncedThenLegacy(t *testing.T) {
 	}
 }
 
-// TestEveryResolveReadsTheStore: the resolver keeps
-// no cache, so a version another replica publishes is what the very next
-// resolve returns.
 func TestEveryResolveReadsTheStore(t *testing.T) {
 	prices := &fakePrices{sells: map[uint][]domainmodel.SellPriceVersion{10: {{ID: 1, ModelCatalogID: 10, Price: price(100)}}}}
 	r := NewResolver(prices)

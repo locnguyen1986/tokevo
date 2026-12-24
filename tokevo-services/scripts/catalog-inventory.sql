@@ -1,17 +1,3 @@
--- Read-only model catalog inventory for the catalog admin cutover. Run in psql:
---   psql -v usage_schema=llm_api -f scripts/catalog-inventory.sql
--- usage_schema is optional (default llm_api) and names the core schema.
--- Nothing persistent is written: one session-local temp table is built, then
--- the transaction is made READ ONLY and rolled back at the end. Do not commit the output.
---
--- It runs on any schema version. The pricing_source report is skipped when
--- provider_models has no pricing_source column (it arrives with a later
--- migration).
---
--- Price lines are provider_models.pricing -> 'lines', each
--- {unit, amount_micro_usd, currency}. "Input" is per_1k_prompt_tokens, "output"
--- per_1k_completion_tokens, "cache read" per_1k_cache_read_tokens and "cache
--- write" per_1k_cache_creation_tokens. Soft-deleted rows are ignored.
 \set ON_ERROR_STOP on
 \if :{?usage_schema}
 \else
@@ -24,8 +10,6 @@ SET LOCAL lock_timeout = '5s';
 SET LOCAL TIME ZONE 'UTC';
 SET LOCAL search_path TO :"usage_schema", pg_catalog;
 
--- One row per live provider row with its price lines pulled out. Every report
--- below reads this view-like temp table, so a price line is parsed once.
 CREATE TEMP TABLE inv_rows ON COMMIT DROP AS
 SELECT pm.id,
        pm.public_id,
@@ -51,16 +35,12 @@ SELECT pm.id,
        jsonb_array_length(pl.lines) AS line_count
   FROM provider_models pm
   LEFT JOIN providers p ON p.id = pm.provider_id
-  -- A row can carry {"lines": null}, a scalar pricing or no lines key: all of
-  -- them mean "no price line", and none may reach jsonb_array_elements.
   CROSS JOIN LATERAL (
         SELECT CASE WHEN jsonb_typeof(pm.pricing -> 'lines') = 'array'
                     THEN pm.pricing -> 'lines' ELSE '[]'::jsonb END AS lines
        ) pl
  WHERE pm.deleted_at IS NULL;
 
--- The temp table above is the only thing created, and it dies with the
--- transaction. From here the transaction refuses every write.
 SET TRANSACTION READ ONLY;
 
 \echo '== 1. Models with more than one active row =='
@@ -109,9 +89,6 @@ HAVING count(DISTINCT model_public_id) > 1
  ORDER BY provider_original_model_id;
 
 \echo '== 4. Rows with no catalog entry (model_catalog_id IS NULL), with requests in the last 30 days =='
--- model_requests_30d counts every request for the model id, whichever row served
--- it. routed_requests_30d counts only requests whose routing_decision chose this
--- row (chosen_provider_model_id), so it is per row but misses unrouted traffic.
 SELECT r.id, r.model_public_id, r.provider_name, r.active,
        COALESCE(m.requests, 0) AS model_requests_30d,
        COALESCE(c.requests, 0) AS routed_requests_30d
@@ -165,11 +142,6 @@ SELECT EXISTS (
 \endif
 
 \echo '== 8. Models where the lowest single price line is not the cheapest by a full quote =='
--- Quote = median input, output, cache-read and cache-write tokens per request
--- over the last 30 days of token_usage, priced at each row's lines. A missing
--- line prices as zero here, so a row with no cache lines can look cheap: read
--- section 5 beside this one. Models with no usage in the window are absent.
--- "Lowest single price line" is the lowest input line (per_1k_prompt_tokens).
 WITH med AS (
   SELECT model,
          percentile_cont(0.5) WITHIN GROUP (ORDER BY prompt_tokens) AS m_in,
@@ -211,8 +183,6 @@ SELECT l.model_public_id,
  ORDER BY l.model_public_id;
 
 \echo '== 9. Requests in the last 30 days whose routing_decision names an unpriced row =='
--- routing_decision.chosen_provider_model_id is the row the cost-aware route
--- picked. Unpriced means the row has no price line at all.
 SELECT r.id AS provider_model_id, r.model_public_id, r.provider_name,
        count(*) AS requests_30d
   FROM token_usage u
@@ -225,16 +195,6 @@ SELECT r.id AS provider_model_id, r.model_public_id, r.provider_name,
  ORDER BY requests_30d DESC, r.id;
 
 \echo '== 10. Routing ties between offerings with different tariffs (resolve before switching to the offering price source) =='
--- Legacy routing (LegacySelect) picks, per model id, among the routable
--- offerings (active, not paused, provider active, model listed or none) the
--- one with the lowest single price line, a Jan offering first on a tie, then
--- the first in lookup order. Before offerings the lookup had no ORDER BY, so that
--- order was the table's storage order, which an UPDATE of a row can change;
--- with offerings it is the offering id. Tied offerings with the same tariff are
--- charged alike whichever wins. Each model id listed here has tied offerings
--- with DIFFERENT tariffs: which one wins decides what a request is charged.
--- Before switching to the offering price source, make the intended offering win (reprice, pause or
--- deactivate the other); until then the lowest id below wins.
 SELECT EXISTS (
          SELECT 1 FROM information_schema.columns
           WHERE table_schema = :'usage_schema'

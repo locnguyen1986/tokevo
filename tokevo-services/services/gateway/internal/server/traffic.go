@@ -9,25 +9,9 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// trafficSettings is the hot-swappable half of Config: the rate-limit and
-// admission-control knobs an operator can retune from the admin console while
-// the gateway is serving.
-//
-// It is a separate type rather than a second Config because the boundary has
-// to be explicit. Everything NOT in here is boot-time by decision, not by
-// omission: the timeouts and pool sizes are copied into transports and
-// breakers at construction, so a "hot" label on them would lie to the
-// operator, and the authorization wall must not have a runtime knob at all.
-// Adding a field here makes it changeable without a redeploy, which is a
-// decision to take deliberately rather than a refactor to drift into.
 type trafficSettings struct {
-	Mode     rateLimitMode
-	FailOpen bool
-	// DisableRateLimitHeaders has no environment variable and no console row.
-	// It rides along so this snapshot is a complete substitute for Config on
-	// every path that used to read one — a field left behind would have to be
-	// read from a value-copied Config beside a live snapshot, which is exactly
-	// the split-brain this type exists to remove.
+	Mode                    rateLimitMode
+	FailOpen                bool
 	DisableRateLimitHeaders bool
 
 	AnonIPRPM         int
@@ -44,14 +28,6 @@ type trafficSettings struct {
 	MaxInflightInference int
 }
 
-// trafficSource is what the admission and limiting code reads instead of a
-// Config value.
-//
-// Config satisfies it with a VALUE receiver, so every caller that already
-// passed a cfg — production paths before the plane exists, and every test that
-// builds a Config literal — keeps compiling and keeps its boot-time behaviour.
-// *trafficPlane satisfies it by loading the published snapshot, so the same
-// handler picks up an admin edit on its next request without being rebuilt.
 type trafficSource interface {
 	traffic() *trafficSettings
 }
@@ -75,10 +51,6 @@ func (c Config) traffic() *trafficSettings {
 	}
 }
 
-// Runtime names as the platform-settings catalog spells them. The gateway's
-// own environment variables are GATEWAY_*; core stores and delivers them under
-// the TOKEVO_GATEWAY_* runtime name, which is the only name that is unique
-// across the four services sharing one settings table.
 const (
 	rtRateLimitMode        = "TOKEVO_GATEWAY_RATELIMIT_MODE"
 	rtRateLimitFailMode    = "TOKEVO_GATEWAY_RATELIMIT_FAIL_MODE"
@@ -95,9 +67,6 @@ const (
 	rtMaxInflightInference = "TOKEVO_GATEWAY_MAX_INFLIGHT_INFERENCE"
 )
 
-// intField maps a delivered runtime name to the field it sets. Returning a
-// pointer keeps the name list and the assignment in one place: a key added to
-// one and forgotten in the other cannot compile.
 func (t *trafficSettings) intField(name string) (*int, bool) {
 	switch name {
 	case rtAnonIPRPM:
@@ -126,23 +95,11 @@ func (t *trafficSettings) intField(name string) (*int, bool) {
 	return nil, false
 }
 
-// set applies one delivered value, or reports why it could not.
-//
-// Every parse failure is an ERROR here, never a silent fallback. The
-// environment readers in config.go fall back on a typo because the alternative
-// is refusing to boot; this path has a better answer available — keep the
-// value the gateway is already running — and the operator who typed it is
-// looking at a console that can show them the row was rejected.
 func (t *trafficSettings) set(name, raw string) error {
 	v := strings.TrimSpace(raw)
 	switch name {
 	case rtRateLimitMode:
 		mode := parseRateLimitMode(v)
-		// parseRateLimitMode answers "off" for anything it does not
-		// recognize. That is the right answer for an environment variable at
-		// boot and the wrong one here: quietly switching enforcement OFF is
-		// the opposite of what an operator editing this row can possibly
-		// intend, so an unrecognized value keeps the running mode instead.
 		if mode == rateLimitOff && !strings.EqualFold(v, "off") {
 			return fmt.Errorf("not a rate limit mode: %q", v)
 		}
@@ -167,9 +124,6 @@ func (t *trafficSettings) set(name, raw string) error {
 	if err != nil {
 		return fmt.Errorf("not a whole number: %q", v)
 	}
-	// Negative is rejected rather than clamped for the reason intEnv gives:
-	// every consumer treats "> 0" as enabled, so a negative limit does not
-	// produce a strange ceiling, it produces NO ceiling.
 	if n < 0 {
 		return fmt.Errorf("negative limit: %d", n)
 	}
@@ -177,16 +131,6 @@ func (t *trafficSettings) set(name, raw string) error {
 	return nil
 }
 
-// sanitize applies the same floors normalize() applies at boot, so a delivered
-// snapshot can never express a configuration the environment could not.
-//
-// The in-flight ceilings are the ones that matter. acquire() reads a zero
-// limit as UNBOUNDED, which is why normalize() has always rewritten a zero to
-// the default; letting a delivered zero through would turn one console edit
-// into "remove the admission ceiling", on a service whose whole job is to
-// still be up when something upstream is not. The RPM rules keep zero as
-// "this dimension is off", which is what their rows say and what rateRule
-// already means by it.
 func (t *trafficSettings) sanitize() {
 	if t.Mode == "" {
 		t.Mode = rateLimitOff
@@ -199,25 +143,10 @@ func (t *trafficSettings) sanitize() {
 	}
 }
 
-// trafficPlane publishes one immutable trafficSettings snapshot and swaps it
-// whole.
-//
-// Readers never block and never observe a half-applied change: a request that
-// starts under one snapshot finishes under it, even if an edit lands
-// mid-flight. That matters most where a single request consults several
-// dimensions — the refusal a caller is shown has to name a limit that was
-// actually in force for them.
 type trafficPlane struct {
-	// base is the DEPLOYED configuration: what the environment says, after
-	// normalize(). Every apply rebuilds from here rather than from the last
-	// published snapshot, which is what makes a reset in the console mean
-	// "go back to the deployment" instead of "keep whatever was set last".
 	base    trafficSettings
 	current atomic.Pointer[trafficSettings]
 
-	// The two limiters hold state that cannot live in an immutable snapshot —
-	// a bucket map and a pair of in-flight counters — so the plane pokes their
-	// mutable knobs on each apply instead.
 	limiter     *rateLimiter
 	concurrency *concurrencyLimiter
 }
@@ -233,20 +162,6 @@ func newTrafficPlane(cfg Config, limiter *rateLimiter, concurrency *concurrencyL
 
 func (p *trafficPlane) traffic() *trafficSettings { return p.current.Load() }
 
-// apply replaces the published snapshot with the deployed baseline plus the
-// delivered overrides.
-//
-// It is a TOTAL replacement rather than a merge with what was published last.
-// An override that disappears from the delivered set has been reset in the
-// console, and reset has to mean the gateway goes back to its own environment;
-// merging would make a reset unobservable until the process restarted, which
-// is the redeploy this whole path exists to avoid.
-//
-// A value that will not parse is dropped on its own, loudly, and the rest of
-// the snapshot still applies. One bad row must not cost the operator every
-// other change they made in the same edit — and must not cost them the
-// baseline either, which is why a rejected key keeps the deployed value rather
-// than zeroing the field.
 func (p *trafficPlane) apply(overrides map[string]string) {
 	next := p.base
 	rejected := 0

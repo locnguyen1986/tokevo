@@ -17,8 +17,6 @@ func TestProviderUpstreamHeadersAreValidatedBeforeAnythingIsStored(t *testing.T)
 	s := NewProviderService(nil, nil, nil, nil)
 	ctx := context.Background()
 
-	// The repository and key store are nil: reaching them would panic, so a
-	// clean validation error proves nothing was written first.
 	_, err := s.RegisterProvider(ctx, RegisterProviderInput{Name: "Anthropic", Vendor: "anthropic",
 		BaseURL: "https://api.anthropic.com/v1", APIKey: "sk-ant", UpstreamHeaders: map[string]string{"x-api-key": "sk-other"}})
 	if !isValidationError(err) {

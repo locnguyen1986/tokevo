@@ -9,10 +9,6 @@ import (
 	"tokevo/auth/internal/domain/identity"
 )
 
-// The feed is a no-loss invalidation stream, NOT chronological state deltas.
-// An earlier allocated xid can mutate a row after a newer transaction. The
-// notifications arrive in xid order; consumers must refresh current authority
-// rather than replay a late user.restored notification as a permission grant.
 func TestIdentityFeedInvalidationsRequireAuthoritativeSnapshot(t *testing.T) {
 	store := openTestStore(t)
 	c, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -29,7 +25,6 @@ func TestIdentityFeedInvalidationsRequireAuthoritativeSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = older.Rollback() }()
-	// Allocate T1's xid without locking the user being changed by T2.
 	var xid string
 	if err := older.QueryRowContext(c, "SELECT pg_current_xact_id()::text").Scan(&xid); err != nil {
 		t.Fatal(err)
@@ -60,8 +55,6 @@ func TestIdentityFeedInvalidationsRequireAuthoritativeSnapshot(t *testing.T) {
 	if events[0].Kind != "user.suspended" || events[1].Kind != "user.restored" {
 		t.Fatalf("expected inverse mutation order for older xid %s: %v", xid, eventKinds(events))
 	}
-	// Pagination must retain both committed notifications, including the later
-	// mutation by the older xid; sorting by event id alone loses this property.
 	first, next, err := store.ListEvents(c, org, "org", start, 1)
 	if err != nil || len(first) != 1 || first[0].ID != events[0].ID {
 		t.Fatalf("first invalidation: %v, %v", first, err)
@@ -76,8 +69,6 @@ func TestIdentityFeedInvalidationsRequireAuthoritativeSnapshot(t *testing.T) {
 	}
 }
 
-// Both requests initially see an eligible legacy binding. The second waiter
-// must recheck the target after the first one binds it to the current issuer.
 func TestReviewConcurrentRebindCannotReplaceCurrentSubject(t *testing.T) {
 	store := openTestStore(t)
 	c, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -110,8 +101,6 @@ func TestReviewConcurrentRebindCannotReplaceCurrentSubject(t *testing.T) {
 			results <- result{user: user, err: err}
 		}(subject)
 	}
-	// Observe both UPDATE statements actually waiting on this schema's users
-	// relation; a fixed sleep would not prove they shared the old snapshot.
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
 	for {

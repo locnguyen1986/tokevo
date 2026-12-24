@@ -7,7 +7,6 @@ export interface User {
   pro?: boolean;
 }
 
-/** What every sign-in and refresh route answers with. */
 export interface OAuthTokenResponse {
   access_token: string;
   refresh_token: string;

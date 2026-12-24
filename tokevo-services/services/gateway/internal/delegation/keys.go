@@ -17,31 +17,13 @@ type KeyMaterial struct {
 	KID        string
 	PrivateKey ed25519.PrivateKey
 	PublicKey  ed25519.PublicKey
-	// Ephemeral reports that this key was generated at boot because no key
-	// was supplied. Callers surface it as a metric and, in production,
-	// refuse to start on it.
-	Ephemeral bool
+	Ephemeral  bool
 }
 
-// Options controls key loading.
 type Options struct {
-	// RequirePersistent turns the "generated an ephemeral key" warning into
-	// a hard boot failure.
-	//
-	// The warning alone is not enough once the gateway runs more than one
-	// replica. Verifiers resolve a kid by fetching the gateway's published
-	// JWKS over HTTP and caching it; with per-process ephemeral keys, every
-	// replica publishes a different kid and whether a token verifies depends
-	// on which replica answered the fetch. That is not a degraded mode, it
-	// is intermittent total failure, and it is invisible in a single-replica
-	// staging environment — exactly the shape of defect that should stop a
-	// boot rather than log a line.
 	RequirePersistent bool
 }
 
-// loadKeyMaterial builds key material from values the CALLER has already read
-// from the environment. keyVar is carried only so diagnostics can name the
-// variable an operator has to set.
 func loadKeyMaterial(rawKeyValue, rawKIDValue, keyVar, defaultKID string, opts Options) (KeyMaterial, error) {
 	rawKey := strings.TrimSpace(rawKeyValue)
 	rawKID := strings.TrimSpace(rawKIDValue)
@@ -80,30 +62,10 @@ func loadKeyMaterial(rawKeyValue, rawKIDValue, keyVar, defaultKID string, opts O
 	return KeyMaterial{KID: kid, PrivateKey: priv, PublicKey: pub}, nil
 }
 
-// loadNextKeyMaterial loads the OPTIONAL rotation key.
-//
-// Rotation needs two kids published at once, which takes two deploys:
-//
-//  1. Set NEXT_* to the incoming key. Both kids are published; the primary
-//     still signs. Wait for every verifier's JWKS cache to refresh (core
-//     caches for 5 minutes and keeps serving a stale snapshot, so the
-//     overlap only has to exceed the refresh interval, not the token TTL).
-//  2. Promote: the old NEXT becomes the primary, and the retiring key
-//     becomes NEXT for the remainder of the overlap so tokens already in
-//     flight still verify.
-//  3. Clear NEXT_*.
-//
-// Signing never uses the next key. A verifier that has not yet seen a kid
-// rejects tokens signed with it, so publishing must always lead signing.
 func loadNextKeyMaterial() (KeyMaterial, bool, error) {
 	rawKey := os.Getenv("AUTHZ_DELEGATION_NEXT_PRIVATE_KEY")
 	rawKID := os.Getenv("AUTHZ_DELEGATION_NEXT_KEY_ID")
 	if strings.TrimSpace(rawKey) == "" {
-		// A kid with no key is a half-applied rotation — a typo, or step 1
-		// done and the key forgotten. Booting quietly with only the primary
-		// published is the worst outcome available: it looks like a
-		// successful rotation start, so step 2 promotes a key no verifier
-		// ever learned, and every token minted afterwards fails to verify.
 		if strings.TrimSpace(rawKID) != "" {
 			return KeyMaterial{}, false, errors.New(
 				"AUTHZ_DELEGATION_NEXT_KEY_ID is set without AUTHZ_DELEGATION_NEXT_PRIVATE_KEY: " +
@@ -111,9 +73,6 @@ func loadNextKeyMaterial() (KeyMaterial, bool, error) {
 		}
 		return KeyMaterial{}, false, nil
 	}
-	// RequirePersistent regardless of the primary's setting: a rotation key is
-	// operator-supplied by definition, so an unreadable one is a configuration
-	// error, never a reason to generate a second key nobody published.
 	km, err := loadKeyMaterial(rawKey, rawKID, "AUTHZ_DELEGATION_NEXT_PRIVATE_KEY", "next", Options{RequirePersistent: true})
 	if err != nil {
 		return KeyMaterial{}, false, err
@@ -121,13 +80,6 @@ func loadNextKeyMaterial() (KeyMaterial, bool, error) {
 	return km, true, nil
 }
 
-// NewMinterAndJWKSWithOptions builds the minter and the published key set,
-// returning the primary key material so the caller can report on it.
-//
-// The os.Getenv calls take STRING LITERALS: scripts/configuration/catalog.py
-// builds the service configuration contract by scanning this source for
-// `Getenv("NAME")`, and a name that reaches the call through a parameter is
-// invisible to it, so the key would drop out of the documented configuration.
 func NewMinterAndJWKSWithOptions(opts Options) (*Minter, *JWKS, KeyMaterial, error) {
 	keys, err := loadKeyMaterial(
 		os.Getenv("AUTHZ_DELEGATION_PRIVATE_KEY"),

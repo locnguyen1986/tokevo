@@ -1,15 +1,3 @@
-// Flow: Every customer page renders (qa/flows/10-page-sweep.md)
-//
-// Flows 02 and 05 pin the pages a journey depends on, with their headings.
-// This one is the net under them: every static route the web app ships is
-// opened as the owner and must render without a 5xx behind it, an uncaught
-// exception in the page, the router's error screen, or a bounce to /login.
-//
-// The route list is read from tokevo-web/src/routes at collection time, so a
-// page added to the app is swept on the next run without anyone editing this
-// file. Dynamic routes ($id segments) need an object to point at and are left
-// to the flows that create one; the sign-in, OAuth callback and invitation
-// routes belong to the login flow.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, expect } from '@playwright/test';
@@ -18,12 +6,10 @@ import { API_URL, BASE_URL, apiFor, authFile, credentialVar, loadState, watchSer
 
 const ROUTES_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'tokevo-web', 'src', 'routes');
 
-/** Routes another flow owns, or that start a ceremony instead of rendering a page. */
 const EXCLUDED = [/^\/login$/, /^\/auth(\/|$)/, /^\/invites(\/|$)/, /^\/cli\/authorize$/];
 
 const ROUTES = staticRoutes(ROUTES_DIR, EXCLUDED);
 
-/** Of these gateway paths, the ones that refuse the owner's credential because it is not a person's account login. */
 async function accountLoginOnly(paths: string[]): Promise<string[]> {
   if (!paths.length) return [];
   const api = await apiFor('owner');
@@ -39,15 +25,6 @@ async function accountLoginOnly(paths: string[]): Promise<string[]> {
   return out;
 }
 
-/**
- * Of these gateway paths, the ones a 403 refused because the suite's inference
- * key cannot invoke a management/billing route (`inference_key_on_management_route`).
- * These pages render — they are not bounced — but their data is a management
- * concern, so an inference-key run never exercises it: the page shows a "could
- * not load" banner that is the CORRECT answer for this credential. The sweep
- * records the route as not covered rather than passing it as if the feature
- * worked. A human-session run (E2E_STAG_SESSION_TOKEN) covers these for real.
- */
 async function managementOnly(paths: string[]): Promise<string[]> {
   if (!paths.length) return [];
   const api = await apiFor('owner');
@@ -80,12 +57,6 @@ test.describe('Page sweep', () => {
       const pageErrors: string[] = [];
       page.on('pageerror', (e) => pageErrors.push(String(e.message ?? e).slice(0, 300)));
       const net = watchServerErrors(page);
-      // Some routes (MCP consent and connections) accept only a person's
-      // account login and answer an API-key principal 401 "account login
-      // required"; the SPA reads that as an expired session and signs out.
-      // That is the suite's credential, not the product, so it is recorded.
-      // The 401s are noted here and re-asked with the same credential after a
-      // bounce: once the SPA has left the page, its responses' bodies are gone.
       const unauthorized = new Set<string>();
       const forbidden = new Set<string>();
       page.on('response', (r) => {
@@ -109,13 +80,6 @@ test.describe('Page sweep', () => {
         expect(landed.origin, `${route}: stays on the web app`).toBe(new URL(BASE_URL).origin);
         expect(landed.pathname, `${route}: the owner session is honoured, not bounced to sign-in`).not.toMatch(/^\/login/);
         if (landed.pathname !== route) test.info().annotations.push({ type: 'redirect', description: `${route} → ${landed.pathname}` });
-        // A page whose data is a management/billing concern cannot be exercised
-        // by an inference-key session: the gateway answers 403
-        // `inference_key_on_management_route` and the page shows "could not
-        // load". That 403 is the correct answer for this credential, so the
-        // page is not failed — but it is recorded as NOT COVERED, so a green
-        // run is not read as "this console page works". Run the suite with
-        // E2E_STAG_SESSION_TOKEN (a human session) to cover it for real.
         if (loadState().mode === 'api_key') {
           const management = await managementOnly([...forbidden]);
           if (management.length > 0) {
@@ -125,8 +89,6 @@ test.describe('Page sweep', () => {
             });
           }
         }
-        // TanStack's default error component ("Something went wrong!") is what
-        // an uncaught render error leaves on screen.
         await expect(page.getByText(/^Something went wrong!?$/), `${route}: the router's error screen`).toHaveCount(0);
         expect(pageErrors, `${route}: uncaught exceptions in the page`).toEqual([]);
         expect(await net.settle(), `${route}: server errors behind the page`).toEqual([]);

@@ -10,10 +10,6 @@ import (
 	"tokevo/auth/internal/domain/apikey"
 )
 
-// A disabled membership is no membership, enforced at
-// the point of use, with the membership row locked first by every writer.
-// Real Postgres (TOKEVO_AUTH_TEST_DB_DSN).
-
 func keyDisabledAt(t *testing.T, s *Store, id string) time.Time {
 	t.Helper()
 	var at time.Time
@@ -23,12 +19,6 @@ func keyDisabledAt(t *testing.T, s *Store, id string) time.Time {
 	return at
 }
 
-// Item 1: a key its owner switched off before the org disabled them cannot be
-// switched back on while the membership is disabled (the refusal keeps the
-// key's instant and NULL reason), and a user-owned key bound to that org
-// never validates while the membership is disabled, whatever its own state.
-// The personal-org key is untouched; after the membership is re-enabled the
-// owner can switch the key back on and it works.
 func TestOwnerReEnabledKeyStaysRefusedWhileMembershipDisabled(t *testing.T) {
 	f := newDisableFixture(t)
 	s := f.store
@@ -51,8 +41,6 @@ func TestOwnerReEnabledKeyStaysRefusedWhileMembershipDisabled(t *testing.T) {
 		t.Fatal("the owner-disabled key validates while the membership is disabled")
 	}
 
-	// Point of use: the key row switched on behind the store's back (a
-	// race, an old writer) still does not validate.
 	if _, err := s.db.ExecContext(ctx(), `UPDATE api_keys SET disabled_at = NULL, disabled_reason = NULL WHERE id::text = $1`, f.keyEarlyID); err != nil {
 		t.Fatal(err)
 	}
@@ -80,10 +68,6 @@ func TestOwnerReEnabledKeyStaysRefusedWhileMembershipDisabled(t *testing.T) {
 	}
 }
 
-// Item 1, concurrency: a membership disable that has written but not
-// committed when the owner re-enables a key. The re-enable waits on the
-// membership row and, once the disable commits, refuses. Without the lock it
-// read the old enabled row and switched the key on.
 func TestKeyEnableWaitsForAConcurrentMembershipDisable(t *testing.T) {
 	f := newDisableFixture(t)
 	s := f.store
@@ -128,11 +112,6 @@ VALUES ($1, 'user', $2, $3, 'team', $4)`, newRBACPublicID("rba"), strconv.Format
 	}
 }
 
-// Item 2: historical team grants without organization_id, both grants of a
-// two-person team. The state fact carries core's team ids; auth fills the
-// column before the owner floor and the RBAC filter read it. Team 95: the
-// member is its only owner → the disable is refused. Team 96: the member is
-// an admin → after the disable they resolve no team permission there.
 func TestStateFactReconcilesTeamGrantsWithoutOrganization(t *testing.T) {
 	f := newDisableFixture(t)
 	s := f.store
@@ -150,8 +129,6 @@ func TestStateFactReconcilesTeamGrantsWithoutOrganization(t *testing.T) {
 		t.Fatal("the refused disable disabled the membership")
 	}
 
-	// Hand team 95 to the owner (core's transfer), then the disable goes
-	// through and the admin grant on team 96 stops resolving.
 	if err := s.TransferOwnershipInOrg(ctx(), "team", ownedTeam, f.orgID, f.member, f.owner, f.owner); err != nil {
 		t.Fatalf("transfer team 95: %v", err)
 	}
@@ -172,9 +149,6 @@ func TestStateFactReconcilesTeamGrantsWithoutOrganization(t *testing.T) {
 	}
 }
 
-// Item 3, disable first: a disable of the recipient that has written but not
-// committed when a TEAM transfer starts. The transfer waits on the
-// recipient's membership row in the team's organization and refuses.
 func TestTeamTransferWaitsForAConcurrentDisableOfTheRecipient(t *testing.T) {
 	f := newDisableFixture(t)
 	s := f.store
@@ -211,12 +185,6 @@ WHERE organization_id = $1 AND user_id = $2`, f.orgID, f.member); err != nil {
 	}
 }
 
-// Item 3, transfer first: a team transfer holding the recipient's membership
-// row (parked on rbac_meta, which a blocker holds) when the recipient's
-// disable starts. The disable waits for the transfer, then its owner floor
-// sees the recipient as the team's only owner and refuses. Without the
-// membership lock the disable passed the floor (the recipient owned nothing
-// yet) and both committed: a disabled member owning the team.
 func TestDisableWaitsForAConcurrentTeamTransferToTheMember(t *testing.T) {
 	f := newDisableFixture(t)
 	s := f.store

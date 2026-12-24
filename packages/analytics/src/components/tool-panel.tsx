@@ -17,7 +17,6 @@ import { EmptyState, ErrorBanner, Panel, TableSkeleton } from "./states";
 import { KpiGrid, KpiTile } from "./kpi-tiles";
 import { CLIENT_LABELS } from "../insights/sessions-table";
 
-/** Tool insights group every client outside the shared vocabulary as Unknown. */
 export function clientLabel(client: string): string {
   if (client === "unknown") return "Unknown";
   return CLIENT_LABELS[client] ?? "Unknown";

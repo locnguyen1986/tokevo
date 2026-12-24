@@ -1,7 +1,3 @@
-// Port of commands/launch.ts — the launch command. main.rs pre-dispatches
-// `tokevo launch …` straight here (bypassing clap), the same way the TS
-// bypassed commander via allowUnknownOption + passThroughOptions.
-
 pub mod adapter;
 pub mod agents;
 pub mod args;
@@ -63,22 +59,10 @@ use crate::ui::logger::{
 };
 use crate::ui::select::{opt, prompt_select, SelectConfig};
 
-// ─── Launch API access check / inline re-auth ──────────────────────
-
-/// Deadline for the launch's `GET /v1/models` (and its prefetch, which must
-/// use the same value: the first caller's timeout governs a shared read).
 const MODELS_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Deadline for the identity read `GET /auth/me` a launch makes when no user
-/// id is saved. It only decides whether client telemetry can be exported, so
-/// a slow server costs at most this long instead of the transport default.
 const AUTH_ME_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Probe the Tokevo API with the saved key (GET /v1/models). When the key is
-/// rejected (401/403), offer an inline browser re-auth (TTY only) and retry
-/// once. This never exits: a declined or failed re-auth degrades to a warning
-/// and the launch continues with the saved key — requests may still fail until
-/// the user runs `tokevo auth`.
 pub fn ensure_api_access_for_launch(config: TokevoConfig) -> (TokevoConfig, ModelsProbeResult) {
     let probe = probe_tokevo_models(&config.api_endpoint, &config.api_key, MODELS_PROBE_TIMEOUT);
 
@@ -130,18 +114,11 @@ pub fn ensure_api_access_for_launch(config: TokevoConfig) -> (TokevoConfig, Mode
             let mut refreshed = config;
             apply_credentials(&mut refreshed, &creds);
 
-            // Persist onto the saved file rather than onto the config in hand:
-            // under the TOKEVO_API_KEY/TOKEVO_BASE_URL bypass the latter is
-            // env-synthesized, and writing it back would drop the real model
-            // preferences and metadata. With nothing saved yet, this re-auth
-            // is a first login and legitimately creates the file.
             let mut to_save = saved_config_for_update().unwrap_or_else(|| refreshed.clone());
             apply_credentials(&mut to_save, &creds);
             if let Err(err) = crate::organizations::remember(&mut to_save)
                 .and_then(|()| save_tokevo_config(&to_save))
             {
-                // The refreshed key still works for this launch; warn so the
-                // user knows the next run will need another re-auth.
                 log_warning(&format!("Could not persist refreshed credentials: {err}"));
             } else {
                 log_success("Credentials refreshed.");
@@ -162,11 +139,6 @@ pub fn ensure_api_access_for_launch(config: TokevoConfig) -> (TokevoConfig, Mode
     }
 }
 
-/// Apply freshly acquired credentials onto a config.
-///
-/// The key metadata must describe the NEW key: carrying the dead key's id or
-/// expiry forward would make logout revoke the wrong key and expiry warnings
-/// fire on a valid one. Unknown (legacy server) stays unknown.
 pub(crate) fn apply_credentials(config: &mut TokevoConfig, creds: &AcquiredCredentials) {
     config.extra.insert(
         "organization_id".into(),
@@ -207,8 +179,6 @@ fn compute_compact_threshold(plan: &ClaudeEnvPlan) -> Option<i64> {
     }
 }
 
-// ─── launchClaudeTool with a DI seam for tests ──────────────────────
-
 #[allow(clippy::type_complexity)]
 pub struct ClaudeLaunchDeps<'a> {
     pub select_routed_model: Box<dyn Fn(&TokevoConfig) -> Result<Option<String>, String> + 'a>,
@@ -221,12 +191,9 @@ pub struct ClaudeLaunchDeps<'a> {
     pub prepare_claude_settings:
         Box<dyn FnMut(&IndexMap<String, String>, &Map<String, Value>) + 'a>,
     pub build_claude_env_plan: Box<dyn Fn(ClaudeMode, Option<&TokevoConfig>) -> ClaudeEnvPlan + 'a>,
-    /// Whether the active organization opted into Insights prompt summaries;
-    /// decides OTEL_LOG_USER_PROMPTS for this launch. Best effort, OFF on error.
     pub fetch_prompt_capture_enabled: Box<dyn Fn(&TokevoConfig) -> bool + 'a>,
     pub hydrate_claude_model_metadata: Box<dyn Fn(&mut TokevoConfig, &[String]) -> bool + 'a>,
     pub save_tokevo_config: Box<dyn FnMut(&TokevoConfig) + 'a>,
-    /// Merge target for background writes; `None` when nothing is saved yet.
     pub saved_config_for_update: Box<dyn Fn() -> Option<TokevoConfig> + 'a>,
     pub install_skill: Box<dyn Fn() + 'a>,
 }
@@ -286,16 +253,11 @@ pub fn default_claude_launch_deps<'a>() -> ClaudeLaunchDeps<'a> {
     }
 }
 
-/// What a launch does about a missing default model (see the first-use pick).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FirstUsePick {
-    /// A default is saved, or this agent does not need one.
     NotNeeded,
-    /// Ask now and save the answer.
     Ask,
-    /// No terminal to ask: launch without a default.
     NoTerminal,
-    /// The catalog could not be read: launch without a default.
     NoCatalog,
 }
 
@@ -313,8 +275,6 @@ impl FirstUsePick {
     }
 }
 
-/// The first-use pick is an offer, never a gate: only a readable catalog and
-/// a terminal to answer it lead to a prompt; otherwise the launch goes ahead.
 fn first_use_pick_decision(wanted: bool, catalog_ready: bool, tty: bool) -> FirstUsePick {
     match (wanted, catalog_ready, tty) {
         (false, _, _) => FirstUsePick::NotNeeded,
@@ -324,11 +284,8 @@ fn first_use_pick_decision(wanted: bool, catalog_ready: bool, tty: bool) -> Firs
     }
 }
 
-/// Agents launched by this module's own match arms; `external::SUPPORTED`
-/// holds the rest.
 const BUILTIN_TOOLS: [&str; 4] = ["claude", "codex", "opencode", "pi"];
 
-/// Every tool `tokevo launch` accepts, in the order help and errors list them.
 pub fn tool_names() -> Vec<&'static str> {
     BUILTIN_TOOLS
         .into_iter()
@@ -336,11 +293,8 @@ pub fn tool_names() -> Vec<&'static str> {
         .collect()
 }
 
-/// Tools that were renamed, as (former name, current name). The former name
-/// keeps working with a note, so scripts and docs written for it still run.
 const RENAMED_TOOLS: [(&str, &str); 1] = [("claude-cowork", "claude-desktop")];
 
-/// The current name for a tool word, and the former name when it was one.
 fn canonical_tool(word: String) -> (String, Option<&'static str>) {
     match RENAMED_TOOLS.iter().find(|(old, _)| *old == word) {
         Some((old, new)) => (new.to_string(), Some(old)),
@@ -352,9 +306,6 @@ fn is_known_tool(tool: &str) -> bool {
     BUILTIN_TOOLS.contains(&tool) || external::supported(tool)
 }
 
-/// The tool positional is always an agent name. A model is chosen only with
-/// --model, so any other word is refused before auth or installs; the one
-/// thing it gets first is an update check, since a newer CLI may know it.
 fn unknown_tool_message(word: &str) -> String {
     format!(
         "Unknown tool '{word}'. Tools: {}. To run Claude Code on a catalog model: tokevo launch claude --model <id>",
@@ -362,7 +313,6 @@ fn unknown_tool_message(word: &str) -> String {
     )
 }
 
-/// The client release a launcher was reviewed against, for `--check`.
 fn reviewed_client(tool: Option<&str>) -> Option<&'static client_versions::ReviewedClient> {
     match tool? {
         "codex" => Some(&client_versions::CODEX_CLI),
@@ -372,18 +322,11 @@ fn reviewed_client(tool: Option<&str>) -> Option<&'static client_versions::Revie
     }
 }
 
-/// Agents that need a catalog model: the saved default when no --model is
-/// given. Claude Code and Claude Desktop pick from the catalog themselves.
-/// Codex CLI is included: with no model it falls back to its own built-in
-/// default (`gpt-6.1-sol` since 0.159.1), an OpenAI id outside the catalog.
 fn needs_catalog_model(tool: &str) -> bool {
     matches!(tool, "codex" | "opencode" | "pi")
         || (external::supported(tool) && tool != "claude-desktop")
 }
 
-/// Whether a saved default model is still in the catalog. A trailing context
-/// suffix (`[1m]`) is ignored on both sides: the router serves a catalog
-/// `…[1m]` id without it too, so neither form is stale.
 fn saved_default_in_catalog(saved: &str, models: &[crate::claude::runtime::ModelInfo]) -> bool {
     fn base(id: &str) -> String {
         let id = id.trim();
@@ -397,9 +340,6 @@ fn saved_default_in_catalog(saved: &str, models: &[crate::claude::runtime::Model
     models.iter().any(|model| base(&model.id) == saved)
 }
 
-/// Like Claude Code, an interactive Codex launch lists the catalog for each
-/// session, the saved default preselected, unless a model was already chosen
-/// with `--model` or after `--`. A session pick is not saved.
 fn codex_session_pick(
     tool: Option<&str>,
     model_given: bool,
@@ -414,25 +354,14 @@ fn codex_session_pick(
         && !codex::names_model(passthrough)
 }
 
-/// What a launch does about a saved default model the catalog no longer
-/// lists (see `stale_default_decision`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum StaleDefault {
-    /// Listed, not sent, or no readable catalog to check against.
     NotStale,
-    /// Offer the pick and save the answer.
     Ask,
-    /// No terminal to choose another: launch with it anyway and say so.
     Warn,
-    /// No terminal, and Codex would request it: every request would fail.
     Refuse,
 }
 
-/// A saved default the catalog no longer lists (retired, or another band's
-/// or organization's) would reach the agent unchecked and fail on its first
-/// request with the router's "model not found". It only matters when it is
-/// sent: not after `--model`, and for Codex not when a model follows `--`,
-/// which Codex requests instead (`codex_model_problem` checks that one).
 fn stale_default_decision(
     tool: Option<&str>,
     model_given: bool,
@@ -463,11 +392,6 @@ enum CodexModelProblem {
     Warn(String),
 }
 
-/// Check the model Codex will actually request, including one it would take
-/// from its own `config.toml` or active profile, against a readable catalog.
-/// A model the user names after `--` only warns, as `--model` does; one
-/// inherited from Codex's settings refuses, since every request would answer
-/// "model not found". The launch's own model was checked before the pick.
 fn codex_model_problem(
     launch_model: &str,
     passthrough: &[String],
@@ -491,15 +415,10 @@ fn codex_model_problem(
     }
 }
 
-/// Save a first-use pick as the default model: on the saved config (never the
-/// env-synthesised one, which must not overwrite the credentials on disk) and
-/// on this launch's config. A save failure only costs asking again next time.
 fn save_default_model(model: &str, launch_config: Option<&mut TokevoConfig>) {
     if let Some(config) = launch_config {
         config.default_model = model.to_string();
     }
-    // The TOKEVO_API_KEY/TOKEVO_BASE_URL bypass has no config file; the pick
-    // then applies to this launch only.
     if crate::config::config_exists() {
         match crate::config::update_saved(|saved| saved.default_model = model.to_string()) {
             Ok(()) => log_success(&format!("Saved {model} as the default model")),
@@ -508,8 +427,6 @@ fn save_default_model(model: &str, launch_config: Option<&mut TokevoConfig>) {
     }
 }
 
-/// The Tokevo router is the default. `--native` (Claude only) uses the local
-/// install's own auth and never touches the Tokevo API.
 fn resolve_claude_launch_mode(opts: &ClaudeLaunchOptions) -> Result<ClaudeMode, String> {
     if opts.tokevo && opts.native {
         return Err("Choose only one Claude launch mode: Tokevo or native.".to_string());
@@ -542,9 +459,6 @@ fn resolve_claude_launch_mode(opts: &ClaudeLaunchOptions) -> Result<ClaudeMode, 
     }
 }
 
-/// Reset saved user/project/resumed model selections for ordinary router runs.
-/// `default` is Claude Code's reset sentinel, not a pinned catalog model. An
-/// explicit per-run Claude --model after Tokevo's `--` remains authoritative.
 fn claude_session_args(mode: ClaudeMode, passthrough: &[String]) -> Vec<String> {
     let explicit_model = passthrough
         .iter()
@@ -568,21 +482,9 @@ pub fn launch_claude_tool(
     if mode != ClaudeMode::Native {
         crate::claude::settings::validate_args(passthrough_args)?;
     }
-    // Pin Claude Code to a single Tokevo-vetted version. Resolve the target
-    // (override → server manifest → baked-in constant), then hard-reconcile the
-    // global install to it (unless --no-pin-claude / TOKEVO_SKIP_CLAUDE_PIN).
-    // The command entry handles --check before reaching this launch path.
-    // Config is best-effort here — native launches
-    // may be unauthenticated, in which case the constant fallback is used.
     log_step_quiet("Pin Claude Code version", StepStatus::Active);
     let skip_pin =
         opts.no_pin_claude || std::env::var("TOKEVO_SKIP_CLAUDE_PIN").as_deref() == Ok("1");
-    // Disable Claude Code's background auto-updater for the whole pin+launch
-    // flow. The version probe, the reconcile install, and the spawned session
-    // all inherit this from the process env, so the updater can't fire on a
-    // `claude` invocation and race our pin. (DISABLE_AUTOUPDATER still allows
-    // our reconcile to install a specific version; DISABLE_UPDATES would block
-    // that, so it's set only on the launched session below.)
     if !skip_pin {
         std::env::set_var("DISABLE_AUTOUPDATER", "1");
     }
@@ -598,12 +500,6 @@ pub fn launch_claude_tool(
         source: resolved_pin.source,
         skipped: skip_pin,
     };
-    // Freeze Claude Code's self-update while the pin is enforced. Without this,
-    // Claude Code updates the just-reconciled binary in place to `latest` on
-    // launch, so the session runs a newer-than-pinned version.
-    //   - DISABLE_AUTOUPDATER stops the background update check.
-    //   - DISABLE_UPDATES additionally blocks `claude update`/`install`.
-    // --no-pin-claude / TOKEVO_SKIP_CLAUDE_PIN restores stock auto-updating.
     let pin_enforcement_env: IndexMap<String, String> = if skip_pin {
         IndexMap::new()
     } else {
@@ -612,8 +508,6 @@ pub fn launch_claude_tool(
             ("DISABLE_UPDATES".to_string(), "1".to_string()),
         ])
     };
-    // Only a pin that changed something (installed or reinstalled Claude
-    // Code) is worth a line; "already pinned" is bookkeeping.
     let pin_line = format!(
         "Pin Claude Code version — {}",
         describe_pin_action(&pin_status)
@@ -705,26 +599,6 @@ pub fn launch_claude_tool(
         config.claude_subagent_model = Some(model.clone());
     }
 
-    // A per-launch model override may name a model the config has never seen,
-    // so its context window (auto-compact) is unknown. Fetch metadata once and
-    // cache it; on failure the launch continues with auto-compact percentage
-    // only.
-    //
-    // The test is "does the cache hold a window", not "does the cache hold a
-    // row": a catalog row with a NULL `context_length` caches as
-    // `{supports_tools}` alone, and an older CLI wrote exactly that for every
-    // Anthropic id on stag. Treating that row as an answer skipped the
-    // `/v1/models` fallback forever and pinned the 200k built-in over the 1M
-    // the listing publishes.
-    //
-    // Deliberately the stored row only, not `get_claude_context_window`: that
-    // helper falls through to the built-in default, which covers every
-    // Anthropic id, so a never-cached `--model anthropic/...` would resolve to
-    // 200k here with no request and the listing's 1M would never be asked for.
-    // The built-in is a floor for when the deployment describes nothing (see
-    // `DEFAULT_ANTHROPIC_CONTEXT_WINDOW`), and the hydrate itself persists it
-    // when the fetch fails, so an unreachable server costs one 2.5 s attempt,
-    // never a lost launch. The fetch happens once per model per config.
     if let Some(model) = &opts.model {
         if get_stored_claude_model_metadata(&config, model)
             .and_then(|meta| meta.context_length)
@@ -735,13 +609,6 @@ pub fn launch_claude_tool(
             (deps.hydrate_claude_model_metadata)(&mut hydrated, std::slice::from_ref(model));
             let fetched_meta = get_stored_claude_model_metadata(&hydrated, model);
             if let Some(meta) = &fetched_meta {
-                // Persist only the metadata — per-launch tier overrides must
-                // not leak into the saved config — and merge it into the saved
-                // file rather than into `base_config`, which under the
-                // TOKEVO_API_KEY/TOKEVO_BASE_URL bypass is env-synthesized:
-                // writing that back would drop the real key_id (leaving logout
-                // with nothing to revoke), the expiry and the model
-                // preferences. Nothing saved means nothing to cache into.
                 if let Some(mut persisted) = (deps.saved_config_for_update)() {
                     upsert_claude_model_metadata(&mut persisted, model, meta);
                     (deps.save_tokevo_config)(&persisted);
@@ -782,8 +649,6 @@ pub fn launch_claude_tool(
         return Err("Could not resolve Claude runtime configuration.".to_string());
     }
 
-    // Prompt text leaves the machine only when the organization asked for
-    // summaries; the answer comes from the server, never from local config.
     let prompt_capture = mode != ClaudeMode::Native
         && tokevo_plan.env.contains_key("CLAUDE_CODE_ENABLE_TELEMETRY")
         && (deps.fetch_prompt_capture_enabled)(&config);
@@ -848,8 +713,6 @@ pub fn launch_claude_tool(
     Ok(())
 }
 
-// ─── The launch command entry (main.rs pre-dispatch) ───────────────
-
 fn resolve_tokevo_user_id(config: &TokevoConfig) -> Result<String, String> {
     if let Some(user_id) = config
         .user_id
@@ -884,7 +747,6 @@ fn has_user_id(config: &TokevoConfig) -> bool {
         .is_some_and(|id| !id.trim().is_empty())
 }
 
-/// Agents whose launch calls [`ensure_telemetry_identity`].
 fn resolves_identity(tool: Option<&str>) -> bool {
     matches!(
         tool,
@@ -901,8 +763,6 @@ fn resolves_identity(tool: Option<&str>) -> bool {
     )
 }
 
-/// The npm-installed client a launch probes with `<bin> --version` before
-/// starting it.
 fn probed_agent(tool: Option<&str>) -> Option<adapter::AgentName> {
     use adapter::AgentName;
     Some(match tool? {
@@ -917,10 +777,6 @@ fn probed_agent(tool: Option<&str>) -> Option<adapter::AgentName> {
 }
 
 fn cache_resolved_user_id(config: &TokevoConfig, user_id: &str) {
-    // Identity belongs to the effective credential and server used by /auth/me.
-    // Re-read disk after the request: an environment override or intervening
-    // sign-in must never associate that identity with different saved credentials.
-    // A sign-in under way will replace the file; the id is found again later.
     let Ok(_lock) = crate::organizations::lock() else {
         return;
     };
@@ -935,10 +791,6 @@ fn cache_resolved_user_id(config: &TokevoConfig, user_id: &str) {
     }
 }
 
-/// The organization's Insights prompt-summaries decision for a non-Claude
-/// launch. Asked of the server only when this launch exports telemetry at all
-/// (a resolved user identity); any failure reads as OFF, so prompt text never
-/// leaves the machine on a guess. Prints the same notice Claude Code shows.
 fn prompt_capture_for(config: &TokevoConfig) -> bool {
     let identified = config
         .user_id
@@ -980,33 +832,20 @@ fn is_tty() -> bool {
     std::io::IsTerminal::is_terminal(&std::io::stdin())
 }
 
-/// Escape hatch for automation, which has no terminal to answer a prompt at
-/// but still needs the launch to get past a repairable conflict.
 fn auto_repair_enabled() -> bool {
     std::env::var("TOKEVO_AUTO_RECONCILE")
         .is_ok_and(|value| matches!(value.trim(), "1" | "true" | "yes"))
 }
 
-/// A client-configuration conflict the launcher knows how to repair.
-///
-/// Managed settings drift for reasons the user never chose — the desktop app
-/// rewrites its own preferences, a file is reset, a journal goes missing — so
-/// the launcher offers the repair and continues instead of dead-ending on an
-/// error the user cannot act on.
 struct Repair<'a> {
-    /// What drifted, in the launcher's own words.
     detail: &'a str,
     question: &'a str,
     accept: &'a str,
-    /// Printed once the repair succeeded.
     done: &'a str,
-    /// What to run when nobody is at the terminal to answer.
     remedy: &'a str,
 }
 
 impl Repair<'_> {
-    /// Ask, repair and return so the caller can carry on; or exit having
-    /// touched nothing. Never returns without the conflict resolved.
     fn resolve(self, fix: impl FnOnce() -> Result<(), String>) {
         log_warning(self.detail);
         let accepted = if auto_repair_enabled() {
@@ -1040,12 +879,6 @@ impl Repair<'_> {
     }
 }
 
-/// Resolve a model reference against the probed catalog: exact id, unique
-/// short form, or family prefix; several family hits → interactive pick.
-/// strict (Codex App's explicit or saved model): unknown names exit with the
-/// catalog listed.
-/// lenient (--model for every other agent): unknown names warn and pass
-/// through verbatim so router-served models outside the catalog keep working.
 fn resolve_model_reference(
     input: &str,
     strict: bool,
@@ -1086,8 +919,6 @@ fn resolve_model_reference(
         if strict {
             log_error(&format!("Unknown model '{input}'"));
             println!();
-            // One model per line: a comma-run of ids is unscannable and the
-            // whole point of this error is picking the right one to retype.
             println!("  {}", crate::ui::style::bold("Models:"));
             for model in &probe.models {
                 println!("    {}", crate::ui::style::cyan(&model.id));
@@ -1105,18 +936,6 @@ fn resolve_model_reference(
     input.to_string()
 }
 
-/// Start the launch's independent reads on background threads before the
-/// self-update check and the access probe, so they overlap instead of running
-/// one after another: the access probe's `GET /v1/models`, the version-pin
-/// manifest (Claude Code only), the organization's features (every launch
-/// with a config reads them for the capture notice), the identity read
-/// `GET /auth/me` (agents that export telemetry and have no saved user id)
-/// and the npm client's `--version` probe. Each later read of the same URL
-/// joins its prefetch (`http::shared_get`), the install check joins the
-/// probe, and the native-routing probe and model metadata fallback reuse the
-/// access probe's listing. Nothing here decides anything: a prefetch that
-/// fails is read as the same failure by its real caller, with the same
-/// fallback as before. A launch the update check relaunches discards them.
 fn prefetch_launch_reads(
     tool: Option<&str>,
     routes_to_claude: bool,
@@ -1156,14 +975,8 @@ fn launch_claude_or_exit(opts: &ClaudeLaunchOptions, passthrough: &[String]) -> 
     }
 }
 
-/// Entry point for `tokevo launch …`. `raw_args` excludes the leading
-/// "launch". Never returns.
 pub fn run(raw_args: &[String]) -> ! {
     timing::start();
-    // Transparent pre-launch self-update (6h cooldown). A direct install ends
-    // in relaunch_updated_binary, which is `-> !` and exits this process, so
-    // if this call returns at all the old binary is still the right one to
-    // carry on with.
     let mut full_args = vec!["launch".to_string()];
     full_args.extend(raw_args.iter().cloned());
 
@@ -1176,8 +989,6 @@ pub fn run(raw_args: &[String]) -> ! {
         tool
     });
 
-    // Help before the tool positional renders the launch help (after it, -h
-    // passes through to the agent, matching passThroughOptions).
     if tool.is_none()
         && parsed
             .passthrough_args
@@ -1201,9 +1012,6 @@ pub fn run(raw_args: &[String]) -> ! {
         ));
     }
     if let Some(word) = tool.as_deref().filter(|word| !is_known_tool(word)) {
-        // An agent added in a later release is unknown here: update first
-        // (relaunching onto the new binary, which decides), so an old CLI is
-        // not stuck refusing it until someone runs `tokevo update`.
         auto_update_for_unknown_launch(&full_args);
         exit_with(&unknown_tool_message(word));
     }
@@ -1212,7 +1020,6 @@ pub fn run(raw_args: &[String]) -> ! {
     let passthrough_args = parsed.passthrough_args;
     set_debug_enabled(launch_opts.debug);
 
-    // Validate client-specific flags before diagnostics or launch side effects.
     if tool.as_deref().is_some_and(|t| t != "claude")
         && (launch_opts.native
             || launch_opts.advanced_mode
@@ -1224,13 +1031,6 @@ pub fn run(raw_args: &[String]) -> ! {
         exit_with("Claude-specific options are not supported for this agent. Use --model and pass client options after --.");
     }
 
-    // Tags and the capture choice apply to every agent. Resolve them once,
-    // before any header is built, so every launcher reads the same answer.
-    //
-    // The env-aware config is read here, once, for the whole launch: tags,
-    // offline inspection, the update check's endpoint and the access probe
-    // all use this copy. Writes later in the launch (re-auth, identity cache,
-    // default model) re-read the saved file themselves, as before.
     let loaded_config = timing::phase("config load", load_tokevo_config);
     let attribution = timing::phase("attribution", || {
         telemetry::init_attribution(
@@ -1240,9 +1040,6 @@ pub fn run(raw_args: &[String]) -> ! {
         )
     });
 
-    // Jan's arguments are classified before any side effect: a native
-    // subcommand the launcher does not start, or a flag it sets itself, fails
-    // before auth, install or update.
     if tool.as_deref() == Some("jan-agent") {
         jan::classify(&passthrough_args).unwrap_or_else(|e| exit_with(&e));
     }
@@ -1270,7 +1067,6 @@ pub fn run(raw_args: &[String]) -> ! {
         crate::claude::settings::validate_args(&passthrough_args).unwrap_or_else(|e| exit_with(&e));
     }
 
-    // Offline inspection must precede updates, auth probes, installers and writes.
     if launch_opts.check {
         if tool.is_none()
             && launch_opts.model.is_none()
@@ -1280,7 +1076,6 @@ pub fn run(raw_args: &[String]) -> ! {
         {
             exit_with("Specify a tool or --model for offline inspection.");
         }
-        // An unknown tool word was already refused above, --check or not.
         if let Some(agent_type) = &launch_opts.agent_type {
             if !VALID_AGENT_TYPES.contains(&agent_type.as_str()) {
                 exit_with(&format!("Invalid agent type: {agent_type}"));
@@ -1366,10 +1161,7 @@ pub fn run(raw_args: &[String]) -> ! {
         std::process::exit(0);
     }
     let native_claude = tool.as_deref() == Some("claude") && launch_opts.native;
-    // Native Claude auth never touches the Tokevo API.
     let api_config = loaded_config.as_ref().ok().filter(|_| !native_claude);
-    // Start the launch's independent reads before the update check, so a
-    // check outside its cooldown overlaps them instead of preceding them.
     if let Some(config) = api_config {
         prefetch_launch_reads(tool.as_deref(), routes_to_claude, &launch_opts, config);
     }
@@ -1377,11 +1169,6 @@ pub fn run(raw_args: &[String]) -> ! {
         maybe_auto_update_before_launch(&full_args)
     });
 
-    // Pre-launch API-key health check (skipped for native Claude auth, which
-    // doesn't touch the Tokevo API). A rejected key triggers an inline
-    // re-auth offer; failures degrade to warnings — the launch is never
-    // blocked on this probe. The model catalog it returns also resolves
-    // --model values below.
     let mut models_probe: Option<ModelsProbeResult> = None;
     let mut probed_config: Option<TokevoConfig> = None;
     if let Some(config) = api_config.cloned() {
@@ -1389,11 +1176,8 @@ pub fn run(raw_args: &[String]) -> ! {
             timing::phase("models catalog", || ensure_api_access_for_launch(config));
         crate::organizations::display(&config);
         if tool.as_deref().is_some_and(|t| t != "claude") && !attribution.tags.is_empty() {
-            // Claude prints its tags in the preflight matrix.
             log_info(&format!("  Tags:      {}", attribution.tags_label()));
         }
-        // Capture is never silent: the organization's switch comes from
-        // the server, a failure reads as off and never blocks the launch.
         let features = timing::phase("org features", || {
             crate::claude::runtime::fetch_org_features(&config)
         });
@@ -1403,19 +1187,10 @@ pub fn run(raw_args: &[String]) -> ! {
         probed_config = Some(config);
         models_probe = Some(probe);
     }
-    // Not authenticated yet — each tool branch surfaces its own error.
     let default_model = probed_config
         .as_ref()
         .map(|config| config.default_model.clone());
 
-    // `tokevo auth` does not choose a default model. An agent that needs a
-    // catalog model and has none saved asks once, here, and the pick becomes
-    // the saved default. Claude Code picks for itself and is not affected.
-    //
-    // The pick is an offer, never a gate: without a terminal to answer it, or
-    // when the catalog could not be read (the probe never blocks a launch),
-    // the launch goes ahead with no default, as it did before the pick
-    // existed, and says how to choose one.
     let wants_first_use_pick = launch_opts.model.is_none()
         && !launch_opts.model_picker
         && default_model
@@ -1468,7 +1243,6 @@ pub fn run(raw_args: &[String]) -> ! {
         launch_opts.model_picker = true;
     }
 
-    // Bare `--model`: pick a model from the catalog interactively.
     if launch_opts.model_picker && launch_opts.model.is_none() {
         let usable = models_probe
             .as_ref()
@@ -1499,7 +1273,6 @@ pub fn run(raw_args: &[String]) -> ! {
         }
         launch_opts.model = Some(picked);
     } else if tool.as_deref() != Some("codex-app") {
-        // Codex App resolves both explicit and saved models strictly below.
         if let Some(model) = launch_opts.model.clone() {
             launch_opts.model = Some(resolve_model_reference(
                 &model,
@@ -1510,8 +1283,6 @@ pub fn run(raw_args: &[String]) -> ! {
         }
     }
 
-    // No tool argument: `tokevo launch --model [id]` (and friends) launch
-    // Claude Code on the Tokevo router.
     let Some(tool) = tool else {
         if launch_opts.model.is_some() || launch_opts.model_selection || launch_opts.advanced_mode {
             launch_claude_or_exit(&launch_opts, &passthrough_args);
@@ -1526,8 +1297,6 @@ pub fn run(raw_args: &[String]) -> ! {
             let mut config = probed_config.unwrap_or_else(load_config_or_exit);
             ensure_telemetry_identity(&mut config);
             let install = adapter::agent_install(adapter::AgentName::Codex);
-            // One `codex --version` answers both whether Codex is installed
-            // and which version it is (started early by the prefetch).
             let (command, probed) = timing::phase("client install check", || {
                 ensure_agent_installed_with_version(
                     install.pkg,
@@ -1545,7 +1314,6 @@ pub fn run(raw_args: &[String]) -> ! {
                 .as_deref()
                 .unwrap_or(&config.default_model);
             let prompt_capture = timing::phase("prompt capture", || prompt_capture_for(&config));
-            // The launch probe already listed the catalog; no extra request.
             let context_window = models_probe
                 .as_ref()
                 .and_then(|probe| codex::catalog_context_window(&probe.models, model));
@@ -1594,7 +1362,6 @@ pub fn run(raw_args: &[String]) -> ! {
                 ensure_agent_installed(install.pkg, &[install.bin], Some(install.version));
             let configure = || -> Result<std::path::PathBuf, String> {
                 let pi_home = ensure_pi_home_dir().map_err(|err| err.to_string())?;
-                // Tokevo /v1/ uses the openai-responses format.
                 let tokevo_base_url =
                     format!("{}/v1/", normalize_api_endpoint(&config.api_endpoint));
                 write_pi_models_json(&pi_home, &tokevo_base_url, &pi_model)?;
@@ -1648,10 +1415,6 @@ pub fn run(raw_args: &[String]) -> ! {
 
             log_step("Launch Opencode (Tokevo router)", StepStatus::Active);
             log_steps_done();
-            // OpenCode reads the standard OTEL_* environment once
-            // experimental.openTelemetry is on (set in the config above). Every
-            // OTEL_* key the launcher owns is cleared first so a stale shell
-            // endpoint cannot receive the client's telemetry.
             let mut env_pairs = vec![
                 ("TOKEVO_API_KEY".to_string(), config.api_key.clone()),
                 (
@@ -1702,15 +1465,11 @@ pub fn run(raw_args: &[String]) -> ! {
                 .model
                 .as_deref()
                 .unwrap_or(&config.default_model);
-            // Only Copilot, Codex App, Cowork and Jan can put prompt text on
-            // their telemetry; Droid, DeepSeek Harness and OMP have no such
-            // switch, so the server is not asked on their behalf.
             let prompt_capture = matches!(
                 name,
                 "copilot" | "codex-app" | "claude-desktop" | "jan-agent"
             ) && prompt_capture_for(&config);
             if name == "codex-app" {
-                // Same catalog window as the CLI launch; the probe is already in hand.
                 let context_window = models_probe
                     .as_ref()
                     .and_then(|probe| codex::catalog_context_window(&probe.models, model));
@@ -1725,8 +1484,6 @@ pub fn run(raw_args: &[String]) -> ! {
             external::launch(name, &config, model, &passthrough_args, prompt_capture)
         }
 
-        // Unknown words were refused before any side effect; this arm only
-        // keeps the match exhaustive.
         other => exit_with(&unknown_tool_message(other)),
     }
 }
@@ -1773,7 +1530,6 @@ mod tests {
                 ..Default::default()
             }],
         };
-        // Saved defaults and explicit selections use the same canonicalizer.
         for input in ["example-model", "openai/example-model"] {
             assert_eq!(
                 resolve_model_reference(input, true, Some(&probe), Some(input)),
@@ -1784,7 +1540,6 @@ mod tests {
 
     #[test]
     fn claude_model_flag_still_resolves_ids_short_forms_and_family_prefixes() {
-        // `tokevo launch claude --model <x>` goes through the lenient path.
         let model = |id: &str| crate::claude::runtime::ModelInfo {
             id: id.into(),
             ..Default::default()
@@ -1829,8 +1584,6 @@ mod tests {
         for tool in &tools {
             assert!(is_known_tool(tool), "{tool}");
         }
-        // Model names and retired agents are not tools, and neither is bare
-        // `jan`: it would also name the Jan desktop app.
         for word in [
             "minimax",
             "minimaxai/minimax-m2.7",
@@ -1899,7 +1652,6 @@ mod tests {
         assert_eq!(after.user_id.as_deref(), Some("resolved-user"));
         assert_eq!(after.default_model, saved.default_model);
 
-        // A later sign-in must not receive the result of an older auth request.
         let replacement = TokevoConfig {
             api_key: "new-login".into(),
             ..saved.clone()
@@ -1952,14 +1704,12 @@ mod tests {
             "anthropic/claude-opus-5-5[1m]",
             &models
         ));
-        // The router serves the catalog's `[1m]` id without the suffix.
         assert!(saved_default_in_catalog(
             "anthropic/claude-opus-5-5",
             &models
         ));
         assert!(saved_default_in_catalog("Tokevo/Auto", &models));
         assert!(saved_default_in_catalog("tokevo/auto[1m]", &models));
-        // A retired model is not swapped for a neighbour that shares a prefix.
         assert!(!saved_default_in_catalog(
             "anthropic/claude-opus-5",
             &models
@@ -2023,7 +1773,6 @@ mod tests {
             StaleDefault::Ask
         );
         assert_eq!(decide("pi", false, "retired", true, &[]), StaleDefault::Ask);
-        // Without a terminal, Codex refuses; the other agents warn and launch.
         assert_eq!(
             decide("codex", false, "retired", false, &[]),
             StaleDefault::Refuse
@@ -2032,19 +1781,16 @@ mod tests {
             decide("pi", false, "retired", false, &[]),
             StaleDefault::Warn
         );
-        // A listed default (context suffix ignored), none, or `--model`.
         for (saved, given) in [("vendor/live[1m]", false), ("", false), ("retired", true)] {
             assert_eq!(
                 decide("codex", given, saved, false, &[]),
                 StaleDefault::NotStale
             );
         }
-        // Claude Code picks for itself.
         assert_eq!(
             decide("claude", false, "retired", false, &[]),
             StaleDefault::NotStale
         );
-        // Codex requests a model named after `--` instead of the default.
         for pass in [
             &["-m", "vendor/live"][..],
             &["-c", "model=vendor/live"],
@@ -2061,7 +1807,6 @@ mod tests {
             decide("codex", false, "retired", false, &["resume", "--last"]),
             StaleDefault::Refuse
         );
-        // No readable catalog: nothing to check against.
         let none: Vec<String> = Vec::new();
         assert_eq!(
             stale_default_decision(Some("codex"), false, Some("retired"), None, false, &none),
@@ -2087,21 +1832,17 @@ mod tests {
             check("", &[], stale),
             Some(CodexModelProblem::Refuse(message)) if message.contains("tokevo-1-preview")
         ));
-        // The launch model replaces Codex's own setting.
         assert_eq!(check("vendor/live", &[], stale), None);
         assert_eq!(check("", &[], "model = \"vendor/live\"\n"), None);
-        // A profile the launch cannot address keeps its stale model.
         let profile = "profile = \"a.b\"\n[profiles.\"a.b\"]\nmodel = \"tokevo-1-preview\"\n";
         assert!(matches!(
             check("vendor/live", &[], profile),
             Some(CodexModelProblem::Refuse(_))
         ));
-        // A model named after `--` is the user's choice: warn only.
         assert!(matches!(
             check("vendor/live", &["-m", "old"], ""),
             Some(CodexModelProblem::Warn(_))
         ));
-        // No readable catalog: nothing to check against.
         let pass: Vec<String> = Vec::new();
         assert_eq!(codex_model_problem("", &pass, Some(stale), None), None);
     }
@@ -2348,7 +2089,6 @@ mod tests {
         .unwrap();
 
         assert_eq!(spy.spawns.borrow().len(), 1);
-        // Native must never build the Tokevo plan or load config for it.
         assert_eq!(*spy.loads.borrow(), 0);
         assert_eq!(*spy.planned_modes.borrow(), vec![ClaudeMode::Native]);
     }
@@ -2411,7 +2151,6 @@ mod tests {
             let spy = Spy::new();
             let mut deps = make_deps(&spy, false, false);
             deps.build_claude_env_plan = Box::new(build_claude_env_plan);
-            // Explicit Claude arguments after `--` remain Claude's own choice.
             let passthrough = vec!["--model".to_string(), "sonnet".to_string()];
             launch_claude_tool(&opts, &passthrough, &mut deps).unwrap();
             let spawns = spy.spawns.borrow();
@@ -2432,10 +2171,6 @@ mod tests {
         }
     }
 
-    /// A cached row that carries `supports_tools` but no window - what a
-    /// catalog entry with a NULL `context_length` produced before the listing
-    /// fallback existed - must not count as "already known": the launcher has
-    /// to hydrate again so `/v1/models` can supply the window, and persist it.
     #[test]
     fn rehydrates_a_cached_row_that_has_no_context_window() {
         use crate::config::ClaudeModelMetadata;
@@ -2496,10 +2231,6 @@ mod tests {
         assert_eq!(env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"], "1000000");
     }
 
-    /// A well-known Anthropic id with no cached row must still be fetched: the
-    /// built-in 200k covers every such id, so letting it answer the skip-check
-    /// would resolve a fresh config to 200k without a request and the 1M the
-    /// listing publishes would never be asked for. One fetch, then cached.
     #[test]
     fn hydrates_a_known_anthropic_id_that_has_no_stored_row() {
         use crate::config::ClaudeModelMetadata;
@@ -2540,9 +2271,6 @@ mod tests {
         assert_eq!(env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"], "1000000");
     }
 
-    /// When that fetch yields nothing - server unreachable, model unlisted -
-    /// the built-in default still pins a window, so the extra attempt never
-    /// costs the launch its auto-compact setting.
     #[test]
     fn a_failed_fetch_for_a_known_anthropic_id_still_pins_the_builtin_window() {
         let model = "anthropic/claude-opus-5";
@@ -2567,8 +2295,6 @@ mod tests {
         );
     }
 
-    /// The other side: a cached row that already publishes a window is an
-    /// answer, and the launcher must not spend a request re-fetching it.
     #[test]
     fn does_not_rehydrate_a_cached_row_that_has_a_context_window() {
         use crate::config::ClaudeModelMetadata;
@@ -2655,8 +2381,6 @@ mod tests {
         .unwrap();
         let spawns = spy.spawns.borrow();
         let (_, _, env, _) = &spawns[0];
-        // Without these, Claude Code self-updates past the pinned version on
-        // launch (rewrites the binary in place — defeats the pin).
         assert_eq!(
             env.get("DISABLE_AUTOUPDATER").map(String::as_str),
             Some("1")

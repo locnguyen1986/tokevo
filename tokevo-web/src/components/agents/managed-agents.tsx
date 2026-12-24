@@ -46,12 +46,6 @@ import { ConfirmDialog, CreateAgentKeyDialog } from "./agent-dialogs";
 import { agentUsageSource } from "./agent-usage";
 import { agentCaptureMode, clientsSeen, filterAgents, ownerLabel, sumFigures, usageByAgent, usageReach, type AgentAccess } from "./managed-agents-model";
 
-/**
- * The organization's agents (service accounts). Every member sees the list;
- * row actions follow each agent's can_manage. Figures: org usage
- * administrators see every agent's; a team's owner/admin sees their teams'
- * agents', read from those teams' surfaces.
- */
 export function ManagedAgents({ agents, listed, access }: { agents: Loaded<ListAgentsResponse>; listed: ListAgentsResponse | null; access: AgentAccess }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -81,7 +75,6 @@ export function ManagedAgents({ agents, listed, access }: { agents: Loaded<ListA
   const period = readPeriod(search);
   const window = periodWindow(period);
   const seesOrgUsage = authority.rbacReady && authority.canViewOrgUsage;
-  // Below org usage standing, a team's owner/admin reads their own teams.
   const teamIds = useMemo(() => (seesOrgUsage ? [] : access.teamIds), [seesOrgUsage, access.teamIds]);
   const seesUsage = seesOrgUsage || teamIds.length > 0;
   const teamName = useCallback((id: number) => teams.data?.find((t) => t.internal_id === id)?.name ?? `Team ${id}`, [teams.data]);
@@ -98,7 +91,6 @@ export function ManagedAgents({ agents, listed, access }: { agents: Loaded<ListA
 
   const filters = { q: search.q ?? "", owner: search.owner ?? "all", status: search.status ?? "all", capture: search.capture ?? "all" };
   const rows = useMemo(() => filterAgents(list ?? [], filters), [list, filters.q, filters.owner, filters.status, filters.capture]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Figures only for the agents whose usage the caller may read.
   const figures = useMemo(
     () => usageByAgent((list ?? []).filter((a) => usageReach(a, seesOrgUsage, teamIds) !== null), usage.data),
     [list, usage.data, seesOrgUsage, teamIds],
@@ -180,7 +172,6 @@ export function ManagedAgents({ agents, listed, access }: { agents: Loaded<ListA
         ) : null}
       </div>
 
-      {/* No list after loading: the answer was for another organization. */}
       {agents.error || (!agents.loading && !listed) ? <ErrorBanner message="Agents could not be loaded." onRetry={agents.reload} /> : null}
       {usage.error ? <ErrorBanner message="Agent usage could not be loaded; agents are listed without figures." onRetry={usage.refetch} /> : null}
 
@@ -217,7 +208,6 @@ export function ManagedAgents({ agents, listed, access }: { agents: Loaded<ListA
               const reach = usageReach(agent, seesOrgUsage, teamIds);
               const missing = usage.error ? "—" : "…";
               const f = reach ? figures.get(agent.id) : undefined;
-              // The key's own last use is exact; the breakdown's is a rollup bucket.
               const lastCall = agent.last_used_at ?? f?.lastActiveAt;
               return (
                 <tr key={agent.id} className="border-b border-border last:border-b-0">
@@ -302,11 +292,6 @@ export function ManagedAgents({ agents, listed, access }: { agents: Loaded<ListA
   );
 }
 
-/**
- * The clients seen on one agent's keys in the period, from the tools report
- * pinned to its backing principal. Rendered only for an agent that made
- * calls, so an idle agent costs no request.
- */
 function AgentClients({ agent, identity, query, reach, teamName }: {
   agent: ManagedAgent;
   identity: AnalyticsIdentity;

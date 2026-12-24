@@ -15,26 +15,10 @@ import (
 	"tokevo/core/internal/domain/routing/inferencemetrics"
 )
 
-// Upstream timing and the provider-attempt span.
-//
-// Nothing here changes a byte on the wire: the span lives on the request's
-// context only (the upstream client's transport is not otelhttp-wrapped, so no
-// traceparent is injected into a provider request), and the content detector
-// reads the decoded copy the usage scanner already receives.
-
-// upstreamTracer is resolved through the global provider, so it is the
-// exporting SDK tracer when OTEL_ENABLED installed one (runtime/otel.go) and a
-// non-recording no-op otherwise.
 var upstreamTracer = otel.Tracer("tokevo-core/inference")
 
-// attemptSpanKind is built once: span options are values, and rebuilding
-// them per attempt would allocate even when tracing is off.
 var attemptSpanKind = trace.WithSpanKind(trace.SpanKindClient)
 
-// startAttemptSpan opens the span for one upstream attempt. Its attributes
-// are code-owned enums and a small integer: no URL, header, credential,
-// model, body or tenant identifier is ever attached. They are only built for
-// a recording span, so with tracing off an attempt costs the no-op Start.
 func startAttemptSpan(ctx context.Context, attempt int, endpoint inferencemetrics.Endpoint, stream bool, providerKind string) (context.Context, trace.Span) {
 	ctx, span := upstreamTracer.Start(ctx, "inference.upstream_attempt", attemptSpanKind)
 	if span.IsRecording() {
@@ -48,8 +32,6 @@ func startAttemptSpan(ctx context.Context, attempt int, endpoint inferencemetric
 	return ctx, span
 }
 
-// endAttemptSpan closes an attempt span with its status class ("2xx" …
-// "5xx", or "none" when no status line arrived). Nil-safe.
 func endAttemptSpan(span trace.Span, status int) {
 	if span == nil {
 		return
@@ -57,8 +39,6 @@ func endAttemptSpan(span trace.Span, status int) {
 	if span.IsRecording() {
 		span.SetAttributes(attribute.String("tokevo.inference.status_class", statusClassOf(status)))
 		if status == 0 {
-			// A fixed description: the transport error text can carry the
-			// provider's internal host.
 			span.SetStatus(codes.Error, "no response from the provider")
 		} else if status >= 500 {
 			span.SetStatus(codes.Error, "provider answered "+strconv.Itoa(status/100)+"xx")
@@ -85,32 +65,12 @@ func statusClassOf(status int) string {
 	return inferencemetrics.Other
 }
 
-// firstContentScanCap bounds how much of one SSE line the detector looks at.
-// The fields it classifies on (`type`, `choices[].delta`'s keys) sit at the
-// front of every dialect's event; a line longer than this is classified on
-// its head and the rest is skipped, so the detector's memory is fixed.
 const firstContentScanCap = 1024
 
-// firstContentDetector finds the first server-sent event that carries
-// generated content, as the client would see it:
-//
-//   - Anthropic Messages: a `content_block_delta` event (text, thinking or
-//     tool-input delta);
-//   - OpenAI Responses: any `response.*.delta` event (output text, reasoning,
-//     refusal, function-call arguments);
-//   - OpenAI chat completions: a chunk whose delta carries non-empty
-//     `content`, `reasoning_content`, `reasoning` or `refusal`, or any
-//     `tool_calls`.
-//
-// For any other endpoint family (generic) the first non-empty data event
-// other than `[DONE]` counts. It is a byte matcher over the line head, not a
-// JSON decoder: once it has fired every further Write is one branch.
 type firstContentDetector struct {
-	generic bool
-	found   bool
-	at      time.Time
-	// The current line's head, and whether it was already classified because
-	// it outgrew the head.
+	generic    bool
+	found      bool
+	at         time.Time
 	buf        [firstContentScanCap]byte
 	n          int
 	classified bool
@@ -121,12 +81,10 @@ func newFirstContentDetector(endpoint inferencemetrics.Endpoint) *firstContentDe
 	case inferencemetrics.EndpointChat, inferencemetrics.EndpointMessages, inferencemetrics.EndpointResponses:
 		return &firstContentDetector{}
 	default:
-		// the remaining endpoints use the generic detector
 	}
 	return &firstContentDetector{generic: true}
 }
 
-// Found reports when the first content event was seen.
 func (d *firstContentDetector) Found() (time.Time, bool) {
 	if d == nil || !d.found {
 		return time.Time{}, false
@@ -184,7 +142,6 @@ var (
 	sseDone       = []byte("[DONE]")
 )
 
-// sseEventCarriesContent classifies one data payload (see firstContentDetector).
 func sseEventCarriesContent(payload []byte) bool {
 	if t, ok := jsonStringValue(payload, `"type"`); ok {
 		if bytes.Equal(t, []byte("content_block_delta")) {
@@ -220,9 +177,6 @@ func sseEventCarriesContent(payload []byte) bool {
 
 var chatContentKeys = []string{`"content"`, `"reasoning_content"`, `"reasoning"`, `"refusal"`}
 
-// jsonStringValue returns the raw (still escaped) string value of the first
-// occurrence of key in b that is followed by `:` and a string. A key followed
-// by any other value is skipped and the next occurrence tried.
 func jsonStringValue(b []byte, key string) ([]byte, bool) {
 	for {
 		i := bytes.Index(b, []byte(key))
@@ -247,7 +201,6 @@ func jsonStringValue(b []byte, key string) ([]byte, bool) {
 				return rest[:j], true
 			}
 		}
-		// The value runs past the scanned head: it is non-empty.
 		return rest, true
 	}
 }
@@ -259,8 +212,6 @@ func skipJSONSpace(b []byte) []byte {
 	return b
 }
 
-// timedObserver feeds the usage scanner first, exactly as before, and the
-// content detector after it.
 type timedObserver struct {
 	scanner  io.Writer
 	detector *firstContentDetector

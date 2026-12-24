@@ -24,15 +24,8 @@ import (
 )
 
 type InferenceProvider struct {
-	capacity *trafficlimit.Service
-	// cooldownMax is READ PER 429, never captured. It bounds how long one
-	// upstream refusal parks a provider for every caller, so an operator
-	// shortening it is usually doing so DURING the outage it is causing — a
-	// value fixed at construction would make them wait for a restart to end an
-	// incident. See cooldownMaxNow.
-	cooldownMax func() time.Duration
-	// keepAlive and idleTimeout are read per forward for the same reason: they
-	// are the switches an operator reaches for while streams are failing.
+	capacity             *trafficlimit.Service
+	cooldownMax          func() time.Duration
 	keepAlive            func() time.Duration
 	idleTimeout          func() time.Duration
 	earlyCommit          func() time.Duration
@@ -58,8 +51,6 @@ func NewInferenceProvider(cfg *config.Config) *InferenceProvider {
 		}
 	}
 
-	// The boot value is not read here: cooldownMaxNow resolves it from the
-	// runtime snapshot on every use, and that snapshot starts as this cfg.
 	return &InferenceProvider{
 		streamTimeout:        timeout,
 		cooldownMax:          runtimeCooldownMax,
@@ -104,10 +95,6 @@ func (ip *InferenceProvider) ListModelsWithAPIKey(ctx context.Context, provider 
 	return listWithManualModels(ctx, modelClient, provider)
 }
 
-// listWithManualModels is the provider's own model list plus the ids an
-// administrator typed for it (domainmodel.ManualModelIDs). Typed ids replace
-// the list only when the provider answers that it has none; a refused key or a
-// failed call stays an error, so it can never read as a shorter list.
 func listWithManualModels(ctx context.Context, client *chatclient.ChatModelClient, provider *domainmodel.Provider) ([]chatclient.Model, error) {
 	manual := domainmodel.ManualModelIDs(provider)
 	resp, err := client.ListModels(ctx)
@@ -124,9 +111,6 @@ func (ip *InferenceProvider) createRestyClient(ctx context.Context, provider *do
 	return ip.createRestyClientWithKey(ctx, provider, nil)
 }
 
-// createRestyClientWithKey builds the upstream client. cred selects the secret and
-// its scheme (domain/routing/credentialsource): nil means the provider row's own key in
-// its native per-kind header; a Claude Pool credential arrives as SchemeBearer.
 func (ip *InferenceProvider) createRestyClientWithKey(ctx context.Context, provider *domainmodel.Provider, cred *credentialsource.Credential) (*resty.Client, string, error) {
 	clientName := fmt.Sprintf("%sClient", provider.PublicID)
 
@@ -177,13 +161,8 @@ func (ip *InferenceProvider) createRestyClientWithKey(ctx context.Context, provi
 	client := httpclients.NewClient(clientName)
 	client.SetBaseURL(selectedURL)
 
-	// Determine the credential: use the one handed in if any, otherwise resolve
-	// the provider's stored key (auth-service marker → fetch; legacy ciphertext →
-	// local decrypt).
 	var apiKey string
 	scheme := credentialsource.SchemeAPIKey
-	// upstreamHeaders are the configured extra headers of the credential that
-	// is used: the handed-in one's, else the provider row's own.
 	var upstreamHeaders map[string]string
 	if cred != nil {
 		apiKey = cred.Secret
@@ -200,10 +179,6 @@ func (ip *InferenceProvider) createRestyClientWithKey(ctx context.Context, provi
 		apiKey = resolved
 	}
 
-	// Set authorization header, using the scheme each provider kind expects.
-	// SchemeBearer overrides the per-kind switch: a Claude subscription
-	// setup-token is accepted by api.anthropic.com only as Authorization: Bearer
-	// (x-api-key answers 401), and still wants Anthropic-Version.
 	if strings.TrimSpace(apiKey) != "" && strings.ToLower(apiKey) != "none" && scheme == credentialsource.SchemeBearer {
 		client.SetHeader("Authorization", fmt.Sprintf("Bearer %s", apiKey))
 		if provider.Kind == domainmodel.ProviderAnthropic {
@@ -222,8 +197,6 @@ func (ip *InferenceProvider) createRestyClientWithKey(ctx context.Context, provi
 			client.SetHeader("Authorization", fmt.Sprintf("Bearer %s", apiKey))
 		}
 	}
-	// After the defaults, so a configured Anthropic-Version wins; a configured
-	// header can never name an auth header (NormalizeUpstreamHeaders).
 	for name, value := range upstreamHeaders {
 		if !credentialsource.IsReservedUpstreamHeader(name) {
 			client.SetHeader(name, value)

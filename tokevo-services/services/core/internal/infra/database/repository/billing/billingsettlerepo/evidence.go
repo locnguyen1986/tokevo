@@ -14,14 +14,12 @@ import (
 var _ billingsettle.SettlementEvidence = (*PostgresRepository)(nil)
 
 func (r *PostgresRepository) Remember(ctx context.Context, id uuid.UUID, req billingsettle.SettleRequest) (*billingsettle.SettleRequest, error) {
-	// Do not archive a stale fence or mutable lifecycle state with the evidence.
 	req.Attempt = nil
 	payload, err := json.Marshal(req)
 	if err != nil {
 		return nil, fmt.Errorf("encode settlement evidence: %w", err)
 	}
 	var rows []struct{ Payload string }
-	// Only a provisional observation may be replaced; a final one stands.
 	if err := r.conn(ctx).Raw(`INSERT INTO billing_settlement_evidence AS kept (execution_id,payload)
 		VALUES (?,?::jsonb) ON CONFLICT (execution_id) DO UPDATE SET payload = EXCLUDED.payload
 		WHERE kept.payload->'Provisional' = 'true'::jsonb RETURNING kept.payload::text AS payload`, id, string(payload)).Scan(&rows).Error; err != nil {
@@ -30,8 +28,6 @@ func (r *PostgresRepository) Remember(ctx context.Context, id uuid.UUID, req bil
 	if len(rows) > 0 {
 		return decodeEvidence(rows[0].Payload)
 	}
-	// A competing insert may commit after our statement snapshot. A separate
-	// SELECT sees that winner while preserving first-observation semantics.
 	return r.Recall(ctx, id)
 }
 

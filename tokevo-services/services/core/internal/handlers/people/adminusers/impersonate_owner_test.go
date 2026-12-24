@@ -19,13 +19,6 @@ import (
 	"tokevo/core/internal/domain/people/user"
 )
 
-// Impersonating an org's owner is the ONLY way a platform operator reaches an
-// org's internals once the wall is up, so its refusals matter as much as its
-// success: an org with no owner must not silently resolve to some other
-// member, and a disabled deployment must not mint a session at all.
-
-// --- fakes ---------------------------------------------------------------
-
 type userRepoFake struct {
 	byID map[uint]*user.User
 }
@@ -46,7 +39,6 @@ func (f *userRepoFake) ProvisionByID(_ context.Context, u *user.User) (*user.Use
 }
 func (f *userRepoFake) UpdateLastLogin(context.Context, uint) error { return nil }
 
-// tokenIssuerFake records what an impersonation session was minted for.
 type tokenIssuerFake struct {
 	issuedFor    *contract.AppUser
 	impersonator string
@@ -58,8 +50,6 @@ func (f *tokenIssuerFake) IssueImpersonationAccessToken(u *contract.AppUser, _ [
 	return "access-token", nil
 }
 func (f *tokenIssuerFake) AccessTTL() time.Duration { return time.Hour }
-
-// --- harness -------------------------------------------------------------
 
 func newImpersonateHarness(t *testing.T, enabled bool, owner *uint) (*ImpersonateHandler, *tokenIssuerFake, uint) {
 	t.Helper()
@@ -95,8 +85,6 @@ func callImpersonateOwner(h *ImpersonateHandler, orgID uint, principalID string)
 
 func uintToDecimal(v uint) string { return strconv.FormatUint(uint64(v), 10) }
 
-// --- tests ---------------------------------------------------------------
-
 func TestImpersonateOrganizationOwnerMintsForTheRecordedOwner(t *testing.T) {
 	ownerID := uint(42)
 	h, issuer, orgID := newImpersonateHarness(t, true, &ownerID)
@@ -119,15 +107,11 @@ func TestImpersonateOrganizationOwnerMintsForTheRecordedOwner(t *testing.T) {
 	if body["access_token"] != "access-token" {
 		t.Fatalf("response missing the minted access token: %s", w.Body.String())
 	}
-	// Nothing could redeem one, and a refreshed token would drop the
-	// impersonator's identity.
 	if _, ok := body["refresh_token"]; ok {
 		t.Fatalf("an impersonation session must not carry a refresh token: %s", w.Body.String())
 	}
 }
 
-// An orphaned org must fail loudly. Falling back to "some admin" would hand
-// the platform a way back into an org the wall says it cannot enter.
 func TestImpersonateOrganizationOwnerRefusesOrphanedOrg(t *testing.T) {
 	h, issuer, orgID := newImpersonateHarness(t, true, nil)
 
@@ -160,9 +144,6 @@ func TestImpersonateOrganizationOwnerRespectsTheDisableFlag(t *testing.T) {
 	}
 }
 
-// The self-impersonation guard compares ids numerically. A formatted-string
-// comparison would still work here, but it silently fails open for any
-// principal id that isn't a bare integer.
 func TestImpersonateOrganizationOwnerRefusesSelfImpersonation(t *testing.T) {
 	ownerID := uint(42)
 	h, issuer, orgID := newImpersonateHarness(t, true, &ownerID)
@@ -177,13 +158,8 @@ func TestImpersonateOrganizationOwnerRefusesSelfImpersonation(t *testing.T) {
 	}
 }
 
-// An org whose owner_id points at an account that no longer exists is
-// unenterable and must say so, rather than minting a session for nobody. The
-// FK is ON DELETE SET NULL so this is normally impossible — but a mirror lag or
-// a restored backup can produce it, and the 404 is what tells the operator to
-// assign a new owner.
 func TestImpersonateOrganizationOwnerRefusesWhenOwnerAccountIsGone(t *testing.T) {
-	missingOwner := uint(4242) // not in the user repo fake
+	missingOwner := uint(4242)
 	h, issuer, orgID := newImpersonateHarness(t, true, &missingOwner)
 
 	w := callImpersonateOwner(h, orgID, "1")

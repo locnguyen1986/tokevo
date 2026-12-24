@@ -17,15 +17,6 @@ import type { OrgTeam, OrgTeamMember } from "@/services/admin-service";
 import { organizationRoleLabels } from "@/components/admin/people-model";
 import { ASSIGNABLE_ROLES, type AssignableRole, type TeamMembership, addableMembers, isTeamOwner } from "./team-membership";
 
-// The editing controls that sit inside the People > Teams roster.
-//
-// Drag-and-drop is an ENHANCEMENT, never the only way through: HTML5 drag
-// events are invisible to the keyboard and to touch, so every drop this file
-// makes possible also exists as a "Move to" menu item next to it. The drag
-// handle is decorative for assistive technology (aria-hidden) and the menu is
-// the labelled control, rather than the other way round.
-
-/** The grip a pointer user drags. Hidden from assistive tech — the menu is the real control. */
 export function DragHandle({ disabled, title }: { disabled: boolean; title: string }) {
   return (
     <span
@@ -47,16 +38,12 @@ interface MemberActionsProps {
   membership: TeamMembership;
 }
 
-/** Role select, "Move to" menu and Remove for one roster row. */
 export function MemberActions({ team, member, teams, membership }: MemberActionsProps) {
   const owner = isTeamOwner(team, member.user_id);
   const busy = membership.isBusy(team.internal_id, member.user_id);
   const who = member.name || member.email || `User ${member.user_id}`;
   const elsewhere = teams.filter((t) => t.internal_id !== team.internal_id && !t.archived);
 
-  // The owner's row is read-only here by design: the backend refuses a role
-  // change or a removal through the member endpoint so core's teams.owner_id
-  // and auth's owner grant cannot drift apart. Saying so beats a 400.
   if (owner) {
     return (
       <span className="text-xs text-muted-foreground" title="Ownership moves through Transfer ownership, not this table.">
@@ -123,7 +110,6 @@ interface AddMemberProps {
   membership: TeamMembership;
 }
 
-/** The "add someone from the organization" row under an open roster. */
 export function AddMemberControl({ team, roster, membership }: AddMemberProps) {
   const [userId, setUserId] = useState("");
   const [role, setRole] = useState<AssignableRole>("member");

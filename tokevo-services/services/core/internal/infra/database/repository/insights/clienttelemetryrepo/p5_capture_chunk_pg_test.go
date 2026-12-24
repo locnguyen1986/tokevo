@@ -9,14 +9,8 @@ import (
 	"tokevo/core/internal/domain/insights/clienttelemetry"
 )
 
-// p5CaptureChunkEvents spans more than two 500-row capture statements while
-// staying inside the service's 2,000-record export cap.
 const p5CaptureChunkEvents = 1201
 
-// TestP5CaptureLargeBatchPostgres pins the capture/pending result for one
-// large accepted export, including a pre-existing capture conflict inside the
-// batch and a full replay. It asserts outcomes only, so it holds for both the
-// per-prompt and the batched capture paths; statement counts are logged.
 func TestP5CaptureLargeBatchPostgres(t *testing.T) {
 	if p5CaptureChunkEvents > clienttelemetry.MaxRecords {
 		t.Fatal("chunk fixture exceeds the service export cap")
@@ -45,8 +39,6 @@ func TestP5CaptureLargeBatchPostgres(t *testing.T) {
 	t.Logf("large batch statements: events=%d sessions=%d captures=%d pending=%d", stats.Events, stats.Sessions, stats.Captures, stats.Pending)
 
 	p5CaptureAssertTotals(t, db, p5CaptureChunkEvents, int64(len(sessions)), p5CaptureChunkEvents)
-	// 401/400/400 accepted prompts; the conflicting event 600 lands in chunk-a
-	// and must not add pending work for the capture it did not store.
 	p5CaptureAssertSession(t, db, scope, "chunk-a", 401, 401, 0, 1+400)
 	p5CaptureAssertSession(t, db, scope, "chunk-b", 400, 400, 0, 2+400)
 	p5CaptureAssertSession(t, db, scope, "chunk-c", 400, 400, 0, 3+400)

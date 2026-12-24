@@ -1,6 +1,3 @@
-// Port of lib/claude-advanced-mode.ts: the per-run interactive review of the
-// Claude env plan (timeout, compaction, traffic, betas, attribution header).
-
 use crate::claude::runtime::{
     apply_claude_env_overrides, ClaudeAdvancedEnvOverrides, ClaudeEnvPlan, ClaudeMode,
 };
@@ -23,7 +20,6 @@ fn prompt_integer(
     }
 }
 
-/// None = agree (leave untouched), Some(None) = disable, Some(v) = custom.
 fn prompt_numeric_override(
     env_key: &str,
     current_value: &str,

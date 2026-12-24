@@ -4,10 +4,6 @@ import { PageHeader } from "@tokevo/ui";
 
 import { DomainMappingsManagement } from "./domain-mappings-management";
 
-// Legacy ?tab= bookmarks for tabs that moved to their own pages: the former
-// "Environment Variable" tab grew into /platform-settings (typed widgets, hot
-// reload), and the per-source "Pricing" tab was retired: sell prices and
-// costs are versioned per model and offering in the Models area.
 const MOVED_TABS = {
   env: "/platform-settings",
   pricing: "/models",

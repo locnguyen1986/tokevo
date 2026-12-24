@@ -1,14 +1,3 @@
-// person_filters.go — the People list's organization, team, organization-role
-// and platform-role filters, and the two reads the console's filter
-// pickers need: an organization's teams and the platform role catalog.
-//
-// Authorization is unchanged from person.go: /v1/admin/users and
-// /v1/admin/directory sit behind admin.users.manage at the gateway, and
-// /v1/admin/organizations/:id/teams behind the same admin.workspace.manage
-// row as the rest of /v1/admin/organizations. The team read returns names
-// only — id, public id, parent, archived — never a roster or usage, so it
-// stays on the platform side of the Platform -> Organization wall the same
-// way the directory's organization names do.
 package adminusers
 
 import (
@@ -23,16 +12,8 @@ import (
 	"tokevo/core/internal/domain/people/persondirectory"
 )
 
-// PlatformRoleReader is the optional half of AuthDirectory the platform-role
-// filter needs. Declared separately so an AuthDirectory without it is still
-// an AuthDirectory; the filter then answers 502 like any other auth that
-// cannot say who holds which role.
 type PlatformRoleReader interface {
-	// PlatformRoleHolders returns EVERY user holding a direct, unexpired
-	// platform-scope assignment of one of roles (nil: of any platform role),
-	// mapped to the matching roles. A nil error promises the map is complete.
 	PlatformRoleHolders(ctx context.Context, roles []string) (map[uint][]string, error)
-	// PlatformRoleNames lists the platform-scope roles in auth's catalog.
 	PlatformRoleNames(ctx context.Context) ([]string, error)
 }
 
@@ -43,8 +24,6 @@ type orgTeamRefDTO struct {
 	Path     string `json:"path"`
 }
 
-// splitCSV splits a comma list, trimmed, lowercased, de-duplicated, blanks
-// dropped.
 func splitCSV(raw string) []string {
 	seen := map[string]bool{}
 	var out []string
@@ -59,7 +38,6 @@ func splitCSV(raw string) []string {
 	return out
 }
 
-// validPlatformRoleValue admits a catalog role-name shape or "none".
 func validPlatformRoleValue(v string) bool {
 	if v == "" || len(v) > 64 {
 		return false
@@ -72,10 +50,6 @@ func validPlatformRoleValue(v string) bool {
 	return true
 }
 
-// applyDirectoryFilters reads org_id, team_id, include_descendants, org_role
-// and platform_role into q. It returns (empty=true) when the filter can
-// match nobody without asking the database (an unknown organization), and
-// ok=false once it has written an error response.
 func (h *PersonHandler) applyDirectoryFilters(c *gin.Context, q *persondirectory.ListQuery) (empty bool, ok bool) {
 	ctx := c.Request.Context()
 
@@ -87,13 +61,9 @@ func (h *PersonHandler) applyDirectoryFilters(c *gin.Context, q *persondirectory
 			return false, false
 		}
 		if id == 0 {
-			// An unknown organization has no members. Answered here rather
-			// than by widening the query, which would list everybody.
 			empty = true
 		}
 		q.OrgID = id
-		// Members disabled in that organization are hidden unless asked
-		// for; meaningless without org_id.
 		q.IncludeDisabled = isTruthy(c.Query("include_disabled"))
 	}
 
@@ -140,10 +110,6 @@ func (h *PersonHandler) applyDirectoryFilters(c *gin.Context, q *persondirectory
 				return false, false
 			}
 		}
-		// Platform roles are auth's fact. Like the enabled filter, an auth
-		// that cannot hand over the complete holder set means the filter
-		// cannot be honoured, and an unfiltered page under a filtered
-		// heading is a wrong answer — so it is refused, never degraded.
 		reader, _ := h.authDir.(PlatformRoleReader)
 		if reader == nil {
 			c.JSON(http.StatusBadGateway, gin.H{
@@ -151,9 +117,6 @@ func (h *PersonHandler) applyDirectoryFilters(c *gin.Context, q *persondirectory
 			})
 			return false, false
 		}
-		// "none" needs every holder to take the complement; otherwise only
-		// the named roles' holders are fetched, which keeps the answer small
-		// (everyone holds platform/member).
 		var ask []string
 		for _, r := range roles {
 			if r == persondirectory.PlatformRoleNone {
@@ -170,7 +133,6 @@ func (h *PersonHandler) applyDirectoryFilters(c *gin.Context, q *persondirectory
 			return false, false
 		}
 		f := persondirectory.ResolvePlatformRoleFilter(roles, holders)
-		// Stable order keeps the generated SQL identical across requests.
 		sort.Slice(f.IDs, func(i, j int) bool { return f.IDs[i] < f.IDs[j] })
 		q.PlatformRole = &f
 	}
@@ -250,11 +212,6 @@ func toOrgTeamRefDTOs(in []persondirectory.TeamRef) []orgTeamRefDTO {
 	return out
 }
 
-// filterOrganizations narrows the organization list for the People
-// directory's Organization picker: a case-insensitive substring of the name,
-// slug or public id, capped at limit (<= 0: no cap). Personal organizations
-// sort after companies so the picker leads with the tenants an operator
-// usually means.
 func filterOrganizations(orgs []organization.Organization, search string, limit int) []organization.Organization {
 	needle := strings.ToLower(strings.TrimSpace(search))
 	if needle == "" && limit <= 0 {

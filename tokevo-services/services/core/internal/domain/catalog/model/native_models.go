@@ -17,8 +17,6 @@ import (
 
 const NativeModelsMetadata = "claude_native_models"
 
-// NativeModelsConfig is platform-admin provider configuration. OrganizationID
-// selects the shared discovery pool only; inference still uses the caller's org.
 type NativeModelsConfig struct {
 	OrganizationID uint   `json:"organization_id"`
 	PricingURL     string `json:"pricing_url"`
@@ -52,8 +50,6 @@ func validateNativeProviderMetadata(ctx context.Context, p *Provider) error {
 	return nil
 }
 
-// NativePriceDocument is an operator-approved, exact-decimal price feed.
-// Discovery is not a price source. Missing fields never imply free usage.
 type NativePriceDocument struct {
 	Version string        `json:"version"`
 	Models  []NativePrice `json:"models"`
@@ -87,7 +83,6 @@ func (p NativePrice) pricing() (Pricing, error) {
 		if err != nil || value.IsNegative() {
 			return Pricing{}, fmt.Errorf("invalid native price for %s", p.ID)
 		}
-		// USD per million -> micro-USD per thousand, without rounding.
 		micro := value.Mul(decimal.NewFromInt(1000))
 		if !micro.Equal(micro.Truncate(0)) || micro.GreaterThan(decimal.NewFromInt(9223372036854775807)) {
 			return Pricing{}, fmt.Errorf("native price for %s cannot be represented exactly", p.ID)
@@ -97,8 +92,6 @@ func (p NativePrice) pricing() (Pricing, error) {
 	return out, nil
 }
 
-// PricedNativeModels intersects the complete upstream inventory and verified
-// pricing by exact ID. No family guessing, alias rewriting or Haiku fallback.
 func PricedNativeModels(native []claudepool.NativeModel, doc NativePriceDocument) ([]chat.Model, error) {
 	if strings.TrimSpace(doc.Version) == "" || len(doc.Models) == 0 || len(doc.Models) > 2000 {
 		return nil, fmt.Errorf("native price feed requires a version and model entries")
@@ -143,10 +136,6 @@ func PricedNativeModels(native []claudepool.NativeModel, doc NativePriceDocument
 	return out, nil
 }
 
-// Native sync is additive and refreshes prices of active exact-ID routes (in
-// legacy sync mode; inbox mode records the inventory instead). It
-// never re-enables an operator-disabled row, changes an alias, or removes routes
-// because a discovery credential/price feed has a smaller inventory.
 func (s *ProviderService) syncNativeModels(ctx context.Context, p *Provider, listedAt time.Time, models []chat.Model, activate bool, selected *[]string) ([]*ProviderModel, error) {
 	models = filterModelsForSelection(p.Kind, models, selected)
 	for _, m := range models {
@@ -156,10 +145,6 @@ func (s *ProviderService) syncNativeModels(ctx context.Context, p *Provider, lis
 		}
 	}
 	if s.CatalogSyncMode() == CatalogSyncInbox {
-		// The verified price feed becomes each row's reported price and, for
-		// a mapped row, a synced cost; nothing is published. Absence
-		// counts no missed syncs: the list is the inventory narrowed by the
-		// price feed, and a model dropped from the feed is still upstream.
 		return s.syncToInbox(ctx, p, listedAt, models, selected, false)
 	}
 	catalogs, _, err := s.modelCatalogService.BatchUpsertCatalogs(ctx, p, models)
@@ -168,7 +153,6 @@ func (s *ProviderService) syncNativeModels(ctx context.Context, p *Provider, lis
 	}
 	out := make([]*ProviderModel, 0, len(models))
 	for _, m := range models {
-		// Upsert preserves Active on existing rows, including manual disables.
 		pm, err := s.providerModelService.UpsertProviderModelWithOptions(ctx, p, catalogs[catalogPublicID(p.Kind, m.ID, m.CanonicalSlug)], m, activate)
 		if err != nil {
 			return nil, err

@@ -7,8 +7,6 @@ import (
 	"github.com/locnguyen1986/tokevo/tests/e2e/internal/testclient"
 )
 
-// TestAPIKeyLifecycle creates an API key, lists it, then revokes it.
-// Verifies the gateway routes /api/auth/* to the auth service correctly.
 func TestAPIKeyLifecycle(t *testing.T) {
 	testclient.SkipIfNoAuth(t)
 
@@ -24,8 +22,6 @@ func TestAPIKeyLifecycle(t *testing.T) {
 	key, _ := doc["key"].(map[string]any)
 	id, _ := key["id"].(string)
 	if id == "" {
-		// Some deployments flatten the response — accept top-level id
-		// as a fallback.
 		id, _ = doc["id"].(string)
 	}
 	if id == "" {
@@ -35,7 +31,6 @@ func TestAPIKeyLifecycle(t *testing.T) {
 
 	listResp, listBody := testclient.Get(t, "/api/auth/api-keys")
 	testclient.RequireStatus(t, listResp, http.StatusOK, listBody)
-	// The created key MUST appear in the principal's list.
 	if !contains(string(listBody), id) {
 		t.Fatalf("expected listed keys to include %s, got %s", id, string(listBody))
 	}

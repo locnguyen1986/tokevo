@@ -35,12 +35,6 @@ import { useGuardrailSettings, useOrgKeys } from "./guardrail-data";
 import { ACTIONS, ACTION_LABEL, STAGE_SHORT, type OrgKeyOption } from "./guardrail-model";
 import { ActionBadge, Callout } from "./guardrail-ui";
 
-// Guardrails → Matches: one row per rule match, newest first, with the window
-// and filters, the window's counters, false-positive marks and a CSV export.
-// Matched text is never stored unless the organization turned on content
-// logging, so the Sample column is usually empty. Matches are never billing
-// evidence: cost stays on usage.
-
 const ALL = "__all__";
 const PAGE = 50;
 const DAYS: { value: string; label: string }[] = [
@@ -69,7 +63,6 @@ export function MatchesTab({ orgId, policies }: { orgId: number; policies: Guard
   const stats = useLoaded(() => guardrailService.stats(f.days).then((value) => ({ days: f.days, value })), [orgId, f.days]);
   const keys = useOrgKeys(orgId);
   const settings = useGuardrailSettings(orgId);
-  // False-positive marks made on this list, keyed by the list they belong to.
   const [marks, setMarks] = useState<{ key: string; byId: Record<string, boolean> }>({ key: listKey, byId: {} });
   const marked = marks.key === listKey ? marks.byId : {};
   const [busy, setBusy] = useState<string | null>(null);
@@ -108,7 +101,6 @@ export function MatchesTab({ orgId, policies }: { orgId: number; policies: Guard
     }
   };
 
-  // The loader keeps the last answer: show it only for the window it counts.
   const s = stats.data?.days === f.days ? stats.data.value : null;
   const top = s?.top_rules?.[0];
   const logging = settings.data?.settings.log_matched_content;
@@ -221,7 +213,6 @@ function FilterSelect({ label, value, onChange, options }: { label: string; valu
   );
 }
 
-/** "10-02 09:41:07" in UTC. */
 function utc(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;

@@ -5,11 +5,6 @@ import { McpPage } from "@/components/mcp/mcp-page";
 import { OrganizationSettingsTabs } from "@/components/workspace/organization-settings-tabs";
 import { mcpConsentRedirect } from "@/lib/mcp-consent-redirect";
 
-// Organization settings → MCP: the organization's MCP switch (org.admin), a
-// member's own connections, organization tokens and activity. Open to every
-// member — each connects their own client and the page shows them only what
-// their permissions allow. The consent screen is the standalone
-// /mcp/authorize; an old consent link to this tab forwards there.
 function McpSettingsRoute() {
   return (
     <div className="space-y-6">

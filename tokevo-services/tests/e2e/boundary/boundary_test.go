@@ -12,10 +12,6 @@ import (
 	"github.com/locnguyen1986/tokevo/tests/e2e/internal/testclient"
 )
 
-// ── Wiring ───────────────────────────────────────────────────────────
-// A route that 404s is a route nobody can call. These assert the new surfaces
-// are mounted and reachable, without depending on any particular data.
-
 func TestOrganizationsListRequiresAuth(t *testing.T) {
 	testclient.SkipIfNoAPI(t)
 
@@ -28,8 +24,6 @@ func TestOrganizationsListRequiresAuth(t *testing.T) {
 func TestSetOrgOwnerEndpointIsMounted(t *testing.T) {
 	testclient.SkipIfNoAuth(t)
 
-	// Org 0 never exists, so a mounted route answers 400/404 — never 404 with
-	// gin's "route not found" shape, which is what an unregistered path gives.
 	resp, body := testclient.Post(t, "/v1/admin/organizations/0/owner", map[string]any{
 		"email": "nobody@example.com",
 	})
@@ -56,11 +50,6 @@ func TestActiveOrgMembersIsMounted(t *testing.T) {
 	}
 }
 
-// ── The retired surface ──────────────────────────────────────────────
-
-// The platform-scoped singleton family is gone. If it answers again, the wall
-// has a hole: it read and wrote one organization's internals from a platform
-// grant.
 func TestSingletonOrganizationSurfaceIsGone(t *testing.T) {
 	testclient.SkipIfNoAuth(t)
 
@@ -75,12 +64,6 @@ func TestSingletonOrganizationSurfaceIsGone(t *testing.T) {
 	}
 }
 
-// ── Ownership ────────────────────────────────────────────────────────
-
-// Every organization the platform can see should report an owner. One that
-// does not is ORPHANED: nobody can administer it, and impersonate-owner has no
-// target — the state the core backfill and the auth
-// self-heal exist to prevent.
 func TestEveryOrganizationHasAnOwner(t *testing.T) {
 	testclient.SkipIfNoAuth(t)
 
@@ -101,9 +84,6 @@ func TestEveryOrganizationHasAnOwner(t *testing.T) {
 	if len(payload.Data) == 0 {
 		t.Skip("no organizations on this stack")
 	}
-	// E2E_ORPHAN_ORG_ID, when set, names an org deliberately left ownerless to
-	// drive TestImpersonateOwnerRefusesOrphanedOrg. It is a fixture, not a
-	// finding.
 	fixture := strings.TrimSpace(os.Getenv("E2E_ORPHAN_ORG_ID"))
 	for _, org := range payload.Data {
 		if fixture != "" && strconv.Itoa(org.ID) == fixture {
@@ -115,9 +95,6 @@ func TestEveryOrganizationHasAnOwner(t *testing.T) {
 	}
 }
 
-// An org with no owner must refuse impersonation with `no_owner` rather than
-// falling back to some other member. Needs an org id that is genuinely
-// ownerless, so it is env-gated.
 func TestImpersonateOwnerRefusesOrphanedOrg(t *testing.T) {
 	testclient.SkipIfNoAuth(t)
 	orgID := os.Getenv("E2E_ORPHAN_ORG_ID")
@@ -135,12 +112,6 @@ func TestImpersonateOwnerRefusesOrphanedOrg(t *testing.T) {
 	}
 }
 
-// ── The wall ─────────────────────────────────────────────────────────
-
-// A platform-only operator — platform admin, no standing in any org — must be
-// refused at an org-scoped surface. This is the wall's whole point, so it
-// skips loudly rather than passing vacuously under the suite's default
-// (platform admin) token.
 func TestHardWallRefusesPlatformOnlyTokenAtOrgScope(t *testing.T) {
 	testclient.SkipIfNoAPI(t)
 	token := os.Getenv("E2E_PLATFORM_ONLY_TOKEN")
@@ -148,8 +119,6 @@ func TestHardWallRefusesPlatformOnlyTokenAtOrgScope(t *testing.T) {
 		t.Skip("E2E_PLATFORM_ONLY_TOKEN not set; skipping the hard-wall denial (a platform admin with NO org membership is required)")
 	}
 
-	// Reads AND writes: a wall that only blocks GET would still let a platform
-	// operator change an organization's roster and settings.
 	for _, tc := range []struct {
 		method, path string
 		body         any
@@ -169,10 +138,6 @@ func TestHardWallRefusesPlatformOnlyTokenAtOrgScope(t *testing.T) {
 	}
 }
 
-// The RBAC admin surface is the one org-scoped prefix a platform admin may
-// reach — but reaching it must not mean writing into an organization. A
-// platform admin granting themselves org.admin there would walk straight
-// through the wall.
 func TestHardWallRefusesPlatformOnlyTokenWritingOrgScopedRBAC(t *testing.T) {
 	testclient.SkipIfNoAPI(t)
 	token := os.Getenv("E2E_PLATFORM_ONLY_TOKEN")
@@ -185,14 +150,12 @@ func TestHardWallRefusesPlatformOnlyTokenWritingOrgScopedRBAC(t *testing.T) {
 		t.Fatalf("E2E_OWNED_ORG_ID is not numeric: %v", err)
 	}
 
-	// Reading the surface is allowed (that is the exemption)...
 	resp, body := testclient.Do(t, http.MethodGet,
 		testclient.BaseURL+"/v1/admin/rbac/permissions", nil, token)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("a platform admin must reach the RBAC admin surface, got %d: %s", resp.StatusCode, body)
 	}
 
-	// ...but writing an ORG-scope grant through it is not.
 	resp, body = testclient.Do(t, http.MethodPost,
 		testclient.BaseURL+"/v1/admin/rbac/assignments", map[string]any{
 			"principal_kind": "user",
@@ -206,8 +169,6 @@ func TestHardWallRefusesPlatformOnlyTokenWritingOrgScopedRBAC(t *testing.T) {
 	}
 }
 
-// The wall must not become an outage: platform operations stay open to the
-// same platform-only operator.
 func TestPlatformSurfacesStayOpenToPlatformToken(t *testing.T) {
 	testclient.SkipIfNoAPI(t)
 	token := os.Getenv("E2E_PLATFORM_ONLY_TOKEN")
@@ -221,9 +182,6 @@ func TestPlatformSurfacesStayOpenToPlatformToken(t *testing.T) {
 	}
 }
 
-// The door: impersonating an org's owner yields a session that DOES pass the
-// org-scoped checks the platform token was refused at. Needs the platform-only
-// token plus an org whose owner is set.
 func TestImpersonatedOwnerPassesOrgScopedCheck(t *testing.T) {
 	testclient.SkipIfNoAPI(t)
 	token := os.Getenv("E2E_PLATFORM_ONLY_TOKEN")
@@ -252,8 +210,6 @@ func TestImpersonatedOwnerPassesOrgScopedCheck(t *testing.T) {
 	}
 }
 
-// isRouteMissing distinguishes "this path is not registered" from a handler's
-// own 404 (e.g. "organization not found"), which is a mounted route working.
 func isRouteMissing(body []byte) bool {
 	parsed := map[string]any{}
 	if len(body) == 0 {
@@ -263,12 +219,6 @@ func isRouteMissing(body []byte) bool {
 	msg, _ := parsed["message"].(string)
 	return msg == "" || msg == "404 page not found"
 }
-
-// ── Organization invitations ─────────────────────────────────────────
-//
-// An organization's front door. These assert the surface is mounted and that
-// the wall covers it: inviting into an organization is an org-admin act, so
-// platform standing must not reach it.
 
 func TestOrgInviteSurfaceIsMounted(t *testing.T) {
 	testclient.SkipIfNoAuth(t)
@@ -282,18 +232,12 @@ func TestOrgInviteSurfaceIsMounted(t *testing.T) {
 func TestInviteRedemptionSurfaceIsMounted(t *testing.T) {
 	testclient.SkipIfNoAuth(t)
 
-	// A token that cannot exist: a mounted route answers 404 "invitation not
-	// found" from the handler, not gin's unregistered-route shape.
 	resp, body := testclient.Get(t, "/v1/invites/tok_definitely_not_a_real_invitation")
 	if resp.StatusCode == http.StatusNotFound && isRouteMissing(body) {
 		t.Fatalf("GET /v1/invites/:token is not registered: %s", body)
 	}
 }
 
-// The wall, applied to the front door. A platform operator who administers no
-// organization must not be able to invite themselves — or anyone — into one:
-// that would convert platform standing into org standing in one step, which is
-// precisely what impersonate-owner exists to do on the record instead.
 func TestHardWallRefusesPlatformOnlyTokenInvitingIntoAnOrg(t *testing.T) {
 	testclient.SkipIfNoAPI(t)
 	token := os.Getenv("E2E_PLATFORM_ONLY_TOKEN")

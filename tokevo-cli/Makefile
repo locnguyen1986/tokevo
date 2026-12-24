@@ -1,32 +1,7 @@
-# Tokevo CLI Makefile.
-#
-# Wraps the cargo build so cross-Makefile callers (the root Makefile, CI) have
-# a stable target surface and don't have to know about cargo flags. The target
-# names are a frozen contract — external callers invoke them by name.
-#
-# Targets:
-#   install         - Fetch cargo dependencies. Implicit dep of every build*.
-#   build           - Build for the host platform only into dist/.
-#   build-all       - Build every target the host toolchain can reach. The full
-#                     five-platform release matrix (linux x64/arm64, macOS
-#                     x64/arm64, windows x64) is produced by CI
-#                     (.github/workflows/release.yml) on native runners.
-#   build-linux-x64 - Build the static linux-x64 binary into dist/ (musl).
-#   build-windows   - Build windows-x64 .exe and also copy to dist/tokevo.exe.
-#   build-band      - Build the host binary for one deployment band into dist/:
-#                     `make build-band BAND=stag` -> dist/tokevo-stag(.exe).
-#                     The band is compiled in (TOKEVO_CLI_BAND, see build.rs) AND
-#                     carried by the file name, so the binary targets
-#                     api-stag.example.com with ~/.tokevo-stag however it is invoked.
-#   build-bands     - build-band for prod, dev and stag: dist/tokevo,
-#                     dist/tokevo-dev, dist/tokevo-stag (isolated per band).
-#   clean           - Remove dist/ and cargo build artifacts.
-
 DIST_DIR     ?= dist
 CARGO        ?= cargo
 LINUX_TARGET := x86_64-unknown-linux-musl
 LINUX_BINARY := tokevo-linux-x64
-# Deployment band for build-band: prod | dev | stag (src/band.rs).
 BAND         ?= prod
 ifeq ($(BAND),prod)
 BAND_SUFFIX :=
@@ -67,8 +42,6 @@ build: install
 	@cp target/release/$(HOST_EXE) $(DIST_DIR)/$(HOST_BINARY)
 	@echo "  CLI binary: $(DIST_DIR)/$(HOST_BINARY)"
 
-# One band, host platform. The band is passed to build.rs through the
-# environment; cargo re-links when it changes (rerun-if-env-changed).
 build-band: install
 	@echo "Building Tokevo CLI for band '$(BAND)'..."
 	@TOKEVO_CLI_BAND=$(BAND) $(CARGO) build --release
@@ -123,9 +96,6 @@ clean:
 	@echo "  $(DIST_DIR) removed"
 
 
-# ============================================================================
-# Help
-# ============================================================================
 .PHONY: help
 help: ## List the targets in this Makefile
 	@sed -n '/^#/p;/^[^#]/q' $(firstword $(MAKEFILE_LIST)) | sed 's/^# \{0,1\}//'

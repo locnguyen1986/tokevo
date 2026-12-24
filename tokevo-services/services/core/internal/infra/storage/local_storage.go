@@ -14,13 +14,11 @@ import (
 
 var errLocalStorageDisabled = errors.New("local storage is not configured; set MEDIA_LOCAL_STORAGE_PATH to enable")
 
-// LocalStorageConfig holds configuration for local filesystem storage.
 type LocalStorageConfig struct {
 	BasePath string
 	BaseURL  string
 }
 
-// LocalStorage handles uploads and downloads to local filesystem.
 type LocalStorage struct {
 	basePath string
 	baseURL  string
@@ -28,7 +26,6 @@ type LocalStorage struct {
 	disabled bool
 }
 
-// NewLocalStorage creates a new local filesystem storage backend.
 func NewLocalStorage(cfg *LocalStorageConfig, log zerolog.Logger) (*LocalStorage, error) {
 	logger := log.With().Str("component", "local-storage").Logger()
 
@@ -41,7 +38,6 @@ func NewLocalStorage(cfg *LocalStorageConfig, log zerolog.Logger) (*LocalStorage
 		}, nil
 	}
 
-	// Create base directory if it doesn't exist
 	if err := os.MkdirAll(basePath, 0o750); err != nil {
 		return nil, fmt.Errorf("failed to create local storage directory: %w", err)
 	}
@@ -68,8 +64,6 @@ func (l *LocalStorage) ensureEnabled() error {
 	return nil
 }
 
-// resolve maps a storage key to a path under basePath and rejects keys that
-// would escape it.
 func (l *LocalStorage) resolve(key string) (string, error) {
 	fullPath := filepath.Join(l.basePath, filepath.FromSlash(key))
 	rel, err := filepath.Rel(l.basePath, fullPath)
@@ -79,7 +73,6 @@ func (l *LocalStorage) resolve(key string) (string, error) {
 	return fullPath, nil
 }
 
-// Upload stores a file to the local filesystem.
 func (l *LocalStorage) Upload(ctx context.Context, key string, body io.Reader, size int64, contentType string) error {
 	if err := l.ensureEnabled(); err != nil {
 		return err
@@ -100,7 +93,6 @@ func (l *LocalStorage) Upload(ctx context.Context, key string, body io.Reader, s
 		return fmt.Errorf("failed to create file: %w", err)
 	}
 	written, err := io.Copy(file, body)
-	// A write can fail as late as close (quota, network mounts).
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
 	}
@@ -116,7 +108,6 @@ func (l *LocalStorage) Upload(ctx context.Context, key string, body io.Reader, s
 	return nil
 }
 
-// Download reads a file from the local filesystem.
 func (l *LocalStorage) Download(ctx context.Context, key string) (io.ReadCloser, string, error) {
 	if err := l.ensureEnabled(); err != nil {
 		return nil, "", err
@@ -145,7 +136,6 @@ func (l *LocalStorage) Download(ctx context.Context, key string) (io.ReadCloser,
 	return file, contentType, nil
 }
 
-// Health checks if the storage directory is accessible.
 func (l *LocalStorage) Health(ctx context.Context) error {
 	if l.disabled {
 		return nil
@@ -160,7 +150,6 @@ func (l *LocalStorage) Health(ctx context.Context) error {
 	return nil
 }
 
-// detectContentTypeFromPath attempts to determine content type from file extension.
 func detectContentTypeFromPath(path string) string {
 	ext := strings.ToLower(filepath.Ext(path))
 	switch ext {

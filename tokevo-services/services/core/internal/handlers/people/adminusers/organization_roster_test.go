@@ -13,9 +13,6 @@ import (
 	"tokevo/core/internal/domain/people/user"
 )
 
-// rosterUserRepo is a user.Repository that records how the roster handler
-// resolves profiles: the batched List is the path under test, and any
-// per-row FindByID is the N+1 the handler must not fall back into.
 type rosterUserRepo struct {
 	users        map[uint]*user.User
 	listCalls    int
@@ -89,8 +86,6 @@ func newRosterHandlerWith(repo *rosterUserRepo, suspended SuspendedAccounts) *Ad
 	return NewAdminOrganizationHandler(organization.NewService(store), user.NewService(repo), suspended, nil, nil)
 }
 
-// fakeSuspended stands in for auth's platform-wide suspended set. The real
-// client answers every suspended account, members of this org or not.
 type fakeSuspended struct {
 	disabled map[uint]bool
 	err      error
@@ -109,16 +104,11 @@ func (f *fakeSuspended) AllDisabledUserIDs(context.Context) (map[uint]bool, erro
 	return out, nil
 }
 
-// TestMemberDirectoryResolvesProfilesInOneBatch: three roster rows cost one
-// profile read, not three; the display name prefers name, then username; a
-// user the repository no longer returns (soft-deleted) renders with neither
-// email nor name so the client falls back to its placeholder.
 func TestMemberDirectoryResolvesProfilesInOneBatch(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repo := &rosterUserRepo{users: map[uint]*user.User{
 		42: {ID: 42, Email: strp("ada@org7.com"), Name: strp("Ada Lovelace")},
 		43: {ID: 43, Email: strp("bob@org7.com"), Username: strp("bob")},
-		// 44 is soft-deleted: absent from every repository read.
 	}}
 	h := newRosterHandler(repo)
 
@@ -149,9 +139,6 @@ func TestMemberDirectoryResolvesProfilesInOneBatch(t *testing.T) {
 	}
 }
 
-// TestMemberDirectorySurvivesAProfileReadFailure: the roster is the
-// authoritative answer; a failed profile batch degrades to bare rows instead
-// of failing the request.
 func TestMemberDirectorySurvivesAProfileReadFailure(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repo := &rosterUserRepo{users: map[uint]*user.User{}, failListWith: errors.New("profile store down")}
@@ -176,10 +163,6 @@ func TestMemberDirectorySurvivesAProfileReadFailure(t *testing.T) {
 	}
 }
 
-// TestMemberDirectoryHidesSuspendedAccounts: a member auth has suspended is
-// not listed, the lookup is one call however large the roster, a suspended
-// account outside the org changes nothing, and the profile batch no longer
-// asks about the hidden member.
 func TestMemberDirectoryHidesSuspendedAccounts(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repo := &rosterUserRepo{users: map[uint]*user.User{
@@ -215,8 +198,6 @@ func TestMemberDirectoryHidesSuspendedAccounts(t *testing.T) {
 	}
 }
 
-// TestSuspendedMembersListing: the admin listing returns exactly the members
-// the roster hides, flagged, and ignores suspended accounts outside the org.
 func TestSuspendedMembersListing(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repo := &rosterUserRepo{users: map[uint]*user.User{43: {ID: 43, Email: strp("bob@org7.com")}}}
@@ -233,9 +214,6 @@ func TestSuspendedMembersListing(t *testing.T) {
 	}
 }
 
-// TestSuspendedMembersListingDoesNotDegrade: where the roster lists everyone
-// when auth cannot answer, this listing must fail — an empty list would read
-// as "nobody is suspended".
 func TestSuspendedMembersListingDoesNotDegrade(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for name, port := range map[string]SuspendedAccounts{
@@ -251,8 +229,6 @@ func TestSuspendedMembersListingDoesNotDegrade(t *testing.T) {
 	}
 }
 
-// TestSuspendedMembersListingWhenNobodyIsSuspended: an empty set is an empty
-// list, not an error.
 func TestSuspendedMembersListingWhenNobodyIsSuspended(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	h := newRosterHandlerWith(&rosterUserRepo{users: map[uint]*user.User{}}, &fakeSuspended{disabled: map[uint]bool{}})
@@ -263,9 +239,6 @@ func TestSuspendedMembersListingWhenNobodyIsSuspended(t *testing.T) {
 	}
 }
 
-// TestMemberDirectoryListsEveryoneWhenAuthCannotSay: suspension refines the
-// roster; an auth error degrades to the full roster instead of failing the
-// page, and flags nobody.
 func TestMemberDirectoryListsEveryoneWhenAuthCannotSay(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repo := &rosterUserRepo{users: map[uint]*user.User{}}
@@ -287,8 +260,6 @@ func TestMemberDirectoryListsEveryoneWhenAuthCannotSay(t *testing.T) {
 	}
 }
 
-// TestMemberDirectoryWhenNobodyIsSuspended: an empty set — auth answering that
-// no account is suspended — lists every member.
 func TestMemberDirectoryWhenNobodyIsSuspended(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	h := newRosterHandlerWith(&rosterUserRepo{users: map[uint]*user.User{}}, &fakeSuspended{disabled: map[uint]bool{}})
@@ -300,8 +271,6 @@ func TestMemberDirectoryWhenNobodyIsSuspended(t *testing.T) {
 	}
 }
 
-// TestMemberDirectoryWithoutSuspensionPort: an unwired port (tests, auth not
-// configured) lists every member.
 func TestMemberDirectoryWithoutSuspensionPort(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	h := newRosterHandlerWith(&rosterUserRepo{users: map[uint]*user.User{}}, nil)

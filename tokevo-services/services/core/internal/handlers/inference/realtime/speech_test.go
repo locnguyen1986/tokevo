@@ -38,8 +38,6 @@ func speechSources(got []settled) (turns int, unverified int) {
 	return
 }
 
-// Each sentence is one metered out-of-band turn, wrapped in <read> tags, and
-// a WAV holds every sentence's audio in order.
 func TestSpeech_ReadsEachSentenceAndAnswersAWAV(t *testing.T) {
 	up, url, settlements := harness(t)
 	resp := postSpeech(t, url, map[string]any{"model": "tts-1", "input": "Hello there. How are you today?", "voice": "coral"}) //nolint:bodyclose // the post helper closes the body in t.Cleanup
@@ -75,13 +73,9 @@ func TestSpeech_ReadsEachSentenceAndAnswersAWAV(t *testing.T) {
 		require.NotEmpty(t, s.requestID)
 		ids[s.requestID] = true
 	}
-	// token_usage keeps request_id unique until it is partitioned: turns
-	// sharing the HTTP request's id would leave one row for the request.
 	require.Len(t, ids, 2, "every turn's row has its own request id")
 }
 
-// A sentence answered instead of read is billed, retried, and only the
-// verified read-back is heard.
 func TestSpeech_RetriesASentenceThatWasNotReadBack(t *testing.T) {
 	up, url, settlements := harness(t)
 	answered := false
@@ -102,8 +96,6 @@ func TestSpeech_RetriesASentenceThatWasNotReadBack(t *testing.T) {
 	require.Equal(t, 1, unverified, "the answered attempt is billed and marked")
 }
 
-// A sentence no attempt reads back verbatim fails the request (502), after
-// 1 + retries attempts on the default model and one on the fallback.
 func TestSpeech_FallsBackThenGivesUp(t *testing.T) {
 	up, url, settlements := harness(t)
 	up.h.resolver = fakeResolver{models: map[string]*domainmodel.ProviderModel{
@@ -112,7 +104,7 @@ func TestSpeech_FallsBackThenGivesUp(t *testing.T) {
 	up.h.cfg.speechFallbackModel = "gpt-realtime-2.1-mini"
 	up.speak = func(model, text string) string {
 		if model == "gpt-realtime-2.1-mini" {
-			return text // the fallback reads it
+			return text
 		}
 		return "Sure! Here is a joke about cats instead of what you asked."
 	}
@@ -127,12 +119,9 @@ func TestSpeech_FallsBackThenGivesUp(t *testing.T) {
 	require.Equal(t, http.StatusBadGateway, resp.StatusCode)
 	raw, _ := io.ReadAll(resp.Body)
 	require.Contains(t, string(raw), "speech_unverified")
-	// The refused request still names its billed attempts: two on the
-	// default model, one on the fallback.
 	require.Len(t, strings.Split(resp.Header.Get("X-Tokevo-Execution-Id"), ","), 3)
 }
 
-// stream_format=sse answers OpenAI's speech events, ending with the usage.
 func TestSpeech_StreamsServerSentEvents(t *testing.T) {
 	_, url, _ := harness(t)
 	resp := postSpeech(t, url, map[string]any{"input": "One sentence. Two sentences.", "stream_format": "sse"}) //nolint:bodyclose // the post helper closes the body in t.Cleanup
@@ -164,7 +153,6 @@ func TestSpeech_StreamsServerSentEvents(t *testing.T) {
 	require.Equal(t, "PCM:One sentence.PCM:Two sentences.", string(audio))
 	require.EqualValues(t, 200, usage["input_tokens"])
 	require.EqualValues(t, 100, usage["output_tokens"])
-	// The header left with the first sentence; the closing event names all.
 	require.Len(t, strings.Split(resp.Header.Get("X-Tokevo-Execution-Id"), ","), 1)
 	require.Len(t, ids, 2)
 	require.Contains(t, ids, resp.Header.Get("X-Tokevo-Execution-Id"))
@@ -196,8 +184,6 @@ func TestSpeech_RefusesWhatItDoesNotServe(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, resp.StatusCode)
 }
 
-// An organization that cannot afford the whole request is refused 402 before
-// any audio, rather than part-way through it.
 func TestSpeech_AnUnaffordableRequestIsRefusedUpFront(t *testing.T) {
 	up, url, _ := harness(t)
 	up.h.refuse = func(creditgate.Request) error {
@@ -208,8 +194,6 @@ func TestSpeech_AnUnaffordableRequestIsRefusedUpFront(t *testing.T) {
 	require.Empty(t, up.frames("session.update"), "no session was opened")
 }
 
-// The settings are read from the runtime snapshot per request, inside the
-// console's bounds, so a change applies without a restart.
 func TestSettings_ReadLiveAndClamped(t *testing.T) {
 	cfg := &config.Config{SpeechEnabled: true, SpeechModel: "openai/x", SpeechVoice: "nobody", SpeechFormat: "mp3",
 		SpeechRetries: 99, SpeechMaxInputChars: 100, RealtimeEnabled: true, RealtimeMaxSessionSeconds: 5,

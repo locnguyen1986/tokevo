@@ -12,11 +12,6 @@ const badgeClass: Record<string, string> = {
   warning: "border-destructive/30 bg-destructive/10 text-destructive",
 };
 
-// VerifiedDomainsSection is the organization's email-domain auto-join, gated on
-// proof of control: an admin adds a domain, publishes the TXT record shown,
-// verifies it, and only then may switch auto-join on. Verified domains are
-// re-checked; a record removed for longer than the grace period returns the
-// domain to pending and auto-join stops. Members already enrolled stay.
 export function VerifiedDomainsSection({ onChanged }: { onChanged?: () => void }) {
   const [domains, setDomains] = useState<OrganizationDomain[] | null>(null);
   const [input, setInput] = useState("");
@@ -25,9 +20,6 @@ export function VerifiedDomainsSection({ onChanged }: { onChanged?: () => void }
   const [notice, setNotice] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
 
-  // The parent keys this panel on the active organization, so switching
-  // organizations remounts it. reloads re-reads the list after an action; a
-  // response that lands after unmount or a newer reload is ignored.
   const [reloads, setReloads] = useState(0);
   useEffect(() => {
     let live = true;

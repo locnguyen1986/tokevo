@@ -9,8 +9,6 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// The projection prints this service's amounts a million times too large, so
-// its text must not reach a response.
 func TestRefusalsCarryNoProjectionAmounts(t *testing.T) {
 	const problem = "AZ-28: customer_charge 1500000.000000 exceeds the authorized 1000000.000000"
 	store := &fakeStore{

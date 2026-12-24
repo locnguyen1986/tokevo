@@ -5,50 +5,21 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// The offering price source's shadow comparison (domain/catalog/pricesource):
-// with PRICE_SOURCE=shadow every inference request is priced both ways, the
-// legacy provider_models.pricing (used) and the offering versions (compared
-// only), and each comparison is counted here. Both labels are fixed enums.
-
-// Shadow comparison stages (`tokevo_price_source_shadow_total{stage}`).
 const (
-	// PriceStageRoute: which offering routing picks (legacy cheapest line
-	// against the admins' route order).
-	PriceStageRoute = "route"
-	// PriceStageHold: the admission ceiling (legacy against the highest
-	// sell price over the offerings the router may pick).
-	PriceStageHold = "hold"
-	// PriceStageSettle: the observed usage rated at the legacy snapshot
-	// against the serving offering's sell price.
+	PriceStageRoute  = "route"
+	PriceStageHold   = "hold"
 	PriceStageSettle = "settle"
-	// PriceStageCost: provider_cost_usd, legacy price against the serving
-	// offering's cost version.
-	PriceStageCost = "cost"
+	PriceStageCost   = "cost"
 )
 
-// Shadow comparison results (`tokevo_price_source_shadow_total{result}`).
 const (
-	PriceResultMatch   = "match"
-	PriceResultDiffers = "differs"
-	// PriceResultOfferingUnpriced: the legacy side has a figure, the
-	// offering side has no version to compute one from.
+	PriceResultMatch            = "match"
+	PriceResultDiffers          = "differs"
 	PriceResultOfferingUnpriced = "offering_unpriced"
-	// PriceResultLegacyUnpriced: the offering side has a figure, the legacy
-	// side has none.
-	PriceResultLegacyUnpriced = "legacy_unpriced"
-	// PriceResultError: the offering side could not be read or rated.
-	PriceResultError = "error"
-	// PriceResultUnavailable: the comparison could not be made because the
-	// LEGACY side has no figure to compare with: no rated settlement (an
-	// unratable or missing snapshot), or a fallback served the request at a
-	// snapshot the shadow did not price. Counted rather than skipped, so a
-	// soak with no comparisons is visible as such.
-	PriceResultUnavailable = "unavailable"
-	// PriceResultRealtimeLegacy: a realtime admission (session or call
-	// turn, transcribed item, speech), which is priced from
-	// provider_models.pricing in every mode until its own cutover
-	// (decision D-6a2): nothing is compared, and it is never a match.
-	PriceResultRealtimeLegacy = "realtime_legacy"
+	PriceResultLegacyUnpriced   = "legacy_unpriced"
+	PriceResultError            = "error"
+	PriceResultUnavailable      = "unavailable"
+	PriceResultRealtimeLegacy   = "realtime_legacy"
 )
 
 var (
@@ -76,8 +47,6 @@ var (
 	}, []string{"mode"})
 )
 
-// ObservePriceUnpricedCandidates counts n offerings a request's routing
-// left out as unpriced, under mode (shadow or offerings).
 func ObservePriceUnpricedCandidates(mode string, n int) {
 	if mode != "shadow" && mode != "offerings" {
 		mode = Other
@@ -85,8 +54,6 @@ func ObservePriceUnpricedCandidates(mode string, n int) {
 	priceUnpricedCandidates.WithLabelValues(mode).Add(float64(n))
 }
 
-// PriceUnpricedCandidates reads tokevo_price_source_unpriced_candidates_total,
-// for tests.
 func PriceUnpricedCandidates(mode string) float64 {
 	return read("tokevo_price_source_unpriced_candidates_total", map[string]string{"mode": mode}).counter
 }
@@ -108,7 +75,6 @@ func priceSourceCollectors() []prometheus.Collector {
 	return []prometheus.Collector{priceShadowTotal, priceShadowDiffUSD, priceUnpricedCandidates}
 }
 
-// ObservePriceShadow counts one shadow comparison.
 func ObservePriceShadow(stage, result string) {
 	if !priceStageAllowed[stage] {
 		stage = Other
@@ -119,8 +85,6 @@ func ObservePriceShadow(stage, result string) {
 	priceShadowTotal.WithLabelValues(stage, result).Inc()
 }
 
-// ObservePriceShadowAmounts compares two amounts of one stage: equal counts
-// a match, unequal counts a difference and adds its absolute value.
 func ObservePriceShadowAmounts(stage string, legacy, offering decimal.Decimal) {
 	if legacy.Equal(offering) {
 		ObservePriceShadow(stage, PriceResultMatch)
@@ -134,13 +98,10 @@ func ObservePriceShadowAmounts(stage string, legacy, offering decimal.Decimal) {
 	priceShadowDiffUSD.WithLabelValues(stage).Add(f)
 }
 
-// PriceShadowCount reads tokevo_price_source_shadow_total, for tests.
 func PriceShadowCount(stage, result string) float64 {
 	return read("tokevo_price_source_shadow_total", map[string]string{"stage": stage, "result": result}).counter
 }
 
-// PriceShadowDiffUSD reads tokevo_price_source_shadow_diff_usd_total, for
-// tests.
 func PriceShadowDiffUSD(stage string) float64 {
 	return read("tokevo_price_source_shadow_diff_usd_total", map[string]string{"stage": stage}).counter
 }

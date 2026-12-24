@@ -14,7 +14,6 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// countingAudit counts the catalog admin's audit entries per action.
 type countingAudit struct {
 	mu sync.Mutex
 	n  map[string]int
@@ -35,8 +34,6 @@ func (a *countingAudit) count(action string) int {
 	return a.n[action]
 }
 
-// ignoreFixture is a catalog admin with an audit counter and one discovered
-// row on a fresh schema.
 type ignoreFixture struct {
 	svc        *catalogadmin.Service
 	repos      catalogadmin.Repos
@@ -71,18 +68,11 @@ func (f *ignoreFixture) ignoredAt(t *testing.T) *time.Time {
 	return at
 }
 
-// A second ignore of a discovered row is a successful no-op that writes no
-// audit entry and keeps the first timestamp, also when it runs while the
-// first is in flight: it waits for the first's row lock, and its conditional
-// UPDATE (WHERE ignored_at IS NULL) then matches nothing. It used to decide
-// from an unlocked read taken before the wait, overwrite the timestamp and
-// audit a second ignore.
 func TestIgnoreDiscoveredIsIdempotentUnderConcurrencyPostgres(t *testing.T) {
 	f := newIgnoreFixture(t, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
-	// The first ignore, in flight: its UPDATE holds the row lock.
 	first := f.db.WithContext(ctx).Begin()
 	require.NoError(t, first.Error)
 	defer first.Rollback()
@@ -119,15 +109,12 @@ func TestIgnoreDiscoveredIsIdempotentUnderConcurrencyPostgres(t *testing.T) {
 	require.True(t, want.Equal(*f.ignoredAt(t)), "the second ignore overwrote the first's timestamp")
 	require.Zero(t, f.audit.count(catalogadmin.ActionDiscoveredIgnore), "the no-op ignore wrote an audit entry")
 
-	// A sequential repeat: still a no-op.
 	d, err := f.svc.IgnoreDiscovered(ctx, "1", f.discovered, "again")
 	require.NoError(t, err)
 	require.True(t, want.Equal(*d.IgnoredAt))
 	require.Zero(t, f.audit.count(catalogadmin.ActionDiscoveredIgnore))
 }
 
-// pausingDiscovery holds the catalog admin's transaction right after its
-// ignore UPDATE, until released.
 type pausingDiscovery struct {
 	domainmodel.DiscoveryRepository
 	updated chan<- struct{}
@@ -141,9 +128,6 @@ func (p pausingDiscovery) SetIgnored(ctx context.Context, id uint) (bool, error)
 	return changed, err
 }
 
-// An ignore and sync's mapping claim (MapIfOpen) of the same row interleave:
-// the claim waits for the ignore's row lock and then finds the row ignored,
-// so it maps nothing; the ignore is audited once.
 func TestIgnoreDiscoveredAndTheSyncMappingClaimInterleavePostgres(t *testing.T) {
 	updated := make(chan struct{}, 1)
 	release := make(chan struct{})
@@ -175,7 +159,6 @@ func TestIgnoreDiscoveredAndTheSyncMappingClaimInterleavePostgres(t *testing.T) 
 		claimed <- ok
 		claimErr <- err
 	}()
-	// The claim waits on the row lock the ignore's transaction holds.
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		var waiting int64

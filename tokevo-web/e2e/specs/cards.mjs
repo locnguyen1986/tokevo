@@ -1,5 +1,3 @@
-// Saved cards: add through the stub adapter → the row appears (default badge on
-// the first card) → make another one default → remove.
 import {
   api,
   assert,
@@ -28,16 +26,12 @@ async function addCard(page, spec, tag) {
   await clickTestId(page, "add-card-save");
   await waitForText(page, "Card saved", 45_000);
   await shot(page, spec, `${tag}-saved`);
-  // Close the dialog.
   await page.keyboard.press("Escape");
   await waitFor(page, async (p) => !(await p.$('[data-testid="add-card-dialog"]')));
 }
 
 export default async function cards({ page, spec }) {
   const token = await bootstrapSession(page);
-  // A known wallet: auto top-up off (so the last-card removal at the end can
-  // succeed) and no saved cards (so "the card that was just added" is
-  // unambiguous even though every stub card is a Visa ending 4242).
   await resetWallet(token);
 
   await page.goto(`${config.webUrl}/settings/billing#saved-cards`, { waitUntil: "domcontentloaded" });
@@ -61,7 +55,6 @@ export default async function cards({ page, spec }) {
   });
   assert(rows, "the second added card never appeared in the list");
 
-  // Make a non-default card the default.
   const nonDefault = rows.find((r) => !r.isDefault);
   assert(nonDefault, "expected a non-default card to promote");
   await page.click(`[data-card-id="${nonDefault.id}"] [data-testid="card-make-default"]`);
@@ -72,7 +65,6 @@ export default async function cards({ page, spec }) {
   assert(promoted, `card ${nonDefault.id} never became the default`);
   await shot(page, spec, "04-default-changed");
 
-  // Remove the card that is now NOT the default.
   const victim = promoted.find((r) => !r.isDefault);
   assert(victim, "expected a non-default card to remove");
   await page.click(`[data-card-id="${victim.id}"] [data-testid="card-remove"]`);
@@ -84,7 +76,6 @@ export default async function cards({ page, spec }) {
   assert(removed, `card ${victim.id} is still listed after removal`);
   await shot(page, spec, "05-removed");
 
-  // The service agrees.
   const list = await api(token, "GET", "/v1/billing/payment-methods");
   assert(list.ok, `GET /v1/billing/payment-methods → ${list.status}`);
   assert(

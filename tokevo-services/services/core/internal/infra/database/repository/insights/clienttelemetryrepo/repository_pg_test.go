@@ -104,8 +104,6 @@ func TestAuthenticatedReplayAndAtomicFailurePostgres(t *testing.T) {
 	}
 }
 
-// Exercise PostgreSQL grouping sets and GORM scanning without financial writes.
-// This temporary query fixture shadows token_usage on this transaction only.
 func TestToolInferenceTotalsAndGroupsPostgres(t *testing.T) {
 	db := telemetryTestDB(t)
 	tx := db.Begin()

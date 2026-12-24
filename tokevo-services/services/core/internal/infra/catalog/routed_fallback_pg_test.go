@@ -12,7 +12,6 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// dbProviders reads providers from the test schema once it exists.
 type dbProviders struct {
 	repo domainmodel.ProviderRepository
 }
@@ -33,12 +32,6 @@ func (p *dbProviders) ActiveForShare(ctx context.Context, ids []uint) (map[uint]
 	return p.repo.ActiveForShare(ctx, ids)
 }
 
-// The bot's B1 scenario on PostgreSQL: a live text model whose only routable
-// offering is unpriced, so admission prices it at the model-wide rate of its
-// key, which an active offering on a disabled provider supplies. A
-// prompt-only override on that offering would leave the rate without a
-// completion rate and every text request refused: refused 409, nothing
-// written. An override that keeps the rate complete is allowed.
 func TestRoutedGuardJudgesTheModelKeyFallbackRatePostgres(t *testing.T) {
 	providers := &dbProviders{}
 	svc, repos, db := newCatalogAdminWith(t, providers)

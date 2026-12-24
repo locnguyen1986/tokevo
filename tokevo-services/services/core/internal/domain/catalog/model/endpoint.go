@@ -9,26 +9,15 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// Endpoint represents a single backend URL for a provider.
 type Endpoint struct {
-	URL string `json:"url"`
-	// Weight is reserved for future weighted round-robin routing.
-	// Currently ignored by routers; all endpoints are treated equally.
-	Weight int `json:"weight,omitempty"`
-	// Healthy indicates endpoint availability. Read-only: set by health checker only.
-	Healthy bool `json:"healthy,omitempty"`
-	// Priority is reserved for future priority-based routing (lower = higher priority).
-	// Currently ignored by routers.
-	Priority int `json:"priority,omitempty"`
+	URL      string `json:"url"`
+	Weight   int    `json:"weight,omitempty"`
+	Healthy  bool   `json:"healthy,omitempty"`
+	Priority int    `json:"priority,omitempty"`
 }
 
-// EndpointList manages multiple endpoints for a provider.
 type EndpointList []Endpoint
 
-// ParseEndpoints builds an EndpointList from the provided string.
-// Supported formats:
-//   - Comma-separated URLs: "http://a:8101/v1, http://b:8101/v1"
-//   - JSON array: [{"url":"http://a:8101/v1"},{"url":"http://b:8101/v1"}]
 func ParseEndpoints(input string) (EndpointList, error) {
 	input = strings.TrimSpace(input)
 	if input == "" {
@@ -86,8 +75,6 @@ func parseEndpointsCSV(input string) (EndpointList, error) {
 	return result, nil
 }
 
-// normalizeAndValidateURL trims, validates, and normalizes a URL.
-// Requires http/https scheme and a host; removes trailing slash.
 func normalizeAndValidateURL(rawURL string) (string, error) {
 	rawURL = strings.TrimSpace(rawURL)
 	if rawURL == "" {
@@ -110,7 +97,6 @@ func normalizeAndValidateURL(rawURL string) (string, error) {
 	return strings.TrimSuffix(parsed.String(), "/"), nil
 }
 
-// GetHealthy returns only healthy endpoints.
 func (el EndpointList) GetHealthy() EndpointList {
 	if len(el) == 0 {
 		return nil
@@ -124,7 +110,6 @@ func (el EndpointList) GetHealthy() EndpointList {
 	return healthy
 }
 
-// URLs returns the URL strings from the list.
 func (el EndpointList) URLs() []string {
 	urls := make([]string, len(el))
 	for i, ep := range el {

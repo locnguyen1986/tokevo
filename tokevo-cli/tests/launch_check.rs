@@ -48,9 +48,6 @@ fn removed_agents_fail_before_auth_install_or_network() {
 #[test]
 fn an_unknown_word_fails_fast_with_the_hint_and_writes_nothing() {
     use std::net::TcpListener;
-    // A model name is no longer a tool: `tokevo launch <model>` was retired in
-    // favour of `tokevo launch claude --model <model>`. Nor is bare `jan`,
-    // which would also name the Jan desktop app: Jan Agent is `jan-agent`.
     for word in ["minimax", "minimaxai/minimax-m2.7", "foobar", "jan"] {
         for flags in [
             vec![],
@@ -61,7 +58,6 @@ fn an_unknown_word_fails_fast_with_the_hint_and_writes_nothing() {
             vec!["--", "--help"],
         ] {
             let home = tempfile::tempdir().unwrap();
-            // Any API call would land here; the listener must stay untouched.
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             listener.set_nonblocking(true).unwrap();
             let output = Command::new(env!("CARGO_BIN_EXE_tokevo"))
@@ -528,17 +524,12 @@ fn codex_app_unknown_model_has_one_strict_error_before_settings_writes() {
         loop {
             match listener.accept() {
                 Ok((mut stream, _)) => {
-                    // Windows hands the listener's non-blocking mode on to the
-                    // accepted socket, where a read before the bytes fails.
                     stream.set_nonblocking(false).unwrap();
                     stream
                         .set_read_timeout(Some(std::time::Duration::from_secs(5)))
                         .unwrap();
                     let mut request = [0; 4096];
                     let n = stream.read(&mut request).unwrap();
-                    // The launch's other reads (organization features,
-                    // identity) run alongside the catalog and may arrive
-                    // first; they are answered 404 and read as OFF.
                     if !String::from_utf8_lossy(&request[..n]).starts_with("GET /v1/models ") {
                         let _ = write!(stream, "HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
                         continue;
@@ -575,7 +566,6 @@ fn codex_app_unknown_model_has_one_strict_error_before_settings_writes() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(!output.status.success());
-    // Codex App's input is a model (explicit or saved), never a tool.
     assert_eq!(
         text.matches("Unknown model 'unknown-model'").count(),
         1,

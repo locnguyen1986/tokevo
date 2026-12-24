@@ -19,10 +19,6 @@ import { DetailModeToggle } from "@/components/workspace/detail-mode-toggle";
 import { useOrgMembers, useTeamsDirectory } from "./people-data";
 import { MemberInsightsCalendar } from "./insights-panels";
 
-// One member. With ?team=<id> the figures are the usage attributed to that
-// TEAM for this person (what the roster row showed); without it, their usage
-// across the organization. Current membership never redistributes past
-// spend: a person in two teams appears under each with that team's own rows.
 export function MemberDetailPage() {
   const userId = useAuth((s) => s.user?.id);
   const orgId = useOrganizationStore((s) => s.activeOrganizationId);
@@ -50,8 +46,6 @@ function ScopedMemberDetail() {
   const teams = useTeamsDirectory(org?.id);
   const member = members.data?.find((m) => String(m.user_id) === memberId);
   const team = teamId ? teams.data?.find((t) => t.internal_id === teamId) : undefined;
-  // Core marks the caller's own row; the signed-in id may be an identity
-  // provider's subject and never match a member id.
   const isSelf = member?.is_self === true;
   const selfUnknown = members.loading && !members.data;
   const backSearch = tidySearch({ ...(search.range ? { range: search.range } : {}), ...(search.start ? { start: search.start } : {}), ...(search.end ? { end: search.end } : {}), ...(search.expanded ? { expanded: search.expanded } : {}) });
@@ -69,8 +63,6 @@ function ScopedMemberDetail() {
     if (isSelf && !teamId) return meAnalyticsSource(identity);
     return null;
   }, [authority.rbacReady, authority.canViewOrgUsage, memberId, identity, teamId, team, name, isSelf]);
-  // Their sessions: an administrator view through the org surface pinned to
-  // the member, only where the organization switched Insights on.
   const orgFeatures = useOrgFeatures(org?.id);
   const insights = useMemo(() => {
     if (!authority.rbacReady || !memberId || !authority.canViewInsights) return null;
@@ -128,10 +120,6 @@ function ScopedMemberDetail() {
   );
 }
 
-// The member's role: an editable control when the shared People rule
-// (people-model.ts memberLock, enforced again by core) lets the caller act on
-// this member — only the owner changes an admin or promotes to admin, and
-// nobody changes their own role here — and a read-only badge otherwise.
 function MemberRoleSlot({ member, roster, canAdminister, orgId, onChanged }: {
   member: OrganizationMember;
   roster: OrganizationMember[];
@@ -139,18 +127,12 @@ function MemberRoleSlot({ member, roster, canAdminister, orgId, onChanged }: {
   orgId?: number;
   onChanged: () => void;
 }) {
-  // The caller is the roster row core marks is_self — never the auth-store
-  // id, which is the identity provider's subject.
   const actor: PeopleActor = peopleActor(roster);
   const lock = memberLock(actor, member);
   if (canAdminister && !lock) return <MemberRoleControl member={member} orgId={orgId} roles={assignableRoles(actor)} onChanged={onChanged} />;
   return <Badge variant="outline" title={lock && lock !== "not_admin" ? MEMBER_LOCK_REASON[lock] : undefined}>{organizationRoleLabels[member.role] ?? member.role}</Badge>;
 }
 
-// The roles the caller may confer on an existing member (assignableRoles):
-// only the owner offers admin. Owner moves only through ownership transfer.
-// There is no agent role: a team's owners and admins manage that team's
-// agents, org owners and admins every agent.
 function MemberRoleControl({ member, orgId, roles, onChanged }: { member: OrganizationMember; orgId?: number; roles: PeopleRole[]; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const name = member.name || member.email || `Member ${member.user_id}`;

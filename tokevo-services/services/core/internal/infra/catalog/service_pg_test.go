@@ -42,21 +42,16 @@ func (activeProviders) ActiveForShare(_ context.Context, ids []uint) (map[uint]b
 	return out, nil
 }
 
-// newCatalogAdmin is a catalog admin service on a fresh schema.
 func newCatalogAdmin(t *testing.T) (*catalogadmin.Service, catalogadmin.Repos, *gorm.DB) {
 	t.Helper()
 	return newCatalogAdminWith(t, activeProviders{})
 }
 
-// newCatalogAdminWith is newCatalogAdmin with the given provider reader.
 func newCatalogAdminWith(t *testing.T, providers catalogadmin.ProviderReader) (*catalogadmin.Service, catalogadmin.Repos, *gorm.DB) {
 	t.Helper()
 	return newCatalogAdminWrapped(t, providers, nil)
 }
 
-// newCatalogAdminWrapped is newCatalogAdminWith whose service writes through
-// wrap(repos) when wrap is set, to hook a repository call; the returned repos
-// are the unwrapped ones.
 func newCatalogAdminWrapped(t *testing.T, providers catalogadmin.ProviderReader, wrap func(catalogadmin.Repos) catalogadmin.Repos) (*catalogadmin.Service, catalogadmin.Repos, *gorm.DB) {
 	t.Helper()
 	dsn := os.Getenv("TOKEVO_CORE_TEST_DB_DSN")
@@ -101,9 +96,6 @@ func newCatalogAdminWrapped(t *testing.T, providers catalogadmin.ProviderReader,
 	return svc, repos, db
 }
 
-// Two admins concurrently pause the last two eligible offerings of one model
-// key on a live model. Only the model row lock serializes them: exactly one
-// pause succeeds and the other is refused as the last eligible offering.
 func TestConcurrentPausesKeepOneEligibleOfferingPostgres(t *testing.T) {
 	svc, repos, db := newCatalogAdmin(t)
 	ctx := context.Background()
@@ -115,7 +107,6 @@ func TestConcurrentPausesKeepOneEligibleOfferingPostgres(t *testing.T) {
 	require.NoError(t, repos.Catalogs.Create(ctx, model))
 	require.NoError(t, repos.Catalogs.SetLifecycle(ctx, model.ID, domainmodel.LifecycleLive))
 
-	// One model, two billable offerings of one key on two providers.
 	var ids []uint
 	for i, tc := range []struct {
 		provider uint
@@ -165,7 +156,6 @@ func TestConcurrentPausesKeepOneEligibleOfferingPostgres(t *testing.T) {
 		require.NoError(t, db.Raw(`SELECT count(*) FROM provider_models WHERE model_catalog_id = ? AND paused_at IS NOT NULL`, model.ID).Scan(&paused).Error)
 		require.Equal(t, int64(1), paused, "round %d", round)
 
-		// Resume both for the next round.
 		resume := false
 		for _, id := range ids {
 			_, err := svc.UpdateOffering(ctx, "", id, catalogadmin.OfferingChange{Paused: &resume}, "done")
@@ -174,10 +164,6 @@ func TestConcurrentPausesKeepOneEligibleOfferingPostgres(t *testing.T) {
 	}
 }
 
-// Two admins concurrently map one discovered row to two different models.
-// They take different model locks, so only the conditional claim of the row
-// decides: exactly one map succeeds, the other is a conflict and leaves no
-// offering behind.
 func TestConcurrentMapsOfOneDiscoveredRowPostgres(t *testing.T) {
 	svc, repos, db := newCatalogAdmin(t)
 	ctx := context.Background()
@@ -243,9 +229,6 @@ func TestConcurrentMapsOfOneDiscoveredRowPostgres(t *testing.T) {
 	}
 }
 
-// Remapping an offering to a new upstream id unmaps the row of the old id in
-// the same transaction, so it shows as new or gone rather than as the
-// offering; a refused remap leaves the old mapping in place.
 func TestRemapUnmapsTheOldUpstreamRowPostgres(t *testing.T) {
 	svc, repos, db := newCatalogAdmin(t)
 	ctx := context.Background()
@@ -273,7 +256,6 @@ func TestRemapUnmapsTheOldUpstreamRowPostgres(t *testing.T) {
 	}
 	require.NotNil(t, mappedTo(ids["m-v1"]))
 
-	// A refused remap (the new row is already mapped) changes nothing.
 	require.NoError(t, db.Exec(`UPDATE provider_discovered_models SET provider_model_id = ? WHERE id = ?`, pm.ID, ids["m-v2"]).Error)
 	_, err = svc.RemapDiscovered(ctx, "", model.ID, ids["m-v2"], pm.ID, "renamed")
 	require.True(t, platformerrors.IsErrorType(err, platformerrors.ErrorTypeConflict), "remap of a mapped row = %v", err)
@@ -289,9 +271,6 @@ func TestRemapUnmapsTheOldUpstreamRowPostgres(t *testing.T) {
 	require.Equal(t, pm.ID, *v2)
 }
 
-// priceOnFirstRead commits commit on its own connection during the guard's
-// first locked provider read, after the before snapshot's offerings were
-// read.
 type priceOnFirstRead struct {
 	activeProviders
 	once   sync.Once
@@ -304,10 +283,6 @@ func (p *priceOnFirstRead) ActiveForShare(ctx context.Context, ids []uint) (map[
 	return p.activeProviders.ActiveForShare(ctx, ids)
 }
 
-// A price-only UPDATE committed on another key's offering, on another
-// connection, after the guard's first read is not the price write's doing:
-// the override on the target key is checked for that key only and succeeds,
-// although the other key's routed offering went prompt-only meanwhile.
 func TestSellPriceWriteIgnoresAConcurrentPriceOnAnotherKeyPostgres(t *testing.T) {
 	providers := &priceOnFirstRead{}
 	svc, repos, db := newCatalogAdminWith(t, providers)
@@ -351,9 +326,6 @@ func TestSellPriceWriteIgnoresAConcurrentPriceOnAnotherKeyPostgres(t *testing.T)
 	require.Equal(t, int64(1), lines, "the concurrent UPDATE committed")
 }
 
-// A discovered row whose display name is longer than provider_models'
-// varchar(255) still maps: the name is bounded to 255 characters on a rune
-// boundary instead of failing the insert.
 func TestMapDiscoveredBoundsALongDisplayNamePostgres(t *testing.T) {
 	svc, repos, db := newCatalogAdmin(t)
 	ctx := context.Background()
@@ -380,10 +352,6 @@ func TestMapDiscoveredBoundsALongDisplayNamePostgres(t *testing.T) {
 	require.Equal(t, 255, utf8.RuneCountInString(stored))
 }
 
-// A draft created from a discovered row whose display name is longer than
-// model_catalogs' varchar(255), with no display name override, still
-// inserts: the prefilled name is bounded to 255 characters on a rune
-// boundary.
 func TestCreateModelFromDiscoveredBoundsALongDisplayNamePostgres(t *testing.T) {
 	svc, repos, db := newCatalogAdmin(t)
 	ctx := context.Background()
@@ -409,8 +377,6 @@ func TestCreateModelFromDiscoveredBoundsALongDisplayNamePostgres(t *testing.T) {
 	require.Equal(t, strings.Repeat("é", 255), stored)
 }
 
-// beforeRekey runs hook once, on its own connection, just before the rename
-// re-keys the offerings: after the rename read them, before it writes.
 type beforeRekey struct {
 	domainmodel.ProviderModelRepository
 	once sync.Once
@@ -430,10 +396,6 @@ func (r *beforeRekey) SetModelKey(ctx context.Context, ids []uint, key string) e
 	return r.ProviderModelRepository.SetModelKey(ctx, ids, key)
 }
 
-// A legacy provider-model PATCH takes no model lock, so it can commit new
-// token limits between a draft rename's read of its offerings and its
-// write. The rename writes the key alone (SetModelKey), so the new limits
-// survive alongside the new key.
 func TestDraftRenameKeepsAConcurrentTokenLimitEditPostgres(t *testing.T) {
 	hooked := &beforeRekey{}
 	svc, repos, db := newCatalogAdminWrapped(t, activeProviders{}, func(r catalogadmin.Repos) catalogadmin.Repos {

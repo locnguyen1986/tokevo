@@ -9,7 +9,6 @@ import (
 	"tokevo/core/internal/domain/routing/inferencemetrics"
 )
 
-// A limit or bound refusal is the customer's answer; a store failure is ours.
 func TestCapacityOutcome(t *testing.T) {
 	for _, tc := range []struct {
 		err  error

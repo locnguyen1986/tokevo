@@ -16,8 +16,6 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// priceWriter appends or closes one key's version: a cost (offering pm1,
-// manual) or the model's default sell price.
 type priceWriter struct {
 	name   string
 	append func(ctx context.Context, repo *OfferingPriceRepository, f *offeringFixture, from time.Time) error
@@ -57,9 +55,6 @@ func errorType(t *testing.T, err error) platformerrors.ErrorType {
 	return pe.Type
 }
 
-// requireNoInvertedOrOverlapping checks the key's history: no version ends
-// before it starts, at most one is open, and each version starts at or after
-// the previous one ends.
 func requireNoInvertedOrOverlapping(t *testing.T, db *gorm.DB, table string) {
 	t.Helper()
 	var rows []struct {
@@ -83,9 +78,6 @@ func requireNoInvertedOrOverlapping(t *testing.T, db *gorm.DB, table string) {
 	require.LessOrEqual(t, open, 1, table)
 }
 
-// runHolding runs write in a transaction on its own connection and keeps the
-// transaction open, holding the key's lock, until release is closed. It
-// returns once write has run.
 func runHolding(t *testing.T, ctx context.Context, tx *transaction.Database, write func(ctx context.Context) error) (release func(), done <-chan error) {
 	t.Helper()
 	wrote := make(chan error, 1)
@@ -122,10 +114,6 @@ func await(t *testing.T, ch <-chan error) error {
 	}
 }
 
-// an append that waited for a concurrent append of
-// the same key rechecks against what that append committed. B starts after
-// the open version V but before the version W the concurrent append added;
-// it must be refused as too early, never close W before W starts.
 func TestOfferingPriceAppendRechecksAfterWaitingPostgres(t *testing.T) {
 	for _, w := range priceWriters {
 		t.Run(w.name, func(t *testing.T) {
@@ -154,10 +142,6 @@ func TestOfferingPriceAppendRechecksAfterWaitingPostgres(t *testing.T) {
 	}
 }
 
-// an append in a caller's transaction whose snapshot
-// can miss a concurrent writer (REPEATABLE READ, SERIALIZABLE) is refused
-// with ErrPriceVersionIsolation before it writes anything, whether or not
-// the key had an open version.
 func TestOfferingPriceAppendConflictIsTypedPostgres(t *testing.T) {
 	for _, w := range priceWriters {
 		for _, withOpen := range []bool{true, false} {
@@ -183,7 +167,6 @@ func TestOfferingPriceAppendConflictIsTypedPostgres(t *testing.T) {
 						if err := stale.Raw(`SELECT count(*) FROM ` + w.table).Scan(&n).Error; err != nil {
 							return err
 						}
-						// Another writer commits after this snapshot.
 						if err := w.append(ctx, repo, f, now.Add(-time.Hour)); err != nil {
 							return err
 						}
@@ -202,8 +185,6 @@ func TestOfferingPriceAppendConflictIsTypedPostgres(t *testing.T) {
 	}
 }
 
-// a new version may not start before a closed
-// version ends, and a version cannot be closed before it starts.
 func TestOfferingPriceClosedVersionBoundsTheNextPostgres(t *testing.T) {
 	for _, w := range priceWriters {
 		t.Run(w.name, func(t *testing.T) {
@@ -227,9 +208,6 @@ func TestOfferingPriceClosedVersionBoundsTheNextPostgres(t *testing.T) {
 	}
 }
 
-// a close and an append of one key serialize on the key's lock. The
-// append that waited for the close sees the closed version's end and is
-// refused, instead of opening a version that overlaps it.
 func TestOfferingPriceAppendWaitsForCloseAndRechecksPostgres(t *testing.T) {
 	for _, w := range priceWriters {
 		t.Run(w.name, func(t *testing.T) {
@@ -258,8 +236,6 @@ func TestOfferingPriceAppendWaitsForCloseAndRechecksPostgres(t *testing.T) {
 	}
 }
 
-// An append in its own transaction gives up on the key's lock after its
-// lock_timeout with PostgreSQL's lock_not_available, and writes nothing.
 func TestOfferingPriceOwnTransactionHasALockBudgetPostgres(t *testing.T) {
 	f := newOfferingFixture(t)
 	pool := extraPool(t, f.db, 4)

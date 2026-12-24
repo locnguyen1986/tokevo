@@ -1,8 +1,3 @@
-//! `tokevo update` on Windows, run by the real binary from an install that
-//! predates the versioned layout. The running exe is locked, so this is the
-//! case the old deferred PowerShell replace silently failed: the update must
-//! migrate `bin` into a junction, point it at a new release directory that
-//! answers `--version`, and do the same again from the junction.
 #![cfg(windows)]
 
 use std::io::{BufRead, BufReader, Write};
@@ -14,8 +9,6 @@ use std::process::{Command, Output};
 const BINARY: &str = "tokevo-windows-x64.exe";
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
 
-/// Serve the manifest and the binary as a release source, on a free loopback
-/// port; the CLI is pointed at it with TOKEVO_RELEASES_URL. Returns its URL.
 fn serve(manifest: String, binary: Vec<u8>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -115,8 +108,6 @@ fn update_migrates_a_legacy_install_and_then_retargets_the_junction() {
     );
     let releases = serve(manifest, bytes.clone());
 
-    // An install from before the layout: a real bin directory with the exe
-    // and an npm-era wrapper, and a saved config.
     std::fs::create_dir_all(&bin).unwrap();
     std::fs::write(bin.join("tokevo.exe"), &bytes).unwrap();
     std::fs::write(bin.join("tokevo.cmd"), "@echo off\r\n").unwrap();
@@ -150,8 +141,6 @@ fn update_migrates_a_legacy_install_and_then_retargets_the_junction() {
     let versions = root.join("versions");
     assert!(versions.join(&version).join("tokevo.exe").exists());
 
-    // Again, now running through the junction: the running release stays,
-    // the junction moves to a fresh directory, the legacy copy is reaped.
     let second = run(
         &bin.join("tokevo.exe"),
         home.path(),
@@ -184,9 +173,6 @@ fn update_migrates_a_legacy_install_and_then_retargets_the_junction() {
     );
 }
 
-/// install.ps1 retargets an existing junction in place through an Add-Type
-/// helper. Run that function from the shipped script in Windows PowerShell
-/// 5.1, the shell `iwr | iex` installs use, against a real junction.
 #[test]
 fn install_ps1_retargets_a_junction_in_place() {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tokevo-web/public/install.ps1");

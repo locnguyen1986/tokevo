@@ -1,8 +1,5 @@
-// Port of lib/formatting.ts.
-
 use chrono::{DateTime, Local, Utc};
 
-/// toLocaleString-style thousands separators: 1500 → "1,500".
 pub fn format_number(n: i64) -> String {
     let negative = n < 0;
     let digits = n.unsigned_abs().to_string();
@@ -28,7 +25,6 @@ pub fn format_duration(ms: i64) -> String {
     let hours = total_seconds / 3600;
     let minutes = (total_seconds % 3600) / 60;
     let seconds = total_seconds % 60;
-    // Zero trailing units are noise: 50m, not 50m 0s; 2h, not 2h 0m 0s.
     let mut parts = Vec::new();
     if hours > 0 {
         parts.push(format!("{hours}h"));
@@ -47,7 +43,6 @@ pub fn parse_iso_date(value: &str) -> Option<DateTime<Utc>> {
         .ok()
         .map(|dt| dt.with_timezone(&Utc))
         .or_else(|| {
-            // Bare dates like "2026-08-20" also parsed in the TS via new Date().
             chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d")
                 .ok()
                 .and_then(|d| d.and_hms_opt(0, 0, 0))
@@ -55,9 +50,6 @@ pub fn parse_iso_date(value: &str) -> Option<DateTime<Utc>> {
         })
 }
 
-// Format an ISO build timestamp for display in the user's local timezone,
-// including the offset so the time is unambiguous across machines.
-// Returns None for an empty/invalid value (e.g. uncompiled dev builds).
 pub fn format_build_timestamp(iso_date: &str) -> Option<String> {
     if iso_date.trim().is_empty() {
         return None;

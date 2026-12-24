@@ -4,9 +4,6 @@ import { PageHeader } from "@tokevo/ui";
 import { OrgUsageLimits } from "@/components/admin/usage-limits/org-usage-limits";
 import { ByokBudgetsCallout } from "@/components/providers/byok-surfaces";
 
-// Budgets & limits — spend POLICY, the delegated-administrator target of the
-// rail's Organization › Budgets & limits entry, while spend REPORTING lives
-// under Analytics.
 function OrgLimitsRoute() {
   return (
     <div className="space-y-6">

@@ -57,16 +57,12 @@ const orgMember = (user_id: number, name: string): OrganizationMember => ({
   updated_at: "2026-09-16T00:00:00Z",
 });
 
-// A DataTransfer stand-in: the node test environment has no DOM, and only
-// getData is read.
 function dataTransfer(entries: Record<string, string>): DataTransfer {
   return { getData: (type: string) => entries[type] ?? "" } as unknown as DataTransfer;
 }
 
 describe("isTeamOwner", () => {
   it("is true for the team's recorded owner", () => {
-    // The owner's roster row is read-only because
-    // the backend refuses a role change or removal through the member endpoint.
     expect(isTeamOwner(team(), 4001)).toBe(true);
   });
 
@@ -96,8 +92,6 @@ describe("addableMembers", () => {
   });
 
   it("treats a roster that has not loaded as empty rather than excluding everyone", () => {
-    // null is "not loaded yet", not "nobody is on this team" — filtering the
-    // pool to nothing there would silently disable the control.
     expect(addableMembers(pool, null)).toHaveLength(3);
   });
 
@@ -115,7 +109,6 @@ describe("readMemberDrag", () => {
   });
 
   it("ignores a drag from outside the table", () => {
-    // Dragging a file or a text selection onto a team row must not move anyone.
     expect(readMemberDrag(dataTransfer({ "text/plain": "casey" }))).toBeNull();
   });
 
@@ -133,7 +126,6 @@ describe("readMemberDrag", () => {
 });
 
 describe("performMove", () => {
-  /** A destination roster containing exactly the given user ids. */
   const destination = (userIds: number[]) =>
     vi.fn(async () => ({ data: userIds.map((user_id) => rosterMember({ user_id, role: "admin" })) }));
 
@@ -153,8 +145,6 @@ describe("performMove", () => {
   });
 
   it("leaves the source membership intact when the add fails", async () => {
-    // The failure that matters: if the destination refuses, removing anyway
-    // would drop the person from both teams.
     const removeMember = vi.fn(async () => undefined);
     const api: MoveApi = {
       listMembers: destination([]),
@@ -180,9 +170,6 @@ describe("performMove", () => {
   });
 
   it("does not touch the destination role when the member is already on that team", async () => {
-    // Membership is many-to-many. Upserting here with the SOURCE role would
-    // silently overwrite the role the destination granted — demoting an admin
-    // or promoting a member — while reporting only that they had moved.
     const upsertMember = vi.fn(async () => undefined);
     const removeMember = vi.fn(async () => undefined);
     const outcome = await performMove(

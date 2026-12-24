@@ -8,10 +8,6 @@ import (
 	"tokevo/core/internal/handlers/inference/systemone"
 )
 
-// The bare-id step pins the same families to the same vendors as the
-// Messages and System One normalizations, so it can never send a bare id to
-// a vendor the dialect would not choose. Adding a dialect normalization
-// without its family (or the reverse) fails here.
 func TestBareIDFamiliesMatchTheDialectNormalizations(t *testing.T) {
 	for _, tc := range []struct {
 		dialect string

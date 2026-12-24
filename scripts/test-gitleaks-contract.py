@@ -64,8 +64,6 @@ def write(directory, name, content):
 
 
 def literal(pattern):
-    # Enforce exact literals, not arbitrary regex families. Bracketed single
-    # characters merely break scanner-shaped prefixes in the config itself.
     if not pattern.startswith("^") or not pattern.endswith("$"):
         raise AssertionError("every fixture exception must be anchored")
     pattern = pattern[1:-1]
@@ -122,8 +120,6 @@ def main():
             if set(allowlist) != allowed_fields:
                 raise AssertionError("only rule-scoped exact exceptions are permitted")
 
-    # Respect the caller's temp directory (CI uses RUNNER_TEMP). All reports,
-    # synthetic credentials and repositories disappear after the test.
     with tempfile.TemporaryDirectory(prefix="gitleaks-contract-") as temp:
         base = Path(temp)
         safe, near, paths = base / "safe", base / "near", base / "paths"
@@ -144,12 +140,7 @@ def main():
                     if rule["id"] == "aws-amazon-bedrock-api-key-short-lived":
                         safe_content = "# detector definition\n" + safe_content
                     write(safe, name, safe_content)
-                    # Change a body character, preserving the detecting prefix.
-                    # For PEM/JWT shapes change the body, not the closing armor.
                     if rule["id"] == "aws-amazon-bedrock-api-key-short-lived":
-                        # The upstream rule detects a fixed prefix. Allow only
-                        # its literal definition line, never that prefix in a
-                        # credential assignment, even beside an allowed line.
                         changed = value + '\napi_key = "' + value.split("'''")[1] + 'Q7m4Z9x2"'
                     elif rule["id"] == "private-key":
                         changed = value.replace("MIIE", "MIIF", 1)
@@ -166,8 +157,6 @@ def main():
                     if rule["id"] == "generic-api-key" and value in ("idempotency-1", "RC.API_KEY_SCOPE_MISSING.v1", "JWT_SIGNING_SECRET=", "TOKEVO_DELEGATION_JWKS_URL="):
                         changed = value + "Q7m4Z9x2"
                     write(near, name, content(rule["id"], changed))
-                    # The default scanner deduplicates overlapping detections: a
-                    # changed PAT or AWS key is caught by its own rule first.
                     detecting_rule = rule["id"]
                     if rule["id"] == "generic-api-key":
                         if value.startswith("gh" + "p_"):
@@ -181,13 +170,8 @@ def main():
         missing = expected - actual
         assert not missing, f"near misses not detected (path/rule only): {sorted(missing)}"
 
-        # Runtime joins (not compiler-folded concatenation) keep both this
-        # script and its .pyc cache from becoming their own canary findings.
         token = "".join(("gh", "p_", "Q7m2V9a4R8c1E6z3T5y0U2i9O4p7A1s8D6f3"))
         uuid = "-".join(("f19a74c3", "892e", "4d61", "b7a5", "63e0219ca84d"))
-        # One historical public account identifier is not a family exemption.
-        # Derive its value from the reviewed exact rule instead of copying the
-        # scanner-shaped historical fixture into this script or its bytecode.
         public_account_rules = [
             pattern
             for rule in policy["rules"] if rule["id"] == "generic-api-key"
@@ -213,9 +197,6 @@ def main():
             (name, "generic-api-key") for name in variants
         }, "historical account exception must not exempt altered/prefixed/suffixed ids or unrelated keys"
 
-        # Reviewed history: each reviewed UUID in its exact source context is allowed,
-        # while a one-character change in that same context is still detected.
-        # The values come from the policy, so this file only holds allowed ones.
         generic = {
             literal(pattern)
             for rule in policy["rules"] if rule["id"] == "generic-api-key"
@@ -233,7 +214,7 @@ def main():
         for name, (value, line) in source_contexts.items():
             assert value in generic, "reviewed history value must stay an exact generic-api-key exception"
             write(context_safe, name, line.format(value))
-            middle = 20  # a hex digit of the fourth group, not a hyphen
+            middle = 20
             changed = value[:middle] + ("a" if value[middle] != "a" else "b") + value[middle + 1:]
             write(context_near, name, line.format(changed))
         assert scan(binary, CONFIG, context_safe, base / "context-safe.json") == set(), "reviewed history source lines must be allowed"
@@ -257,18 +238,12 @@ def main():
               + '"\nconst api_key = "' + uuid + '"')
         write(paths, ".env.example", 'api_key = "' + uuid + '"')
         write(paths, "runbook.md", 'api_key = "' + uuid + '"')
-        # The root policy file must remain scannable too; use a separate config
-        # outside the scanned directory so the appended synthetic assignment is
-        # scanner input, not executable TOML.
         write(paths, ".gitleaks.toml", CONFIG.read_text() + '\n# api_key = "' + token + '"')
         expected_paths = {(name, "github-pat") for name in former_paths + [".gitleaks.toml"]}
         expected_paths |= {(name, "generic-api-key") for name in (go, ".env.example", "runbook.md")}
         actual_paths = scan(binary, CONFIG, paths, base / "paths.json")
         assert expected_paths <= actual_paths, f"formerly hidden paths missed (path/rule only): {sorted(expected_paths - actual_paths)}"
 
-        # Reproduce the exact relative-path mode that hid service Go sources.
-        # Extension paths resolve from cwd, so the fixture runner uses a copy
-        # differing only in the absolute location of the same pinned defaults.
         relative_config = base / "relative-policy.toml"
         extension = ROOT / policy["extend"]["path"]
         relative_config.write_text(CONFIG.read_text().replace(
@@ -276,7 +251,6 @@ def main():
             'path = "' + extension.as_posix() + '"'))
         assert expected_paths <= scan(binary, relative_config, paths, base / "relative-dir.json", relative=True), "relative-directory canary missed"
 
-        # Isolate Git config/hooks/signing from the developer's account.
         env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
                    GIT_AUTHOR_NAME="Scanner fixture", GIT_COMMITTER_NAME="Scanner fixture",
                    GIT_AUTHOR_EMAIL="fixture@example.invalid", GIT_COMMITTER_EMAIL="fixture@example.invalid")

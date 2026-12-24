@@ -1,4 +1,3 @@
-// Flow: API smoke (qa/flows/06-api-smoke.md)
 import { test, expect } from '@playwright/test';
 import { BASE_URL, anonymousApi, apiFor } from './fixtures';
 
@@ -14,9 +13,6 @@ test.describe('API smoke', () => {
   });
 
   test('the build is identifiable', async () => {
-    // /v1/version sits behind the internal-access gate ("Access restricted to
-    // internal and invited users only" for anonymous callers), so it is read
-    // with the owner session.
     const api = await apiFor('owner');
     const r = await api.get('/v1/version');
     expect(r.status(), await r.text()).toBe(200);

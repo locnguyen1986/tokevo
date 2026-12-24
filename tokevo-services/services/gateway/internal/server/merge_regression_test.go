@@ -35,8 +35,6 @@ func TestCORSExposesTrafficAndExecutionHeaders(t *testing.T) {
 			t.Errorf("missing exposed header %s", header)
 		}
 	}
-	// Matched as whole list entries: a substring check would let "X-Tokevo-Tag"
-	// stand in for its unprefixed alias.
 	allowed := map[string]bool{}
 	for _, entry := range strings.Split(response.Header().Get("Access-Control-Allow-Headers"), ",") {
 		allowed[strings.TrimSpace(entry)] = true

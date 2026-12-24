@@ -18,11 +18,6 @@ import (
 	"time"
 )
 
-// The Airwallex-shaped surface: JSON in, JSON out, decimal amounts, request_id
-// idempotency, cursor and page_num paging where the adapter uses each.
-
-// ── money ───────────────────────────────────────────────────────────────────
-
 func scaleOf(currency string) int {
 	switch strings.ToUpper(currency) {
 	case "JPY", "KRW", "VND":
@@ -31,7 +26,6 @@ func scaleOf(currency string) int {
 	return 2
 }
 
-// decimal renders minor units as the decimal string Airwallex uses.
 func decimal(minor int64, currency string) json.Number {
 	scale := scaleOf(currency)
 	neg := minor < 0
@@ -51,8 +45,6 @@ func decimal(minor int64, currency string) json.Number {
 	return json.Number(s)
 }
 
-// minor parses a decimal amount exactly; a fraction of a minor unit is refused
-// the way the real API refuses it.
 func minor(n json.Number, currency string) (int64, error) {
 	r, ok := new(big.Rat).SetString(strings.TrimSpace(n.String()))
 	if !ok {
@@ -70,10 +62,6 @@ func minor(n json.Number, currency string) (int64, error) {
 
 func awxTime(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05-0700") }
 
-// ── request plumbing ────────────────────────────────────────────────────────
-
-// body decodes the JSON request body (numbers kept as json.Number) and stashes
-// the raw bytes for the idempotency comparison.
 func (s *server) body(w http.ResponseWriter, r *http.Request, into any) (raw []byte, ok bool) {
 	raw, _ = io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	r.Body = io.NopCloser(bytes.NewReader(raw))
@@ -95,9 +83,6 @@ type idemEntry struct {
 	answer []byte
 }
 
-// replayed answers a repeat of a create under the same (path, request_id):
-// identical bytes replay the remembered answer, different bytes are refused —
-// the behaviour the service's persisted-request machinery relies on.
 func (s *server) replayed(w http.ResponseWriter, r *http.Request, requestID string, raw []byte) bool {
 	if requestID == "" {
 		return false
@@ -154,9 +139,6 @@ func withCORS(next http.Handler) http.Handler {
 	})
 }
 
-// corsPath is what a page from another origin may call: the two control paths the
-// web app's stub payment form posts to, and the hosted payment page. The rest of
-// /_control/ is driven by tests and curl.
 func corsPath(p string) bool {
 	return p == "/_control/pay" || p == "/_control/verify" || strings.HasPrefix(p, "/pay/")
 }
@@ -170,10 +152,6 @@ func pageParams(r *http.Request, sizeKey string) (size, num int) {
 	return size, num
 }
 
-// ── webhooks ────────────────────────────────────────────────────────────────
-
-// eventJSON is Airwallex's envelope: {id, name, account_id, data:{object},
-// created_at, version}.
 func (s *server) eventJSON(name string, object map[string]any) map[string]any {
 	return map[string]any{
 		"id":         s.id("evt"),
@@ -185,9 +163,6 @@ func (s *server) eventJSON(name string, object map[string]any) map[string]any {
 	}
 }
 
-// deliver signs and POSTs one event: x-timestamp (unix ms) and x-signature =
-// hex HMAC-SHA256(secret, timestamp ‖ body). Returns what the receiver said, so
-// a control caller can assert the verification happened.
 func (s *server) deliver(event map[string]any) map[string]any {
 	body, _ := json.Marshal(event)
 	res := map[string]any{"event": event}
@@ -239,8 +214,6 @@ func sign(secret, timestamp string, body []byte) string {
 	mac.Write(body)
 	return hex.EncodeToString(mac.Sum(nil))
 }
-
-// ── shapes ──────────────────────────────────────────────────────────────────
 
 func (s *server) customerJSON(c *customer) map[string]any {
 	return map[string]any{
@@ -327,8 +300,6 @@ func nonNil(m map[string]string) map[string]string {
 	return m
 }
 
-// ── customers ───────────────────────────────────────────────────────────────
-
 func (s *server) createCustomer(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		RequestID          string            `json:"request_id"`
@@ -391,8 +362,6 @@ func (s *server) customerClientSecret(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"client_secret": "csec_" + s.id("sec"), "expired_time": awxTime(time.Now().Add(time.Hour))})
 }
 
-// ── payment intents ─────────────────────────────────────────────────────────
-
 func (s *server) createIntent(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		RequestID       string            `json:"request_id"`
@@ -448,9 +417,6 @@ func (s *server) retrieveIntent(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.intentJSON(pi))
 }
 
-// confirmIntent is the merchant-triggered (or customer-triggered) confirm with a
-// consent. The consent's script decides the outcome; the webhooks go out
-// asynchronously, as the real ones do.
 func (s *server) confirmIntent(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		RequestID        string `json:"request_id"`
@@ -538,8 +504,6 @@ func (s *server) cancelIntent(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
-// succeed settles an intent on a fresh attempt: attempt SETTLED, intent
-// SUCCEEDED with captured_amount == amount.
 func (s *server) succeed(pi *intent, c *consent, cd card) []map[string]any {
 	now := time.Now()
 	a := &attempt{
@@ -558,8 +522,6 @@ func (s *server) succeed(pi *intent, c *consent, cd card) []map[string]any {
 	}
 }
 
-// failAttempt records a failed attempt; the INTENT survives it and goes back to
-// REQUIRES_PAYMENT_METHOD with last_error — the shape MP-16 exists for.
 func (s *server) failAttempt(pi *intent, c *consent, code, reason string) []map[string]any {
 	now := time.Now()
 	a := &attempt{
@@ -600,8 +562,6 @@ func (s *server) retrieveAttempt(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, s.attemptJSON(a))
 }
-
-// ── payment consents ────────────────────────────────────────────────────────
 
 func (s *server) createConsent(w http.ResponseWriter, r *http.Request) {
 	var in struct {
@@ -649,9 +609,6 @@ func (s *server) listConsents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"items": items, "has_more": hasMore})
 }
 
-// page slices one page, oldest first. The callers build `all` from a map, whose
-// order changes on every call, so it is sorted here or pages would repeat and miss
-// rows.
 func page(all []any, size, num int) ([]any, bool) {
 	sort.Slice(all, func(i, j int) bool {
 		a, b := all[i].(map[string]any), all[j].(map[string]any)
@@ -701,8 +658,6 @@ func (s *server) disableConsent(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
-// ── refunds ─────────────────────────────────────────────────────────────────
-
 func (s *server) createRefund(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		RequestID        string            `json:"request_id"`
@@ -741,8 +696,6 @@ func (s *server) createRefund(w http.ResponseWriter, r *http.Request) {
 		ID: s.id("rfd"), RequestID: in.RequestID, IntentID: a.IntentID, AttemptID: a.ID, AmountMinor: amount,
 		Currency: a.Currency, Status: "RECEIVED", Reason: in.Reason, Metadata: in.Metadata, Created: time.Now(),
 	}
-	// Reserved at creation, so a second refund cannot exceed what is left even
-	// while the first is still RECEIVED.
 	a.RefundedMinor += amount
 	s.refunds[ref.ID] = ref
 	out := s.refundJSON(ref)
@@ -751,8 +704,6 @@ func (s *server) createRefund(w http.ResponseWriter, r *http.Request) {
 	delay := s.settleDelay
 	s.mu.Unlock()
 	if delay <= 0 {
-		// Settled inline: RECEIVED then SUCCEEDED, delivered in that order on one
-		// goroutine so a receiver never sees the settlement before the receipt.
 		events = append(events, s.settleRefund(ref.ID)...)
 		s.deliverAsync(events)
 	} else {
@@ -762,7 +713,6 @@ func (s *server) createRefund(w http.ResponseWriter, r *http.Request) {
 	writeStatusJSON(w, http.StatusCreated, out)
 }
 
-// settleRefund moves a RECEIVED refund to SUCCEEDED and returns its event.
 func (s *server) settleRefund(id string) []map[string]any {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -800,11 +750,6 @@ func (s *server) retrieveRefund(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.refundJSON(ref))
 }
 
-// ── disputes ────────────────────────────────────────────────────────────────
-
-// listDisputes serves both listings the adapter uses: by payment_intent_id
-// (the complete per-payment listing) and by from_updated_at/to_updated_at (the
-// discovery window). The response's `page_after` cursor is sent as `page`.
 func (s *server) listDisputes(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -875,9 +820,6 @@ func (s *server) retrieveDispute(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.disputeJSON(d))
 }
 
-// deliverAsync posts events in the background, after the API answer — the order
-// the real provider produces, and the one that exercises the receiver's
-// "webhook before the create's response" race.
 func (s *server) deliverAsync(events []map[string]any) {
 	if len(events) == 0 {
 		return

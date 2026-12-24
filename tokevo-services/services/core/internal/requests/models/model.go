@@ -47,7 +47,6 @@ type EndpointDTO struct {
 	Priority int    `json:"priority,omitempty"`
 }
 
-// GetEndpointList resolves endpoints with precedence: explicit endpoints array > URL/base_url fields.
 func (r *AddProviderRequest) GetEndpointList() (domainmodel.EndpointList, error) {
 	if len(r.Endpoints) > 0 {
 		return buildEndpointList(r.Endpoints)
@@ -59,7 +58,6 @@ func (r *AddProviderRequest) GetEndpointList() (domainmodel.EndpointList, error)
 	return domainmodel.ParseEndpoints(source)
 }
 
-// GetEndpointList resolves endpoints for update request. The second return indicates whether endpoints were provided.
 func (r *UpdateProviderRequest) GetEndpointList() (domainmodel.EndpointList, bool, error) {
 	if r.Endpoints != nil {
 		endpoints, err := buildEndpointList(r.Endpoints)
@@ -173,7 +171,6 @@ type BulkEnableModelsRequest struct {
 	ProviderID   *string  `json:"provider_id" binding:"omitempty,min=1"` // Optional: filter by provider
 }
 
-// Normalize removes duplicates and trims whitespace from model keys
 func (r *BulkEnableModelsRequest) Normalize() {
 	if len(r.ExceptModels) == 0 {
 		return
@@ -200,9 +197,7 @@ type BulkToggleCatalogsRequest struct {
 	ExceptModels []string `json:"except_models"`                    // List of model keys to exclude from the operation
 }
 
-// Normalize removes duplicates and trims whitespace from catalog IDs and model keys
 func (r *BulkToggleCatalogsRequest) Normalize() {
-	// Normalize catalog IDs
 	if len(r.CatalogIDs) > 0 {
 		seen := make(map[string]bool)
 		normalized := make([]string, 0, len(r.CatalogIDs))
@@ -219,7 +214,6 @@ func (r *BulkToggleCatalogsRequest) Normalize() {
 		r.CatalogIDs = normalized
 	}
 
-	// Normalize except models
 	if len(r.ExceptModels) > 0 {
 		seen := make(map[string]bool)
 		normalized := make([]string, 0, len(r.ExceptModels))
@@ -237,19 +231,15 @@ func (r *BulkToggleCatalogsRequest) Normalize() {
 	}
 }
 
-// trimWhitespace is a helper function to trim whitespace
 func trimWhitespace(input string) string {
-	// Trim leading and trailing whitespace
 	result := ""
 	start := 0
 	end := len(input) - 1
 
-	// Find first non-space character
 	for start <= end && (input[start] == ' ' || input[start] == '\t' || input[start] == '\n' || input[start] == '\r') {
 		start++
 	}
 
-	// Find last non-space character
 	for end >= start && (input[end] == ' ' || input[end] == '\t' || input[end] == '\n' || input[end] == '\r') {
 		end--
 	}

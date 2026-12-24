@@ -1,18 +1,3 @@
-// Package inferencemetrics owns core's inference-path Prometheus series:
-// how streams end, where requests are
-// refused, how long an upstream 429 parks a scope, whether upstream
-// connections are reused, and how often a client resends the same prompt in
-// one session.
-//
-// The collectors live in a domain package, not in bootstrap, so the handlers
-// (traffic-guard, the credit gate, the dialect routes) and the passthrough
-// infrastructure can all observe without importing each other or bootstrap.
-// bootstrap/runtime registers PrometheusCollectors on its explicit
-// per-process registry; nothing here touches the global registerer.
-//
-// CARDINALITY: every label value is folded onto a fixed allow-list before it
-// reaches a collector. No session id, org id, model string or raw error text
-// can become a label; anything unrecognised is filed as "other".
 package inferencemetrics
 
 import (
@@ -24,10 +9,8 @@ import (
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
-// Other is the label value for anything outside an allow-list.
 const Other = "other"
 
-// Stream end reasons (`tokevo_inference_stream_end_total{reason}`).
 const (
 	StreamEndComplete      = "complete"
 	StreamEndClientGone    = "client_gone"
@@ -44,12 +27,8 @@ var streamEndReasons = map[string]bool{
 	StreamEndUpstreamError: true,
 }
 
-// liveStreamEndReasons are the reasons some producer in this build emits;
-// they are pre-created at zero so the series exist before the first stream.
 var liveStreamEndReasons = []string{StreamEndComplete, StreamEndClientGone, StreamEndUpstreamError, StreamEndIdleTimeout, StreamEndMaxLifetime}
 
-// Repeat-prompt client labels (`tokevo_inference_repeat_prompt_total{client}`).
-// Anything else is Other.
 const (
 	RepeatClientClaude = "claude"
 	RepeatClientCodex  = "codex"
@@ -58,26 +37,15 @@ const (
 
 var repeatClients = map[string]bool{RepeatClientClaude: true, RepeatClientCodex: true, RepeatClientOmp: true, Other: true}
 
-// Stage is where on the inference path a request was refused
-// (`tokevo_inference_reject_total{stage}`), in the order they run.
 type Stage string
 
 const (
-	// StageGuard is core's traffic-guard middleware: the organization, user,
-	// team and key buckets.
-	StageGuard Stage = "guard"
-	// StageModel is model resolution: an unknown model or a failed
-	// `tokevo/auto` route.
-	StageModel Stage = "model"
-	// StageCooldown is the provider capacity step, which is
-	// where an upstream 429's cooldown is read. The code says whether the
-	// cooldown or the provider's own concurrency or rate limit refused.
+	StageGuard    Stage = "guard"
+	StageModel    Stage = "model"
 	StageCooldown Stage = "cooldown"
-	// StageCredit is the credit gate: billing admission and usage limits.
-	StageCredit Stage = "credit"
+	StageCredit   Stage = "credit"
 )
 
-// Reject codes that are not billing's own.
 const (
 	CodeModelNotFound              = "model_not_found"
 	CodeModelRoutingFailed         = "model_routing_failed"
@@ -88,18 +56,12 @@ const (
 	CodeTrafficTokenBoundRequired  = "traffic_token_bound_required"
 	CodeRequestTooLarge            = "request_too_large"
 	CodeAuthenticationRequired     = "authentication_required"
-	// CodeUsageLimitExceeded is a usage-limit refusal from the credit gate. It
-	// is a different system from money admission, and gets its own code so
-	// the two are never summed by accident.
-	CodeUsageLimitExceeded = "usage_limit_exceeded"
+	CodeUsageLimitExceeded         = "usage_limit_exceeded"
 )
 
-// rejectCodes is the fixed enum each stage can return.
 var rejectCodes = func() map[Stage][]string {
 	credit := []string{CodeUsageLimitExceeded}
 	seen := map[string]bool{CodeUsageLimitExceeded: true}
-	// Billing's refusals come from the ADR-0001 §9 table itself, so a code
-	// added there is counted rather than filed as "other".
 	for _, r := range billingcontract.AdmissionRefusals() {
 		if !seen[r.Code] {
 			seen[r.Code] = true
@@ -132,8 +94,6 @@ var rejectAllowed = func() map[Stage]map[string]bool {
 	return out
 }()
 
-// providerKinds is the provider_kind allow-list: the kinds core knows. A row
-// with any other kind (the column is free text) is filed as "other".
 var providerKinds = map[string]bool{}
 
 func init() {
@@ -202,20 +162,13 @@ var (
 	}, []string{"endpoint", "path"})
 )
 
-// Unknown-model answer paths (`tokevo_inference_unknown_model_total{path}`).
 const (
-	// UnknownModelHandler: the dialect handler answered the 404 after the
-	// full admission path (user load, body validation and parse).
-	UnknownModelHandler = "handler"
-	// UnknownModelReplayed: the model gate replayed the 404 it recorded for
-	// the same organization, route and model.
+	UnknownModelHandler  = "handler"
 	UnknownModelReplayed = "replayed"
 )
 
 var unknownModelPaths = []string{UnknownModelHandler, UnknownModelReplayed}
 
-// ObserveUnknownModel counts one unknown-model 404 on endpoint, answered by
-// path (UnknownModelHandler or UnknownModelReplayed; anything else is "other").
 func ObserveUnknownModel(endpoint Endpoint, path string) {
 	if path != UnknownModelHandler && path != UnknownModelReplayed {
 		path = Other
@@ -223,13 +176,10 @@ func ObserveUnknownModel(endpoint Endpoint, path string) {
 	unknownModelTotal.WithLabelValues(endpoint.String(), path).Inc()
 }
 
-// UnknownModelCount reads tokevo_inference_unknown_model_total{endpoint,path}.
 func UnknownModelCount(endpoint Endpoint, path string) float64 {
 	return read("tokevo_inference_unknown_model_total", map[string]string{"endpoint": endpoint.String(), "path": path}).counter
 }
 
-// PrometheusCollectors returns every collector this package owns, for the
-// runtime to register on its explicit per-process registry.
 func PrometheusCollectors() []prometheus.Collector {
 	out := append([]prometheus.Collector{streamEndTotal, rejectTotal, cooldownParkSeconds, upstreamConnReused, repeatPromptTotal, unknownModelTotal},
 		stageCollectors()...)
@@ -237,7 +187,6 @@ func PrometheusCollectors() []prometheus.Collector {
 	return append(out, priceSourceCollectors()...)
 }
 
-// StreamEndReason folds a producer's reason onto the enum.
 func StreamEndReason(reason string) string {
 	if streamEndReasons[reason] {
 		return reason
@@ -245,13 +194,10 @@ func StreamEndReason(reason string) string {
 	return Other
 }
 
-// ObserveStreamEnd counts one streamed response ending for reason.
 func ObserveStreamEnd(reason string) {
 	streamEndTotal.WithLabelValues(StreamEndReason(reason)).Inc()
 }
 
-// RejectCode folds a code onto the stage's enum. An unknown stage is itself
-// refused as "other", so a typo cannot mint a new stage series.
 func RejectCode(stage Stage, code string) (Stage, string) {
 	allowed, ok := rejectAllowed[stage]
 	if !ok {
@@ -263,13 +209,11 @@ func RejectCode(stage Stage, code string) (Stage, string) {
 	return stage, Other
 }
 
-// ObserveReject counts one request refused at stage with code.
 func ObserveReject(stage Stage, code string) {
 	s, c := RejectCode(stage, code)
 	rejectTotal.WithLabelValues(string(s), c).Inc()
 }
 
-// ProviderKindLabel folds a provider row's kind onto the allow-list.
 func ProviderKindLabel(kind string) string {
 	if providerKinds[kind] {
 		return kind
@@ -277,8 +221,6 @@ func ProviderKindLabel(kind string) string {
 	return Other
 }
 
-// ObserveCooldownPark records how long one upstream 429 parked a scope. d is
-// the duration actually stored, after every clamp.
 func ObserveCooldownPark(providerKind string, d time.Duration) {
 	if d <= 0 {
 		return
@@ -286,7 +228,6 @@ func ObserveCooldownPark(providerKind string, d time.Duration) {
 	cooldownParkSeconds.WithLabelValues(ProviderKindLabel(providerKind)).Observe(d.Seconds())
 }
 
-// ObserveUpstreamConn counts one connection obtained for an upstream request.
 func ObserveUpstreamConn(reused bool) {
 	label := "false"
 	if reused {
@@ -295,7 +236,6 @@ func ObserveUpstreamConn(reused bool) {
 	upstreamConnReused.WithLabelValues(label).Inc()
 }
 
-// RepeatClient folds a client label onto the repeat counter's allow-list.
 func RepeatClient(client string) string {
 	if repeatClients[client] {
 		return client
@@ -303,27 +243,19 @@ func RepeatClient(client string) string {
 	return Other
 }
 
-// ObserveRepeatPrompt counts one repeated prompt from client.
 func ObserveRepeatPrompt(client string) {
 	repeatPromptTotal.WithLabelValues(RepeatClient(client)).Inc()
 }
 
-// The readers below exist for tests in other packages, which need a delta on
-// one series without a module requirement on prometheus/testutil. They gather
-// through a throwaway registry, so reading never creates a series.
-
-// StreamEndCount reads tokevo_inference_stream_end_total{reason}.
 func StreamEndCount(reason string) float64 {
 	return read("tokevo_inference_stream_end_total", map[string]string{"reason": StreamEndReason(reason)}).counter
 }
 
-// RejectCount reads tokevo_inference_reject_total{stage,code}.
 func RejectCount(stage Stage, code string) float64 {
 	s, c := RejectCode(stage, code)
 	return read("tokevo_inference_reject_total", map[string]string{"stage": string(s), "code": c}).counter
 }
 
-// UpstreamConnCount reads tokevo_upstream_conn_reused_total{reused}.
 func UpstreamConnCount(reused bool) float64 {
 	label := "false"
 	if reused {
@@ -332,13 +264,10 @@ func UpstreamConnCount(reused bool) float64 {
 	return read("tokevo_upstream_conn_reused_total", map[string]string{"reused": label}).counter
 }
 
-// RepeatPromptCount reads tokevo_inference_repeat_prompt_total{client}.
 func RepeatPromptCount(client string) float64 {
 	return read("tokevo_inference_repeat_prompt_total", map[string]string{"client": RepeatClient(client)}).counter
 }
 
-// CooldownPark reads the sample count and sum of
-// tokevo_inference_cooldown_park_seconds{provider_kind}.
 func CooldownPark(providerKind string) (count uint64, sumSeconds float64) {
 	v := read("tokevo_inference_cooldown_park_seconds", map[string]string{"provider_kind": ProviderKindLabel(providerKind)})
 	return v.samples, v.sum
@@ -366,8 +295,6 @@ func read(name string, labels map[string]string) sample {
 			continue
 		}
 		for _, m := range fam.GetMetric() {
-			// A label the child does not carry reads as "", the way
-			// Prometheus stores an empty label value.
 			have := make(map[string]string, len(m.GetLabel()))
 			for _, l := range m.GetLabel() {
 				have[l.GetName()] = l.GetValue()

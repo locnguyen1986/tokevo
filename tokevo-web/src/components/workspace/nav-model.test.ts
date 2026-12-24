@@ -27,7 +27,6 @@ describe("customer navigation authority", () => {
     const on = visibleSections({ permissions: perms, features: { insights: true } }).flatMap((s) => s.items);
     expect(on.map((i) => i.title)).toEqual(["Home", "Analytics", "Insights", "Activities", "Agents", "Budgets & limits", "Settings", "Set up your team", "Setup guide", "Documentation"]);
     expect(on.find((i) => i.id === "insights")?.href).toBe("/insights");
-    // Activities is the sessions list of the same surface, behind the same gate.
     expect(on.find((i) => i.id === "activities")?.href).toBe("/activities");
     const off = visibleSections({ permissions: perms, features: { insights: false } }).flatMap((s) => s.items);
     expect(off.some((i) => i.id === "insights" || i.id === "activities")).toBe(false);
@@ -35,17 +34,14 @@ describe("customer navigation authority", () => {
     expect(unknown.some((i) => i.id === "insights")).toBe(false);
     const member = visibleSections({ permissions: new Set(["org.members.view"]), features: { insights: true } }).flatMap((s) => s.items);
     expect(member.some((i) => i.id === "insights" || i.id === "activities")).toBe(false);
-    // A billing administrator reads spend (org.usage_limits.manage) but not who worked on what.
     const billing = visibleSections({ permissions: new Set(["org.billing.view", "org.billing.manage", "org.usage_limits.manage"]), features: { insights: true } }).flatMap((s) => s.items);
     expect(billing.some((i) => i.id === "insights" || i.id === "activities")).toBe(false);
   });
   it("shows Providers to every member of an organization that switched BYOK on, after Billing & credits", () => {
     const organization = (permissions: string[], features?: Record<string, boolean>) =>
       visibleSections({ permissions: new Set(permissions), features }).find((s) => s.id === "organization")?.items ?? [];
-    // A plain member: no management permission, the page degrades to read-only.
     expect(organization([], { byok: true }).find((i) => i.id === "providers")?.href).toBe(PROVIDERS_HREF);
     expect(organization(["org.admin", "org.billing.view"], { byok: true }).map((i) => i.title)).toEqual(["Budgets & limits", "Billing & credits", "Providers", "Settings"]);
-    // Off, or not yet known: hidden, so a switched-off feature never flashes into the rail.
     expect(organization(["org.admin"], { byok: false }).some((i) => i.id === "providers")).toBe(false);
     expect(organization(["org.admin"]).some((i) => i.id === "providers")).toBe(false);
     const all = visibleSections({ permissions: new Set(), features: { byok: true } });
@@ -66,13 +62,10 @@ describe("customer navigation authority", () => {
     const perms = new Set(["org.billing.view", "org.usage_limits.manage"]);
     const billing = (billingEnabled?: boolean) =>
       visibleSections({ permissions: perms, billingEnabled }).flatMap((s) => s.items).some((i) => i.id === "billing");
-    // Unknown (omitted) counts as on, so existing deployments are unchanged.
     expect(billing()).toBe(true);
     expect(billing(true)).toBe(true);
     expect(billing(false)).toBe(false);
-    // The deployment flag only removes: it never stands in for org.billing.view.
     expect(visibleSections({ permissions: new Set(["org.usage_limits.manage"]), billingEnabled: true }).flatMap((s) => s.items).some((i) => i.id === "billing")).toBe(false);
-    // Everything else in the Organization group is unaffected.
     expect(visibleSections({ permissions: perms, billingEnabled: false }).find((s) => s.id === "organization")?.items.map((i) => i.id)).toEqual(["limits"]);
   });
   it("retargets Budgets & limits from the caller's own limits to the organization's for a delegated administrator", () => {
@@ -96,8 +89,6 @@ describe("customer navigation authority", () => {
     expect(accountSections.every((s) => !("permissions" in s))).toBe(true);
   });
   it("gives every member a way to their own application consent", () => {
-    // Organization settings (enablement, directory tokens) stay admin-only;
-    // the consent is the person's, so it is an ungated Account destination.
     expect(items(["org.members.view"]).some((i) => i.id === "organization-settings")).toBe(false);
     expect(visibleAccountSections(undefined).some((s) => s.href === ACCOUNT_APPLICATIONS_HREF)).toBe(true);
     expect(breadcrumbsFor(ACCOUNT_APPLICATIONS_HREF, "Acme", [])).toEqual([{ label: "Account", href: ACCOUNT_HREF }, { label: "Connected applications" }]);

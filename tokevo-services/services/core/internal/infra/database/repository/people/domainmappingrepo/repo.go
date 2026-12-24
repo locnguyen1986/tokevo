@@ -12,25 +12,20 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// PostgresRepository implements domainmapping.Repository using GORM.
 type PostgresRepository struct {
 	db *transaction.Database
 }
 
-// NewDomainMappingRepository creates a new domain mapping repository.
 func NewDomainMappingRepository(db *transaction.Database) *PostgresRepository {
 	return &PostgresRepository{db: db}
 }
 
-// Compile-time interface check.
 var _ domainmapping.Repository = (*PostgresRepository)(nil)
 
-// getDB returns the underlying GORM database connection, respecting transactions.
 func (r *PostgresRepository) getDB(ctx context.Context) *gorm.DB {
 	return r.db.GetTx(ctx)
 }
 
-// Create persists a new domain mapping to the database.
 func (r *PostgresRepository) Create(ctx context.Context, m *domainmapping.DomainMapping) (*domainmapping.DomainMapping, error) {
 	schema := dbschema.NewSchemaDomainMapping(m)
 	if err := r.getDB(ctx).Create(schema).Error; err != nil {
@@ -47,7 +42,6 @@ func (r *PostgresRepository) Create(ctx context.Context, m *domainmapping.Domain
 	return m, nil
 }
 
-// Delete permanently removes a domain mapping by its internal ID.
 func (r *PostgresRepository) Delete(ctx context.Context, id uint) error {
 	result := r.getDB(ctx).Delete(&dbschema.DomainMapping{}, id)
 	if result.Error != nil {
@@ -69,7 +63,6 @@ func (r *PostgresRepository) Delete(ctx context.Context, id uint) error {
 	return nil
 }
 
-// List returns all domain mappings ordered by ID.
 func (r *PostgresRepository) List(ctx context.Context) ([]*domainmapping.DomainMapping, error) {
 	var schemas []dbschema.DomainMapping
 	if err := r.getDB(ctx).Order("id ASC").Find(&schemas).Error; err != nil {
@@ -87,7 +80,6 @@ func (r *PostgresRepository) List(ctx context.Context) ([]*domainmapping.DomainM
 	return result, nil
 }
 
-// FindBySourceDomain retrieves a domain mapping by its source domain.
 func (r *PostgresRepository) FindBySourceDomain(ctx context.Context, sourceDomain string) (*domainmapping.DomainMapping, error) {
 	var schema dbschema.DomainMapping
 	if err := r.getDB(ctx).Where("source_domain = ?", sourceDomain).First(&schema).Error; err != nil {
@@ -109,8 +101,6 @@ func (r *PostgresRepository) FindBySourceDomain(ctx context.Context, sourceDomai
 	return schema.EtoD(), nil
 }
 
-// FindMappedDomains returns the domains mapped to/from the given domain.
-// For each row where source_domain = domain, it returns target_domain, and vice versa.
 func (r *PostgresRepository) FindMappedDomains(ctx context.Context, domain string) ([]string, error) {
 	var schemas []dbschema.DomainMapping
 	if err := r.getDB(ctx).

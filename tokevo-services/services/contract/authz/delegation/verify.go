@@ -10,13 +10,6 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// Verify parses a compact JWS, checks the EdDSA signature against a key
-// resolved by `kid`, then enforces every gate: issuer,
-// audience, purpose allowlist, hard 300s TTL cap, exp/nbf, jti revocation,
-// and presence of required custom claims.
-//
-// On any failure it returns one of the sentinel errors from claims.go so
-// callers can map them to 401 without leaking implementation detail.
 func Verify(rawToken string, opts VerifyOptions) (*Claims, error) {
 	if opts.PublicKeys == nil {
 		return nil, fmt.Errorf("delegation.Verify: PublicKeys resolver required")
@@ -43,8 +36,6 @@ func Verify(rawToken string, opts VerifyOptions) (*Claims, error) {
 		return ed25519.PublicKey(key), nil
 	})
 	if err != nil {
-		// Distinguish signature failure from key-lookup failure so the
-		// caller can log the gateway/JWKS as the suspect.
 		if errors.Is(err, ErrUnknownKey) {
 			return nil, ErrUnknownKey
 		}
@@ -95,11 +86,6 @@ func Verify(rawToken string, opts VerifyOptions) (*Claims, error) {
 	if claims.TokevoPrincipalType == "" {
 		return nil, ErrMissingClaim
 	}
-	// TokevoPrincipalOrgID is intentionally allowed to be zero: service
-	// principals and routes that don't gate on org membership (the §3 frozen
-	// public API, for example) legitimately mint tokens without a resolved
-	// org. Consumers that require a non-zero org must enforce that themselves
-	// against claims.TokevoPrincipalOrgID after Verify returns.
 	if len(claims.TokevoDelegationPermissions) == 0 {
 		return nil, ErrMissingClaim
 	}

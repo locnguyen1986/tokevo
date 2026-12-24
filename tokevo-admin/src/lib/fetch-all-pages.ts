@@ -1,8 +1,3 @@
-// fetchAllPages reads every page of an offset-paginated list. The first page
-// says how many rows there are; the remaining pages are then requested
-// concurrently, at most `concurrency` at a time, instead of one after another,
-// and assembled in offset order. `maxPages` caps the read exactly as the
-// sequential loops it replaces did.
 export interface OffsetPage<T> {
   data?: T[] | null;
   total?: number | null;

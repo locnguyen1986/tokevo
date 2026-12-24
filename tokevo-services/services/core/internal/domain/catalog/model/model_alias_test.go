@@ -74,7 +74,6 @@ func (r *fakeAliasRepo) Delete(_ context.Context, id string) error {
 	return nil
 }
 
-// fakeModels answers Count with the number of known ids matching the filter.
 type fakeModels struct{ ids []string }
 
 func (f fakeModels) Count(_ context.Context, filter ProviderModelFilter) (int64, error) {
@@ -90,8 +89,6 @@ func (f fakeModels) Count(_ context.Context, filter ProviderModelFilter) (int64,
 	return n, nil
 }
 
-// FindByFilter returns one row per known id in the filter's ModelPublicIDs,
-// whatever its active state, which is how the repository answers it.
 func (f fakeModels) FindByFilter(_ context.Context, filter ProviderModelFilter, _ *query.Pagination) ([]*ProviderModel, error) {
 	var rows []*ProviderModel
 	for _, id := range f.ids {
@@ -114,7 +111,7 @@ func TestValidateAlias(t *testing.T) {
 		ok    bool
 	}{
 		{"anthropic/claude-opus-5-5[1m]", true},
-		{"  Anthropic/Claude-Opus-5-5[1M]  ", true}, // normalised before matching
+		{"  Anthropic/Claude-Opus-5-5[1M]  ", true},
 		{"openai/gpt-5.4:latest", true},
 		{"claude-opus", true},
 		{"", false},
@@ -126,7 +123,7 @@ func TestValidateAlias(t *testing.T) {
 		{"[1m]", false},
 		{"emoji🎉", false},
 		{strings.Repeat("a", MaxModelAliasLength+1), false},
-		{"tokevo/auto", false}, // the auto-routing virtual model
+		{"tokevo/auto", false},
 		{" Tokevo/Auto ", false},
 		{"tokevo/auto-mini", true},
 	} {
@@ -245,8 +242,6 @@ func TestModelAliasService_ClearAndAliasesByModel(t *testing.T) {
 	}
 }
 
-// A provider sync can later add a model whose id is an existing alias; Set
-// cannot see that coming, so List is where it surfaces for the admin.
 func TestModelAliasService_ListMarksAliasesShadowedByAModelID(t *testing.T) {
 	repo := newFakeAliasRepo(
 		&ModelAlias{ModelPublicID: "acme/model", Alias: "acme/model[1m]"},
@@ -266,14 +261,11 @@ func TestModelAliasService_ListMarksAliasesShadowedByAModelID(t *testing.T) {
 	}
 }
 
-// The listing drops a shadowed alias: resolution stops at any exact-id row,
-// inactive ones included, so listing the alias would name the wrong model.
 func TestModelAliasService_AliasesByModelDropsShadowedAliases(t *testing.T) {
 	repo := newFakeAliasRepo(
 		&ModelAlias{ModelPublicID: "acme/model", Alias: "acme/model[1m]"},
 		&ModelAlias{ModelPublicID: "acme/other", Alias: "acme/synced-later"},
 	)
-	// acme/synced-later exists only as an (inactive) provider_models row.
 	svc := newModelAliasServiceWith(repo, fakeModels{ids: []string{"acme/model", "acme/other", "acme/synced-later"}})
 	byModel, err := svc.AliasesByModel(context.Background())
 	if err != nil {
@@ -284,8 +276,6 @@ func TestModelAliasService_AliasesByModelDropsShadowedAliases(t *testing.T) {
 	}
 }
 
-// AliasesByModel runs on every GET /v1/models. A shadowed alias is warned
-// about once, not on every poll; the admin list's flag carries it after that.
 func TestModelAliasService_ShadowedAliasIsWarnedOnce(t *testing.T) {
 	var buf bytes.Buffer
 	previous := log.Logger

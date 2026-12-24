@@ -15,7 +15,6 @@ import {
 import { useIsMobile } from "../hooks/use-mobile";
 import { cn } from "../lib/utils";
 
-// A menu that is a dropdown on a wide screen and a bottom drawer on a phone.
 const DropDrawerContext = React.createContext<{ isMobile: boolean }>({
   isMobile: false,
 });

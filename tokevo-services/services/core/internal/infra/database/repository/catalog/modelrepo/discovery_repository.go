@@ -21,8 +21,6 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// DiscoveryRepository stores what providers' syncs listed, with plain
-// GORM on the transaction-aware handle.
 type DiscoveryRepository struct {
 	db *transaction.Database
 }
@@ -37,13 +35,6 @@ func (r *DiscoveryRepository) conn(ctx context.Context) *gorm.DB {
 	return r.db.GetTx(ctx).WithContext(ctx)
 }
 
-// Upsert writes one statement for the batch. A later row with the same
-// (provider, upstream id) wins, because one INSERT ... ON CONFLICT cannot
-// touch a row twice. A stored row is updated only by a sighting at least as
-// recent as its last_seen_at: a sync that listed earlier but writes later
-// (another replica, a stalled request) never moves last_seen_at backwards or
-// replaces a newer listing's payload and price, which the stale-miss and
-// stale-price checks rely on.
 func (r *DiscoveryRepository) Upsert(ctx context.Context, rows []domainmodel.DiscoveredModel) error {
 	if len(rows) == 0 {
 		return nil
@@ -79,10 +70,6 @@ func (r *DiscoveryRepository) Upsert(ctx context.Context, rows []domainmodel.Dis
 		index[k] = len(batch)
 		batch = append(batch, row)
 	}
-	// One lock order for every batch: the statement locks the rows it
-	// updates in the order of its VALUES, so two syncs listing the same ids
-	// in different orders would otherwise each lock one row and wait for the
-	// other's (a deadlock).
 	slices.SortFunc(batch, func(a, b *dbschema.ProviderDiscoveredModel) int {
 		if c := cmp.Compare(a.ProviderID, b.ProviderID); c != 0 {
 			return c
@@ -103,12 +90,6 @@ func (r *DiscoveryRepository) Upsert(ctx context.Context, rows []domainmodel.Dis
 	return nil
 }
 
-// capRaw replaces oversized or invalid raw payloads with a marker. The size
-// that counts is the one the column check measures, the uncompressed jsonb
-// size, which can exceed the text length; PostgreSQL measures it for every
-// payload in one query. A NUL escape is valid JSON that jsonb cannot store
-// and would fail that one query, and so the whole batch; it is replaced
-// first (replaceNULEscapes).
 func (r *DiscoveryRepository) capRaw(ctx context.Context, rows []domainmodel.DiscoveredModel) ([]domainmodel.DiscoveredModel, error) {
 	out := make([]domainmodel.DiscoveredModel, len(rows))
 	copy(out, rows)
@@ -149,11 +130,6 @@ func (r *DiscoveryRepository) capRaw(ctx context.Context, rows []domainmodel.Dis
 	return out, nil
 }
 
-// replaceNULEscapes rewrites every \u0000 escape inside a JSON string of raw,
-// valid JSON, as \ufffd (the replacement character, same length).
-// PostgreSQL's jsonb has no representation for U+0000. An escaped backslash
-// followed by the text u0000 is left alone. raw is returned as is when it
-// has no such escape.
 func replaceNULEscapes(raw json.RawMessage) json.RawMessage {
 	if !bytes.Contains(raw, []byte(`\u`)) {
 		return raw
@@ -174,7 +150,6 @@ func replaceNULEscapes(raw json.RawMessage) json.RawMessage {
 				i += 5
 				continue
 			}
-			// Any other escape, \" and \\ included, is copied whole.
 			if out != nil {
 				out = append(out, c, raw[i+1])
 			}
@@ -207,13 +182,8 @@ func (r *DiscoveryRepository) ListByProvider(ctx context.Context, providerID uin
 	return out, nil
 }
 
-// sightingColumns are the columns a stale-sighting check reads; the raw
-// payload and reported price are not decoded.
 var sightingColumns = []string{"provider_model_id", "upstream_model_id", "suggested_model_public_id", "last_seen_at"}
 
-// ListSightings reads only the provider's rows that name an offering of q:
-// mapped to one of its ids, with one of its upstream ids, or suggesting one
-// of its model keys, and only the columns sightedAfter needs.
 func (r *DiscoveryRepository) ListSightings(ctx context.Context, providerID uint, q domainmodel.SightingQuery) ([]domainmodel.DiscoveredModel, error) {
 	if q.Empty() {
 		return nil, nil
@@ -235,8 +205,6 @@ func (r *DiscoveryRepository) ListSightings(ctx context.Context, providerID uint
 	return out, nil
 }
 
-// nonEmptyUints and nonEmptyStrings keep an IN list valid when empty: no id
-// is 0 and no stored id or key is empty, so the placeholder matches nothing.
 func nonEmptyUints(v []uint) []uint {
 	if len(v) == 0 {
 		return []uint{0}
@@ -266,9 +234,6 @@ func (r *DiscoveryRepository) FindByID(ctx context.Context, id uint) (*domainmod
 	return &m, nil
 }
 
-// inboxScan is one row of the inbox query: the discovered row, its offering's
-// sync state, the cost in force before sync (eff_*), the newest synced cost
-// (syn_*) and the price-changed view's fallback baselines.
 type inboxScan struct {
 	dbschema.ProviderDiscoveredModel
 	PmMissedSyncs    *int
@@ -286,18 +251,10 @@ type inboxScan struct {
 	SynSupersededAt  *time.Time
 	SynCreatedBy     *uint
 	SynReason        *string
-	// AckPrice is the acknowledged cost version's price; PrevPrice the
-	// synced version before the newest. They are the price-changed view's
-	// baselines when the offering has no manual or legacy cost.
-	AckPrice  datatypes.JSON
-	PrevPrice datatypes.JSON
+	AckPrice         datatypes.JSON
+	PrevPrice        datatypes.JSON
 }
 
-// inboxQuery joins each discovered row to its live offering; the cost in
-// force before sync (eff: open manual, else open legacy, else, only when the
-// offering has neither, open synced); the newest synced cost version (syn);
-// the acknowledged version's price (ack) and the synced version before syn
-// (prev).
 const inboxQuery = `
 SELECT d.*,
        pm.missed_syncs AS pm_missed_syncs, pm.paused_at AS pm_paused_at,
@@ -330,12 +287,6 @@ SELECT d.*,
    AND %s
  ORDER BY d.provider_id, d.upstream_model_id`
 
-// ListView runs one inbox view. "Price changed" lists a mapped row whose
-// newest synced version is unacknowledged and prices differently, by
-// domainmodel.PricingHash (the hash sync uses), from a baseline: the manual or
-// legacy cost in force when there is one (so a synced cost on a backfilled
-// offering still shows); else the acknowledged version; else the synced
-// version before it.
 func (r *DiscoveryRepository) ListView(ctx context.Context, view domainmodel.InboxView, providerID *uint) ([]domainmodel.InboxRow, error) {
 	var where string
 	switch view {
@@ -372,10 +323,6 @@ func (r *DiscoveryRepository) ListView(ctx context.Context, view domainmodel.Inb
 	return out, nil
 }
 
-// priceChanged reports whether the row's newest synced cost prices
-// differently from its baseline (see ListView). With no baseline (the only
-// synced version, never acknowledged, on an offering with no other cost)
-// there is nothing to compare, so no change.
 func (s *inboxScan) priceChanged(row domainmodel.InboxRow) (bool, error) {
 	if row.NewestSyncedCost == nil {
 		return false, nil
@@ -449,8 +396,6 @@ func (s *inboxScan) toDomain() (domainmodel.InboxRow, error) {
 	return row, nil
 }
 
-// SetMapped is one conditional UPDATE: a concurrent map of the same row
-// blocks on the row lock and then finds it mapped.
 func (r *DiscoveryRepository) SetMapped(ctx context.Context, id, providerModelID uint) (bool, error) {
 	defer domainmodel.NoteCatalogWrite()
 	res := r.conn(ctx).Model(&dbschema.ProviderDiscoveredModel{}).
@@ -472,8 +417,6 @@ func (r *DiscoveryRepository) SetMapped(ctx context.Context, id, providerModelID
 	return false, nil
 }
 
-// MapIfOpen is one conditional UPDATE, so an admin's map or ignore that
-// lands after sync read the row is never overwritten.
 func (r *DiscoveryRepository) MapIfOpen(ctx context.Context, id, providerModelID uint) (bool, error) {
 	defer domainmodel.NoteCatalogWrite()
 	res := r.conn(ctx).Model(&dbschema.ProviderDiscoveredModel{}).
@@ -485,7 +428,6 @@ func (r *DiscoveryRepository) MapIfOpen(ctx context.Context, id, providerModelID
 	return res.RowsAffected == 1, nil
 }
 
-// UnmapOffering is one UPDATE; it may match no row.
 func (r *DiscoveryRepository) UnmapOffering(ctx context.Context, providerModelID uint) error {
 	defer domainmodel.NoteCatalogWrite()
 	res := r.conn(ctx).Model(&dbschema.ProviderDiscoveredModel{}).
@@ -497,10 +439,6 @@ func (r *DiscoveryRepository) UnmapOffering(ctx context.Context, providerModelID
 	return nil
 }
 
-// SetIgnored is one conditional UPDATE, so a concurrent ignore of the same
-// row waits for the first's row lock and then matches nothing: zero rows on
-// a row that exists is an ignore already done (false), never a second
-// timestamp.
 func (r *DiscoveryRepository) SetIgnored(ctx context.Context, id uint) (bool, error) {
 	defer domainmodel.NoteCatalogWrite()
 	res := r.conn(ctx).Model(&dbschema.ProviderDiscoveredModel{}).

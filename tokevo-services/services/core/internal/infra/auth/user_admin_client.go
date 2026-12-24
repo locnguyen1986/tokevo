@@ -10,12 +10,6 @@ import (
 	"strings"
 )
 
-// SetUserDisabled suspends (disabled=true) or re-activates (disabled=false) a
-// user in the auth store — the authoritative account kill switch. Suspending
-// gates the user's API keys AND live JWT/OIDC sessions in tokevo_auth, which
-// disabling the account in the external IdP cannot do.
-//
-// POST {auth}/api/auth/internal/users/{id}/(deactivate|activate) (service token)
 func (c *RBACAdminClient) SetUserDisabled(ctx context.Context, userID uint, disabled bool) error {
 	action := "activate"
 	if disabled {
@@ -25,13 +19,6 @@ func (c *RBACAdminClient) SetUserDisabled(ctx context.Context, userID uint, disa
 		"/api/auth/internal/users/"+strconv.FormatUint(uint64(userID), 10)+"/"+action, nil, nil, nil)
 }
 
-// DisabledUserIDs returns, of the given user ids, the subset currently
-// suspended. Best-effort: an unconfigured client or empty input yields an empty
-// map (never an error), so the admin People list still renders — the credential
-// gate is enforced independently in auth, so a display miss is never a security
-// gap.
-//
-// GET {auth}/api/auth/internal/users/disabled?ids=1,2,3 (service token)
 func (c *RBACAdminClient) DisabledUserIDs(ctx context.Context, userIDs []uint) (map[uint]bool, error) {
 	out := make(map[uint]bool)
 	if c == nil || c.authServiceURL == "" || c.authServiceToken == "" || len(userIDs) == 0 {

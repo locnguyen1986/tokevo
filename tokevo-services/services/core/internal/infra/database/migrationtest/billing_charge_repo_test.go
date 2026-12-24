@@ -21,15 +21,6 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// ── The charge outbox, against a real Postgres ───────────────────────────────
-//
-// The properties this file tests are not expressible against an in-memory fake.
-// FOR UPDATE SKIP LOCKED, statement-level atomicity of the claim, and a fenced
-// UPDATE matching zero rows are all properties of the DATABASE, and a fake that
-// modelled them would just be a worse Postgres — one that agreed with whatever the
-// test expected.
-
-// chargeHarness wires the real repositories against the migrated schema.
 func chargeHarness(t *testing.T) (
 	*billingchargerepo.PostgresRepository,
 	*billingattemptrepo.PostgresRepository,
@@ -40,9 +31,6 @@ func chargeHarness(t *testing.T) (
 	h := New(t)
 	h.MigrateTo(t, baselineVersion)
 
-	// The search_path goes in the DSN rather than in a SET statement: gorm pools
-	// connections, so a SET on one does not bind the others and an unqualified table
-	// name would resolve differently depending on which connection served the query.
 	gdb, err := gorm.Open(postgres.Open(BoundDSN(t)), &gorm.Config{})
 	require.NoError(t, err)
 
@@ -52,8 +40,6 @@ func chargeHarness(t *testing.T) (
 		billing.NewUnitOfWork(txDB), gdb
 }
 
-// seedSettledAttempt inserts an attempt and drives it to SETTLED, which is the only
-// state a resolution envelope legitimately hangs off.
 func seedSettledAttempt(t *testing.T, attempts *billingattemptrepo.PostgresRepository,
 	uow *billing.UnitOfWork) *billingattempt.Attempt {
 	t.Helper()
@@ -113,11 +99,6 @@ func envelopeRow(a *billingattempt.Attempt, created time.Time) billingcharge.Row
 	}
 }
 
-// TestChargeOutbox_AppendRoundTripsTheEnvelopeExactly.
-//
-// The envelope is the unit of immutability (AT-19a/AT-I11a), so the bytes that come
-// back have to be the bytes that went in — a round trip that reordered or dropped a
-// field would make a redelivery divergent from the first send.
 func TestChargeOutbox_AppendRoundTripsTheEnvelopeExactly(t *testing.T) {
 	outbox, attempts, uow, _ := chargeHarness(t)
 	ctx := context.Background()
@@ -141,19 +122,10 @@ func TestChargeOutbox_AppendRoundTripsTheEnvelopeExactly(t *testing.T) {
 		"occurred_at is the SENDER's own timestamp, stored rather than re-derived")
 	require.NoError(t, got.Validate())
 
-	// AT-I11: a second envelope for the same attempt is a writer that LOST, not a
-	// broken database, so it surfaces as the sentinel the settle transaction knows.
 	err = uow.Within(ctx, func(ctx context.Context) error { return outbox.Append(ctx, row) })
 	require.ErrorIs(t, err, billingcharge.ErrAlreadyQueued)
 }
 
-// TestChargeOutbox_TwoConcurrentClaimsNeverOverlap is why ClaimBatch is one
-// statement with FOR UPDATE SKIP LOCKED plus an UPDATE ... RETURNING.
-//
-// SKIP LOCKED alone serialises one PASS, and the pass ends when the transaction
-// commits — so two replicas whose passes do not overlap would both pick up the same
-// row and both send it. The claim is what makes the exclusion outlive the
-// transaction; the generation bump is what fences the loser's write.
 func TestChargeOutbox_TwoConcurrentClaimsNeverOverlap(t *testing.T) {
 	outbox, attempts, uow, _ := chargeHarness(t)
 	ctx := context.Background()
@@ -202,12 +174,6 @@ func TestChargeOutbox_TwoConcurrentClaimsNeverOverlap(t *testing.T) {
 	require.Len(t, claimed, rows, "every due row must be claimed by exactly one worker")
 }
 
-// TestChargeOutbox_AFencedWriteMatchesZeroRows.
-//
-// A worker whose lease expired and was re-claimed cannot prove its own send is the
-// one that landed. Marking the row delivered would tell the reconciler a message
-// landed that this worker cannot prove landed — and the reconciler is the thing that
-// would otherwise have caught the loss.
 func TestChargeOutbox_AFencedWriteMatchesZeroRows(t *testing.T) {
 	outbox, attempts, uow, _ := chargeHarness(t)
 	ctx := context.Background()
@@ -223,7 +189,6 @@ func TestChargeOutbox_AFencedWriteMatchesZeroRows(t *testing.T) {
 	require.Len(t, first, 1)
 	staleGen := first[0].ClaimGeneration
 
-	// The lease expires and worker B re-claims.
 	later := now.Add(2 * time.Second)
 	second, err := outbox.ClaimBatch(ctx, "worker-B", later, later.Add(time.Minute), 10)
 	require.NoError(t, err)
@@ -253,16 +218,11 @@ func TestChargeOutbox_AFencedWriteMatchesZeroRows(t *testing.T) {
 		})
 	}
 
-	// The CURRENT holder's write lands.
 	ok, err := outbox.MarkDelivered(ctx, a.ExecutionID, second[0].ClaimGeneration, later)
 	require.NoError(t, err)
 	require.True(t, ok)
 }
 
-// TestChargeOutbox_ADeliveredRowIsTerminal.
-//
-// Delivery is terminal because a delivered row that went back to pending would send
-// a second CAPTURE for one settlement.
 func TestChargeOutbox_ADeliveredRowIsTerminal(t *testing.T) {
 	outbox, attempts, uow, _ := chargeHarness(t)
 	ctx := context.Background()
@@ -280,26 +240,20 @@ func TestChargeOutbox_ADeliveredRowIsTerminal(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, ok)
 
-	// A second delivery under the same generation matches nothing: the predicate
-	// includes `dispatched_at IS NULL`, so re-delivering is not merely idempotent —
-	// it is refused, which is what makes the count of deliveries meaningful.
 	ok, err = outbox.MarkDelivered(ctx, a.ExecutionID, batch[0].ClaimGeneration, now)
 	require.NoError(t, err)
 	require.False(t, ok)
 
-	// And it is no longer claimable, so no pass re-sends it.
 	again, err := outbox.ClaimBatch(ctx, "worker-A", now.Add(time.Hour),
 		now.Add(2*time.Hour), 10)
 	require.NoError(t, err)
 	require.Empty(t, again)
 
-	// A delivered row is not pending, so it leaves the lag SLO.
 	pending, err := outbox.PendingCount(ctx)
 	require.NoError(t, err)
 	require.Zero(t, pending)
 }
 
-// TestChargeOutbox_DeadLetterAndRedriveRoundTrip is the operator path back.
 func TestChargeOutbox_DeadLetterAndRedriveRoundTrip(t *testing.T) {
 	outbox, attempts, uow, _ := chargeHarness(t)
 	ctx := context.Background()
@@ -321,13 +275,10 @@ func TestChargeOutbox_DeadLetterAndRedriveRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int64(1), dlq)
 
-	// A parked row is NOT claimable: the dispatcher must not keep retrying it, or
-	// the page that fired on entry would fire on every pass.
 	none, err := outbox.ClaimBatch(ctx, "worker-A", now.Add(time.Hour), now.Add(2*time.Hour), 10)
 	require.NoError(t, err)
 	require.Empty(t, none)
 
-	// It IS still counted as pending money, because it is money owed.
 	pending, err := outbox.PendingCount(ctx)
 	require.NoError(t, err)
 	require.Equal(t, int64(0), pending,
@@ -350,10 +301,6 @@ func TestChargeOutbox_DeadLetterAndRedriveRoundTrip(t *testing.T) {
 	require.Len(t, back, 1)
 }
 
-// TestChargeOutbox_TheLagSLOSeesBothNumbers.
-//
-// A backlog of many young rows is a throughput problem; one old row is a stuck
-// resolution. An alert that can only see the first will not fire on the second.
 func TestChargeOutbox_TheLagSLOSeesBothNumbers(t *testing.T) {
 	outbox, attempts, uow, _ := chargeHarness(t)
 	ctx := context.Background()
@@ -361,8 +308,6 @@ func TestChargeOutbox_TheLagSLOSeesBothNumbers(t *testing.T) {
 
 	old := seedSettledAttempt(t, attempts, uow)
 	oldRow := envelopeRow(old, now.Add(-3*time.Hour))
-	// Not due for another hour, so a pass would not pick it up — which is exactly the
-	// row an age-based alert has to see.
 	oldRow.NextAttemptAt = now.Add(time.Hour)
 	require.NoError(t, uow.Within(ctx, func(ctx context.Context) error {
 		return outbox.Append(ctx, oldRow)
@@ -383,11 +328,6 @@ func TestChargeOutbox_TheLagSLOSeesBothNumbers(t *testing.T) {
 		"the oldest pending age must see a row that is not due yet")
 }
 
-// TestChargeOutbox_AnUndecodableStoredEnvelopeIsParkedRatherThanSkipped.
-//
-// A row whose envelope will not decode is a money message nobody can send. Skipping
-// it would leave the hold standing with nothing in any log and a batch that quietly
-// shrank; parking it puts it where a human looks.
 func TestChargeOutbox_AnUndecodableStoredEnvelopeIsParkedRatherThanSkipped(t *testing.T) {
 	outbox, attempts, uow, gdb := chargeHarness(t)
 	ctx := context.Background()
@@ -398,9 +338,6 @@ func TestChargeOutbox_AnUndecodableStoredEnvelopeIsParkedRatherThanSkipped(t *te
 		return outbox.Append(ctx, envelopeRow(a, now.Add(-time.Minute)))
 	}))
 
-	// The envelope column is immutable by trigger, so the only way to produce this
-	// state is a row written by a FUTURE build — which is exactly the case the guard
-	// exists for. It is simulated by disabling the trigger for one statement.
 	require.NoError(t, gdb.Exec(`ALTER TABLE billing_charge_outbox DISABLE TRIGGER trg_billing_charge_outbox_envelope_immutable`).Error)
 	require.NoError(t, gdb.Exec(
 		`UPDATE billing_charge_outbox SET envelope = '{"v":99}'::jsonb WHERE execution_id = ?`,
@@ -411,14 +348,10 @@ func TestChargeOutbox_AnUndecodableStoredEnvelopeIsParkedRatherThanSkipped(t *te
 	require.NoError(t, err)
 	require.Empty(t, batch, "the undecodable row must not be handed to the dispatcher")
 
-	// It was PARKED rather than skipped, so it is in the DLQ where a human looks
-	// instead of quietly missing from a batch.
 	dlq, err := outbox.DeadLetterCount(ctx)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), dlq)
 
-	// And Get REPORTS the decode failure rather than returning a half-built row a
-	// caller could send.
 	row, err := outbox.Get(ctx, a.ExecutionID)
 	require.Error(t, err)
 	require.Nil(t, row)

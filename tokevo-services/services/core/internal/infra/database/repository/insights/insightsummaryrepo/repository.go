@@ -1,6 +1,3 @@
-// Package insightsummaryrepo persists Insights summaries and durable session
-// claims (prompt-summary and scope-digest tables): prompt captures, summaries, scope digests and leases.
-// Scoped reads agree with client_sessions organization and user ownership.
 package insightsummaryrepo
 
 import (
@@ -154,7 +151,6 @@ func (r *Repository) SessionsForDigest(ctx context.Context, req insightsummary.D
 		scope = " AND s.team_id = ?"
 		args = append(args, req.ScopeID)
 	default:
-		// organization scope adds no filter
 	}
 	var rows []struct {
 		ID            string
@@ -245,8 +241,6 @@ func (r *Repository) GetDigest(ctx context.Context, req insightsummary.DigestReq
 	if d.ByDay == nil {
 		d.ByDay = []insightsummary.DayLine{}
 	}
-	// summarised_sessions is the count AT GENERATION: the service
-	// compares it with the current count to decide whether the cache holds.
 	return d, nil
 }
 
@@ -255,8 +249,6 @@ func (r *Repository) PutDigest(ctx context.Context, d *insightsummary.Digest) er
 	defer cancel()
 	themes, _ := json.Marshal(d.Themes)
 	highlights, _ := json.Marshal(d.Highlights)
-	// Day lines are not stored with the period: their counters are read live
-	// and their text lives in insights_day_digests.
 	err := r.db.WithContext(ctx).Exec(`INSERT INTO insights_digests (organization_id, scope_kind, scope_id, tz_offset_minutes, period_start, period_end, headline, highlights, source_fingerprint,
    summary, themes, by_day, sessions, prompts, summarised_sessions, model, generated_at)
  VALUES (?,?,?,?,?,?,?,?::jsonb,?,?,?::jsonb,'[]'::jsonb,?,?,?,?,?)
@@ -327,14 +319,9 @@ func nonNilStrings(in []string) []string {
 	return in
 }
 
-// SweepCaptures drops prompt text past retention: unsummarised captures and
-// staged request prompts never adopted. Adopted staged rows hold no
-// text; they are the replay ledger and go only when their session row has.
 func (r *Repository) SweepCaptures(ctx context.Context, before time.Time) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
-	// The sessions' counts of prompts not yet summarised follow the deletion.
-	// Their rows are locked first, in the order AdoptRequestPrompts takes them.
 	var swept int64
 	if err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var sessions []string
@@ -366,10 +353,6 @@ func (r *Repository) SweepCaptures(ctx context.Context, before time.Time) (int64
 	return swept + staged.RowsAffected, nil
 }
 
-// PromptsWaiting reports whether a summary may still come: a captured
-// prompt, a staged request prompt not yet adopted, or a session with
-// telemetry, whose prompts can arrive with a later export. Only a
-// request-derived session with none of these has no prompt source.
 func (r *Repository) PromptsWaiting(ctx context.Context, organizationID uint, sessionID string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
@@ -384,23 +367,8 @@ func (r *Repository) PromptsWaiting(ctx context.Context, organizationID uint, se
 	return waiting, nil
 }
 
-// adoptBatch bounds one adoption pass.
 const adoptBatch = 2000
 
-// AdoptRequestPrompts moves staged request prompts whose session row
-// now exists into client_prompt_captures, where the summariser reads them,
-// marks them adopted and blanks their text. The text-free staged row stays as
-// the replay ledger: the same turn resent later conflicts on event_id there
-// and is never adopted twice.
-//
-// A prompt sent while a telemetry session of the same owner and key was open
-// (the reconciler's window rule: started_at <= t < last_seen_at + slack) is
-// that session's to summarise from its own export, so it is retired — marked
-// and blanked — without becoming a capture. Its request window-joins that
-// session, and summarising it again on a conversation session would count
-// the work twice.
-// A session that already has a summary gets its pending count raised, as an
-// ingested telemetry prompt does, so the summariser revisits it.
 func (r *Repository) AdoptRequestPrompts(ctx context.Context) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()

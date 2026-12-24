@@ -4,10 +4,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { buildConversation } from "./capture-conversation-model";
 import { ConversationView } from "./capture-conversation";
 
-// The drawer's Conversation tab across the three request/response dialects.
-// Rendered to static markup (the web app's Vitest runs in node, no DOM):
-// what an admin reads has to come out of each shape the same way.
-
 const render = (envelope: unknown) => renderToStaticMarkup(<ConversationView conversation={buildConversation(envelope)} />);
 
 const anthropic = {
@@ -104,7 +100,6 @@ describe("buildConversation", () => {
     expect(system.cached).toBe(true);
     expect(c.items[3].name).toBe("Read");
     expect(c.items[4].bytes).toBe(2048);
-    // The tool loop's user message is not a new turn.
     expect(c.items[1].turn).toBe(1);
   });
 

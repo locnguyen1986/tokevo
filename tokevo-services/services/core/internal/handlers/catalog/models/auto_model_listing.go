@@ -8,8 +8,6 @@ import (
 	modelresponses "tokevo/core/internal/responses/model"
 )
 
-// autoModelSource answers whether an organization may use `tokevo/auto`
-// (*modelrouter.Router).
 type autoModelSource interface {
 	Enabled(ctx context.Context, organizationID uint) (*modelrouter.Policy, bool)
 }
@@ -19,10 +17,6 @@ const (
 	autoModelOwner       = "Tokevo"
 )
 
-// autoModelMetadata sizes the virtual model for clients that read limits from
-// the listing (Claude Code auto-compacts at the listed context length): the
-// SMALLEST window and completion cap among the candidates, because any of
-// them may serve the next request. Unknown limits are left out.
 func autoModelMetadata(policy *modelrouter.Policy, providerModels []*domainmodel.ProviderModel) modelresponses.ModelMetadata {
 	candidates := map[string]bool{}
 	for _, t := range policy.Tiers {
@@ -45,7 +39,6 @@ func autoModelMetadata(policy *modelrouter.Policy, providerModels []*domainmodel
 	return md.WithInputWindow()
 }
 
-// autoModelRow is the merged-listing entry for `tokevo/auto`.
 func autoModelRow(policy *modelrouter.Policy, providerModels []*domainmodel.ProviderModel) modelresponses.ModelResponse {
 	return modelresponses.ModelResponse{
 		ID:               modelrouter.VirtualModelID,
@@ -58,8 +51,6 @@ func autoModelRow(policy *modelrouter.Policy, providerModels []*domainmodel.Prov
 	}
 }
 
-// autoModelProviderRow is the X-PROVIDER-DATA entry: there is no single
-// provider, so the router stands in for one.
 func autoModelProviderRow(policy *modelrouter.Policy, providerModels []*domainmodel.ProviderModel) modelresponses.ModelResponseWithProvider {
 	return modelresponses.ModelResponseWithProvider{
 		ID:               modelrouter.VirtualModelID,

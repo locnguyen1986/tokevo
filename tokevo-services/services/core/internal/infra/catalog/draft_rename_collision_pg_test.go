@@ -12,8 +12,6 @@ import (
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
-// draftWithOffering creates a draft model publicID and one offering of it
-// under providerID keyed key.
 func draftWithOffering(t *testing.T, repos catalogadmin.Repos, providerID uint, publicID, key, offeringID string) (*domainmodel.ModelCatalog, *domainmodel.ProviderModel) {
 	t.Helper()
 	ctx := context.Background()
@@ -42,10 +40,6 @@ func requireKeys(t *testing.T, db *gorm.DB, want map[uint]string) {
 	}
 }
 
-// Legacy sync linked two upstream ids of one provider, keyed differently,
-// to one draft. A rename would give both (provider_id, new id), which
-// ux_provider_model_public_id refuses: the rename is a 409 naming both
-// offerings and writes nothing.
 func TestDraftRenameRefusesTwoOfferingsOfOneProviderPostgres(t *testing.T) {
 	svc, repos, db := newCatalogAdmin(t)
 	ctx := context.Background()
@@ -64,10 +58,6 @@ func TestDraftRenameRefusesTwoOfferingsOfOneProviderPostgres(t *testing.T) {
 	require.Equal(t, "acme/draft", stored)
 }
 
-// A soft-deleted offering still holds its (provider_id, model_public_id) in
-// ux_provider_model_public_id, and the name checks read live rows only: a
-// rename onto its key is the unique violation itself, answered as a 409, not
-// a 500.
 func TestDraftRenameOntoADeletedOfferingsKeyIsAConflictPostgres(t *testing.T) {
 	svc, repos, db := newCatalogAdmin(t)
 	ctx := context.Background()

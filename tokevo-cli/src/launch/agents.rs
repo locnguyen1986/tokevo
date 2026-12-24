@@ -1,6 +1,3 @@
-// Pi configuration merging and OpenCode process-local configuration.
-// Codex per-invocation configuration lives in codex.rs.
-
 use std::path::{Path, PathBuf};
 
 use indexmap::IndexMap;
@@ -18,9 +15,6 @@ pub fn normalize_api_endpoint(api_endpoint: &str) -> String {
 
 pub const PI_HOME_UNSET_ENV: [&str; 3] = ["PI_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL"];
 
-// Exporter configuration for clients that share Claude Code's OTLP shape
-// (http/json, logs + metrics): Pi and Copilot. OpenCode and OMP take the
-// generic block from telemetry::exporter_env instead.
 pub fn build_client_otel_env(config: &TokevoConfig, client: &str) -> IndexMap<String, String> {
     let Some(user_id) = config.user_id.as_deref().filter(|id| !id.trim().is_empty()) else {
         return IndexMap::new();
@@ -32,8 +26,6 @@ pub fn build_client_otel_env(config: &TokevoConfig, client: &str) -> IndexMap<St
     )
 }
 
-/// The OpenCode exporter block: OpenCode's `experimental.openTelemetry` emits
-/// spans only, over http/protobuf, so that is the one exporter switched on.
 pub fn build_opencode_otel_env(config: &TokevoConfig) -> IndexMap<String, String> {
     telemetry::exporter_env(
         config,
@@ -47,8 +39,6 @@ pub fn build_opencode_otel_env(config: &TokevoConfig) -> IndexMap<String, String
     )
 }
 
-// ── Pi config (models.json + settings.json under ~/.pi/agent) ───────
-
 pub fn get_pi_home_dir() -> PathBuf {
     home_dir().join(".pi").join("agent")
 }
@@ -59,13 +49,6 @@ pub fn ensure_pi_home_dir() -> std::io::Result<PathBuf> {
     Ok(dir)
 }
 
-/// Merge the tokevo provider entry into ~/.pi/agent/models.json without
-/// clobbering other providers or the person's comments.
-///
-/// Pi's models.json schema: `reasoning` is a boolean flag (does the model emit
-/// reasoning/thinking?), NOT an effort string. `apiKey` is the *name* of the
-/// env var Pi reads at runtime — NOT a "$VAR" literal (a "$" prefix makes Pi
-/// send the literal string as the bearer token → 401).
 pub fn write_pi_models_json(pi_home: &Path, base_url: &str, model: &str) -> Result<(), String> {
     let file = pi_home.join("models.json");
     let mut model_entry = Map::new();
@@ -112,11 +95,6 @@ pub fn write_pi_settings_json(
     write_if_changed(&file, content)
 }
 
-/// Pi's files are replaced atomically, through a symlink to the file it names.
-/// An identical file is left alone so Pi's watcher is not woken for nothing. Pi resolves
-/// `$VAR` header templates but throws when the variable is unset, so a native
-/// start would fail on an env reference; models.json keeps the literal launch
-/// id and still changes every launch, while settings.json is now stable.
 fn write_if_changed(file: &Path, content: String) -> Result<(), String> {
     if std::fs::read(file).is_ok_and(|old| old == content.as_bytes()) {
         return Ok(());
@@ -126,22 +104,12 @@ fn write_if_changed(file: &Path, content: String) -> Result<(), String> {
         .map_err(|err| format!("Cannot write {}: {err}", target.display()))
 }
 
-// ── OpenCode process-local configuration ──────────────────────────
-
 pub fn build_opencode_config(api_endpoint: &str, model: &str) -> Value {
-    // opencode provider schema: API key + base URL live under `options`, and
-    // string values interpolate env vars via {env:VAR}. Use the
-    // openai-compatible SDK (/v1/chat/completions) since that's what
-    // Tokevo's /v1 serves. The image modality is declared so opencode lets
-    // the user attach images; models that can't take images degrade
-    // server-side via the chat image-vision fallback.
     let base_url = format!("{}/v1", normalize_api_endpoint(api_endpoint));
     let mut headers = Map::new();
     telemetry::set_json_headers(&mut headers, "opencode");
     json!({
         "$schema": "https://opencode.ai/config.json",
-        // OpenCode's OTel support is behind this flag; the exporter itself is
-        // configured through the OTEL_* environment the launcher sets.
         "experimental": {"openTelemetry": true},
         "provider": {
             "tokevo": {
@@ -165,8 +133,6 @@ pub fn build_opencode_config(api_endpoint: &str, model: &str) -> Value {
     })
 }
 
-/// Inline configuration has higher precedence than project JSON/JSONC. Preserve
-/// unrelated inline settings as well, and refuse malformed input before launch.
 pub fn merge_opencode_launch_config(
     inline: Option<&str>,
     endpoint: &str,
@@ -315,7 +281,6 @@ mod tests {
         assert_eq!(settings["defaultProvider"], "tokevo");
         assert_eq!(settings["defaultModel"], "some/model");
 
-        // The same selection again leaves settings.json untouched.
         let path = dir.path().join("settings.json");
         let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
         std::fs::File::options()

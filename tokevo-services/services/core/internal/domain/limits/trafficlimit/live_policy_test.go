@@ -8,11 +8,6 @@ import (
 	"testing"
 )
 
-// The limits became an admin-editable runtime setting. These cover the two
-// properties that makes true: the service must READ the policy per decision
-// rather than capture it, and the parser must refuse a value no operator
-// could have meant.
-
 func TestNewLiveReadsThePolicyPerBucket(t *testing.T) {
 	current := DefaultPolicy()
 	svc := NewLive(nil, func() Policy { return current }, func() string { return "id" })
@@ -21,8 +16,6 @@ func TestNewLiveReadsThePolicyPerBucket(t *testing.T) {
 		t.Fatalf("seed organization concurrent = %d, want 32", got)
 	}
 
-	// The edit an administrator makes on the settings page: no reconstruction,
-	// no restart. A value copy taken in the constructor would keep answering 32.
 	current.Organization = Limit{Concurrent: 320, RPM: 6000}
 	if got := svc.Bucket("organization", "1").Limit.Concurrent; got != 320 {
 		t.Fatalf("after edit organization concurrent = %d, want 320 — the policy was captured, not read", got)
@@ -33,8 +26,6 @@ func TestNewLiveReadsThePolicyPerBucket(t *testing.T) {
 }
 
 func TestNewLiveWithoutSourceServesDefaults(t *testing.T) {
-	// An unwired source must not panic on the admission path; the defaults are
-	// the safe answer because they are the tightest.
 	svc := NewLive(nil, nil, func() string { return "id" })
 	if got := svc.Bucket("user", "7").Limit; got != (Limit{8, 120, 0}) {
 		t.Fatalf("user limit = %+v, want the default %+v", got, Limit{8, 120, 0})
@@ -42,8 +33,6 @@ func TestNewLiveWithoutSourceServesDefaults(t *testing.T) {
 }
 
 func TestNewKeepsAFixedPolicy(t *testing.T) {
-	// The static constructor still exists for callers that genuinely have one
-	// policy; it must not observe later mutation of the value passed in.
 	p := DefaultPolicy()
 	svc := New(nil, p, func() string { return "id" })
 	p.Team = Limit{Concurrent: 999}
@@ -66,8 +55,6 @@ func TestOverridesBeatTheScopeDefault(t *testing.T) {
 }
 
 func TestParsePolicyRejectsValuesAboveTheCeiling(t *testing.T) {
-	// The ceiling exists because the setting is now editable online: a mistyped
-	// extra zero would otherwise lift admission control the moment it saved.
 	for _, tc := range []struct {
 		name string
 		raw  string
@@ -108,7 +95,6 @@ func TestParsePolicyRejectsTooManyOverrides(t *testing.T) {
 }
 
 func TestParsePolicyEmptyMeansDefaults(t *testing.T) {
-	// The setting being unset is not "no limits": it is the shipped policy.
 	got, err := ParsePolicy("")
 	if err != nil {
 		t.Fatal(err)
@@ -119,8 +105,6 @@ func TestParsePolicyEmptyMeansDefaults(t *testing.T) {
 }
 
 func TestParsePolicyRoundTripsTheProductionShape(t *testing.T) {
-	// The value deployed today, so a save from the admin page cannot produce
-	// something the parser then refuses.
 	raw := `{"organization":{"concurrent":320,"rpm":6000,"tpm":0},"user":{"concurrent":80,"rpm":1200,"tpm":0},` +
 		`"team":{"concurrent":160,"rpm":3000,"tpm":0},"key":{"concurrent":320,"rpm":4800,"tpm":0},` +
 		`"provider":{"concurrent":160,"rpm":6000,"tpm":0},"account":{"concurrent":320,"rpm":4800,"tpm":0}}`

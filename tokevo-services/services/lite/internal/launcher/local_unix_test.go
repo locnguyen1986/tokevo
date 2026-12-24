@@ -24,8 +24,6 @@ func testLocal(t *testing.T) *Local {
 	return l
 }
 
-// normalizeSQL reduces a script to its statements, comments and the psql
-// variable syntax removed.
 func normalizeSQL(sql string) []string {
 	sql = regexp.MustCompile(`(?m)^\s*--.*$`).ReplaceAllString(sql, "")
 	sql = regexp.MustCompile(`:["']([a-z_]+)["']`).ReplaceAllString(sql, "$1")
@@ -38,8 +36,6 @@ func normalizeSQL(sql string) []string {
 	return out
 }
 
-// The bundled database gets exactly the roles, grants and schemas Compose's
-// does: a privilege added to one and not the other fails here.
 func TestLocalDatabaseMatchesTheComposeProvisioning(t *testing.T) {
 	raw, err := os.ReadFile("../../../../../infra/docker/lite-db-init.sh")
 	if err != nil {
@@ -126,7 +122,6 @@ func TestLocalLockIsExclusiveAndNamesTheProcess(t *testing.T) {
 	b.unlock()
 }
 
-// TestHelperProcess is not a test: TestStopOrphans runs it as a service.
 func TestHelperProcess(*testing.T) {
 	if os.Getenv("TOKEVO_LITE_HELPER") == "1" {
 		time.Sleep(time.Minute)
@@ -154,7 +149,6 @@ func TestStopOrphansStopsOnlyWhatTheKilledLauncherStarted(t *testing.T) {
 
 	killed := testLocal(t)
 	killed.Started(exe, orphan)
-	// The pid now belongs to another program.
 	killed.Started("/bundle/app/gateway", other)
 
 	next := &Local{Home: killed.Home, logger: killed.logger}
@@ -185,7 +179,6 @@ func TestStopOrphansStopsOnlyWhatTheKilledLauncherStarted(t *testing.T) {
 	}
 }
 
-// A service that stops with status 0 is a failure with a readable reason.
 func TestSupervisorNamesACleanExit(t *testing.T) {
 	c := &child{name: "auth", done: make(chan error, 1)}
 	c.done <- nil
@@ -213,8 +206,6 @@ func TestGatewaySkipsTheOperatorsProxies(t *testing.T) {
 	}
 }
 
-// With a real PostgreSQL (TOKEVO_TEST_POSTGRES_BUNDLE is a directory holding
-// postgres/bin), create the cluster, start it, stop it and start it again.
 func TestLocalDatabaseLifecycle(t *testing.T) {
 	bundle := os.Getenv("TOKEVO_TEST_POSTGRES_BUNDLE")
 	if bundle == "" {
@@ -236,7 +227,6 @@ func TestLocalDatabaseLifecycle(t *testing.T) {
 	}
 }
 
-// Billing's role and schema are the same in both databases too.
 func TestLocalBillingMatchesTheComposeProvisioning(t *testing.T) {
 	raw, err := os.ReadFile("../../../../../infra/docker/lite-db-billing.sh")
 	if err != nil {

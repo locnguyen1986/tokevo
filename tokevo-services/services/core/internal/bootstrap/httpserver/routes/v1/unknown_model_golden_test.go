@@ -29,19 +29,6 @@ import (
 	"tokevo/core/internal/handlers/inference/systemone"
 )
 
-// The golden unknown-model test for model-first resolution. It runs the REAL dialect handlers behind the real /v1
-// admission chain (generationGuards), once without the model gate (the old
-// order: traffic-guard, then the handler's own resolution) and once with it,
-// and pins:
-//
-//   - the public 404 body, byte for byte, per dialect: unchanged by the gate;
-//   - that the 404 costs no traffic-guard/capacity transaction with the gate,
-//     and exactly one without it;
-//   - the new order: an unknown model's 404 now comes before traffic-guard's
-//     422, 429 and 503; a body past 32 MiB still gets 413.
-
-// ── catalog fakes: a real ProviderHandler over in-memory repositories ────
-
 type catalogModels struct {
 	domainmodel.ProviderModelRepository
 	mu    sync.Mutex
@@ -87,8 +74,6 @@ func (p *catalogProviders) FindByIDs(_ context.Context, ids []uint) ([]*domainmo
 	return out, nil
 }
 
-// ── traffic-guard store fake: counts capacity transactions ──────────────
-
 type capacityStore struct {
 	mu       sync.Mutex
 	acquired int
@@ -111,10 +96,7 @@ func (s *capacityStore) transactions() int {
 	return s.acquired
 }
 
-// ── auth stub: the app user the route-level auth chain would resolve ────
-
 type appUserGate struct {
-	// loads counts user loads (the route-level auth chain), when set.
 	loads *atomic.Int64
 }
 
@@ -197,16 +179,9 @@ func defaultPolicy(t testing.TB) trafficlimit.Policy {
 type goldenCase struct {
 	path string
 	body string
-	want string // the public 404 body, pinned
+	want string
 }
 
-// The four dialects' unknown-model 404s, as their handlers render them. These
-// strings ARE the wire contract; the gate must not change a byte of them.
-//
-// The chat `code` is the resolver's trace id. API-key callers used to resolve
-// through the including-inactive lookup and got its id (1c8f485c-…); every
-// principal now resolves active models only, so they get the active lookup's
-// id, the same body a session caller always got.
 var goldenCases = []goldenCase{
 	{"/v1/chat/completions", `{"model":"ghost/model","messages":[{"role":"user","content":"hi"}],"max_tokens":16}`,
 		`{"code":"caa8476d-1b95-42a7-a96b-18b0c11b2f64","error":"chat completion request rejected","message":"failed to select provider model: model not found in accessible providers"}`},
@@ -245,8 +220,6 @@ func TestUnknownModel404IsGoldenAndCostsNoCapacityTransaction(t *testing.T) {
 			t.Fatalf("%s: an unknown model cost %d capacity transactions, want 0", tc.path, after.store.transactions())
 		}
 
-		// A known model still goes through traffic-guard. The store refuses
-		// it, so the request stops there and never needs an upstream.
 		after.store.err = &trafficlimit.Refusal{Code: "rate_limit", RetryAfter: 3}
 		known := strings.Replace(tc.body, "ghost/model", "acme/known", 1)
 		if rec := after.post(tc.path, "application/json", known); rec.Code != http.StatusTooManyRequests {
@@ -258,7 +231,6 @@ func TestUnknownModel404IsGoldenAndCostsNoCapacityTransaction(t *testing.T) {
 	}
 }
 
-// JWT (user) callers get the same active-only 404 as API-key callers.
 func TestUnknownModel404ForAUserPrincipalIsUnchanged(t *testing.T) {
 	before := newGoldenStack(t, false, defaultPolicy(t), contract.PrincipalUser)
 	after := newGoldenStack(t, true, defaultPolicy(t), contract.PrincipalUser)
@@ -273,8 +245,6 @@ func TestUnknownModel404ForAUserPrincipalIsUnchanged(t *testing.T) {
 	}
 }
 
-// The order change, pinned. With the gate, an unknown model is answered 404
-// ahead of traffic-guard's own refusals; without it, the refusal won.
 func TestUnknownModel404NowPrecedesTrafficGuardRefusals(t *testing.T) {
 	tpm := defaultPolicy(t)
 	tpm.Organization = trafficlimit.Limit{TPM: 1_000_000}
@@ -308,8 +278,6 @@ func TestUnknownModel404NowPrecedesTrafficGuardRefusals(t *testing.T) {
 		}
 	}
 
-	// A body past 32 MiB: its model is never read, so traffic-guard's 413
-	// still answers, as before.
 	huge := `{"model":"ghost/model","messages":[{"role":"user","content":"` + strings.Repeat("x", 32<<20) + `"}]}`
 	for _, withGate := range []bool{false, true} {
 		s := newGoldenStack(t, withGate, tpm, contract.PrincipalAPIKey)
@@ -319,16 +287,13 @@ func TestUnknownModel404NowPrecedesTrafficGuardRefusals(t *testing.T) {
 	}
 }
 
-// B2's load gate, in process: a flood of unknown-model requests runs no
-// traffic-guard transaction at all and, after the first miss, no catalog read.
-// It logs the per-request cost beside the old order's, for the PR.
 func TestUnknownModelFloodCostsNoTransactionsAndNoCatalogReads(t *testing.T) {
 	const n = 2000
 	after := newGoldenStack(t, true, defaultPolicy(t), contract.PrincipalAPIKey)
 	before := newGoldenStack(t, false, defaultPolicy(t), contract.PrincipalAPIKey)
 	body := goldenCases[0].body
 
-	after.post("/v1/chat/completions", "application/json", body) // the first miss reads the catalog
+	after.post("/v1/chat/completions", "application/json", body)
 	readsAfterFirst := after.catalog.catalogReads()
 
 	start := time.Now()
@@ -363,9 +328,6 @@ func TestUnknownModelFloodCostsNoTransactionsAndNoCatalogReads(t *testing.T) {
 	if before.store.transactions() != n {
 		t.Fatalf("old order: %d transactions for %d requests", before.store.transactions(), n)
 	}
-	// The old-order figure uses an in-memory capacity store and the same
-	// cached resolver, so it understates the real gap: in prod each of those
-	// transactions is 20+ statements under an advisory lock.
 	t.Logf("%d unknown-model requests: gated %s (%s/req, 0 capacity transactions, %d catalog reads); guard-first order %s (%s/req, %d capacity transactions against an in-memory store)",
 		n, gated, gated/time.Duration(n), readsAfterFirst, ungated, ungated/time.Duration(n), before.store.transactions())
 }

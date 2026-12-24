@@ -33,9 +33,6 @@ func TestLoadKeyMaterial_EphemeralWhenUnset(t *testing.T) {
 	}
 }
 
-// With more than one replica an ephemeral key is intermittent total
-// failure, not a degraded mode: each pod publishes a different kid and
-// verification depends on which pod answered the JWKS fetch.
 func TestLoadKeyMaterial_RequirePersistentRefusesEphemeral(t *testing.T) {
 	t.Setenv("AUTHZ_DELEGATION_PRIVATE_KEY", "")
 
@@ -87,9 +84,6 @@ func TestLoadKeyMaterial_RejectsMalformedKey(t *testing.T) {
 	}
 }
 
-// Rotation publishes two kids at once. JWKS.Add existed for this from the
-// start with nothing calling it, so the documented overlap was a comment
-// describing a mechanism that did not exist.
 func TestRotation_PublishesBothKids(t *testing.T) {
 	primary, primaryPub := genKeyB64(t)
 	next, nextPub := genKeyB64(t)
@@ -122,8 +116,6 @@ func TestRotation_PublishesBothKids(t *testing.T) {
 	}
 }
 
-// Signing must always lag publishing: a verifier that has not yet seen a
-// kid rejects tokens signed with it.
 func TestRotation_SigningStaysOnPrimary(t *testing.T) {
 	primary, _ := genKeyB64(t)
 	next, _ := genKeyB64(t)
@@ -154,9 +146,6 @@ func TestRotation_RejectsDuplicateKid(t *testing.T) {
 	}
 }
 
-// The rotation key is operator-supplied by definition, so an unset-but-
-// referenced NEXT key is a configuration error rather than a reason to
-// silently generate one.
 func TestRotation_NextKeyMustBePersistent(t *testing.T) {
 	primary, _ := genKeyB64(t)
 	t.Setenv("AUTHZ_DELEGATION_PRIVATE_KEY", primary)
@@ -169,9 +158,6 @@ func TestRotation_NextKeyMustBePersistent(t *testing.T) {
 	}
 }
 
-// A kid with no key is a half-applied rotation. Booting quietly with only
-// the primary published looks like a successful rotation start, so the
-// promote step later swaps in a key no verifier ever learned.
 func TestRotation_KidWithoutKeyFailsBoot(t *testing.T) {
 	primary, _ := genKeyB64(t)
 	t.Setenv("AUTHZ_DELEGATION_PRIVATE_KEY", primary)
@@ -188,7 +174,6 @@ func TestRotation_KidWithoutKeyFailsBoot(t *testing.T) {
 	}
 }
 
-// No rotation configured at all stays the ordinary, silent case.
 func TestRotation_NeitherSetIsFine(t *testing.T) {
 	primary, _ := genKeyB64(t)
 	t.Setenv("AUTHZ_DELEGATION_PRIVATE_KEY", primary)

@@ -11,14 +11,6 @@ import {
   type GuardrailEnforcement,
 } from "@/services/guardrail-admin-service";
 
-// Guardrails, per organization, in the org side sheet. A platform admin
-// switches the `guardrails` feature (the same switch as the Features tab) and
-// sees counts only: the default policy's name and version, how many policies
-// and per-key policies exist, 7-day matches by action and stage, and resolve
-// errors. Rule definitions and matched content stay with the organization.
-//
-// Mirrors GET /v1/admin/organizations/:id/guardrails.
-
 const nf = new Intl.NumberFormat();
 
 const ACTION_CLASS: Record<string, string> = {
@@ -59,7 +51,6 @@ export function GuardrailsPanel({
   onToggleEnabled,
 }: {
   org: PlatformOrganization;
-  /** The resolved `guardrails` feature flag, as the Features tab reads it. */
   enabled: boolean;
   busy: boolean;
   onToggleEnabled: (enabled: boolean) => void;

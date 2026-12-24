@@ -10,9 +10,6 @@ import (
 	"tokevo/core/internal/domain/routing/credentialsource"
 )
 
-// ADR-0005 VM-5: a 429 first moves to the credential source's next account of
-// the same provider; the attempt is handed back for a virtual model's fallback
-// only when the source declines to rotate.
 func TestForwardPassthrough_RotatesCredentialsBeforeAbandoning(t *testing.T) {
 	var keys []string
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -35,7 +32,7 @@ func TestForwardPassthrough_RotatesCredentialsBeforeAbandoning(t *testing.T) {
 			if rotations == 1 {
 				return pooled, true
 			}
-			return nil, false // the pool is exhausted
+			return nil, false
 		},
 		AbandonOnRejection: func(status int) bool {
 			abandonAsked = append(abandonAsked, status)
@@ -57,7 +54,6 @@ func TestForwardPassthrough_RotatesCredentialsBeforeAbandoning(t *testing.T) {
 	}
 }
 
-// A 503 is not a credential rejection: it is handed back at once.
 func TestForwardPassthrough_AbandonsAServerErrorWithoutRotating(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)

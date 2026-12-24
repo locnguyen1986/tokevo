@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# ──────────────────────────────────────────────────────────────────────
-# update-test.sh — Verify tokevo update command (macOS/Linux)
-# ──────────────────────────────────────────────────────────────────────
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../helpers/test-framework.sh"
@@ -44,15 +41,11 @@ assert_contains "$UPDATE_SRC" "0o755" "update uses 0o755 permissions"
 
 suite "Update — Source: Install Path"
 
-# macOS/Linux: ~/.local/bin
 assert_contains "$UPDATE_SRC" ".local" "update installs to ~/.local/bin on Unix"
-# Windows: ~/.tokevo/bin
 assert_contains "$UPDATE_SRC" ".tokevo" "update installs to ~/.tokevo/bin on Windows"
 
 suite "Update — Source: Stale Wrapper Cleanup (Windows)"
 
-# The Windows install layout (release directories behind a bin junction)
-# lives in its own module.
 WINDOWS_LAYOUT_SRC=$(cat "$CLI_DIR/src/commands/update/windows_layout.rs")
 assert_contains "$WINDOWS_LAYOUT_SRC" ".ps1" "update removes stale .ps1 wrappers"
 assert_contains "$WINDOWS_LAYOUT_SRC" ".cmd" "update removes stale .cmd wrappers"
@@ -61,7 +54,6 @@ assert_contains "$WINDOWS_LAYOUT_SRC" "FSCTL_SET_REPARSE_POINT" "update retarget
 suite "Update — Source: Temp File Safety"
 
 assert_contains "$UPDATE_SRC" ".tmp" "update writes to .tmp first"
-# Atomic rename: write to tmp_download_path, then rename to binaryPath
 assert_contains "$UPDATE_SRC" "tmp_download_path" "update uses tmp_download_path for safe write"
 
 suite "Update — Source: Release Source"

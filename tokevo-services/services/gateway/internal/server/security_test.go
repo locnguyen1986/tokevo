@@ -24,8 +24,6 @@ func requestFrom(peer string, xff ...string) *http.Request {
 	return req
 }
 
-// With no trusted proxies configured the header is ignored entirely. An
-// unconfigured deployment must under-trust, not over-trust.
 func TestClientIPResolver_IgnoresForwardedWhenNoProxyTrusted(t *testing.T) {
 	r := mustResolver(newClientIPResolver(nil, "test"))
 	got := r.resolve(requestFrom("10.1.2.3:4444", "1.2.3.4"))
@@ -34,9 +32,6 @@ func TestClientIPResolver_IgnoresForwardedWhenNoProxyTrusted(t *testing.T) {
 	}
 }
 
-// The defect this closes: gin trusts every proxy by default, so a caller
-// choosing a fresh X-Forwarded-For gets a fresh rate-limit bucket per
-// request.
 func TestClientIPResolver_SpoofedForwardedIsIgnoredFromUntrustedPeer(t *testing.T) {
 	r := mustResolver(newClientIPResolver([]string{"10.0.0.0/8"}, "test"))
 	got := r.resolve(requestFrom("203.0.113.9:5555", "1.2.3.4"))
@@ -53,8 +48,6 @@ func TestClientIPResolver_UsesForwardedFromTrustedProxy(t *testing.T) {
 	}
 }
 
-// A caller can prepend anything it likes; the resolver must stop at the
-// furthest hop the infrastructure actually vouches for.
 func TestClientIPResolver_StopsAtFirstUntrustedHop(t *testing.T) {
 	r := mustResolver(newClientIPResolver([]string{"10.0.0.0/8"}, "test"))
 	got := r.resolve(requestFrom("10.0.0.1:5555", "1.1.1.1, 198.51.100.7, 10.0.0.5"))
@@ -98,8 +91,6 @@ func TestIPAccessControl_DenyList(t *testing.T) {
 	}
 }
 
-// An allow-list is exclusive: naming what is permitted refuses everything
-// else, which is the only reading that makes an allow-list useful.
 func TestIPAccessControl_AllowListIsExclusive(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
@@ -135,7 +126,6 @@ func TestSecurityHeaders_SetOnByDefault(t *testing.T) {
 	}
 }
 
-// HSTS on a plaintext hop is a promise the origin cannot keep.
 func TestSecurityHeaders_HSTSOnlyOverTLS(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	cfg := Config{HSTSMaxAge: 31536000}.normalize()
@@ -181,7 +171,6 @@ func TestSecurityHeaders_ForwardedSchemeTrust(t *testing.T) {
 			r.GET("/x", func(c *gin.Context) { c.Status(http.StatusOK) })
 			req := httptest.NewRequest(http.MethodGet, "/x", nil)
 			req.RemoteAddr = tc.peer
-			// A caller's forwarded client address is not the trusted immediate peer.
 			req.Header.Set("X-Forwarded-For", "10.0.0.1")
 			for _, v := range tc.values {
 				req.Header.Add("X-Forwarded-Proto", v)
@@ -231,8 +220,6 @@ func TestCORSStrict_ListedOriginStillWorks(t *testing.T) {
 	}
 }
 
-// The permissive default is preserved so enabling strict mode stays an
-// explicit deployment decision.
 func TestCORSDefault_KeepsWildcardFallback(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
@@ -261,9 +248,6 @@ func TestHashCredential_IsStableAndNotThePlaintext(t *testing.T) {
 	}
 }
 
-// ── readiness ────────────────────────────────────────────────────────────
-
-// mustReadinessCheck builds the probe, failing the test on a config error.
 func mustReadinessCheck(t *testing.T, cfg Config) func(context.Context) error {
 	t.Helper()
 	check, err := readinessCheck(cfg)
@@ -298,8 +282,6 @@ func TestReadinessCheck_PassesWhenPeersAreUp(t *testing.T) {
 	}
 }
 
-// Billing's absence must degrade one route family, never remove the whole
-// public API from the load balancer.
 func TestReadinessCheck_BillingOutageDoesNotAffectReadiness(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -349,12 +331,7 @@ func TestReadinessCheck_RespectsPeerTimeout(t *testing.T) {
 	}
 }
 
-// /healthz is unconditional — it answers 200 whenever the process is alive.
-// Probing it would prove only reachability, leaving the gateway "ready"
-// while auth cannot reach its database and every request 502s.
 func TestReadinessCheck_ProbesReadyzNotHealthz(t *testing.T) {
-	// Atomic because peers are probed concurrently: both core and auth point
-	// at this one server, so its handler runs on two goroutines at once.
 	var healthzHits, readyzHits atomic.Int64
 	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -398,8 +375,6 @@ func TestReadinessCheck_ReadyzOKPasses(t *testing.T) {
 	}
 }
 
-// A typo in the peer list silently disabled the whole check: the selection
-// came out empty and /readyz answered 200 unconditionally forever.
 func TestReadinessCheck_UnknownPeerFailsBoot(t *testing.T) {
 	cfg := Config{CoreURL: "http://core", AuthURL: "http://auth", ReadyzPeers: []string{"authz"}}.normalize()
 	_, err := readinessCheck(cfg)
@@ -411,9 +386,6 @@ func TestReadinessCheck_UnknownPeerFailsBoot(t *testing.T) {
 	}
 }
 
-// A known peer with no URL is a legitimate deployment shape (a chart that
-// always lists billing and clears its URL per environment), so it warns and
-// skips rather than failing boot.
 func TestReadinessCheck_KnownPeerWithoutURLIsSkipped(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/readyz" {
@@ -445,9 +417,6 @@ func TestNewRouter_RejectsUnknownReadinessPeer(t *testing.T) {
 	}
 }
 
-// A typo in the ONLY allow entry used to empty the parsed list, which
-// ipAccessControl reads as "no restriction configured" — so the typo
-// disabled the restriction, silently, in the direction that admits traffic.
 func TestIPAccessControl_MalformedEntryFailsBoot(t *testing.T) {
 	if _, err := ipAccessControl([]string{"10.0.0.0/8x"}, nil); err == nil {
 		t.Fatal("a malformed allow entry must fail boot, not silently disable the allow-list")
@@ -506,9 +475,6 @@ func TestIPAccessControl_CredentialRouteRefusalIsUncacheable(t *testing.T) {
 	}
 }
 
-// Auth and billing were on the generic transport: fixed 30s header timeout,
-// no breaker, no typed errors. A dead upstream must now produce the same
-// classified 503 the core proxy gives, not a flat 502.
 func TestServiceProxy_DeadUpstreamIsClassified(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	proxy, err := serviceProxy(Config{}.normalize(), "http://127.0.0.1:1", "auth")
@@ -540,10 +506,6 @@ func TestServiceProxy_DeadUpstreamIsClassified(t *testing.T) {
 	}
 }
 
-// An allow-list naming ingress CIDRs has no reason to mention loopback, and
-// without an exemption the container's own `curl localhost/healthz` is
-// refused 403 — so a healthy gateway reports unhealthy forever and gets
-// restarted, because its prober is not a customer.
 func TestIPAccessControl_HealthProbeSurvivesAnAllowList(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	gate, err := ipAccessControl([]string{"198.51.100.0/24"}, nil)
@@ -564,7 +526,6 @@ func TestIPAccessControl_HealthProbeSurvivesAnAllowList(t *testing.T) {
 		t.Fatalf("loopback health probe got %d; the container's own probe must not be locked out", w.Code)
 	}
 
-	// Ordinary traffic from an unlisted source is still refused.
 	w = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
 	req.RemoteAddr = "127.0.0.1:5555"
@@ -574,12 +535,6 @@ func TestIPAccessControl_HealthProbeSurvivesAnAllowList(t *testing.T) {
 	}
 }
 
-// Core and billing fetch the delegation JWKS straight from this gateway —
-// their Compose files and rendered manifests both default
-// TOKEVO_DELEGATION_JWKS_URL to it — from pod addresses no client allow-list
-// names. A 403 there is not a degraded edge: it is every other service unable
-// to VERIFY a gateway-minted token, so the whole API fails closed on the first
-// cold start or key rotation after the allow-list is turned on.
 func TestIPAccessControl_JWKSSurvivesAnAllowList(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	gate, err := ipAccessControl([]string{"198.51.100.0/24"}, nil)
@@ -595,8 +550,6 @@ func TestIPAccessControl_JWKSSurvivesAnAllowList(t *testing.T) {
 	call := func(path string) int {
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, path, nil)
-		// A cluster-internal peer: exactly the shape of address an operator
-		// writing a client allow-list never thinks to include.
 		req.RemoteAddr = "10.42.0.9:5555"
 		r.ServeHTTP(w, req)
 		return w.Code
@@ -605,16 +558,11 @@ func TestIPAccessControl_JWKSSurvivesAnAllowList(t *testing.T) {
 	if got := call(pathJWKS); got != http.StatusOK {
 		t.Fatalf("JWKS fetch from a peer got %d; verifiers would be unable to validate any gateway token", got)
 	}
-	// ...and the exemption stays narrow: it is these two endpoints, not the API.
 	if got := call("/v1/models"); got != http.StatusForbidden {
 		t.Fatalf("customer traffic from outside the allow-list got %d, want 403", got)
 	}
 }
 
-// MountHealth hands the whole check one two-second context. Probing peers in
-// sequence spent that budget cumulatively, so two peers each answering well
-// inside their own timeout still made /readyz report 503 — the gateway taking
-// itself out of rotation over the arithmetic of its own health check.
 func TestReadinessCheck_PeersShareTheDeadlineConcurrently(t *testing.T) {
 	const peerLatency = 600 * time.Millisecond
 	slow := func() *httptest.Server {
@@ -633,7 +581,6 @@ func TestReadinessCheck_PeersShareTheDeadlineConcurrently(t *testing.T) {
 		ReadyzPeerTimeout: time.Second,
 	}.normalize()
 
-	// A shared budget that fits either peer but not both in series.
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 
@@ -646,21 +593,12 @@ func TestReadinessCheck_PeersShareTheDeadlineConcurrently(t *testing.T) {
 	}
 }
 
-// /readyz is public and exempt from the IP gate, the concurrency ceiling and
-// the rate limiter — all three deliberately, so a saturated gateway cannot
-// fail its own healthcheck and get itself killed. That made it the one
-// unauthenticated endpoint with an unbounded fan-out: every GET launched a
-// fresh probe into core AND auth, so a flood of the cheapest public request
-// in the system became a flood against the dependency every authenticated
-// request needs. Load shedding routes around the health path, so the health
-// path has to bound itself.
 func TestReadinessCheck_ConcurrentProbesCoalesceIntoOneFanOut(t *testing.T) {
 	var coreHits, authHits atomic.Int64
 	server := func(hits *atomic.Int64) *httptest.Server {
 		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/readyz" {
 				hits.Add(1)
-				// Long enough that the followers are genuinely concurrent.
 				time.Sleep(100 * time.Millisecond)
 				w.WriteHeader(http.StatusOK)
 				return
@@ -687,8 +625,6 @@ func TestReadinessCheck_ConcurrentProbesCoalesceIntoOneFanOut(t *testing.T) {
 	}
 	wg.Wait()
 
-	// Followers of the in-flight probe, then callers served from the cache.
-	// Either way the peers see one fan-out, not fifty.
 	if got := coreHits.Load(); got != 1 {
 		t.Fatalf("core saw %d probes for %d callers; a public endpoint can flood a critical peer", got, callers)
 	}
@@ -697,8 +633,6 @@ func TestReadinessCheck_ConcurrentProbesCoalesceIntoOneFanOut(t *testing.T) {
 	}
 }
 
-// ...and the cache is a bound, not a freeze: past the TTL the next caller
-// re-probes, so a peer that actually goes down is reported.
 func TestReadinessGate_ReprobesAfterTheTTL(t *testing.T) {
 	now := time.Unix(1700000000, 0)
 	var probes atomic.Int64
@@ -734,9 +668,6 @@ func TestReadinessGate_ReprobesAfterTheTTL(t *testing.T) {
 	}
 }
 
-// Draining is this process's own state and must never be served from the
-// cache: a pod that has begun shutting down leaves the rotation on the very
-// next probe, not up to a TTL later.
 func TestReadinessCheck_DrainingIsNotCached(t *testing.T) {
 	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)

@@ -4,11 +4,6 @@ import { describe, expect, it } from "vitest";
 
 import { PRICE_VERSION_CONFLICT_CODES, STALE_SELL_VERSION_CODE, STALE_UPSTREAM_CODE } from "./catalog-model";
 
-// The price editor tells a "the price changed meanwhile, reload" 409 apart
-// from the write's other 409s by the server's error code. The codes are the
-// backend's platform error UUIDs, so a renamed one there would silently turn
-// the reload notice into a bare error: this pins them to the Go sources in
-// the same repository.
 const core = new URL("../../../../../tokevo-services/services/core/internal/", import.meta.url);
 
 function source(rel: string): string {

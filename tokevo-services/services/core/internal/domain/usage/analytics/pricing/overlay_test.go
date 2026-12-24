@@ -11,10 +11,6 @@ import (
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
-// TestRowOverlayRepricesTheCatalogAndTheEstimate: with PRICE_SOURCE=offerings
-// the admission catalog (LookupCatalog) and the analytics estimate
-// (LookupWithBasis) read the rows' sell prices through the overlay, not
-// provider_models.pricing.
 func TestRowOverlayRepricesTheCatalogAndTheEstimate(t *testing.T) {
 	stub := &stubLookup{rows: map[string][]*domainmodel.ProviderModel{
 		"m": {activeRow("m", line(domainmodel.Per1KPromptTokens, 1000), line(domainmodel.Per1KCompletionTokens, 2000))},

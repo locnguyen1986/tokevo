@@ -14,18 +14,11 @@ const RANGES: { value: RangePreset; label: string }[] = [
 
 const ALL = "all";
 
-// RoutingQuality is the routing report on the policy page: what the policies
-// above did to real traffic. It reads the platform analytics surface —
-// aggregates across organizations, or one organization's totals — so it
-// never shows a tenant's requests (the Platform -> Organization wall); the
-// per-request drill-down is the organization's own analytics page.
 export function RoutingQuality({ organizations }: { organizations: { id: number; name: string }[] }) {
   const userId = useAuth((s) => s.user?.id ?? "anonymous");
   const source = useMemo(() => platformAnalyticsSource({ userId }), [userId]);
   const [range, setRange] = useState<RangePreset>("7d");
   const [org, setOrg] = useState<string>(ALL);
-  // The window is fixed when the range changes, so the report key is stable
-  // between renders; Refresh on the page reloads the policies, not this.
   const window = useMemo(() => resolveWindow(range, undefined, undefined, new Date()), [range]);
   const query = useMemo(() => ({ window, filters: org === ALL ? {} : { organizationId: org } }), [window, org]);
   const report = useAnalyticsQuery(queryKey(source.key, "router-quality", query), (signal) => {

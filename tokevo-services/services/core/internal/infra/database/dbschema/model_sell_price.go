@@ -14,25 +14,20 @@ func init() {
 	database.RegisterSchemaForAutoMigrate(ModelSellPrice{})
 }
 
-// ModelSellPrice is one append-only sell-price version of a model: the
-// model's default when ProviderModelID is nil, or one offering's override.
 type ModelSellPrice struct {
-	ID              uint  `gorm:"column:id;primaryKey"`
-	ModelCatalogID  uint  `gorm:"column:model_catalog_id;not null"`
-	ProviderModelID *uint `gorm:"column:provider_model_id"`
-	// OrganizationID is reserved for per-organization price books; a check
-	// constraint keeps it NULL, and nothing writes it.
-	OrganizationID *uint          `gorm:"column:organization_id;->"`
-	Price          datatypes.JSON `gorm:"column:price;type:jsonb;not null"`
-	EffectiveFrom  time.Time      `gorm:"column:effective_from;not null"`
-	SupersededAt   *time.Time     `gorm:"column:superseded_at"`
-	CreatedBy      *uint          `gorm:"column:created_by"`
-	Reason         string         `gorm:"column:reason;not null;default:''"`
+	ID              uint           `gorm:"column:id;primaryKey"`
+	ModelCatalogID  uint           `gorm:"column:model_catalog_id;not null"`
+	ProviderModelID *uint          `gorm:"column:provider_model_id"`
+	OrganizationID  *uint          `gorm:"column:organization_id;->"`
+	Price           datatypes.JSON `gorm:"column:price;type:jsonb;not null"`
+	EffectiveFrom   time.Time      `gorm:"column:effective_from;not null"`
+	SupersededAt    *time.Time     `gorm:"column:superseded_at"`
+	CreatedBy       *uint          `gorm:"column:created_by"`
+	Reason          string         `gorm:"column:reason;not null;default:''"`
 }
 
 func (ModelSellPrice) TableName() string { return "model_sell_prices" }
 
-// NewSchemaModelSellPrice converts a domain sell-price version.
 func NewSchemaModelSellPrice(v domainmodel.SellPriceVersion) (*ModelSellPrice, error) {
 	price, err := json.Marshal(v.Price)
 	if err != nil {
@@ -50,7 +45,6 @@ func NewSchemaModelSellPrice(v domainmodel.SellPriceVersion) (*ModelSellPrice, e
 	}, nil
 }
 
-// EtoD converts the row to its domain sell-price version.
 func (p *ModelSellPrice) EtoD() (domainmodel.SellPriceVersion, error) {
 	var price domainmodel.Pricing
 	if len(p.Price) > 0 {

@@ -7,18 +7,6 @@ var (
 	ErrNoHealthyEndpoints = errors.New("no healthy endpoints available")
 )
 
-// EndpointRouter selects the next endpoint for a request.
-//
-// Implementations must be safe for concurrent use by multiple goroutines.
 type EndpointRouter interface {
-	// NextEndpoint returns the next endpoint URL for the given provider.
-	//
-	// The endpoints slice must not be mutated by the implementation.
-	//
-	// Error semantics:
-	//   - ErrNoEndpoints: the provided endpoints slice is empty
-	//   - ErrNoHealthyEndpoints: none of the endpoints are healthy (may return fallback URL)
-	//
-	// Thread-safe: may be called from multiple goroutines concurrently.
 	NextEndpoint(providerID string, endpoints EndpointList) (string, error)
 }

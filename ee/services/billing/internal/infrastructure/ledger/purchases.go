@@ -1,8 +1,5 @@
 package ledger
 
-// Purchase operations: the client-idempotency claim and the deposit row it
-// creates, in ONE transaction, before any provider call.
-
 import (
 	"context"
 	"encoding/json"
@@ -17,26 +14,7 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Purchase operations + deposit creation
-// ─────────────────────────────────────────────────────────────────────────────
-
-// CreatePurchase claims the client key and writes the deposit in ONE
-// transaction, before any provider call.
-//
-// The order inside the transaction is deposit-then-operation, and the conflict
-// handling is what makes it correct: the operation insert is
-// `ON CONFLICT DO NOTHING`, so a duplicate key affects zero rows, and the whole
-// transaction — INCLUDING the deposit row — is then rolled back before the
-// stored operation is read on a fresh one. The alternative order (claim the key
-// first) would need the deposit id to be nullable on the operation row, and a
-// purchase operation with no deposit is a claim nobody can act on.
 func (s *Store) CreatePurchase(ctx context.Context, cmd billing.CreatePurchaseCommand) (billing.PurchaseResult, error) {
-	// The provider is NAMED by the caller, which resolved the deployment's default
-	// or the saved card's provider before building the command (MP-5). An empty
-	// one is refused here rather than inferred: with Airwallex as the default, a
-	// silent Stripe would route the deposit's every later read to the wrong
-	// adapter. Rows written by an older binary keep the column's own default.
 	provider := cmd.Provider
 	if err := requireProvider(provider, "a purchase"); err != nil {
 		return billing.PurchaseResult{}, err
@@ -61,7 +39,6 @@ func (s *Store) CreatePurchase(ctx context.Context, cmd billing.CreatePurchaseCo
 	if !errors.Is(err, errPurchaseKeyTaken) {
 		return billing.PurchaseResult{}, err
 	}
-	// The key is taken. Read the stored operation and decide replay vs conflict.
 	return s.replayPurchase(ctx, cmd)
 }
 
@@ -79,10 +56,6 @@ func (s *Store) tryCreatePurchase(ctx context.Context, cmd billing.CreatePurchas
 		}
 	}()
 
-	// The kind defaults to Checkout so a B3 caller that never heard of kinds
-	// writes exactly the row it wrote before; an unknown kind is refused rather
-	// than defaulted, because the kind decides which provider object a re-drive
-	// creates.
 	kind := cmd.Kind
 	if kind == "" {
 		kind = billing.DepositKindCheckout
@@ -98,26 +71,6 @@ func (s *Store) tryCreatePurchase(ctx context.Context, cmd billing.CreatePurchas
 		inDebt         bool
 		belowThreshold bool
 	)
-	// AN AUTO TOP-UP RE-CHECKS ITS ELIGIBILITY HERE, UNDER THE WALLET LOCK. The
-	// job's candidate query reads auto_topup_enabled, frozen_at, the debt and the
-	// available balance with no lock, and the charge that follows is a provider
-	// call — so a customer who switched the feature off, or a wallet a chargeback
-	// froze, between the scan and the charge was still billed for that cycle.
-	// The claim is the last write before the provider is asked, and it is the
-	// one place every attempt to charge a card unattended passes through, so the
-	// rules the candidate query encodes are re-asserted against the row as it is
-	// NOW. A customer's own purchase carries none of these conditions and takes
-	// no lock here.
-	//
-	// The THRESHOLD is re-checked with the other three for a reason that is easy
-	// to miss: the job works its candidate list serially, with a provider
-	// round-trip per wallet, so a wallet late in a batch of a hundred was
-	// selected minutes before its turn — long enough for its owner to top up by
-	// hand, or for a refund to land. Charging that wallet is not a policy the
-	// customer set; it is a second top-up they did not ask for. The available
-	// figure is LG-4's, computed exactly as the candidate query computes it, and
-	// a NULL threshold (only possible on a disabled policy, by the CHECK) reads
-	// as "not below", so the enabled check above it is what reports that case.
 	lock := ""
 	if kind == billing.DepositKindAutoTopup {
 		lock = " FOR UPDATE"
@@ -132,27 +85,11 @@ SELECT wallet_id::text, auto_topup_enabled, frozen_at IS NOT NULL, outstanding_d
 		return billing.PurchaseResult{}, billing.ErrInternal("read wallet for purchase", err)
 	}
 	if kind == billing.DepositKindAutoTopup {
-		// The threshold is read AFTER the lock is held, in its own statement: a
-		// locking read that waited sees the current wallet row beside the credit
-		// lots as they were before the wait, and `available` needs both.
 		if err := tx.QueryRow(ctx, `
 SELECT coalesce(`+availableSQL("w", "$2")+` < w.auto_topup_threshold, false)
   FROM wallets w WHERE w.wallet_id = $1::uuid`, walletID, s.now()).Scan(&belowThreshold); err != nil {
 			return billing.PurchaseResult{}, billing.ErrInternal("read available balance for auto top-up", err)
 		}
-		// ONE AUTO TOP-UP IN FLIGHT PER WALLET, decided here under the wallet row
-		// lock. The candidate scan's "no auto deposit in flight" conjunct is
-		// read with no lock, and the client key only dedupes ONE bucket: a pass
-		// that outlived its shedlock lease overlaps the next replica's pass in a
-		// different bucket, and the stale pass then claims a second deposit while
-		// the first is still at the provider (balance not yet credited, so the
-		// threshold re-check below passes too). Every auto top-up claim takes this
-		// same row lock first, so the check and the insert below are serialized
-		// per wallet and the loser sees the winner's committed deposit.
-		//
-		// A deposit claimed under THIS client key is excluded: that is the same-
-		// bucket retry, and it must fall through to the replay below rather than
-		// be refused.
 		var inFlight bool
 		if err := tx.QueryRow(ctx, `
 SELECT EXISTS (
@@ -217,10 +154,6 @@ VALUES ($1::uuid, $2::uuid, $3, 'CREATED',
 	}
 
 	if !json.Valid(cmd.ProviderRequest) {
-		// The request body is not optional. Without it a re-drive has to recompute
-		// the body, and a provider idempotency key is bound to the body — so the
-		// retry the persisted key exists to enable would be rejected exactly in the
-		// ambiguous-success case.
 		return billing.PurchaseResult{}, billing.ErrInternal(
 			"a purchase must persist the provider request material before the provider is called", nil)
 	}
@@ -239,8 +172,6 @@ ON CONFLICT (org_public_id, client_op_key) DO NOTHING`,
 		return billing.PurchaseResult{}, translateCommitError(err)
 	}
 	if tag.RowsAffected() == 0 {
-		// Rolls back the deposit insert too, which is the point of doing both in
-		// one transaction: a claim that lost must leave no deposit behind.
 		return billing.PurchaseResult{}, errPurchaseKeyTaken
 	}
 	if err := billing.ValidateQuoteReview(cmd.SubjectID, cmd.Quote, cmd.ReviewedQuoteID); err != nil {
@@ -268,22 +199,12 @@ ON CONFLICT (org_public_id, client_op_key) DO NOTHING`,
 	}, nil
 }
 
-// replayPurchase answers a retry from the stored operation.
-//
-// Same key + equal hash is a REPLAY: the stored operation and its deposit are
-// returned so the handler can answer with the stored session. Same key +
-// different hash is a 409, because both other readings are wrong —
-// honouring the new amount charges something the first request never asked for,
-// and replaying the old one returns a session for an amount the caller no longer
-// wants.
 func (s *Store) replayPurchase(ctx context.Context, cmd billing.CreatePurchaseCommand) (billing.PurchaseResult, error) {
 	op, err := scanPurchaseOperation(s.pool.QueryRow(ctx, `
 SELECT `+purchaseOperationColumns+`
 FROM purchase_operations
 WHERE org_public_id = $1 AND client_op_key = $2`, cmd.SubjectID, cmd.ClientOpKey))
 	if errors.Is(err, pgx.ErrNoRows) {
-		// The claim was taken and is now gone. Only a concurrent rollback
-		// explains it, and it is transient by definition.
 		return billing.PurchaseResult{}, &billing.ProtocolError{
 			Code: billing.CodeBillingUnavailable, Status: http.StatusServiceUnavailable,
 			Message:   "the purchase claim was contended; retry with the same idempotency key",
@@ -303,22 +224,11 @@ WHERE org_public_id = $1 AND client_op_key = $2`, cmd.SubjectID, cmd.ClientOpKey
 	return billing.PurchaseResult{Operation: op, Deposit: dep, Replayed: true}, nil
 }
 
-// ReadPurchaseOperationByDeposit recovers the operation behind a deposit.
-//
-// Its one caller is the sweep's checkout re-drive, which needs the PERSISTED
-// Stripe idempotency key rather than a recomputed one: recomputing would mean a
-// future change to the derivation silently orphans every in-flight deposit's
-// idempotency space at the provider.
 func (s *Store) ReadPurchaseOperationByDeposit(ctx context.Context, depositID string) (billing.PurchaseOperation, error) {
 	op, err := scanPurchaseOperation(s.pool.QueryRow(ctx, `
 SELECT `+purchaseOperationColumns+`
 FROM purchase_operations WHERE deposit_id = $1::uuid`, depositID))
 	if errors.Is(err, pgx.ErrNoRows) {
-		// Every deposit is created with its operation in one transaction, so this
-		// is unreachable through the normal path. It is a refusal rather than a
-		// fabricated key because a deposit with no operation has no persisted
-		// idempotency key, and inventing one is how a re-drive creates a second
-		// charge.
 		return billing.PurchaseOperation{}, billing.ErrInvariant("B3-purchase",
 			"deposit "+depositID+" has no purchase operation, so its provider idempotency key is unknown")
 	}
@@ -328,12 +238,6 @@ FROM purchase_operations WHERE deposit_id = $1::uuid`, depositID))
 	return op, nil
 }
 
-// StampPurchaseResponse records the first caller's answer, once.
-//
-// The `response IS NULL` predicate means a concurrent second stamp writes
-// nothing and is not an error — both callers produced the same session (they
-// share a Stripe idempotency key), so the first one stored wins and the second
-// has nothing to add.
 func (s *Store) StampPurchaseResponse(ctx context.Context, purchaseOperationID string, response []byte) error {
 	if !json.Valid(response) {
 		return billing.ErrInternal("purchase response is not valid JSON", nil)
@@ -347,8 +251,6 @@ WHERE purchase_operation_id = $1::uuid AND response IS NULL`,
 	return nil
 }
 
-// purchaseOperationColumns is the projection every operation read uses, in one
-// place so a new column cannot be added to one scan and forgotten in another.
 const purchaseOperationColumns = `purchase_operation_id::text, org_public_id, wallet_id::text, client_op_key,
        request_hash, deposit_id::text, stripe_idempotency_key, provider_request, response,
        created_at, updated_at, provider, coalesce(provider_idempotency_key_sent,''),
@@ -381,17 +283,10 @@ func scanPurchaseOperation(row pgx.Row) (billing.PurchaseOperation, error) {
 	return op, nil
 }
 
-// PersistConfirmRequest records MP-15's confirm body and the key the adapter
-// presents, once. The guard trigger makes both write-once; a second call with
-// the SAME bytes is the ordinary replay and is a no-op, a second call with
-// different bytes is refused by the trigger — the body is bound to the key.
 func (s *Store) PersistConfirmRequest(ctx context.Context, purchaseOperationID string, request []byte, keySent string) error {
 	if !json.Valid(request) {
 		return billing.ErrInternal("a confirm request must be valid JSON", nil)
 	}
-	// WRITE-ONCE by predicate (see PersistSetupRequest): a different confirm body
-	// for an operation that persisted one is refused, and a missing operation is
-	// not "persisted".
 	tag, err := s.pool.Exec(ctx, `
 UPDATE purchase_operations SET
   provider_confirm_request              = $2::jsonb,

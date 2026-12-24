@@ -5,9 +5,6 @@ import (
 	"testing"
 )
 
-// TestUsageScanner_JSONBothWireShapes proves usage is read from either dialect.
-// A passthrough provider may serve OpenAI or Anthropic shapes and core never
-// inspects the request to find out — that is the point of the flag.
 func TestUsageScanner_JSONBothWireShapes(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
@@ -50,10 +47,6 @@ func TestUsageScanner_JSONBothWireShapes(t *testing.T) {
 	}
 }
 
-// TestUsageScanner_AnthropicSSESplitsAcrossEvents is the important streaming
-// case: Anthropic sends input_tokens in message_start and the final
-// output_tokens in message_delta, so a scanner that only reads one event
-// under-reports. The merge must end up with both halves.
 func TestUsageScanner_AnthropicSSESplitsAcrossEvents(t *testing.T) {
 	stream := strings.Join([]string{
 		`event: message_start`,
@@ -82,8 +75,6 @@ func TestUsageScanner_AnthropicSSESplitsAcrossEvents(t *testing.T) {
 	}
 }
 
-// TestUsageScanner_OpenAISSEFinalChunk covers the OpenAI streaming shape, where
-// usage arrives on the last data chunk before [DONE].
 func TestUsageScanner_OpenAISSEFinalChunk(t *testing.T) {
 	stream := strings.Join([]string{
 		`data: {"object":"chat.completion.chunk","choices":[{"delta":{"content":"hi"}}]}`,
@@ -101,14 +92,10 @@ func TestUsageScanner_OpenAISSEFinalChunk(t *testing.T) {
 	}
 }
 
-// TestUsageScanner_WritesNeverFail matters because the scanner sits inside an
-// io.TeeReader on the response path: if it ever returned an error or a short
-// write, io.Copy would abort and truncate the client's response. Observing
-// usage must never be able to break the proxy.
 func TestUsageScanner_WritesNeverFail(t *testing.T) {
 	s := newUsageScanner("application/json")
 	chunk := []byte(strings.Repeat("x", 4096))
-	for i := 0; i < 600; i++ { // ~2.4 MiB, well past the 1 MiB cap
+	for i := 0; i < 600; i++ {
 		n, err := s.Write(chunk)
 		if err != nil {
 			t.Fatalf("write %d returned error: %v", i, err)
@@ -122,13 +109,10 @@ func TestUsageScanner_WritesNeverFail(t *testing.T) {
 	}
 }
 
-// TestUsageScanner_SSEKeepsTailNotHead proves the sliding window: with a huge
-// generation the usage event is at the END, so a head-capped buffer would lose
-// exactly the bytes that matter.
 func TestUsageScanner_SSEKeepsTailNotHead(t *testing.T) {
 	s := newUsageScanner("text/event-stream")
 	filler := "data: {\"type\":\"content_block_delta\",\"delta\":{\"text\":\"" + strings.Repeat("y", 900) + "\"}}\n"
-	for i := 0; i < 2000; i++ { // ~1.8 MiB of filler, past the cap
+	for i := 0; i < 2000; i++ {
 		s.Write([]byte(filler))
 	}
 	s.Write([]byte("data: {\"type\":\"message_delta\",\"usage\":{\"input_tokens\":11,\"output_tokens\":22}}\n"))
@@ -139,9 +123,6 @@ func TestUsageScanner_SSEKeepsTailNotHead(t *testing.T) {
 	}
 }
 
-// TestUsageScanner_NoUsageReported keeps the best-effort contract explicit: a
-// provider that reports nothing yields Found=false rather than zeros that would
-// look like a real measurement.
 func TestUsageScanner_NoUsageReported(t *testing.T) {
 	s := newUsageScanner("application/json")
 	s.Write([]byte(`{"object":"chat.completion","choices":[{"message":{"content":"hi"}}]}`))
@@ -150,8 +131,6 @@ func TestUsageScanner_NoUsageReported(t *testing.T) {
 	}
 }
 
-// TestUsageScanner_MalformedBodyIsSafe — a passthrough upstream can return
-// anything, including HTML error pages.
 func TestUsageScanner_MalformedBodyIsSafe(t *testing.T) {
 	s := newUsageScanner("application/json")
 	s.Write([]byte("<html>502 Bad Gateway</html>"))
@@ -160,16 +139,6 @@ func TestUsageScanner_MalformedBodyIsSafe(t *testing.T) {
 	}
 }
 
-// TestUsageScanner_OpenAIInterimEstimateDoesNotInflatePrompt is the regression
-// for the billing defect this fold was rewritten to fix.
-//
-// Captured from the live tokevo-1-preview router
-// (http://llm.example.com/v1): every completion emits an interim frame
-// flagged `"estimated": true` counting the prompt the ROUTER sent to its
-// backend, then the real terminal frame (`choices: []`) counting the prompt the
-// CALLER sent. Folding the two by max reported 2045 prompt tokens for a 9-token
-// prompt — a 227x over-bill — and paired that estimated prompt with the
-// measured completion count, so the row was not even internally consistent.
 func TestUsageScanner_OpenAIInterimEstimateDoesNotInflatePrompt(t *testing.T) {
 	stream := strings.Join([]string{
 		`data: {"id":"chatcmpl-aaeb","object":"chat.completion.chunk","model":"tokevo-1-preview","choices":[{"index":0,"delta":{"content":"OK"}}]}`,
@@ -194,11 +163,6 @@ func TestUsageScanner_OpenAIInterimEstimateDoesNotInflatePrompt(t *testing.T) {
 	}
 }
 
-// TestUsageScanner_OpenAISplicedCompletionsAreSummed covers the same router
-// retrying internally: one client stream carried four completion ids, three of
-// which reported their own terminal usage. Any single-frame rule drops whole
-// completions the provider will still charge for, so the fold sums the
-// authoritative frame of each id.
 func TestUsageScanner_OpenAISplicedCompletionsAreSummed(t *testing.T) {
 	stream := strings.Join([]string{
 		`data: {"id":"chatcmpl-a","object":"chat.completion.chunk","choices":[{"delta":{"reasoning_content":"x"}}],"usage":{"prompt_tokens":2040,"completion_tokens":21,"estimated":true}}`,
@@ -221,9 +185,6 @@ func TestUsageScanner_OpenAISplicedCompletionsAreSummed(t *testing.T) {
 	}
 }
 
-// TestUsageScanner_OpenAIEstimateOnlyStillReports — a provider that never sends
-// a terminal frame leaves only estimates. Reporting the estimate beats
-// reporting nothing, since Found=false means the request bills as free.
 func TestUsageScanner_OpenAIEstimateOnlyStillReports(t *testing.T) {
 	stream := strings.Join([]string{
 		`data: {"id":"c1","object":"chat.completion.chunk","choices":[{"delta":{"content":"hi"}}],"usage":{"prompt_tokens":100,"completion_tokens":5,"estimated":true}}`,
@@ -241,18 +202,6 @@ func TestUsageScanner_OpenAIEstimateOnlyStillReports(t *testing.T) {
 	}
 }
 
-// TestAnExplicitZeroUsageObjectIsFound pins the distinction the settler depends
-// on, in the layer that decides it.
-//
-// `Found` used to be set only when a reported count STRICTLY EXCEEDED the running
-// total, which starts at zero — so a provider that explicitly reported an all-zero
-// usage object never set it. The settler then read that evidenced-zero interaction
-// as unevidenced and applied AT-39's default rule: no charge, the entire ceiling
-// booked as platform exposure, the route flagged. For a generation the provider
-// had told us was free.
-//
-// A reported zero and no report are opposite facts that owe opposite settlements,
-// and they are indistinguishable once presence is derived from magnitude.
 func TestAnExplicitZeroUsageObjectIsFound(t *testing.T) {
 	zero := 0
 	var out PassthroughUsage
@@ -268,7 +217,6 @@ func TestAnExplicitZeroUsageObjectIsFound(t *testing.T) {
 			out.PromptTokens, out.CompletionTokens)
 	}
 
-	// And the absence still reads as absence.
 	var none PassthroughUsage
 	mergeWireUsage(&none, &wireUsage{})
 	if none.Found {
@@ -276,19 +224,6 @@ func TestAnExplicitZeroUsageObjectIsFound(t *testing.T) {
 	}
 }
 
-// TestUsageScanner_AnthropicMessageStartSurvivesALongStream is the regression
-// for the sliding-tail defect.
-//
-// The scanner kept only the last 1 MiB of raw SSE bytes on the theory that
-// usage is in the last event. Anthropic splits it: input_tokens and BOTH cache
-// classes arrive on message_start at the very beginning, only output_tokens
-// arrives on message_delta at the end. A cached Claude Code forward with a
-// ~3 MiB generation therefore parsed as Prompt=0 CacheRead=0 CacheWrite=0 —
-// while Found stayed true from message_delta's completion count, so it settled
-// as a fully-evidenced near-zero-cost capture with nothing to alert on.
-//
-// The stream is written in odd-sized chunks so that events, including the two
-// usage-bearing ones, straddle Write calls the way a TeeReader delivers them.
 func TestUsageScanner_AnthropicMessageStartSurvivesALongStream(t *testing.T) {
 	var stream strings.Builder
 	stream.WriteString("event: message_start\n")
@@ -297,7 +232,7 @@ func TestUsageScanner_AnthropicMessageStartSurvivesALongStream(t *testing.T) {
 		`"cache_creation_input_tokens":8000}}}` + "\n\n")
 	filler := "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0," +
 		"\"delta\":{\"type\":\"text_delta\",\"text\":\"" + strings.Repeat("y", 1000) + "\"}}\n\n"
-	for stream.Len() < 3<<20 { // ~3 MiB, past the old 2 MiB compaction point
+	for stream.Len() < 3<<20 {
 		stream.WriteString(filler)
 	}
 	stream.WriteString("event: message_delta\n")
@@ -333,13 +268,9 @@ func TestUsageScanner_AnthropicMessageStartSurvivesALongStream(t *testing.T) {
 	}
 }
 
-// TestUsageScanner_SSEEventSplitByteByByteAcrossWrites is the sharp edge of
-// incremental decoding: a usage event delivered one byte per Write must still
-// assemble into a decodable line, and a line without a trailing newline at the
-// very end of the stream must still be read.
 func TestUsageScanner_SSEEventSplitByteByByteAcrossWrites(t *testing.T) {
 	stream := `data: {"type":"message_start","message":{"usage":{"input_tokens":2015,"cache_read_input_tokens":500}}}` + "\n" +
-		`data: {"type":"message_delta","usage":{"output_tokens":45}}` // no trailing newline
+		`data: {"type":"message_delta","usage":{"output_tokens":45}}`
 	s := newUsageScanner("text/event-stream")
 	for i := 0; i < len(stream); i++ {
 		s.Write([]byte{stream[i]})
@@ -350,9 +281,6 @@ func TestUsageScanner_SSEEventSplitByteByByteAcrossWrites(t *testing.T) {
 	}
 }
 
-// TestUsageScanner_SSEOversizedLineIsDroppedNotBuffered keeps the memory bound
-// honest now that SSE is assembled line by line: a single data line past the cap
-// is content, and it is discarded without disturbing the usage lines around it.
 func TestUsageScanner_SSEOversizedLineIsDroppedNotBuffered(t *testing.T) {
 	s := newUsageScanner("text/event-stream")
 	s.Write([]byte(`data: {"type":"message_start","message":{"usage":{"input_tokens":7}}}` + "\n"))
@@ -372,19 +300,7 @@ func TestUsageScanner_SSEOversizedLineIsDroppedNotBuffered(t *testing.T) {
 	}
 }
 
-// TestUsageScanner_OversizedJSONBodyKeepsTrailingUsage is the regression for the
-// head-capped non-streaming path.
-//
-// A JSON body past maxUsageScanBytes was marked truncated and Usage() returned an
-// empty result outright. `usage` is conventionally the LAST top-level key, so
-// every oversized non-streaming completion — a large tool-call argument, base64
-// content — silently lost its usage and under-billed as an unevidenced
-// interaction. The usage object now has to be found in the retained tail, in
-// both dialects, and a `\"usage\"` the MODEL wrote inside its content must not be
-// mistaken for it.
 func TestUsageScanner_OversizedJSONBodyKeepsTrailingUsage(t *testing.T) {
-	// Escaped, as any quote inside a JSON string is: what a model discussing this
-	// very schema would emit, sitting in the tail right before the real object.
 	decoy := `Here is the shape: \"usage\": {\"input_tokens\": 999999, \"output_tokens\": 999999}.`
 	for _, tc := range []struct {
 		name                  string
@@ -420,8 +336,6 @@ func TestUsageScanner_OversizedJSONBodyKeepsTrailingUsage(t *testing.T) {
 				t.Fatalf("the fixture must exceed the head cap to exercise the tail path")
 			}
 			s := newUsageScanner("application/json")
-			// Written in network-sized chunks so the head/tail hand-off happens
-			// mid-write, as it does on the wire.
 			body := tc.body
 			for len(body) > 0 {
 				n := 16 << 10
@@ -454,14 +368,9 @@ func TestUsageScanner_OversizedJSONBodyKeepsTrailingUsage(t *testing.T) {
 	}
 }
 
-// TestUsageScanner_UsageStraddlingTheHeadCapIsFound covers the seam between the
-// two buffers: a body that passes the cap by only a few bytes puts the usage
-// object half in the head and half in the tail, and the search window has to
-// reach back across the boundary to see it whole.
 func TestUsageScanner_UsageStraddlingTheHeadCapIsFound(t *testing.T) {
 	usage := `,"usage":{"input_tokens":33,"output_tokens":44}}`
 	prefix := `{"type":"message","model":"claude-sonnet-4-5","content":[{"type":"text","text":"`
-	// Place the usage object so that it begins 20 bytes before the cap.
 	fillerLen := maxUsageScanBytes - 20 - len(prefix) - len(`"}]`)
 	body := prefix + strings.Repeat("x", fillerLen) + `"}]` + usage
 
@@ -479,9 +388,6 @@ func TestUsageScanner_UsageStraddlingTheHeadCapIsFound(t *testing.T) {
 	}
 }
 
-// TestUsageScanner_OversizedJSONBodyWithoutUsageStaysUnfound keeps the
-// best-effort contract on the tail path too: an oversized body whose provider
-// reported nothing yields Found=false, not zeros dressed as a measurement.
 func TestUsageScanner_OversizedJSONBodyWithoutUsageStaysUnfound(t *testing.T) {
 	s := newUsageScanner("application/json")
 	s.Write([]byte(`{"object":"chat.completion","choices":[{"message":{"content":"` +
@@ -510,8 +416,6 @@ func TestUsageScannerRecoversAfterMalformedSSEWithoutBlankLine(t *testing.T) {
 	}
 }
 
-// An OpenAI-style stream reports a failure as an `error` member, with no event
-// type. A null, empty or nested one is not a failure of the stream.
 func TestUsageScanner_SSETopLevelErrorIsAFailure(t *testing.T) {
 	long := strings.Repeat("x", 4096)
 	for _, test := range []struct {
@@ -530,7 +434,7 @@ func TestUsageScanner_SSETopLevelErrorIsAFailure(t *testing.T) {
 	} {
 		s := newUsageScanner("text/event-stream")
 		stream := "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: " + test.event + "\n\ndata: [DONE]\n\n"
-		for _, b := range []byte(stream) { // split at every byte
+		for _, b := range []byte(stream) {
 			s.Write([]byte{b})
 		}
 		if got := s.Usage().ErrorClass != ""; got != test.failed {

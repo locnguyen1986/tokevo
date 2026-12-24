@@ -40,18 +40,11 @@ func scanMCPGrant(row interface{ Scan(...any) error }, extra ...any) (mcpgrant.G
 func (s *Store) CreateMCPGrant(ctx context.Context, grant mcpgrant.Grant) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	// The count below must see grants committed by an approval that held
-	// the owner lock first (mcpReadCommitted).
 	transaction, err := s.db.BeginTx(ctx, mcpReadCommitted)
 	if err != nil {
 		return fmt.Errorf("begin MCP grant creation: %w", err)
 	}
 	defer func() { _ = transaction.Rollback() }()
-	// Lock order is organization, then user, like token issuance and the
-	// MCP switch, which lock the organization and then take a key-share
-	// lock on a user through updated_by/created_by. The user lock is FOR NO
-	// KEY UPDATE: it still serializes with a user being disabled or deleted
-	// but never blocks those key-share locks, so no cycle can form.
 	var organizationID int64
 	err = transaction.QueryRowContext(ctx, `SELECT o.id FROM organizations o
  WHERE o.id = $1 AND o.deleted_at IS NULL AND o.archived_at IS NULL FOR UPDATE OF o`, grant.OrganizationID).Scan(&organizationID)
@@ -102,10 +95,6 @@ func (s *Store) CreateMCPGrant(ctx context.Context, grant mcpgrant.Grant) error 
 		return mcpgrant.ErrForbidden
 	}
 	if grant.RegisteredClient {
-		// Recorded with the grant, so a refused approval never extends the
-		// registration's retention. Cleanup deletes with FOR UPDATE SKIP
-		// LOCKED: a client it removed first is gone here (no grant), and one
-		// touched first is kept.
 		touched, err := transaction.ExecContext(ctx, `UPDATE mcp_clients SET last_used_at = GREATEST(COALESCE(last_used_at, $2), $2) WHERE id = $1`, grant.ClientID, grant.CreatedAt)
 		if err != nil {
 			return fmt.Errorf("record MCP client use: %w", err)

@@ -45,11 +45,6 @@ func NewAdminModelRoute(
 	}
 }
 
-// RegisterRouter mounts /v1/admin/models/*.
-// AuthzAuthOnly + ScopePlatform; the parent admin group's RequireAdmin
-// middleware does the actual gate. Wildcard params (*modelPublicId) and
-// snake_case (:providerModelPublicId) are grandfathered alongside the public
-// model wildcards.
 func (route *AdminModelRoute) RegisterRouter(router *gin.RouterGroup) {
 	reg := contract.NewRegistrar(router.Group("models"), nil, contract.ServiceCore, nil)
 	policy := contract.RoutePolicy{
@@ -63,33 +58,24 @@ func (route *AdminModelRoute) RegisterRouter(router *gin.RouterGroup) {
 	catalogReg.Register(http.MethodGet, "", policy, route.ListModelCatalogs)
 	catalogReg.Register(http.MethodPost, "/bulk-toggle", policy, route.BulkToggleModelCatalogs)
 
-	// Catalog detail (wildcard supports IDs containing '/').
 	catalogReg.Register(http.MethodGet, "/*modelPublicId", policy, route.GetModelCatalog)
 	catalogReg.Register(http.MethodPatch, "/*modelPublicId", policy, route.UpdateModelCatalog)
 
-	// Provider Model endpoints.
 	pmReg := reg.Group("provider-models")
 	pmReg.Register(http.MethodGet, "", policy, route.ListProviderModels)
 	pmReg.Register(http.MethodGet, "/:providerModelPublicId", policy, route.GetProviderModel)
 	pmReg.Register(http.MethodPatch, "/:providerModelPublicId", policy, route.UpdateProviderModel)
 	pmReg.Register(http.MethodPost, "/bulk-toggle", policy, route.BulkToggleProviderModels)
 
-	// Model aliases (admin_alias_route.go).
 	route.registerAliasRoutes(reg, policy)
 
-	// Virtual models (admin_virtual_model_route.go, ADR-0005).
 	route.registerVirtualModelRoutes(reg, policy)
 
-	// Models, offerings, prices and the discovery inbox, addressed by
-	// numeric id under manage/ (catalog_admin_handler.go).
 	if route.catalogAdminHandler != nil {
 		route.catalogAdminHandler.registerManageRoutes(reg, policy)
 	}
 }
 
-// errUseModelsArea refuses a price or activation change through the old
-// endpoints: those changes would skip the price versions and the audit log,
-// so they go through /v1/admin/models/manage.
 func errUseModelsArea(ctx context.Context, what, uuid string) error {
 	return platformerrors.NewError(ctx, platformerrors.LayerHandler, platformerrors.ErrorTypeConflict,
 		what+" is changed in the Models area (/v1/admin/models/manage)", nil, uuid)

@@ -34,7 +34,6 @@ func TestEmailLoginChallengeLifecycle(t *testing.T) {
 		return err
 	}
 
-	// Wrong guesses are counted and spend the challenge.
 	a := issue("ann@example.com")
 	for i := 0; i < 3; i++ {
 		if err := redeem(a.Challenge.ID, emaillogin.Guess{Code: "x"}); !errors.Is(err, emaillogin.ErrInvalidCode) {
@@ -45,14 +44,12 @@ func TestEmailLoginChallengeLifecycle(t *testing.T) {
 		t.Fatalf("spent challenge must refuse the right code: %v", err)
 	}
 
-	// A newer request supersedes the older live one (case-insensitively).
 	b := issue("ann@example.com")
 	c := issue("ANN@example.com")
 	if err := redeem(b.Challenge.ID, emaillogin.Guess{Code: b.Code}); !errors.Is(err, emaillogin.ErrInvalidCode) {
 		t.Fatalf("superseded challenge: %v", err)
 	}
 
-	// The right link consumes it exactly once, even under concurrency.
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	wins := 0
@@ -76,7 +73,6 @@ func TestEmailLoginChallengeLifecycle(t *testing.T) {
 		t.Fatalf("unknown id: %v", err)
 	}
 
-	// Long-expired rows are pruned on the next request.
 	if _, err := store.db.ExecContext(ctx, `UPDATE email_login_challenges SET expires_at = now() - interval '2 days' WHERE id = $1`, a.Challenge.ID); err != nil {
 		t.Fatal(err)
 	}

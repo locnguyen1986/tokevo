@@ -6,10 +6,7 @@ func allow(kind ScopeKind, models ...string) Policy {
 	return Policy{ScopeKind: kind, AllowedModels: models, EnforcementMode: ModeBlock}
 }
 
-// TestIntersectionNarrowsNeverWidens is the core guarantee. A lower level may
-// only take away.
 func TestIntersectionNarrowsNeverWidens(t *testing.T) {
-	// Platform permits two models; the org narrows to one.
 	set := NewSet(
 		allow(ScopePlatform, "claude-opus-5", "claude-sonnet-5"),
 		allow(ScopeOrg, "claude-sonnet-5"),
@@ -21,7 +18,6 @@ func TestIntersectionNarrowsNeverWidens(t *testing.T) {
 		t.Error("the org's narrower list must win over the platform's")
 	}
 
-	// A lower level naming a model the ceiling excludes cannot re-admit it.
 	widening := NewSet(
 		allow(ScopePlatform, "claude-sonnet-5"),
 		allow(ScopeAPIKey, "claude-opus-5", "claude-sonnet-5"),
@@ -31,9 +27,6 @@ func TestIntersectionNarrowsNeverWidens(t *testing.T) {
 	}
 }
 
-// TestEmptyMeansAll pins OpenRouter's rule. This is what makes intersection
-// safe: a level with no opinion contributes nothing rather than emptying the
-// set.
 func TestEmptyMeansAll(t *testing.T) {
 	set := NewSet(
 		Policy{ScopeKind: ScopePlatform, EnforcementMode: ModeBlock},
@@ -50,8 +43,6 @@ func TestEmptyMeansAll(t *testing.T) {
 	}
 }
 
-// TestProvidersComposeIndependently: a model may pass while its provider does
-// not. Both dimensions intersect.
 func TestProvidersComposeIndependently(t *testing.T) {
 	set := NewSet(Policy{
 		ScopeKind:        ScopeOrg,
@@ -66,10 +57,6 @@ func TestProvidersComposeIndependently(t *testing.T) {
 	}
 }
 
-// TestBlockBeatsObserveRegardlessOfOrder is the regression test for a review
-// finding: returning at the FIRST refusal short-circuited a wider observe
-// policy over a narrower block one, so a request a block policy forbids was
-// logged and let through.
 func TestBlockBeatsObserveRegardlessOfOrder(t *testing.T) {
 	set := NewSet(
 		Policy{ScopeKind: ScopePlatform, AllowedModels: []string{"a"}, EnforcementMode: ModeObserve},
@@ -85,12 +72,10 @@ func TestBlockBeatsObserveRegardlessOfOrder(t *testing.T) {
 	if d.Reason != ScopeTeam {
 		t.Errorf("reason = %q, want team (the level that blocks)", d.Reason)
 	}
-	// And the candidate must actually be filtered out.
 	if got := set.FilterModels([]Candidate{{ModelPublicID: "b", ProviderPublicID: "p"}}); len(got) != 0 {
 		t.Errorf("blocked candidate survived FilterModels: %+v", got)
 	}
 
-	// The converse: observe alone still does not enforce.
 	observeOnly := NewSet(
 		Policy{ScopeKind: ScopePlatform, AllowedModels: []string{"a"}, EnforcementMode: ModeObserve},
 		Policy{ScopeKind: ScopeTeam, AllowedModels: []string{"a", "b"}, EnforcementMode: ModeObserve},
@@ -100,8 +85,6 @@ func TestBlockBeatsObserveRegardlessOfOrder(t *testing.T) {
 	}
 }
 
-// TestRefusalNamesTheRefusingLevel keeps the observe log and the error message
-// useful.
 func TestRefusalNamesTheRefusingLevel(t *testing.T) {
 	set := NewSet(
 		allow(ScopePlatform, "a", "b"),
@@ -116,8 +99,6 @@ func TestRefusalNamesTheRefusingLevel(t *testing.T) {
 	}
 }
 
-// TestObserveModeDoesNotEnforce covers the staged rollout: the decision is
-// computed and reportable, but the request is not refused.
 func TestObserveModeDoesNotEnforce(t *testing.T) {
 	set := NewSet(Policy{
 		ScopeKind:       ScopeOrg,
@@ -133,12 +114,6 @@ func TestObserveModeDoesNotEnforce(t *testing.T) {
 	}
 }
 
-// TestFilterModelsDropsDisallowedCandidates is the "filter every routing
-// candidate BEFORE selection" half.
-//
-// A single admission check on the initially-chosen model is trivially bypassed
-// by any request whose fallback lands on a disallowed one, so the router must
-// never be offered a candidate it may not use.
 func TestFilterModelsDropsDisallowedCandidates(t *testing.T) {
 	set := NewSet(allow(ScopeTeam, "claude-opus-5"))
 	got := set.FilterModels([]Candidate{
@@ -150,8 +125,6 @@ func TestFilterModelsDropsDisallowedCandidates(t *testing.T) {
 		t.Fatalf("filtered candidates = %+v, want only claude-opus-5", got)
 	}
 
-	// In observe mode nothing is removed — the fallback list must not change
-	// shape before enforcement is switched on, or observe would alter routing.
 	observing := NewSet(Policy{
 		ScopeKind: ScopeTeam, AllowedModels: []string{"claude-opus-5"},
 		EnforcementMode: ModeObserve,
@@ -163,11 +136,6 @@ func TestFilterModelsDropsDisallowedCandidates(t *testing.T) {
 	}
 }
 
-// An enforcement mode this package does not recognise must BLOCK, not degrade
-// to observe. The migration's CHECK admits only observe|block today, so this
-// pins the direction the code fails in when that changes: a mode nobody taught
-// accesspolicy about refuses loudly rather than silently permitting everything
-// the policy was created to forbid.
 func TestUnknownEnforcementModeFailsClosed(t *testing.T) {
 	for _, mode := range []EnforcementMode{"", "dry-run", "warn", "BLOCK"} {
 		t.Run(string(mode), func(t *testing.T) {

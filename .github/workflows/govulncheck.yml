@@ -1,9 +1,5 @@
 name: govulncheck
 
-# Reachability-aware Go vulnerability scan: fails only when OUR code calls a
-# vulnerable function (stdlib or module), so it can gate where trivy.yml's
-# lockfile scan can only see versions. Covers every Go module in the repo,
-# each with the toolchain its go.mod names.
 on:
   pull_request:
     branches: [main]
@@ -19,7 +15,6 @@ on:
       - "**/go.mod"
       - "**/go.sum"
       - ".github/workflows/govulncheck.yml"
-  # Daily re-scan against a fresh vuln DB surfaces newly disclosed CVEs.
   schedule:
     - cron: "30 3 * * *"
   workflow_dispatch:
@@ -58,7 +53,6 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: ${{ matrix.module }}/go.mod
-          # go.mod, not go.sum: the stdlib-only modules (tools, the dev fakes) have no go.sum.
           cache-dependency-path: ${{ matrix.module }}/go.mod
 
       - name: govulncheck

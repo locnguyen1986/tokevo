@@ -7,18 +7,10 @@ import (
 	"unicode/utf8"
 )
 
-// maxSentenceChars is where a long sentence is split again, at a comma or a
-// space: a short turn is the one a Realtime model reads back verbatim.
 const maxSentenceChars = 300
 
-// sentenceEnd matches the end of a sentence: terminal punctuation (and any
-// closing quote or bracket) followed by space, full-width terminal
-// punctuation (no space follows it in Chinese or Japanese), or a line break.
 var sentenceEnd = regexp.MustCompile(`[.!?…]+["'”’)\]]*\s+|[。！？]+["'”’」』）)\]]*\s*|\n+`)
 
-// splitSentences cuts text into the sentences a speech request reads one turn
-// at a time. Abbreviations ("Dr.", "e.g.") may split a sentence early; that
-// costs a turn, never a word.
 func splitSentences(text string) []string {
 	var out []string
 	add := func(s string) {
@@ -32,8 +24,6 @@ func splitSentences(text string) []string {
 				cut = strings.LastIndex(s[:maxSentenceChars], " ")
 			}
 			if cut <= 0 {
-				// No space to split at (Chinese, Japanese, Thai): cut at the
-				// byte limit, stepped back to a character boundary.
 				cut = maxSentenceChars
 				for cut > 0 && !utf8.RuneStart(s[cut]) {
 					cut--
@@ -50,8 +40,6 @@ func splitSentences(text string) []string {
 	}
 	last := 0
 	for _, m := range sentenceEnd.FindAllStringIndex(text, -1) {
-		// "9 a.m. on Monday": a lower-case word after the stop continues the
-		// sentence.
 		if next := text[m[1]:]; next != "" && !strings.Contains(text[m[0]:m[1]], "\n") {
 			if r := []rune(next)[0]; unicode.IsLower(r) {
 				continue
@@ -64,10 +52,8 @@ func splitSentences(text string) []string {
 	return mergeAbbreviations(out)
 }
 
-// abbreviation is a short dotted token a sentence split must not end on.
 var abbreviation = regexp.MustCompile(`(?i)(^|\s)(mr|mrs|ms|dr|st|jr|sr|prof|inc|ltd|co|vs|etc|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|no|[a-z])\.$`)
 
-// mergeAbbreviations rejoins a split that ended on an abbreviation ("Dr.").
 func mergeAbbreviations(in []string) []string {
 	var out []string
 	for _, s := range in {
@@ -80,11 +66,6 @@ func mergeAbbreviations(in []string) []string {
 	return out
 }
 
-// plainWords are the words of s a spoken read-back must keep as written:
-// letters only, lower-cased. Anything with a digit or a symbol is left out
-// (a voice says "48213" as "four eight two one three" and "clee@corp.test" as
-// "clee at acme dot ai"), as are one-letter words and dotted abbreviations
-// ("Jan." is read "January").
 func plainWords(s string) []string {
 	var out []string
 	for _, f := range strings.Fields(s) {
@@ -109,11 +90,6 @@ func plainWords(s string) []string {
 	return out
 }
 
-// readBack reports whether a turn's transcript is the sentence read aloud,
-// not an answer to it: nearly every plain word of the sentence is spoken in
-// order (recall), and the transcript holds few more plain words than the
-// sentence once its digits and symbols are spoken (an answer appended after
-// it, or given in place of it, adds words).
 func readBack(sentence, transcript string) bool {
 	if unspaced(sentence) {
 		return readBackChars(sentence, transcript)
@@ -123,14 +99,11 @@ func readBack(sentence, transcript string) bool {
 		return false
 	}
 	if len(want) == 0 {
-		return true // digits and symbols only: the length guard is all there is
+		return true
 	}
 	return float64(lcs(want, got))/float64(len(want)) >= 0.9
 }
 
-// unspaced reports whether s is mostly written in a script that does not put
-// spaces between words (Han, Hiragana, Katakana, Thai, Lao, Khmer, Myanmar),
-// where plainWords sees one long token, or none.
 func unspaced(s string) bool {
 	var letters, closed int
 	for _, r := range s {
@@ -145,10 +118,6 @@ func unspaced(s string) bool {
 	return letters > 0 && closed*2 >= letters
 }
 
-// readBackChars is readBack for unspaced scripts, on letters instead of words:
-// nearly every letter of the sentence is heard in order, and the transcript
-// holds few more letters than the sentence (an answer adds them). A reader may
-// write a homophone in another script (kanji as kana), so recall is looser.
 func readBackChars(sentence, transcript string) bool {
 	want, got := letterRunes(sentence), letterRunes(transcript)
 	if len(got) > len(want)+spokenExpansion(sentence)+max(6, len(want)/3) {
@@ -160,7 +129,6 @@ func readBackChars(sentence, transcript string) bool {
 	return float64(lcs(want, got))/float64(len(want)) >= 0.8
 }
 
-// letterRunes are the letters of s, lower-cased, one string each.
 func letterRunes(s string) []string {
 	var out []string
 	for _, r := range s {
@@ -171,25 +139,21 @@ func letterRunes(s string) []string {
 	return out
 }
 
-// spokenExpansion bounds the plain words a voice adds reading the digits and
-// symbols of s aloud: "48213" is five words, "$1,250.75" about nine, "@" is
-// "at", "." in an address "dot".
 func spokenExpansion(s string) int {
 	n := 0
 	for _, r := range s {
 		switch {
 		case unicode.IsDigit(r):
-			n += 2 // "twelve hundred", "twenty twenty seven", "oh three"
+			n += 2
 		case strings.ContainsRune("$%@+&/#=*", r):
-			n += 2 // "dollars", "percent", "at", "plus", "and", "slash"
+			n += 2
 		case strings.ContainsRune(".-_:()", r):
-			n++ // "dot", "dash", "point", "underscore", "colon"
+			n++
 		}
 	}
 	return n
 }
 
-// lcs is the length of the longest common subsequence of a and b.
 func lcs(a, b []string) int {
 	prev := make([]int, len(b)+1)
 	cur := make([]int, len(b)+1)

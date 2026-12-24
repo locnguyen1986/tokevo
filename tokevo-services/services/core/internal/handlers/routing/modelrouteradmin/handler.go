@@ -1,14 +1,3 @@
-// Package modelrouteradmin is the platform console's surface for the
-// `tokevo/auto` routing policies (domain/routing/modelrouter): the platform default,
-// per-organization overrides, and a dry-run preview that classifies a sample
-// prompt without forwarding anything.
-//
-// Platform scope, admin.models.manage — the same authority as the rest of
-// /v1/admin/models, because a policy is catalog configuration: it names
-// catalog models and a classifier model. An override is keyed by an explicit
-// organization id in the path, like the other platform-side per-organization
-// settings (internal model, Claude Pool); it reads or writes nothing inside
-// the organization.
 package modelrouteradmin
 
 import (
@@ -29,19 +18,16 @@ import (
 	"tokevo/core/internal/responses"
 )
 
-// OrganizationLookup names organizations and confirms they exist.
 type OrganizationLookup interface {
 	GetOrganizationByID(ctx context.Context, id uint) (*organization.Organization, error)
 }
 
-// Handler serves /v1/admin/models/router.
 type Handler struct {
 	policies *modelrouter.Service
 	router   *modelrouter.Router
 	orgs     OrganizationLookup
 }
 
-// NewHandler wires the handler.
 func NewHandler(policies *modelrouter.Service, router *modelrouter.Router, orgs *organization.Service) *Handler {
 	h := &Handler{policies: policies, router: router}
 	if orgs != nil {
@@ -50,8 +36,6 @@ func NewHandler(policies *modelrouter.Service, router *modelrouter.Router, orgs 
 	return h
 }
 
-// RegisterRouter mounts the routes on the admin registrar under the given
-// policy and middlewares.
 func (h *Handler) RegisterRouter(reg *contract.Registrar, policy contract.RoutePolicy, mw ...gin.HandlerFunc) {
 	g := reg.Group("models/router")
 	g.Register(http.MethodGet, "", policy, h.List, mw...)
@@ -60,8 +44,6 @@ func (h *Handler) RegisterRouter(reg *contract.Registrar, policy contract.RouteP
 	g.Register(http.MethodDelete, "/organizations/:organizationId", policy, h.DeleteOrganization, mw...)
 	g.Register(http.MethodPost, "/preview", policy, h.Preview, mw...)
 }
-
-// ── DTOs ────────────────────────────────────────────────────────────────────
 
 // TierDTO is one tier: what the classifier judges against, and its models.
 type TierDTO struct {
@@ -177,8 +159,6 @@ const (
 	maxEarlierPrompts     = 5
 	maxPreviewContext     = 10000000
 )
-
-// ── handlers ────────────────────────────────────────────────────────────────
 
 // List
 // @Summary List auto-routing policies
@@ -391,9 +371,6 @@ func previewDialect(name string) (modelrouter.Dialect, bool) {
 	return "", false
 }
 
-// previewBody is a request body of the dialect with one user turn per prompt:
-// a messages array for Chat Completions and Messages, an input array for
-// Responses.
 func previewBody(dialect modelrouter.Dialect, earlier []string, prompt string) []byte {
 	type message struct {
 		Role    string `json:"role"`
@@ -414,8 +391,6 @@ func previewBody(dialect modelrouter.Dialect, earlier []string, prompt string) [
 	return raw
 }
 
-// organizationParam parses :organizationId and confirms the organization
-// exists, so an override is never stored for an id nobody has.
 func (h *Handler) organizationParam(c *gin.Context) (uint, bool) {
 	orgID, ok := parseOrganizationID(c)
 	if !ok {

@@ -3,17 +3,6 @@ import type * as React from "react";
 import { cn } from "../lib/utils";
 import { Skeleton } from "./skeleton";
 
-/**
- * `StatCard` is the KPI tile every dashboard in Tokevo used to hand-roll:
- * an eyebrow label, a large tabular number, an optional hint line and an
- * optional icon. One primitive means one density, one type ramp and one
- * loading skeleton across the overview pages.
- *
- * - `value` renders in `tabular-nums` so columns of tiles line up.
- * - `loading` swaps the value for a skeleton of the same height, so the grid
- *   does not jump when data lands.
- * - `tone` colours the icon well with a semantic token, never a palette hue.
- */
 interface StatCardProps extends Omit<React.ComponentProps<"div">, "title"> {
   label: React.ReactNode;
   value: React.ReactNode;

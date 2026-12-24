@@ -25,11 +25,6 @@ func (m *recordingMailer) Send(_ context.Context, msg budgetalerts.Message) erro
 	return nil
 }
 
-// A team budget settles past 50% and 80%: each crossing is one event and one
-// outbox row however many requests settle past it; the dispatcher emails the
-// organization's managers and the team's members once, records each delivery,
-// and the event log returns them. The breakdown attributes exactly what the
-// budget counted to the member and model that spent it.
 func TestBudgetThresholdEventsDeliveryAndBreakdown(t *testing.T) {
 	f := newBudgetFixture(t, "alerts", 2)
 	ctx := context.Background()
@@ -57,9 +52,9 @@ func TestBudgetThresholdEventsDeliveryAndBreakdown(t *testing.T) {
 	}
 	spend("4", "anthropic/claude-opus-5-5")
 	require.Equal(t, int64(0), f.h.QueryInt(t, `SELECT count(*) FROM budget_events`))
-	spend("1.5", "anthropic/claude-opus-4-8") // 5.5 of 10: crosses 50%
-	spend("3", "anthropic/claude-opus-5-5")   // 8.5 of 10: crosses 80%
-	spend("0.5", "anthropic/claude-opus-5-5") // 9: nothing new
+	spend("1.5", "anthropic/claude-opus-4-8")
+	spend("3", "anthropic/claude-opus-5-5")
+	spend("0.5", "anthropic/claude-opus-5-5")
 	require.Equal(t, "50,80", f.h.QueryStr(t, `SELECT string_agg(threshold::text, ',' ORDER BY threshold) FROM budget_events WHERE policy_id=$1`, policyID))
 	require.Equal(t, int64(2), f.h.QueryInt(t, `SELECT count(*) FROM notification_outbox WHERE status='pending'`))
 	require.Equal(t, "usd|8.500000000000|10.000000000000", f.h.QueryStr(t, `SELECT dimension||'|'||used::text||'|'||limit_value::text FROM budget_events WHERE threshold=80`))
@@ -103,8 +98,6 @@ func TestBudgetThresholdEventsDeliveryAndBreakdown(t *testing.T) {
 	require.True(t, own.IsZero(), "the owner spent nothing in this budget")
 }
 
-// Without a mail transport the event is still recorded and every recipient's
-// delivery is logged as skipped, so the budget page can say why nobody was told.
 func TestBudgetAlertWithoutEmailIsLoggedSkipped(t *testing.T) {
 	f := newBudgetFixture(t, "noemail", 1)
 	ctx := context.Background()
@@ -116,7 +109,6 @@ func TestBudgetAlertWithoutEmailIsLoggedSkipped(t *testing.T) {
 	res, err := f.svc.CheckAndReserve(ctx, usagelimits.CheckRequest{Subject: usagelimits.Subject{UserID: f.users[0], OrganizationID: &f.org}, Amount: usagelimits.Amount{Requests: 1, CostUSD: *usd("2")}})
 	require.NoError(t, err, "track-only budgets never refuse")
 	require.NoError(t, f.svc.FinalizeReservationGroup(ctx, *res.ReservationGroupID, usagelimits.Amount{Requests: 1, CostUSD: *usd("2")}))
-	// Replaying the settlement is a no-op for the event as for the usage.
 	require.NoError(t, f.svc.FinalizeReservationGroup(ctx, *res.ReservationGroupID, usagelimits.Amount{Requests: 1, CostUSD: *usd("2")}))
 	require.Equal(t, int64(1), f.h.QueryInt(t, `SELECT count(*) FROM budget_events`))
 
@@ -132,8 +124,6 @@ func TestBudgetAlertWithoutEmailIsLoggedSkipped(t *testing.T) {
 	require.Equal(t, "delivered", f.h.QueryStr(t, `SELECT status FROM notification_outbox`))
 }
 
-// An alert that cannot be recorded never costs the settlement: the savepoint
-// rolls back the event alone, and the usage still lands in the window.
 func TestBudgetAlertFailureNeverBlocksSettlement(t *testing.T) {
 	f := newBudgetFixture(t, "alertfail", 1)
 	ctx := context.Background()
@@ -150,10 +140,6 @@ func TestBudgetAlertFailureNeverBlocksSettlement(t *testing.T) {
 	require.Equal(t, "finalized", f.h.QueryStr(t, `SELECT status FROM usage_limit_reservations`))
 }
 
-// The dispatcher's lease is a compare-and-set on next_attempt_at: Renew moves
-// it only while it is still the value this dispatcher set, so a dispatcher
-// whose lease lapsed and was claimed by another one stops instead of sending
-// the alert a second time.
 func TestBudgetAlertLeaseRenewIsCompareAndSet(t *testing.T) {
 	h := New(t)
 	h.MigrateTo(t, baselineVersion)
@@ -178,7 +164,6 @@ func TestBudgetAlertLeaseRenewIsCompareAndSet(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, ok, "a stale lease does not renew")
 
-	// Another dispatcher claims the row after the lease lapsed.
 	require.NoError(t, gdb.Exec(`UPDATE notification_outbox SET next_attempt_at = ? WHERE id = ?`, renewed.Add(2*time.Minute), id).Error)
 	ok, err = repo.Renew(ctx, id, renewed, renewed.Add(time.Minute))
 	require.NoError(t, err)

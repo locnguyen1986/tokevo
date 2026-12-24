@@ -6,8 +6,6 @@ import (
 	"tokevo/contract"
 )
 
-// MCP dynamic client registration is reachable with no credential: a client
-// registers before it holds one. The rest of /auth/mcp is unchanged.
 func TestMCPRegistrationRouteIsPublic(t *testing.T) {
 	for _, path := range []string{"/auth/mcp/register", "/api/auth/mcp/register"} {
 		policy, ok := matchRoutePolicy("POST", path)

@@ -16,7 +16,6 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// peopleReader is fakeSessionReader plus the redesign's reads.
 type peopleReader struct {
 	fakeSessionReader
 	sortBy string
@@ -41,15 +40,12 @@ func (f *peopleReader) Insights(_ context.Context, q tokenusage.AnalyticsQuery) 
 }
 
 type fakeSummaryReader struct {
-	enabled bool
-	// noModel makes EnabledFor false: a generator exists but this
-	// organization has not chosen a model and there is no default.
-	noModel bool
-	req     insightsummary.DigestRequest
-	org     uint
-	id      string
-	missing bool
-	// noPrompts answers ErrNoPrompts: nothing to summarise will arrive.
+	enabled   bool
+	noModel   bool
+	req       insightsummary.DigestRequest
+	org       uint
+	id        string
+	missing   bool
 	noPrompts bool
 }
 
@@ -72,7 +68,6 @@ func (f *fakeSummaryReader) Digest(_ context.Context, req insightsummary.DigestR
 	return &insightsummary.Digest{ScopeKind: req.ScopeKind, ScopeID: req.ScopeID, Summary: "a week"}, nil
 }
 
-// featureDirectory answers both Insights switches per organization.
 type featureDirectory struct {
 	stubOrgDirectory
 	features map[uint]map[string]bool
@@ -82,8 +77,6 @@ func (d featureDirectory) FeatureEnabled(_ context.Context, orgID uint, key stri
 	return d.features[orgID][key], nil
 }
 
-// orgSurface is the org-admin surface with the active organization pinned to
-// id, the way the gateway would have resolved it.
 func orgSurface(h *UsageHandler, id uint) analyticsSurface {
 	s := h.OrgAdminAnalyticsSurface()
 	s.resolve = func(*gin.Context) (tokenusage.AnalyticsScope, bool) {
@@ -113,8 +106,6 @@ func TestSessionsMembersParsesSortAndTZ(t *testing.T) {
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("unknown sort accepted: %d", w.Code)
 	}
-	// The client filter narrows to one coding tool, lower-cased; anything
-	// that is not a client name is refused at the boundary.
 	c, w = valueRequest("/?" + window + "&client=Codex-CLI")
 	h.SessionsMembers(orgSurface(h, 6))(c)
 	if w.Code != http.StatusOK || f.q.Scope.Client != "codex-cli" {
@@ -125,13 +116,11 @@ func TestSessionsMembersParsesSortAndTZ(t *testing.T) {
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("malformed client accepted: %d", w.Code)
 	}
-	// The organization's insights switch gates every read in the family.
 	c, w = valueRequest("/?" + window)
 	h.SessionsMembers(orgSurface(h, 7))(c)
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("insights-off organization answered: %d %s", w.Code, w.Body.String())
 	}
-	// A reader without the People reads answers 503, not a panic.
 	plain := insightsHandler(&fakeSessionReader{}, nil, map[uint]map[string]bool{6: {organization.FeatureInsights: true}})
 	c, w = valueRequest("/?" + window)
 	plain.SessionsMembers(orgSurface(plain, 6))(c)
@@ -180,26 +169,22 @@ func TestDigestNeedsBothSwitchesAndMapsScope(t *testing.T) {
 	if w.Code != http.StatusOK || sum.req.ScopeKind != insightsummary.ScopeTeam || sum.req.ScopeID != 5 || !sum.req.Regenerate {
 		t.Fatalf("team regenerate: %d %+v", w.Code, sum.req)
 	}
-	// A model filter is not a digest scope.
 	c, w = valueRequest("/?" + window + "&model=opus")
 	h.ActivityDigest(orgSurface(h, 6))(c)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("model filter accepted: %d", w.Code)
 	}
-	// Nor is a client filter: a digest is about everyone in scope.
 	c, w = valueRequest("/?" + window + "&client=codex-cli")
 	h.ActivityDigest(orgSurface(h, 6))(c)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("client filter accepted: %d", w.Code)
 	}
-	// Both member and team is refused, never resolved by silently preferring one.
 	sum.req = insightsummary.DigestRequest{}
 	c, w = valueRequest("/?" + window + "&user_id=23&team_id=5")
 	h.ActivityDigest(orgSurface(h, 6))(c)
 	if w.Code != http.StatusBadRequest || sum.req.ScopeKind != "" {
 		t.Fatalf("user_id+team_id accepted: %d %+v", w.Code, sum.req)
 	}
-	// Insights on, summaries off: 403 with a code the UI can show.
 	c, w = valueRequest("/?" + window)
 	h.ActivityDigest(orgSurface(h, 7))(c)
 	var body map[string]string
@@ -207,9 +192,6 @@ func TestDigestNeedsBothSwitchesAndMapsScope(t *testing.T) {
 	if w.Code != http.StatusForbidden || body["code"] != "summaries_disabled" {
 		t.Fatalf("summaries-off organization: %d %s", w.Code, w.Body.String())
 	}
-	// Both switches on but this organization has no internal model and the
-	// deployment has no default: 503 that names the fix, after the feature
-	// check so a switched-off organization still sees 403.
 	noModel := insightsHandler(&peopleReader{}, &fakeSummaryReader{enabled: true, noModel: true}, on)
 	c, w = valueRequest("/?" + window)
 	noModel.ActivityDigest(orgSurface(noModel, 6))(c)
@@ -222,7 +204,6 @@ func TestDigestNeedsBothSwitchesAndMapsScope(t *testing.T) {
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("summaries-off organization without a model should still be 403: %d", w.Code)
 	}
-	// No generator at all: 503 regardless of the switches.
 	off := insightsHandler(&peopleReader{}, &fakeSummaryReader{enabled: false}, on)
 	c, w = valueRequest("/?" + window)
 	off.ActivityDigest(orgSurface(off, 6))(c)
@@ -256,8 +237,6 @@ func TestSessionSummaryDetailChecksScopeThenSummary(t *testing.T) {
 	if w := call(id); w.Code != http.StatusOK || sum.org != 6 || sum.id != id || reader.id != id {
 		t.Fatalf("summary: %d org=%d id=%q reader=%q", w.Code, sum.org, sum.id, reader.id)
 	}
-	// The session read runs first: an out-of-scope session is a 404 before
-	// the summary store is consulted at all.
 	sum.id = ""
 	if w := call("missing"); w.Code != http.StatusNotFound || sum.id != "" {
 		t.Fatalf("out-of-scope session reached the summary store: %d %q", w.Code, sum.id)
@@ -269,7 +248,6 @@ func TestSessionSummaryDetailChecksScopeThenSummary(t *testing.T) {
 	if w.Code != http.StatusNotFound || body["code"] != "summary_pending" {
 		t.Fatalf("pending summary: %d %s", w.Code, w.Body.String())
 	}
-	// A session no prompt will ever reach says so instead of "pending".
 	sum.noPrompts = true
 	w = call(id)
 	body = map[string]string{}

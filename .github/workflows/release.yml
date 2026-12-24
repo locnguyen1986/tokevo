@@ -1,17 +1,3 @@
-# Publishes the Tokevo CLI and Tokevo Lite as a GitHub Release.
-#
-# Push a tag `v<version>` (for example `v2.6.0`) that matches the version in
-# tokevo-cli/Cargo.toml. The workflow builds the CLI for five platforms and the
-# Lite bundles `tokevo up` runs for four (lite-bundle.yml, which also runs them),
-# generates manifest.json and SHA256SUMS (scripts/release/make-manifest.py) and
-# creates the release with the preinstalled `gh` CLI and the workflow's own
-# GITHUB_TOKEN. Nothing else is trusted: no third-party actions, no secrets.
-#
-# Consumers: tokevo-web/public/install.sh and install.ps1, `tokevo update` and
-# `tokevo up` all read https://github.com/locnguyen1986/tokevo/releases/latest/download/
-# (override: TOKEVO_RELEASES_URL). A tag with a suffix (v2.7.0-rc.1) is
-# published as a prerelease, which `latest` never points at.
-
 name: release
 
 on:
@@ -34,8 +20,6 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          # glibc builds on the oldest hosted images, so the binaries run on
-          # every current distribution.
           - asset: tokevo-linux-x64
             os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
@@ -51,7 +35,6 @@ jobs:
             target: aarch64-apple-darwin
             exe: tokevo
             smoke: true
-          # Cross-compiled on the arm64 runner with Apple's toolchain.
           - asset: tokevo-darwin-x64
             os: macos-latest
             target: x86_64-apple-darwin
@@ -71,8 +54,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # The tag names the release; Cargo.toml is the version dev builds report.
-      # They must agree, or `tokevo --version` would contradict the manifest.
       - name: Check the tag matches Cargo.toml
         env:
           TAG: ${{ github.ref_name }}
@@ -98,8 +79,6 @@ jobs:
           TAG: ${{ github.ref_name }}
           TARGET: ${{ matrix.target }}
         run: |
-          # build.rs stamps the version (the leading "v" is stripped) and a
-          # build date into the binary; no band is set, so this is plain `tokevo`.
           TOKEVO_CLI_VERSION="$TAG" cargo build --locked --release --target "$TARGET"
 
       - name: Smoke test
@@ -141,7 +120,7 @@ jobs:
     needs: [build, lite]
     runs-on: ubuntu-latest
     permissions:
-      contents: write # create the release and upload its assets
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

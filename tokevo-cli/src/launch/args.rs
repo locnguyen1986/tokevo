@@ -1,10 +1,3 @@
-// Port of parseClaudeLaunchArgs + REMOVED_FLAGS from commands/launch.ts —
-// the hand-rolled launch argv parser. `tokevo launch` bypasses clap entirely
-// (main.rs pre-dispatches), exactly like the TS bypassed commander via
-// allowUnknownOption + passThroughOptions: known launch flags are extracted
-// wherever they appear before a bare `--`, everything else passes through to
-// the agent verbatim.
-
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ClaudeLaunchOptions {
     pub model_selection: bool,
@@ -13,19 +6,13 @@ pub struct ClaudeLaunchOptions {
     pub tokevo: bool,
     pub agent_type: Option<String>,
     pub model: Option<String>,
-    /// Bare `--model` with no value: interactively pick from the routed catalog.
     pub model_picker: bool,
     pub no_install_skills: bool,
     pub check: bool,
     pub debug: bool,
-    /// Override the pinned Claude Code version (also via TOKEVO_CLAUDE_VERSION).
     pub claude_version: Option<String>,
-    /// Skip Claude Code version reconcile; use whatever is installed.
     pub no_pin_claude: bool,
-    /// Raw `--tag` values in order (repeatable, each may be a comma list);
-    /// normalised once by `telemetry::init_attribution`. Any agent.
     pub tags: Vec<String>,
-    /// `--no-capture` (off) or `--capture=off|metadata`. Any agent.
     pub capture: Option<super::telemetry::CaptureMode>,
 }
 
@@ -36,11 +23,6 @@ pub struct ParsedLaunchArgs {
     pub errors: Vec<String>,
 }
 
-// Flags that used to select a client-side agent pool or attach a board issue to
-// the session. The pool is now a server-side credential source, so its flags
-// explain that; the issue flags are plain removals. Either
-// way: fail fast with the reason instead of silently leaking the flag into
-// the agent's own argv.
 const REMOVED_FLAGS: [(&str, bool, &str); 9] = [
     (
         "--pool",
@@ -98,10 +80,6 @@ pub fn parse_claude_launch_args(tool: &str, command_args: &[String]) -> ParsedLa
     parse_core(without_tool, false).1
 }
 
-/// Parse a full `tokevo launch …` invocation: the first token that is not a
-/// recognized launch flag (or a flag's value) and doesn't start with `-`
-/// becomes the tool, mirroring commander's positional handling under
-/// enablePositionalOptions + passThroughOptions.
 pub fn parse_launch_invocation(args: &[String]) -> (Option<String>, ParsedLaunchArgs) {
     parse_core(args, true)
 }
@@ -118,12 +96,6 @@ fn parse_core(without_tool: &[String], extract_tool: bool) -> (Option<String>, P
     let mut passthrough_args: Vec<String> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
 
-    // Commander accepted both `--flag value` and `--flag=value`; matching
-    // tokens exactly would drop the whole `--model=foo` token into passthrough,
-    // silently ignoring the pin and handing the agent a foreign argument. Split
-    // the equals form up front so the match arms below see the bare flag, and
-    // remember the inline value so a flag can take it without consuming the
-    // next token.
     let mut i = 0;
     while i < before_separator.len() {
         let token = before_separator[i].as_str();
@@ -150,8 +122,6 @@ fn parse_core(without_tool: &[String], extract_tool: bool) -> (Option<String>, P
             "--advanced-mode" | "--advance-mode" => options.advanced_mode = true,
             "--native" => options.native = true,
             "--tokevo" => options.tokevo = true,
-            // Single-dash forms were never valid; they used to leak into the
-            // agent's argv. Fail fast with the canonical guidance instead.
             "-pool" => errors.push(
                 "Unknown option '-pool'. The Claude Pool is server-side now and applied automatically. Drop the flag."
                     .to_string(),
@@ -169,11 +139,7 @@ fn parse_core(without_tool: &[String], extract_tool: bool) -> (Option<String>, P
                 }
             },
             "--model" => match inline_value {
-                // `--model=` with an empty value is a value, not a picker
-                // request — commander treated it the same way.
                 Some(value) => options.model = Some(value),
-                // Value is optional: a bare `--model` opens the interactive
-                // picker for the routed catalog.
                 None => match before_separator.get(i + 1) {
                     Some(next) if !next.starts_with('-') => {
                         i += 1;
@@ -225,8 +191,6 @@ fn parse_core(without_tool: &[String], extract_tool: bool) -> (Option<String>, P
             "--check" => options.check = true,
             "--debug" => options.debug = true,
             _ => {
-                // Unrecognised: hand the agent the token exactly as typed,
-                // equals form included.
                 if extract_tool && tool.is_none() && !token.starts_with('-') {
                     tool = Some(token.to_string());
                 } else {
@@ -261,8 +225,6 @@ mod tests {
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()
     }
-
-    // ── getPassthroughArgs ──────────────────────────────────────────
 
     #[test]
     fn removes_the_tool_argument_for_bare_launch() {
@@ -345,8 +307,6 @@ mod tests {
             args(&["--resume"])
         );
     }
-
-    // ── parseClaudeLaunchArgs ───────────────────────────────────────
 
     #[test]
     fn recognizes_launch_mode_flags_after_the_tool_argument() {
@@ -564,8 +524,6 @@ mod tests {
 
     #[test]
     fn accepts_the_equals_form_of_value_taking_flags() {
-        // Commander parsed `--flag=value`; matching tokens exactly used to drop
-        // the whole token into passthrough, silently ignoring the pin.
         let result = parse_claude_launch_args(
             "claude",
             &args(&["claude", "--model=qwen/qwen3.6-35b-a3b", "-p", "hi"]),
@@ -593,16 +551,12 @@ mod tests {
 
     #[test]
     fn equals_form_still_finds_the_tool_and_removed_flags() {
-        // A tool positional after an equals-form flag must still be the tool,
-        // not swallowed as that flag's value.
         let (tool, parsed) =
             parse_launch_invocation(&args(&["--model=some/model", "claude", "-p", "hi"]));
         assert_eq!(tool.as_deref(), Some("claude"));
         assert_eq!(parsed.launch_options.model.as_deref(), Some("some/model"));
         assert_eq!(parsed.passthrough_args, args(&["-p", "hi"]));
 
-        // Removed flags fail fast in the equals form too, and must not eat the
-        // following token as their value.
         let result = parse_claude_launch_args(
             "claude",
             &args(&["claude", "--pool-suffix=xwAA", "-p", "hi"]),
@@ -614,8 +568,6 @@ mod tests {
 
     #[test]
     fn equals_tokens_the_parser_does_not_own_pass_through_verbatim() {
-        // An agent flag that happens to use the equals form must reach the
-        // agent exactly as typed.
         let result = parse_claude_launch_args(
             "claude",
             &args(&["claude", "--settings=/tmp/s.json", "--", "--other=1"]),
@@ -662,7 +614,6 @@ mod tests {
             parsed.launch_options.tags,
             args(&["exp-42", "team:robotics,task:pick"])
         );
-        // Codex's own `-p` is --profile; a native subcommand is the realistic tail.
         assert_eq!(parsed.passthrough_args, args(&["exec", "hi"]));
         assert!(parsed.errors.is_empty());
     }

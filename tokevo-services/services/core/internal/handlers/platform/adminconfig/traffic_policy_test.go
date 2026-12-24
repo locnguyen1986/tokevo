@@ -27,8 +27,6 @@ func completeDTO() policyDTO {
 }
 
 func TestToPolicyRequiresEveryField(t *testing.T) {
-	// Zero means UNLIMITED, so an omitted field must not be read as zero: that
-	// would let a truncated request remove a limit and return 200.
 	for _, tc := range []struct {
 		name  string
 		mutis func(*policyDTO)
@@ -56,8 +54,6 @@ func TestToPolicyRequiresEveryField(t *testing.T) {
 }
 
 func TestToPolicyKeepsAnExplicitZero(t *testing.T) {
-	// Unlimited must still be expressible — the requirement is that it be
-	// DELIBERATE, not that it be impossible.
 	dto := completeDTO()
 	dto.Team = limitDTO{Concurrent: ptr(0), RPM: ptr(0), TPM: ptr(0)}
 	policy, err := dto.toPolicy()
@@ -70,8 +66,6 @@ func TestToPolicyKeepsAnExplicitZero(t *testing.T) {
 }
 
 func TestToPolicyMapsEveryScope(t *testing.T) {
-	// A copy-paste slip in the scope table would silently leave one scope at
-	// its zero value, i.e. unlimited, with nothing else failing.
 	dto := policyDTO{
 		Organization: limitDTO{ptr(1), ptr(2), ptr(3)},
 		User:         limitDTO{ptr(4), ptr(5), ptr(6)},
@@ -112,10 +106,6 @@ func TestToPolicyCarriesOverrides(t *testing.T) {
 }
 
 func TestPolicySurvivesTheStorageRoundTrip(t *testing.T) {
-	// The write path is: DTO -> Policy -> JSON -> override store -> ParsePolicy
-	// on the admission path. Anything the page can submit must come back out of
-	// that unchanged, or the numbers shown after saving are not the numbers in
-	// force.
 	dto := completeDTO()
 	dto.Organization = limitDTO{ptr(320), ptr(6000), ptr(0)}
 	dto.Overrides = map[string]limitDTO{"key:abc": {ptr(1), ptr(1), ptr(1)}}
@@ -138,8 +128,6 @@ func TestPolicySurvivesTheStorageRoundTrip(t *testing.T) {
 }
 
 func TestOutOfBoundsPolicyIsRefusedBeforeStorage(t *testing.T) {
-	// The handler validates by round-tripping through the same parser the
-	// admission path uses, so the ceiling applies to the typed endpoint too.
 	dto := completeDTO()
 	dto.Organization = limitDTO{ptr(trafficlimit.MaxConcurrent + 1), ptr(1), ptr(0)}
 	policy, err := dto.toPolicy()
@@ -156,8 +144,6 @@ func TestOutOfBoundsPolicyIsRefusedBeforeStorage(t *testing.T) {
 }
 
 func TestBoundsReportTheDomainNumbers(t *testing.T) {
-	// The form disables submission using these; hard-coding them in the
-	// response would let the two drift and show a bound the server ignores.
 	b := bounds()
 	if b.MaxConcurrent != trafficlimit.MaxConcurrent || b.MaxRPM != trafficlimit.MaxRPM ||
 		b.MaxTPM != trafficlimit.MaxTPM || b.MaxOverrides != trafficlimit.MaxOverrides {
@@ -166,10 +152,6 @@ func TestBoundsReportTheDomainNumbers(t *testing.T) {
 }
 
 func TestIsHotReadsTheRegistry(t *testing.T) {
-	// Regression: this was read from the entry returned by GetEntry, where
-	// Reload is a COMPUTED field only the list path decorates. It came back as
-	// the zero value, so the page told every operator their save needed a core
-	// restart when it applies on the next request.
 	entry, ok := adminconfig.RegistryMap[trafficPolicyKey]
 	if !ok {
 		t.Fatalf("%s is not in the editable registry — the typed endpoint cannot write it", trafficPolicyKey)
@@ -186,9 +168,6 @@ func TestIsHotReadsTheRegistry(t *testing.T) {
 }
 
 func TestRegistryValidatorRejectsAnInvalidPolicy(t *testing.T) {
-	// The generic /config path writes this key through the overlay validator.
-	// Both paths must refuse the same values, or the typed page is only as safe
-	// as whichever endpoint the operator happened to use.
 	validate := adminconfig.RegistryMap[trafficPolicyKey].Validate
 	if validate == nil {
 		t.Fatal("no validator on the traffic policy registry entry")
@@ -226,10 +205,6 @@ func TestLimitDTOUnmarshalDistinguishesMissingFromZero(t *testing.T) {
 }
 
 func TestCooldownMaxIsEditableAndHot(t *testing.T) {
-	// The whole point of moving this onto the page is that a stale cooldown can
-	// be shortened WHILE it is holding traffic down. If the key ever slips back
-	// to editable-restart, the page would still save it and the operator would
-	// still be parked until the next deploy.
 	entry, ok := adminconfig.RegistryMap[cooldownMaxKey]
 	if !ok {
 		t.Fatalf("%s is not in the editable registry — the typed endpoint cannot write it", cooldownMaxKey)
@@ -246,9 +221,6 @@ func TestCooldownMaxIsEditableAndHot(t *testing.T) {
 }
 
 func TestCooldownDefaultMatchesTheCatalog(t *testing.T) {
-	// "Restore defaults" must put back what the deployment actually ships. The
-	// catalog is the source of truth for the default; a hand-written 900 here
-	// would keep reporting 15m after someone changed the envDefault.
 	raw := adminconfig.RegistryMap[cooldownMaxKey].DefaultValue
 	got, err := parseCooldownSeconds(raw)
 	if err != nil {
@@ -265,13 +237,13 @@ func TestParseCooldownSeconds(t *testing.T) {
 		want    int64
 		wantErr bool
 	}{
-		{"", defaultCooldownMaxSeconds, false}, // unset means the shipped default
+		{"", defaultCooldownMaxSeconds, false},
 		{"  ", defaultCooldownMaxSeconds, false},
 		{"15m", 900, false},
 		{"90s", 90, false},
 		{"1h30m", 5400, false},
 		{"0s", 0, false},
-		{"900", 0, true}, // a bare number is not a duration
+		{"900", 0, true},
 		{"soon", 0, true},
 	} {
 		got, err := parseCooldownSeconds(tc.raw)
@@ -292,9 +264,6 @@ func TestParseCooldownSeconds(t *testing.T) {
 }
 
 func TestValidateCooldownSecondsMatchesWhatTheRouterHonours(t *testing.T) {
-	// The endpoint may only accept values trafficlimit.Cooldown will actually
-	// apply. It clamps to [MinCooldown, MaxCooldown], so anything outside that
-	// would be stored, echoed back to the operator, and then ignored.
 	if err := validateCooldownSeconds(-1); err == nil {
 		t.Error("a negative cooldown was accepted")
 	}
@@ -318,9 +287,6 @@ func TestValidateCooldownSecondsMatchesWhatTheRouterHonours(t *testing.T) {
 }
 
 func TestCooldownSurvivesTheStorageRoundTrip(t *testing.T) {
-	// The form edits seconds; the store holds the duration string config parses
-	// off the environment. A value that does not come back out as itself would
-	// show one number after saving and enforce another.
 	for _, seconds := range []int64{minCooldownSeconds, 1, 90, 900, maxCooldownSeconds} {
 		stored := fmt.Sprintf("%ds", seconds)
 		got, err := parseCooldownSeconds(stored)
@@ -330,7 +296,6 @@ func TestCooldownSurvivesTheStorageRoundTrip(t *testing.T) {
 		if got != seconds {
 			t.Fatalf("round trip of %d gave %d (stored as %q)", seconds, got, stored)
 		}
-		// And the generic /config editor must accept what the typed page writes.
 		if err := adminconfig.RegistryMap[cooldownMaxKey].Validate(stored); err != nil {
 			t.Fatalf("the registry validator refused %q, which this endpoint stores: %v", stored, err)
 		}
@@ -338,15 +303,10 @@ func TestCooldownSurvivesTheStorageRoundTrip(t *testing.T) {
 }
 
 func TestRegistryValidatorRejectsAnInvalidCooldown(t *testing.T) {
-	// Both write paths must refuse the same values, or the typed page is only
-	// as safe as whichever endpoint the operator happened to use.
 	validate := adminconfig.RegistryMap[cooldownMaxKey].Validate
 	if validate == nil {
 		t.Fatal("no validator on the cooldown registry entry")
 	}
-	// "16m" is the interesting one: it is a perfectly good duration that the
-	// router would silently clamp back to 15m, so storing it would mean the
-	// configured value and the enforced value disagree.
 	for _, bad := range []string{"", "900", "-5m", "0s", "16m", "24h", "forever"} {
 		if err := validate(bad); err == nil {
 			t.Errorf("validator accepted %q", bad)
@@ -369,9 +329,6 @@ func TestBoundsReportTheCooldownRange(t *testing.T) {
 }
 
 func TestCooldownIsOptionalOnTheWire(t *testing.T) {
-	// Unlike a limit, an omitted cooldown is NOT an error: it means "leave the
-	// stored one alone", which keeps a client that predates this field working
-	// and makes a truncated request safe rather than destructive.
 	var absent policyDTO
 	if err := json.Unmarshal([]byte(`{"organization":{"concurrent":1,"rpm":1,"tpm":1}}`), &absent); err != nil {
 		t.Fatal(err)
@@ -380,9 +337,6 @@ func TestCooldownIsOptionalOnTheWire(t *testing.T) {
 		t.Fatalf("cooldown_max_seconds = %d, want nil for an absent field", *absent.CooldownMaxSeconds)
 	}
 
-	// An out-of-range value must reach the handler as a value, not as silence:
-	// it has to be REFUSED, and an absent field cannot be told from a zero one
-	// without the pointer.
 	var zero policyDTO
 	if err := json.Unmarshal([]byte(`{"cooldown_max_seconds":0}`), &zero); err != nil {
 		t.Fatal(err)
@@ -396,9 +350,6 @@ func TestCooldownIsOptionalOnTheWire(t *testing.T) {
 }
 
 func TestEnforcementSwitchesTravelThroughTheTypedEndpoint(t *testing.T) {
-	// The switches are only useful if they survive DTO -> Policy -> JSON ->
-	// override store -> ParsePolicy. A switch lost anywhere on that path would
-	// be saved, echoed back, and enforce anyway.
 	dto := completeDTO()
 	dto.Enforce = trafficlimit.Enforcement{DisableCooldown: true, DisableRate: true}
 
@@ -423,10 +374,6 @@ func TestEnforcementSwitchesTravelThroughTheTypedEndpoint(t *testing.T) {
 }
 
 func TestAnOmittedEnforceBlockEnforcesEverything(t *testing.T) {
-	// This is the shape that must not be able to turn a safety control off: a
-	// body with no "enforce" at all — an older client, a hand-written curl, a
-	// truncated request. Plain bools named as DISABLES make the zero value the
-	// safe one.
 	var req policyDTO
 	if err := json.Unmarshal([]byte(`{"organization":{"concurrent":1,"rpm":1,"tpm":1}}`), &req); err != nil {
 		t.Fatal(err)
@@ -446,8 +393,6 @@ func TestAnOmittedEnforceBlockEnforcesEverything(t *testing.T) {
 }
 
 func TestTheRegistryValidatorAcceptsTheSwitches(t *testing.T) {
-	// The generic /config editor writes the same key. A validator that did not
-	// know the field would refuse the value the typed page stores.
 	validate := adminconfig.RegistryMap[trafficPolicyKey].Validate
 	if err := validate(`{"enforce":{"disable_cooldown":true}}`); err != nil {
 		t.Fatalf("a policy naming a switch was rejected: %v", err)

@@ -65,10 +65,6 @@ func TestCloneNilReceiver(t *testing.T) {
 	}
 }
 
-// TestCloneCoversReferenceFields walks Config and fails when a reference-typed
-// field exists that Clone does not deep-copy. Extend Clone AND this allowlist
-// together when adding such a field; a shallow-copied reference field would
-// let a published runtime snapshot alias (and race with) the boot config.
 func TestCloneCoversReferenceFields(t *testing.T) {
 	handled := map[string]bool{
 		"MCPAllowedOrigins":        true,
@@ -93,13 +89,11 @@ func TestCloneCoversReferenceFields(t *testing.T) {
 				t.Errorf("Config.%s is reference-typed (%s) but not handled by Clone; deep-copy it in Clone and add it to this allowlist", f.Name, f.Type.Kind())
 			}
 		default:
-			// values not listed above need no handling here
 		}
 	}
 }
 
 func TestRuntimePublishAndFallback(t *testing.T) {
-	// Not parallel: exercises package-level pointers.
 	defer runtimePtr.Store(runtimePtr.Load())
 
 	snap := &Config{OAuthFrontendURL: "published"}
@@ -108,7 +102,6 @@ func TestRuntimePublishAndFallback(t *testing.T) {
 		t.Fatal("Runtime did not return the published snapshot")
 	}
 
-	// nil publish is ignored, snapshot retained
 	PublishRuntime(nil)
 	if got := Runtime(); got != snap {
 		t.Fatal("PublishRuntime(nil) must not clear the snapshot")
@@ -130,18 +123,14 @@ func TestPristineReturnsPrivateClone(t *testing.T) {
 		t.Fatal("mutating a Pristine clone leaked into the baseline")
 	}
 
-	// Baseline captured by value: mutating the source later must not change it.
 	base.OAuthFrontendURL = "changed-after-capture"
 	if Pristine().OAuthFrontendURL != "baseline" {
 		t.Fatal("CapturePristine must clone, not retain, its argument")
 	}
 }
 
-// Run with -race: concurrent readers against publishers must be race-free.
 func TestRuntimeConcurrentAccess(t *testing.T) {
 	CapturePristine(&Config{ModelSyncIntervalMinutes: 1})
-	// Seed the snapshot so readers never hit the GetGlobal() fallback, which
-	// is nil in unit tests (production always has a loaded global config).
 	PublishRuntime(&Config{ModelSyncIntervalMinutes: 1})
 	var readers, publishers sync.WaitGroup
 	stop := make(chan struct{})

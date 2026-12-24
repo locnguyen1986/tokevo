@@ -7,20 +7,12 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// DefaultAlertThresholds are the percentages a new budget alerts at unless its
-// writer chose others. An empty list means no alerts.
 var DefaultAlertThresholds = []int64{50, 80, 100}
 
-// MaxAlertThresholds bounds a budget's alert list.
 const MaxAlertThresholds = 5
 
-// EventKindThreshold is the one budget event kind today: usage crossed one of
-// the budget's alert thresholds.
 const EventKindThreshold = "threshold"
 
-// Event is a budget_events row. At most one exists per budget, subject, period
-// and threshold, so a crossing is announced once however many requests settle
-// past it.
 type Event struct {
 	ID             int64           `json:"id" gorm:"primaryKey;autoIncrement"`
 	PolicyID       int64           `json:"policy_id" gorm:"column:policy_id;not null"`
@@ -38,7 +30,6 @@ type Event struct {
 
 func (Event) TableName() string { return "budget_events" }
 
-// Crossing is one threshold a settlement carried usage across.
 type Crossing struct {
 	Threshold int
 	Dimension LimitDimension
@@ -46,10 +37,6 @@ type Crossing struct {
 	Limit     decimal.Decimal
 }
 
-// CrossedThresholds reports the alert thresholds settled usage moved across,
-// from before to after. A budget with several limits is as far along as its
-// furthest dimension, so a threshold is crossed once — when the furthest
-// dimension reaches it — and names that dimension.
 func CrossedThresholds(policy Policy, before, after Amount) []Crossing {
 	if len(policy.AlertThresholds) == 0 {
 		return nil
@@ -69,8 +56,6 @@ func CrossedThresholds(policy Policy, before, after Amount) []Crossing {
 	return out
 }
 
-// furthestDimension is the configured limit with the highest used/limit ratio.
-// A zero limit with any usage counts as fully used.
 func furthestDimension(policy Policy, used Amount) (decimal.Decimal, LimitDimension, decimal.Decimal, decimal.Decimal) {
 	best := decimal.NewFromInt(-1)
 	var dimension LimitDimension
@@ -99,7 +84,6 @@ func furthestDimension(policy Policy, used Amount) (decimal.Decimal, LimitDimens
 	return best, dimension, bestUsed, bestLimit
 }
 
-// NormalizeAlertThresholds sorts and de-duplicates the list.
 func NormalizeAlertThresholds(in []int64) []int64 {
 	seen := map[int64]bool{}
 	out := make([]int64, 0, len(in))
@@ -125,18 +109,12 @@ func validateAlertThresholds(policy Policy) error {
 	return nil
 }
 
-// Headroom is what the tightest blocking USD budget has left after a request's
-// own reservation, for the X-Tokevo-Budget-* response headers.
 type Headroom struct {
 	RemainingUSD decimal.Decimal
 	ResetAt      time.Time
 	PolicyID     int64
 }
 
-// HeadroomAfter returns the tightest blocking USD budget among an admitted
-// request's decisions, net of the request's own reservation; nil when no
-// blocking budget with a USD limit matched. Track-only budgets never refuse, so
-// their remainder is not a limit the caller can run into.
 func HeadroomAfter(result *CheckResult, amount Amount) *Headroom {
 	if result == nil {
 		return nil

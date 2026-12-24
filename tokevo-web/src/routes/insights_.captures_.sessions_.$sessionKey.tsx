@@ -6,8 +6,6 @@ import { CaptureSessionPage } from "@/components/capture/capture-session-page";
 import { useAuth } from "@/stores/auth-store";
 import { useOrganizationStore } from "@/stores/organization-store";
 
-// /insights/captures/sessions/<session key>[?record=<execution id>] — one
-// captured session: tiles, trajectory, labels; a step opens the record drawer.
 export const Route = createFileRoute("/insights_/captures_/sessions_/$sessionKey")({
   validateSearch: (search: Record<string, unknown>): { record?: string } => (typeof search.record === "string" && search.record ? { record: search.record } : {}),
   component: CaptureSessionRoute,

@@ -25,8 +25,6 @@ func detects(endpoint inferencemetrics.Endpoint, stream string) bool {
 	return ok
 }
 
-// The detector fires on the first event that carries generated content in each
-// dialect, and not on the framing events that precede it.
 func TestFirstContentDetectorByDialect(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -80,8 +78,6 @@ func TestFirstContentDetectorByDialect(t *testing.T) {
 	}
 }
 
-// An event split anywhere across reads is still classified, and the first
-// content event, not a later one, sets the time.
 func TestFirstContentDetectorSplitWrites(t *testing.T) {
 	stream := "data: {\"object\":\"chat.completion.chunk\",\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n" +
 		"data: {\"object\":\"chat.completion.chunk\",\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\n\n" +
@@ -104,8 +100,6 @@ func TestFirstContentDetectorSplitWrites(t *testing.T) {
 	}
 }
 
-// A line longer than the scanned head is classified on its head; memory stays
-// fixed and the next line is read normally.
 func TestFirstContentDetectorLongLines(t *testing.T) {
 	long := "data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"" + strings.Repeat("x", 3*firstContentScanCap) + "\"}}\n\n"
 	if !detects(inferencemetrics.EndpointMessages, long) {
@@ -133,8 +127,6 @@ func anthropicStream(deltas int) string {
 	return b.String()
 }
 
-// A forward observes the three upstream timings once each, under its endpoint
-// family and stream value; a non-stream JSON answer has no content event.
 func TestForwardPassthroughObservesUpstreamTiming(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "messages") {
@@ -179,8 +171,6 @@ func TestForwardPassthroughObservesUpstreamTiming(t *testing.T) {
 	}
 }
 
-// One span per upstream attempt, numbered, with only enum attributes: a
-// rotated credential is a second span, and nothing secret is attached.
 func TestForwardPassthroughAttemptSpans(t *testing.T) {
 	recorder := tracetest.NewSpanRecorder()
 	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
@@ -255,9 +245,6 @@ func TestForwardPassthroughAttemptSpans(t *testing.T) {
 	}
 }
 
-// Overhead of the content detector on the observation path: the usage scanner
-// alone against the scanner plus the detector, over a 200-delta stream. The
-// detector stops after its first hit, so its cost is a fixed head.
 func BenchmarkUsageObserver(b *testing.B) {
 	stream := []byte(anthropicStream(200))
 	chunks := make([][]byte, 0, len(stream)/256+1)
@@ -287,8 +274,6 @@ func BenchmarkUsageObserver(b *testing.B) {
 	})
 }
 
-// Cost of one attempt span with the default (no-op) tracer provider, which is
-// what runs when OTEL_ENABLED is off.
 func BenchmarkAttemptSpanNoop(b *testing.B) {
 	ctx := context.Background()
 	b.ReportAllocs()
@@ -298,9 +283,6 @@ func BenchmarkAttemptSpanNoop(b *testing.B) {
 	}
 }
 
-// The detector alone over the same stream, isolated from the scanner's cost:
-// it classifies the head until the first content event and is one branch per
-// write after that.
 func BenchmarkFirstContentDetector(b *testing.B) {
 	stream := []byte(anthropicStream(200))
 	chunks := make([][]byte, 0, len(stream)/256+1)

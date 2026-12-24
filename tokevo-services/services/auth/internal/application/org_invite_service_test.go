@@ -9,8 +9,6 @@ import (
 	"tokevo/auth/internal/domain/invite"
 )
 
-// fakeOrgInviteRepo implements both InviteRepository (unused here) and
-// OrgInviteRepository, mirroring the real store where one type satisfies both.
 type fakeOrgInviteRepo struct {
 	InviteRepository
 	created  invite.Invite
@@ -63,10 +61,6 @@ func seedLiveInvite(f *fakeOrgInviteRepo, email string) string {
 	return row.InviteToken
 }
 
-// An organization invitation is issued by an admin, so there is nobody left to
-// approve it — it must be born approved and carry its token immediately, or
-// the recipient has nothing to redeem. It also has to read as approved so the
-// platform access gate admits an external address invited into an org.
 func TestCreateOrgInvite_IsBornApprovedWithAToken(t *testing.T) {
 	repo := newFakeOrgRepo()
 	row, err := orgSvc(t, repo).CreateOrgInvite(context.Background(), invite.CreateOrgInviteInput{
@@ -95,9 +89,6 @@ func TestCreateOrgInvite_IsBornApprovedWithAToken(t *testing.T) {
 	}
 }
 
-// The reason acceptance is not simply "bearer of the token joins": a link
-// forwarded to the wrong person, or pasted into a shared channel, must not
-// enrol whoever opens it.
 func TestAcceptOrgInvite_RefusesADifferentAddress(t *testing.T) {
 	repo := newFakeOrgRepo()
 	token := seedLiveInvite(repo, "invited@example.com")
@@ -160,14 +151,12 @@ func TestAcceptOrgInvite_RefusesAConsumedInvitation(t *testing.T) {
 	}
 }
 
-// A platform access request has no organization on it. Redeeming one through
-// the organization path would be a membership grant nobody authorized.
 func TestAcceptOrgInvite_RefusesAPlatformAccessRequest(t *testing.T) {
 	repo := newFakeOrgRepo()
 	future := time.Now().Add(time.Hour)
 	repo.byToken["tok_platform"] = invite.Invite{
 		ID: "inv_4", Email: "a@b.com", Status: invite.StatusApproved,
-		InviteToken: "tok_platform", ExpiresAt: &future, // no OrganizationID
+		InviteToken: "tok_platform", ExpiresAt: &future,
 	}
 
 	_, err := orgSvc(t, repo).AcceptOrgInvite(context.Background(), "tok_platform", "a@b.com", 1)

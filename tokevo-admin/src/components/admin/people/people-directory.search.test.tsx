@@ -1,8 +1,4 @@
 // @vitest-environment jsdom
-//
-// The URL caps the search at 200 characters. A longer
-// input compared untruncated with search.q never matched its own round trip,
-// so the debounce rewrote the URL (and raised the spinner) forever.
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -69,8 +65,6 @@ describe("People search box", () => {
   it("does not rewrite the URL forever when the input is longer than the 200 it holds", async () => {
     const writes: PeopleSearch[] = [];
     function Harness() {
-      // Mirrors the router: every write goes through validateSearch.
-      // The URL already holds the capped search (a first long paste got here).
       const [search, setSearch] = useState<PeopleSearch>({ q: "a".repeat(200) });
       return (
         <PeopleDirectory
@@ -88,14 +82,12 @@ describe("People search box", () => {
     const box = screen.getByPlaceholderText("Search by name, email or username…");
     expect(box.getAttribute("maxlength")).toBe("200");
 
-    // A paste longer than the cap (maxLength does not bind a programmatic change).
     fireEvent.change(box, { target: { value: "a".repeat(250) } });
     for (let i = 0; i < 10; i++) {
       await act(async () => {
         vi.advanceTimersByTime(400);
       });
     }
-    // The capped value IS the URL's value: nothing to write, no spinner loop.
     expect(writes.length).toBeLessThanOrEqual(1);
     expect(writes.every((w) => w.q === "a".repeat(200))).toBe(true);
   });

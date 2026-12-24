@@ -12,18 +12,6 @@ import (
 	"tokevo/contract/serviceruntime"
 )
 
-// Gateway-owned Prometheus series.
-//
-// Before this file the busiest component in the stack published only Go
-// runtime, process and build-info collectors: no request count, no status
-// breakdown, no latency, no authorization outcome. Every threshold in the
-// rate limiter and the circuit breaker needs these numbers to be set
-// honestly, which is why they land in the same change.
-//
-// Cardinality discipline: no series is labelled with a raw request path.
-// `route` carries the MATCHED POLICY's pattern — one of the bounded set of
-// entries in gatewayRoutePolicies — so the label space is the size of the
-// policy table rather than the size of the internet.
 var (
 	metricRequests = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "tokevo_gateway_requests_total",
@@ -36,11 +24,6 @@ var (
 		Buckets: []float64{.005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 30, 60, 120, 300},
 	}, []string{"class"})
 
-	// The same duration split by how the request ended.
-	// tokevo_gateway_request_duration_seconds is unchanged; this series lets
-	// a latency panel exclude refusals, which in October 2026 were 98.7% of
-	// inference traffic (one client looping on an unknown model) and made
-	// the inference p50 a measure of how fast a 404 is.
 	metricRequestOutcomeDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "tokevo_gateway_request_outcome_duration_seconds",
 		Help:    "End-to-end gateway request duration by route class and outcome: success (1xx-3xx), not_found (404), client_error (other 4xx), client_closed (499), server_error (5xx).",
@@ -69,10 +52,6 @@ var (
 		Buckets: []float64{.001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 3},
 	})
 
-	// The four outcomes are the distinction the identity code already draws
-	// with care and reported nowhere: "auth rejected this credential" is the
-	// caller's problem, "auth could not answer" is ours, and paging on the
-	// sum of the two wakes the wrong person.
 	metricIdentityResults = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "tokevo_gateway_identity_results_total",
 		Help: "Identity resolution outcomes: ok, rejected, unavailable, mirrored.",
@@ -133,36 +112,22 @@ var (
 		Help: "1 when the delegation signing key was generated at boot rather than supplied.",
 	})
 
-	// Who ended a proxied response early. The request
-	// series already file these as 499 or 502; this names the cause directly,
-	// so a cluster of client_gone at one duration (the edge's timeout) reads
-	// off a dashboard without reconstructing it from status codes.
 	metricStreamAbort = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "tokevo_gateway_stream_abort_total",
 		Help: "Proxied responses cut mid-body, by cause: client_gone (the caller hung up) or upstream_reset (the upstream truncated a response the caller was still reading).",
 	}, []string{"cause"})
 )
 
-// Stream abort causes; the only two values tokevo_gateway_stream_abort_total
-// carries.
 const (
 	streamAbortClientGone    = "client_gone"
 	streamAbortUpstreamReset = "upstream_reset"
 )
 
 func init() {
-	// Both series exist from boot, so "no aborts" reads as 0 rather than as a
-	// missing series.
 	metricStreamAbort.WithLabelValues(streamAbortClientGone)
 	metricStreamAbort.WithLabelValues(streamAbortUpstreamReset)
 }
 
-// clientWentAway reports whether the caller's connection is already gone.
-//
-// net/http cancels a request's context when the peer disconnects, so this is
-// the only signal available once a mid-stream failure has been flattened into
-// a panic value. A nil request is treated as "still there" so an unattributed
-// failure is counted as a server fault rather than quietly written off.
 func clientWentAway(r *http.Request) bool {
 	if r == nil {
 		return false
@@ -174,18 +139,8 @@ func clientWentAway(r *http.Request) bool {
 	return ctx.Err() != nil
 }
 
-// statusClientClosedRequest is nginx's 499: the caller went away before the
-// response completed. Not a standard code, but the conventional one, and it
-// keeps abandoned streams out of both the success and the 5xx series.
 const statusClientClosedRequest = 499
 
-// markClientClosed records 499 on the writer without emitting anything.
-//
-// gin's ResponseWriter.WriteHeader only REMEMBERS the code until the first
-// write, so on a connection the caller already dropped this is pure
-// bookkeeping: it changes what observeRequests reports and nothing the caller
-// could have seen either way. Without it the writer keeps its default 200 and
-// an abandoned request is counted as a served one.
 func markClientClosed(w http.ResponseWriter) {
 	if w == nil {
 		return
@@ -193,9 +148,6 @@ func markClientClosed(w http.ResponseWriter) {
 	w.WriteHeader(statusClientClosedRequest)
 }
 
-// registerMetrics adds the gateway collectors to the scraped registry.
-// serviceruntime.RegisterMetrics tolerates duplicate registration, so a
-// test that builds two routers in one process does not panic.
 func registerMetrics() {
 	serviceruntime.RegisterMetrics(
 		metricRequests, metricRequestDuration, metricRequestOutcomeDuration, metricUpstreamDuration,
@@ -207,9 +159,6 @@ func registerMetrics() {
 	)
 }
 
-// observeRequests is the RED middleware. It records the matched policy
-// rather than the path, and splits gateway overhead from upstream time by
-// subtracting the upstream duration recorded on the context.
 func observeRequests() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		class := string(classForContext(c))
@@ -218,36 +167,10 @@ func observeRequests() gin.HandlerFunc {
 		metricInflight.WithLabelValues(class).Inc()
 		start := time.Now()
 
-		// Deferred, because gin's Recovery middleware sits OUTSIDE this one:
-		// a panic in a downstream handler unwinds past here before Recovery
-		// catches it, so anything written after c.Next() simply never runs.
-		// The in-flight gauge would then be permanently incremented — it only
-		// ever goes up — and the recovered 500 would be missing from the
-		// request and duration series entirely.
 		defer func() {
 			status := c.Writer.Status()
-			// Gin's Recovery sits OUTSIDE this middleware, so on a panic we
-			// unwind FIRST and the writer still reports its default 200 — the
-			// 500 the client actually receives is written later. Recording
-			// the observed status would file every recovered panic as a
-			// success and quietly flatten the error rate an alert watches.
-			// Re-panic so Recovery still does its job.
 			if r := recover(); r != nil {
 				status = http.StatusInternalServerError
-				// ReverseProxy panics with http.ErrAbortHandler whenever the
-				// response-body copy fails mid-stream — and that covers two
-				// opposite faults with one value: the CLIENT hung up on an
-				// abandoned generation, or the UPSTREAM reset the connection
-				// and truncated a response the client was still reading.
-				//
-				// The panic value cannot tell them apart; the request context
-				// can. net/http cancels it when the peer goes away, so a live
-				// context at this point means the client is still there and
-				// the truncation was the upstream's. Mapping both to 499
-				// filed every upstream reset as ordinary client behaviour and
-				// hid it from the error rate an alert watches — the exact
-				// blind spot 499 was introduced to remove, pointed the other
-				// way.
 				if err, isErr := r.(error); isErr && errors.Is(err, http.ErrAbortHandler) {
 					if clientWentAway(c.Request) {
 						status = statusClientClosedRequest
@@ -279,7 +202,6 @@ func observeRequests() gin.HandlerFunc {
 	}
 }
 
-// requestOutcome folds a status onto the bounded outcome label.
 func requestOutcome(status int) string {
 	switch {
 	case status == http.StatusNotFound:
@@ -295,7 +217,6 @@ func requestOutcome(status int) string {
 	}
 }
 
-// routeLabelForContext returns the memoized policy-pattern label.
 func routeLabelForContext(c *gin.Context) string {
 	if v, ok := c.Get(routeLabelKey); ok {
 		if label, ok := v.(string); ok {
@@ -307,8 +228,6 @@ func routeLabelForContext(c *gin.Context) string {
 	return label
 }
 
-// matchedRouteLabel returns the policy pattern a request matched, or
-// "unmatched". Never the request's own path.
 func matchedRouteLabel(method, path string) string {
 	policy, ok := matchRoutePolicy(method, coreAuthorizationPathFor(path))
 	if !ok {

@@ -38,20 +38,6 @@ import { ManagedAgents } from "./managed-agents";
 import { agentAccess } from "./managed-agents-model";
 import { agentLabelFrom, buildAgentRows, inactiveKeyCount, inactiveKeySummary, sumRows, useAgentAssignments } from "./agents-data";
 
-// Agents has two views:
-//
-//   ?tab=managed (default)  the organization's own agents: service accounts
-//                           with their own keys, kept when their creator
-//                           leaves. Organization agents are created by org
-//                           owners/admins; a team's agents also by that
-//                           team's owners/admins;
-//   ?tab=personal           API usage grouped by the agent each key owner
-//                           assigned to a PERSONAL key (the view this page
-//                           used to be, unchanged).
-//
-// ?new=1 opens the New agent sheet. Everything remounts on a user or
-// organization change, so no state crosses accounts.
-
 type Scope = "me" | "org";
 type Tab = "managed" | "personal";
 
@@ -68,10 +54,6 @@ function AgentsShell() {
   const organizations = useOrganizationStore((s) => s.organizations);
   const activeOrganizationId = useOrganizationStore((s) => s.activeOrganizationId);
   const org = resolveActiveOrganization(organizations, activeOrganizationId);
-  // The list carries what the caller may do with agents (authority follows
-  // each agent's owner), so the button, the form and the rows all follow the
-  // server. A response for another organization (a switch raced the request)
-  // is never used under this one.
   const agents = useLoaded(() => agentService.list(), [org?.id], Boolean(org?.id));
   const listed = agents.data && agents.data.organization_id === org?.id ? agents.data : null;
   const access = agentAccess(listed);

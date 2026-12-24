@@ -257,7 +257,7 @@ const meta: Meta<typeof MyThing> = {
 };
 ```
 
-Use `test: "off"` sparingly — only when a story intentionally demonstrates an invalid state. Document the reason in a comment.
+Use `test: "off"` sparingly — only when a story intentionally demonstrates an invalid state. Write the reason in the [code notes](../../docs/code/README.md).
 
 The current per-story exemption in the codebase:
 

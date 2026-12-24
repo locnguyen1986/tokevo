@@ -19,11 +19,6 @@ function Meta({ label, value }: { label: string; value: string }) {
   );
 }
 
-/**
- * The two token ledgers side by side: what the gateway metered (usage and
- * billing show this) and what the client reported about itself. The labels
- * name the side so the two are never read as one figure.
- */
 function TokenLedgers({ s }: { s: InsightsSession }) {
   const tier = linkQualityOf(s);
   const rows = [
@@ -75,14 +70,6 @@ function timeOfDay(iso: string): string {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
-/**
- * One session, expanded: its facts, the per-minute timeline, and — when the
- * organization opted in — the generated summary with one line per request.
- * Replaces SessionTimeline where summaries exist; the per-minute bars and
- * the "counts only" footnote are unchanged from it. The `sheet` variant drops
- * the card chrome and the person's name (the sheet's title carries it) and
- * stacks into one column for the panel's width.
- */
 export function SessionDetail({ timeline, summary, summaryError, summaryLoading, loading, error, depth = "simple", onClose, variant = "card", className }: {
   timeline: InsightsTimeline | undefined;
   summary?: InsightsSessionSummary;

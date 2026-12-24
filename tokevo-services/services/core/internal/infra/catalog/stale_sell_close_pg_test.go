@@ -13,8 +13,6 @@ import (
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
-// overriddenOffering is a live model "acme/o" with one active offering, a
-// default sell price of 100 and an override of 300 on the offering.
 type overriddenOffering struct {
 	svc             *catalogadmin.Service
 	db              *gorm.DB
@@ -42,7 +40,6 @@ func newOverriddenOffering(t *testing.T) overriddenOffering {
 	return overriddenOffering{svc: svc, db: db, model: m.ID, offering: pm.ID, override: ov.ID}
 }
 
-// textPrice charges amount per 1K prompt and per 1K completion tokens.
 func textPrice(amount domainmodel.MicroUSD) domainmodel.Pricing {
 	return domainmodel.Pricing{Lines: []domainmodel.PriceLine{
 		{Unit: domainmodel.Per1KPromptTokens, Amount: amount, Currency: "USD"},
@@ -50,7 +47,6 @@ func textPrice(amount domainmodel.MicroUSD) domainmodel.Pricing {
 	}}
 }
 
-// promptAmount is the offering's stored prompt rate.
 func (o overriddenOffering) promptAmount(t *testing.T) int64 {
 	t.Helper()
 	var amount int64
@@ -58,7 +54,6 @@ func (o overriddenOffering) promptAmount(t *testing.T) int64 {
 	return amount
 }
 
-// openOverride is the id of the offering's open override, 0 when none.
 func (o overriddenOffering) openOverride(t *testing.T) uint {
 	t.Helper()
 	var ids []uint
@@ -69,9 +64,6 @@ func (o overriddenOffering) openOverride(t *testing.T) uint {
 	return ids[0]
 }
 
-// A removal confirmed on override 300 after another administrator replaced
-// it with 310 is refused as stale and the offering keeps billing 310; one
-// confirmed on 310 removes it, and the offering returns to the default.
 func TestCloseSellOverrideRefusesAStaleConfirmationPostgres(t *testing.T) {
 	o := newOverriddenOffering(t)
 	ctx := context.Background()
@@ -90,10 +82,6 @@ func TestCloseSellOverrideRefusesAStaleConfirmationPostgres(t *testing.T) {
 	require.EqualValues(t, 100, o.promptAmount(t))
 }
 
-// The check runs under the model lock: a transaction holding it replaces
-// the override (300 to 310) while the removal, confirmed on 300, waits for
-// the lock. Once it commits the removal reads 310 and is refused. A check
-// read before the lock would see 300, pass, and close 310.
 func TestCloseSellOverrideChecksTheVersionUnderTheModelLockPostgres(t *testing.T) {
 	o := newOverriddenOffering(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

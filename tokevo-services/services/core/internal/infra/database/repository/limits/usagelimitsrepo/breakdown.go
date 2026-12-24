@@ -8,17 +8,10 @@ import (
 	"tokevo/core/internal/domain/limits/usagelimits"
 )
 
-// SpendRows walks the policy's windows in the period to their finalized
-// reservations, and each reservation to the usage row that carried it
-// (token_usage.usage_limit_reservation_group_id). The spend is the
-// reservation's actual cost — the figure the budget counted — and one usage
-// row names the member and model, so a group with several rows is not counted
-// twice.
 func (r *Repository) SpendRows(ctx context.Context, policy usagelimits.Policy, since, now time.Time, userID *string) ([]usagelimits.SpendRow, error) {
 	windows := `w.policy_id = ? AND w.status = 'active' AND w.window_start >= ? AND w.window_start <= ?`
 	args := []any{policy.ID, since, now}
 	if usagelimits.NormalizedWindowKind(policy.WindowKind) != usagelimits.WindowRolling {
-		// Every other kind has one current window per subject: the one open now.
 		windows = `w.policy_id = ? AND w.status = 'active' AND w.window_start <= ? AND w.window_end > ?`
 		args = []any{policy.ID, now, now}
 	}
@@ -46,5 +39,4 @@ func (r *Repository) SpendRows(ctx context.Context, policy usagelimits.Policy, s
 	return rows, nil
 }
 
-// memberNameSQL is memberDisplayNameSQL's name expression for a LEFT JOINed u.
 const memberNameSQL = `COALESCE(NULLIF(u.name, ''), NULLIF(split_part(COALESCE(NULLIF(u.username, ''), u.email, ''), '@', 1), ''), 'Member ' || tu.user_id)`

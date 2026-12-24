@@ -19,13 +19,6 @@ func testBinding() DepositBinding {
 	}
 }
 
-// TestBindingTagIsDeterministic is the property the Stripe idempotency key
-// depends on, not merely a convenience.
-//
-// The tag travels in the session-create request BODY, and a Stripe idempotency
-// key is bound to the body — so a re-drive of a crashed create must produce a
-// byte-identical tag or Stripe rejects the call outright, which is the exact
-// recovery path the persisted key exists to enable.
 func TestBindingTagIsDeterministic(t *testing.T) {
 	b, err := NewDepositBinder([]string{secretA})
 	if err != nil {
@@ -41,8 +34,6 @@ func TestBindingTagIsDeterministic(t *testing.T) {
 				i, again, first)
 		}
 	}
-	// A second binder built from the same secret agrees, so the tag survives a
-	// process restart and a rolling deploy.
 	other, err := NewDepositBinder([]string{secretA})
 	if err != nil {
 		t.Fatal(err)
@@ -52,13 +43,6 @@ func TestBindingTagIsDeterministic(t *testing.T) {
 	}
 }
 
-// TestBindingCoversEveryFieldOfTheTuple is the guard against a tag that
-// authenticates less than it appears to.
-//
-// A tag over the deposit id alone would authenticate any amount charged against
-// that deposit, and a tag that ignored the schedule would authenticate a
-// re-quote. Each field is changed one at a time, so a field dropped from
-// [DepositBinding.Message] fails here rather than in production.
 func TestBindingCoversEveryFieldOfTheTuple(t *testing.T) {
 	b, err := NewDepositBinder([]string{secretA})
 	if err != nil {
@@ -94,30 +78,17 @@ func TestBindingCoversEveryFieldOfTheTuple(t *testing.T) {
 	}
 }
 
-// TestBindingMessageIsUnambiguous pins the length-prefixed encoding.
-//
-// A delimiter-joined message lets two different field splits produce one string,
-// which for a MAC means one tag authenticating two different tuples. The pair
-// below is exactly that collision: moving a character across a boundary.
 func TestBindingMessageIsUnambiguous(t *testing.T) {
 	left := DepositBinding{DepositID: "ab", SubjectID: "c", GrossMinor: 1, QuoteVersion: "s"}
 	right := DepositBinding{DepositID: "a", SubjectID: "bc", GrossMinor: 1, QuoteVersion: "s"}
 	if left.Message() == right.Message() {
 		t.Fatalf("two distinct tuples encode identically: %q", left.Message())
 	}
-	// And the version is part of the message, so a future change to the tuple
-	// cannot silently reinterpret old tags.
 	if !strings.Contains(left.Message(), DepositBindingVersion) {
 		t.Error("the message must carry the binding version")
 	}
 }
 
-// TestBindingRotationVerifiesUnderEverySecret pins the two-step rotation.
-//
-// A fleet cannot swap a secret atomically. The first entry mints and every entry
-// verifies, so the sequence is: append the new secret, deploy; promote it to
-// first, deploy; drop the old one, deploy. Tags minted at any point in that
-// sequence verify throughout.
 func TestBindingRotationVerifiesUnderEverySecret(t *testing.T) {
 	old, err := NewDepositBinder([]string{secretA})
 	if err != nil {
@@ -143,12 +114,6 @@ func TestBindingRotationVerifiesUnderEverySecret(t *testing.T) {
 	}
 }
 
-// TestBindingFailsClosed pins every refusal.
-//
-// The empty-tag case is the one that matters most: an object carrying no tag is
-// exactly what a foreign product's object looks like, and "absent" must not read
-// as "not required" the way an absent provider id legitimately does elsewhere in
-// the verification.
 func TestBindingFailsClosed(t *testing.T) {
 	disabled, err := NewDepositBinder(nil)
 	if err != nil {
@@ -169,24 +134,20 @@ func TestBindingFailsClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, presented := range []string{
-		"",                       // absent
-		"zzzz",                   // not hex
-		"aabbcc",                 // hex, wrong length
-		strings.Repeat("a", 64),  // right length, wrong value
-		strings.Repeat("a", 128), // too long
+		"",
+		"zzzz",
+		"aabbcc",
+		strings.Repeat("a", 64),
+		strings.Repeat("a", 128),
 	} {
 		if b.Verify(testBinding(), presented) {
 			t.Errorf("a tag of %q must not verify", presented)
 		}
 	}
 
-	// A secret too short to rely on is a construction error, not a warning: a
-	// deployment configured with one looks protected and is not.
 	if _, err := NewDepositBinder([]string{"short"}); err == nil {
 		t.Error("a short binding secret must be refused")
 	}
-	// Blank entries are dropped rather than treated as secrets — a trailing comma
-	// is what a half-finished templating rotation leaves behind.
 	dropped, err := NewDepositBinder([]string{"", "   "})
 	if err != nil {
 		t.Fatal(err)
@@ -196,9 +157,6 @@ func TestBindingFailsClosed(t *testing.T) {
 	}
 }
 
-// TestBindingOfReadsTheDepositRow pins that the mint site and the verify site
-// derive the tuple from the same place — the immutable columns of the deposit,
-// never from a payload.
 func TestBindingOfReadsTheDepositRow(t *testing.T) {
 	d := Deposit{
 		DepositID: "dep-1",

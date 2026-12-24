@@ -5,7 +5,6 @@ import { MCP_OUTCOMES, type McpActivityFilter, type McpActivityScope, type McpOu
 import { sameActivitySelection, useMcpActivityStore } from "@/stores/mcp-activity-store";
 import { mcpActorLabel, type McpTokenLabels } from "./organization-tokens-model";
 
-/** tokenLabels names the organization's MCP tokens and its MCP principal. */
 interface Props { userId: string; callerId: number | null; organizationId: number; canViewOrganization: boolean; tokenLabels?: McpTokenLabels }
 
 export function McpActivity({ userId, callerId, organizationId, canViewOrganization, tokenLabels }: Props) {

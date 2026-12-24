@@ -7,9 +7,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// A session a caller read in its own walk of the body (passthrough's single
-// parse) is returned by BodySession without decoding again, and
-// remembering it does not touch ClientSessionKey.
 func TestBodySessionReusesARememberedSession(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())

@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# ──────────────────────────────────────────────────────────────────────
-# run-test.sh — Verify tokevo launch command (macOS/Linux)
-# ──────────────────────────────────────────────────────────────────────
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../helpers/test-framework.sh"
@@ -20,9 +17,7 @@ assert_contains "$RUN_HELP" "--model-selection" "launch --help lists --model-sel
 
 suite "Launch — Subcommand Help"
 
-# launch claude --help
 CLAUDE_HELP=$(run_tokevo launch claude --help 2>&1) || true
-# May show error if not authed, but should not crash
 assert_not_contains "$CLAUDE_HELP" "TypeError" "launch claude --help does not crash"
 
 suite "Launch — Source: Supported Agents"
@@ -65,14 +60,26 @@ assert_contains "$LAUNCH_SRC" "Haiku" "model selection includes Haiku tier"
 suite "Launch — Passthrough Arguments"
 
 assert_contains "$LAUNCH_SRC" "passthrough_args" "launch collects passthrough args"
-assert_contains "$LAUNCH_SRC" "passThroughOptions" "launch uses commander passThroughOptions"
-assert_contains "$LAUNCH_SRC" "allowUnknownOption" "launch allows unknown options"
+if command -v node &>/dev/null; then
+  STUB_HOME=$(mktemp -d)
+  mkdir "$STUB_HOME/bin"
+  printf '#!/bin/sh\nfor arg in "$@"; do echo "arg:$arg"; done\n' >"$STUB_HOME/bin/opencode"
+  chmod +x "$STUB_HOME/bin/opencode"
+  start_mock_api_server
+  setup_mock_auth_config "$STUB_HOME/.tokevo" >/dev/null
+  STUB_OUT=$(HOME="$STUB_HOME" PATH="$STUB_HOME/bin:$PATH" "$TOKEVO_BIN" launch opencode run --flag-tokevo-does-not-know value 2>&1 </dev/null) || true
+  assert_contains "$STUB_OUT" "arg:--flag-tokevo-does-not-know" "launch passes unknown options to the tool"
+  assert_contains "$STUB_OUT" "arg:value" "launch passes their values too"
+  stop_mock_api_server
+  rm -rf "$STUB_HOME"
+else
+  skip "launch passes unknown options to the tool" "node.js required for mock server"
+fi
 
 suite "Launch — Agent Installation Check"
 
 assert_contains "$LAUNCH_SRC" "ensure_agent_installed" "launch checks agent is installed"
 
-# Verify process-launcher module
 LAUNCHER_SRC=$(cat "$CLI_DIR/src/process.rs")
 assert_contains "$LAUNCHER_SRC" "ensure_agent_installed" "process-launcher exports ensure_agent_installed"
 assert_contains "$LAUNCHER_SRC" "spawn_agent" "process-launcher exports spawn_agent"
@@ -85,58 +92,36 @@ assert_contains "$LAUNCH_SRC" "tokevo launch claude --model <id>" "unknown tool 
 assert_contains "$LAUNCH_SRC" "Unknown model '" "codex-app names an unknown model on error"
 assert_not_contains "$LAUNCH_SRC" "Unknown tool or model" "an unknown tool is never treated as a model slug"
 
-# ==================================================================
-# Passthrough: Claude-specific flags (source-level)
-# ==================================================================
 suite "Launch — Passthrough: Claude Flags (source)"
 
-# Tokevo-owned flags are recognized and stripped from the passthrough
 assert_contains "$LAUNCH_SRC" '"--model-selection"' "parser recognizes --model-selection"
 assert_contains "$LAUNCH_SRC" 'REMOVED_FLAGS' "parser fails fast on removed flags"
 
-# Verify passthrough args flow into the claude spawn
 assert_contains "$LAUNCH_SRC" '(deps.spawn_agent)' "claude receives passthrough args"
 
-# A bare -- always ends option parsing (everything after passes through)
 assert_contains "$LAUNCH_SRC" 'after_separator' "parser honors the -- separator"
 
 suite "Launch — Passthrough: Codex Managed Provider"
 
-# The Tokevo provider is selected by per-invocation overrides in the real home.
 assert_contains "$CODEX_SRC" 'model_provider=' "codex config selects the tokevo provider"
 assert_contains "$CODEX_SRC" 'model_providers.tokevo' "codex config declares the tokevo provider"
 assert_contains "$CODEX_SRC" '"OPENAI_BASE_URL"' "codex spawn strips inherited provider env"
 assert_contains "$CODEX_SRC" 'config_home()' "codex preserves the user config home"
 
-# ==================================================================
-# Live passthrough tests (require claude to be installed)
-# ==================================================================
 suite "Launch — Live: Claude --version passthrough"
 
 CLAUDE_INSTALLED=false
-# Live passthrough tests spawn the real claude binary through an authed
-# Tokevo config — they only run when live tests are enabled.
 if command -v claude &>/dev/null && require_live; then
   CLAUDE_INSTALLED=true
 fi
 
-# `launch` refuses to run unauthenticated, and this harness deliberately runs
-# under a throwaway HOME with no credentials (see test-framework.sh) — reading
-# the developer's real ~/.tokevo/config.json is what these tests must never
-# do. So seed the throwaway HOME with a mock-auth config: it clears the auth
-# gate, and the assertions below only look at how arguments reach claude, which
-# no API call is involved in. The mock endpoint serves only the model listing
-# the routing gate reads; launch carries on to spawn claude.
 LIVE_HOME=""
 if $CLAUDE_INSTALLED; then
   LIVE_HOME=$(mktemp -d)
-  # `launch` verifies native Claude routing against the endpoint's model
-  # listing before it spawns claude, so the mock endpoint must be running.
   start_mock_api_server
   setup_mock_auth_config "$LIVE_HOME/.tokevo" >/dev/null
 fi
 
-# Same contract as run_tokevo, but through the seeded HOME above.
 run_launch_live() {
   HOME="$LIVE_HOME" "$TOKEVO_BIN" "$@" 2>&1 || true
 }
@@ -167,8 +152,6 @@ else
   skip "claude --help passthrough" "claude CLI not installed"
 fi
 
-# The suites below make real API calls, which the mock endpoint cannot serve —
-# they degrade to skips on their own — so the seeded HOME is done here.
 if [[ -n "$LIVE_HOME" ]]; then rm -rf "$LIVE_HOME"; stop_mock_api_server; fi
 
 suite "Launch — Live: Claude -p (print mode with prompt)"
@@ -293,8 +276,6 @@ fi
 
 suite "Launch — Unknown tool exits with error"
 
-# A word that is not a tool fails before auth or any network call, with or
-# without a key, so this needs no live API. Models go in --model.
 for UNKNOWN_ARGS in "foobar" "foobar --check"; do
   # shellcheck disable=SC2086 # split the flag list on purpose
   UNKNOWN_OUT=$(run_tokevo launch $UNKNOWN_ARGS)

@@ -1,4 +1,3 @@
-// Flow: organization console (qa/flows/02-organization-console.md)
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { authFile, loadState, watchServerErrors } from './fixtures';
 
@@ -24,10 +23,6 @@ test.describe('Organization console', () => {
 
   test('the customer navigation groups working journeys', async () => {
     await page.goto('/admin/organization/overview');
-    // Workspace: Home → Analytics → People → Agents. Organization: Budgets &
-    // limits (the organization's limits for an owner), Billing & credits and
-    // Settings. API keys are the owner's own and live in the Account area, not
-    // in the rail.
     const items: Record<string, string> = {
       Home: '/',
       Analytics: '/analytics',
@@ -52,7 +47,6 @@ test.describe('Organization console', () => {
       await expect(page, `${p.name} keeps its canonical bookmark`).toHaveURL(new URL(p.destination ?? p.path, page.url()).href);
       const h = p.heading(state.org.name);
       await expect(page.getByRole('heading', h).first()).toBeVisible();
-      // Let the page's data calls settle before judging the network.
       await page.waitForLoadState('networkidle').catch(() => {});
       expect(await net.settle(), `server errors while loading ${p.name}`).toEqual([]);
     });

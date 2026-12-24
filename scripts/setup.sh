@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Writes the root .env that compose.yml (Tokevo Lite) reads, with generated
-# passwords. Never overwrites an existing file.
-#
-#   ADMIN_EMAIL=you@example.com bash scripts/setup.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

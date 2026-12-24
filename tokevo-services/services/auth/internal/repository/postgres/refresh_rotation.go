@@ -16,7 +16,7 @@ func (s *Store) RotateRefreshToken(ctx context.Context, userID int64, oldHash, n
 	if err != nil {
 		return fmt.Errorf("begin refresh rotation: %w", err)
 	}
-	defer func() { _ = transaction.Rollback() }() // no-op once committed
+	defer func() { _ = transaction.Rollback() }()
 	var activeID int64
 	err = transaction.QueryRowContext(ctx, `
 SELECT id FROM users

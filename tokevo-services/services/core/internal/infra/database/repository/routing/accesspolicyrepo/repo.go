@@ -1,10 +1,3 @@
-// Package accesspolicyrepo reads the access_policies table
-// into domain/routing/accesspolicy sets. It is READ-ONLY and has one caller today:
-// the `tokevo/auto` router, which filters its candidates through the
-// subject's policies so it never dispatches a model an organization excluded.
-// Direct model requests do not consult it yet; no write
-// path exists, so the api_key containment check the schema describes stays owed
-// by whichever change adds one.
 package accesspolicyrepo
 
 import (
@@ -18,12 +11,10 @@ import (
 	"tokevo/core/internal/domain/routing/modelrouter"
 )
 
-// PostgresRepository loads the policies that apply to a request subject.
 type PostgresRepository struct {
 	db *gorm.DB
 }
 
-// NewPostgresRepository wires the repository.
 func NewPostgresRepository(db *gorm.DB) *PostgresRepository {
 	return &PostgresRepository{db: db}
 }
@@ -37,11 +28,6 @@ type policyRow struct {
 	EnforcementMode  string `gorm:"column:enforcement_mode"`
 }
 
-// applicableSQL selects every enabled policy on the five attach points that
-// can apply to one request. The tenant-scoped kinds also match on the owning
-// organization, so a policy another organization owns never narrows this
-// one — the schema's trigger enforces that for team and user targets, and the
-// filter covers api_key targets, which have no trigger.
 const applicableSQL = `SELECT scope_kind, allowed_models, allowed_providers, enforcement_mode
 FROM access_policies
 WHERE enabled AND (
@@ -52,7 +38,6 @@ WHERE enabled AND (
 	OR (scope_kind = 'api_key' AND organization_id = @org AND target_api_key_id::text = @key)
 )`
 
-// Load implements modelrouter.AccessPolicies.
 func (r *PostgresRepository) Load(ctx context.Context, subject modelrouter.Subject) (accesspolicy.Set, error) {
 	var team any
 	if subject.TeamID != nil {

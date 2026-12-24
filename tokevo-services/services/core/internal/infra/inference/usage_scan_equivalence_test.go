@@ -10,12 +10,6 @@ import (
 	"testing"
 )
 
-// The chunk-wise usage scanner must agree with the byte-at-a-time original
-// (usage_scan_oracle_test.go) on every input and every chunk split: same
-// usage figures, presence flags, model, ids, finish reason and error class.
-
-// splitPlan returns chunk lengths covering n bytes, derived from seed. Seed 0
-// is "one write"; small seeds pin fixed sizes; the rest are random cuts.
 func splitPlan(n int, seed int64) []int {
 	fixed := map[int64]int{1: 1, 2: 2, 3: 3, 4: 7, 5: 137, 6: 4096, 7: 4099, 8: 32 << 10}
 	var plan []int
@@ -50,16 +44,12 @@ func splitPlan(n int, seed int64) []int {
 
 func feedPlan(w interface{ Write([]byte) (int, error) }, body []byte, plan []int) {
 	for _, n := range plan {
-		// A fresh copy per write so neither implementation can lean on
-		// retaining (or mutating) the caller's buffer.
 		chunk := append([]byte(nil), body[:n]...)
 		_, _ = w.Write(chunk)
 		body = body[n:]
 	}
 }
 
-// checkScannerEquivalence feeds body to both implementations with the same
-// chunk boundaries and reports any difference in what they extract.
 func checkScannerEquivalence(t testing.TB, contentType string, body []byte, seed int64) {
 	t.Helper()
 	plan := splitPlan(len(body), seed)
@@ -68,7 +58,6 @@ func checkScannerEquivalence(t testing.TB, contentType string, body []byte, seed
 	feedPlan(got, body, plan)
 	feedPlan(want, body, plan)
 	if !got.sse {
-		// The JSON path's projection is compared structurally as well.
 		if !bytes.Equal(got.projection.out.Bytes(), want.projection.out.Bytes()) ||
 			got.projection.invalid != want.projection.invalid ||
 			got.projection.inString != want.projection.inString ||
@@ -86,7 +75,6 @@ func checkScannerEquivalence(t testing.TB, contentType string, body []byte, seed
 	}
 }
 
-// edgeCases are hand-written inputs aimed at each state the scanner tracks.
 func edgeCases() []usageFixture {
 	sse := "text/event-stream"
 	js := "application/json"
@@ -162,16 +150,12 @@ func TestUsageScannerMatchesOracle(t *testing.T) {
 	for _, tc := range cases {
 		body := []byte(tc.body)
 		for seed := int64(0); seed < 24; seed++ {
-			// Byte-at-a-time feeds of the large fixtures add time, not
-			// coverage: the every-cut test already splits at each offset.
 			if len(body) > 16<<10 && seed >= 1 && seed <= 4 {
 				continue
 			}
 			checkScannerEquivalence(t, tc.contentType, body, seed)
 			runs++
 		}
-		// Every SSE case is also replayed as JSON and vice versa: the
-		// projection must agree on bytes it was not designed for.
 		other := "application/json"
 		if !strings.Contains(tc.contentType, "event-stream") {
 			other = "text/event-stream"
@@ -182,8 +166,6 @@ func TestUsageScannerMatchesOracle(t *testing.T) {
 	t.Logf("%d cases, %d scanner comparisons", len(cases), runs)
 }
 
-// Every single-byte split point of a small mixed stream, so a UTF-8 sequence,
-// an escape, a key, "data:" and "\r\n" are each cut at every offset.
 func TestUsageScannerMatchesOracleAtEveryCut(t *testing.T) {
 	body := []byte(chatSSE(700, fixtureOptions{usage: "full", crlf: true, done: true}) +
 		messagesSSE(400, fixtureOptions{usage: "zero"}) +
@@ -225,8 +207,6 @@ func FuzzUsageScannerMatchesOracle(f *testing.F) {
 	})
 }
 
-// checkProjectionKey pins decodeProjectionKey to json.Unmarshal exactly: the
-// same string (U+FFFD replacement included) and the same failures.
 func checkProjectionKey(t testing.TB, token []byte) {
 	t.Helper()
 	var want string
@@ -249,8 +229,6 @@ func TestDecodeProjectionKeyMatchesUnmarshal(t *testing.T) {
 	}
 }
 
-// TestUsageScannerOracleIsTheOriginal guards the oracle itself: on the
-// existing behavioural fixtures it produces the figures those tests pin.
 func TestUsageScannerOracleIsTheOriginal(t *testing.T) {
 	s := newLegacyUsageScanner("text/event-stream")
 	body := []byte(messagesSSE(4<<10, fixtureOptions{usage: "full"}))

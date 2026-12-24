@@ -20,22 +20,13 @@ import (
 	"tokevo/core/internal/domain/people/orgprovisioning"
 )
 
-// fakeAuthServer is an httptest stand-in for auth's internal
-// org-provisioning-intent API. It applies the SAME transition table auth does
-// and the same version check, so a driver bug shows up here as the 4xx auth
-// would really return rather than as a fake that says yes to everything.
 type fakeAuthServer struct {
-	mu      sync.Mutex
-	intents map[string]*storedIntent
-	// requests records every path+method the driver called, in order, so a
-	// test can assert what it did and did not do.
-	requests []string
-	// serviceToken is the credential the server demands.
+	mu           sync.Mutex
+	intents      map[string]*storedIntent
+	requests     []string
 	serviceToken string
-	// refuse forces a scripted refusal for transitions INTO a state.
-	refuse map[string]refusal
-	// listStatus, when non-zero, is returned for every list call.
-	listStatus int
+	refuse       map[string]refusal
+	listStatus   int
 }
 
 type storedIntent struct {
@@ -62,9 +53,6 @@ func newFakeAuthServer(token string) *fakeAuthServer {
 	}
 }
 
-// legalTransitions mirrors contract §2.2. Deliberately a second copy: if the
-// driver's table drifts from the contract, this fake refuses the command the
-// same way auth would, and the test fails.
 var legalTransitions = map[string][]string{
 	"REQUESTED":        {"PROVISIONED_CORE", "FAILED"},
 	"PROVISIONED_CORE": {"PROVISIONED_BOTH", "FAILED"},
@@ -174,15 +162,11 @@ func (f *fakeAuthServer) handleTransition(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "raced", "code": "intent_version_conflict"})
 		return
 	}
-	// PP-3's divergence guard, auth-side: a payload naming a different subject
-	// than the one recorded is a hard stop, not a duplicate.
 	if req.BillingSubjectID != "" && intent.BillingSubjectID != "" && req.BillingSubjectID != intent.BillingSubjectID {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "two answers", "code": "subject_divergence"})
 		return
 	}
 	if intent.State == req.State {
-		// Auth's same-state short circuit: at-least-once delivery makes a
-		// redelivery certain, and the state machine has no self-loops.
 		writeJSON(w, http.StatusOK, f.dtoLocked(intent))
 		return
 	}
@@ -245,8 +229,6 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 	_ = json.NewEncoder(w).Encode(body)
 }
 
-// --- core-side test doubles ------------------------------------------------
-
 type memoryProvisioner struct {
 	byIntent map[string]orgprovisioning.OrgView
 	byID     map[uint]orgprovisioning.OrgView
@@ -297,9 +279,6 @@ func requestedStored(id string, deadline time.Time) storedIntent {
 	return storedIntent{ID: id, OwnerUserID: 42, State: "REQUESTED", DeadlineAt: deadline, StateVersion: 1}
 }
 
-// TestDriverHappyPathAgainstFakeAuth walks REQUESTED → PROVISIONED_CORE →
-// PROVISIONED_BOTH → ACTIVE through the real HTTP client and the real error
-// classification, against a fake auth that enforces the same state machine.
 func TestDriverHappyPathAgainstFakeAuth(t *testing.T) {
 	auth := newFakeAuthServer("svc_test")
 	auth.seed(requestedStored("intent-1", time.Now().Add(time.Hour)))
@@ -326,17 +305,12 @@ func TestDriverHappyPathAgainstFakeAuth(t *testing.T) {
 	}
 }
 
-// TestDriverMidCrashResumeIsIdempotent: the driver is restarted mid-handshake
-// (a fresh Driver, same auth and same core state) and must not mint a second
-// org or double-apply a transition.
 func TestDriverMidCrashResumeIsIdempotent(t *testing.T) {
 	auth := newFakeAuthServer("svc_test")
 	auth.seed(requestedStored("intent-1", time.Now().Add(time.Hour)))
 	srv := auth.start(t)
 	orgs := newMemoryProvisioner()
 
-	// Cycle 1 crashes at the first transition: auth refuses PROVISIONED_CORE
-	// with a 503, which the client classifies as transient.
 	auth.refuse["PROVISIONED_CORE"] = refusal{status: http.StatusServiceUnavailable}
 	first := newDriverAgainst(t, srv, "svc_test", orgs)
 	if _, err := first.RunOnce(t.Context()); err == nil {
@@ -349,7 +323,6 @@ func TestDriverMidCrashResumeIsIdempotent(t *testing.T) {
 		t.Fatalf("state = %q, want REQUESTED (the transition never landed)", got)
 	}
 
-	// Cycle 2 is a brand-new driver with nothing carried over in memory.
 	delete(auth.refuse, "PROVISIONED_CORE")
 	second := newDriverAgainst(t, srv, "svc_test", orgs)
 	if _, err := second.RunOnce(t.Context()); err != nil {
@@ -363,7 +336,6 @@ func TestDriverMidCrashResumeIsIdempotent(t *testing.T) {
 		t.Errorf("state = %q, want ACTIVE after the resume", final.State)
 	}
 
-	// A third cycle has nothing to do: ACTIVE is not a polled state.
 	third := newDriverAgainst(t, srv, "svc_test", orgs)
 	stats, err := third.RunOnce(t.Context())
 	if err != nil {
@@ -374,10 +346,6 @@ func TestDriverMidCrashResumeIsIdempotent(t *testing.T) {
 	}
 }
 
-// TestDriverStopsWhenAuthRejectsTheTransition: a 422
-// transition_not_permitted is permanent. The driver must record it and move on
-// rather than retry forever, and must NOT advance core-side state on the back
-// of a refused command.
 func TestDriverStopsWhenAuthRejectsTheTransition(t *testing.T) {
 	auth := newFakeAuthServer("svc_test")
 	auth.seed(requestedStored("intent-1", time.Now().Add(time.Hour)))
@@ -393,8 +361,6 @@ func TestDriverStopsWhenAuthRejectsTheTransition(t *testing.T) {
 	if stats.PermanentDrops != 1 {
 		t.Errorf("stats.PermanentDrops = %d, want 1", stats.PermanentDrops)
 	}
-	// Quarantined, not left actionable: an intent still in REQUESTED would be
-	// listed again next tick and the same refused command rebuilt forever.
 	final := auth.snapshot("intent-1")
 	if final.State != "FAILED" {
 		t.Fatalf("state = %q, want FAILED", final.State)
@@ -402,7 +368,6 @@ func TestDriverStopsWhenAuthRejectsTheTransition(t *testing.T) {
 	if final.Reason != string(billingcontract.ReasonAuthPermanent) {
 		t.Errorf("reason = %q, want auth_permanent", final.Reason)
 	}
-	// And the loop actually stops.
 	stats, err = newDriverAgainst(t, srv, "svc_test", orgs).RunOnce(t.Context())
 	if err != nil {
 		t.Fatalf("second cycle: %v", err)
@@ -412,12 +377,8 @@ func TestDriverStopsWhenAuthRejectsTheTransition(t *testing.T) {
 	}
 }
 
-// TestDriverStopsOnSubjectDivergence: PP-3's hard stop reported by auth. A
-// retry would either paper over the corruption or attribute a key to the wrong
-// payer, so the intent is closed as FAILED(public_id_divergence).
 func TestDriverStopsOnSubjectDivergence(t *testing.T) {
 	auth := newFakeAuthServer("svc_test")
-	// The intent already claims a subject; core will report a different one.
 	auth.seed(storedIntent{
 		ID: "intent-1", OwnerUserID: 42, State: "REQUESTED",
 		BillingSubjectID: "org_deadbeefdeadbeef",
@@ -442,9 +403,6 @@ func TestDriverStopsOnSubjectDivergence(t *testing.T) {
 	}
 }
 
-// TestDriverClosesAnExpiredIntentAsTimeout: PP-5's deadline. FAILED(timeout)
-// is the reason that revokes the key, which is why it must not be reported for
-// any other failure.
 func TestDriverClosesAnExpiredIntentAsTimeout(t *testing.T) {
 	auth := newFakeAuthServer("svc_test")
 	auth.seed(requestedStored("intent-1", time.Now().Add(-time.Minute)))
@@ -474,9 +432,6 @@ func TestDriverClosesAnExpiredIntentAsTimeout(t *testing.T) {
 	}
 }
 
-// TestDriverTreatsAnUnauthorizedResponseAsTransient: a rotated service token
-// is fixable by an operator. Treating it as permanent would strand every
-// in-flight intent.
 func TestDriverTreatsAnUnauthorizedResponseAsTransient(t *testing.T) {
 	auth := newFakeAuthServer("svc_expected")
 	auth.seed(requestedStored("intent-1", time.Now().Add(time.Hour)))
@@ -491,9 +446,6 @@ func TestDriverTreatsAnUnauthorizedResponseAsTransient(t *testing.T) {
 	}
 }
 
-// TestListSkipsIntentsItCannotInterpret: a row whose state core does not know
-// must not be acted on. The driver's next step would be derived from a state
-// it cannot reason about.
 func TestListSkipsIntentsItCannotInterpret(t *testing.T) {
 	auth := newFakeAuthServer("svc_test")
 	auth.seed(storedIntent{ID: "", State: "REQUESTED", DeadlineAt: time.Now().Add(time.Hour), StateVersion: 1})
@@ -509,9 +461,6 @@ func TestListSkipsIntentsItCannotInterpret(t *testing.T) {
 	}
 }
 
-// TestClassifyProvisioningErrorMapsEveryCode pins the mapping. The CODE
-// decides, not the status: one 409 means re-read, and the two 422s mean
-// "driver bug" and "P1 corruption" respectively.
 func TestClassifyProvisioningErrorMapsEveryCode(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -540,7 +489,6 @@ func TestClassifyProvisioningErrorMapsEveryCode(t *testing.T) {
 		})
 	}
 
-	// Transient: no sentinel, so the driver retries.
 	permanentSentinels := []error{
 		orgprovisioning.ErrIntentNotFound,
 		orgprovisioning.ErrVersionConflict,
@@ -560,20 +508,11 @@ func TestClassifyProvisioningErrorMapsEveryCode(t *testing.T) {
 		assertTransient(t, status, `{"error":"boom"}`)
 	}
 
-	// A 5xx must retry REGARDLESS of the code in its body. Classifying on the
-	// code first made a 503 carrying a stale or proxied `subject_divergence`
-	// body into a permanent P1 stop — the body of a server-error response is
-	// not a statement about the command.
 	for _, code := range []string{"subject_divergence", "transition_not_permitted", "intent_not_found", "intent_version_conflict"} {
 		assertTransient(t, http.StatusServiceUnavailable, `{"error":"boom","code":"`+code+`"}`)
 		assertTransient(t, http.StatusInternalServerError, `{"error":"boom","code":"`+code+`"}`)
 	}
 
-	// An UNCODED 404 is transient, not ErrIntentNotFound: it is at least as
-	// likely to be a missing route (auth not yet deployed with the
-	// provisioning endpoints) as a missing intent, and reading a whole
-	// undeployed API as "every intent is gone" would drop every in-flight
-	// handshake permanently.
 	assertTransient(t, http.StatusNotFound, `{"error":"404 page not found"}`)
 }
 

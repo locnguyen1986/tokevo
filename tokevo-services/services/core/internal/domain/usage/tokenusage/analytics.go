@@ -7,69 +7,27 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// This file is the usage analytics API (analytics A10): ONE query family that
-// every scope level — the caller, one API key, a team, an organization, the
-// platform — reads through. The level is a predicate (AnalyticsScope), not a
-// separate handler family, so a team and an organization answer the same
-// questions in the same shapes and the frontend renders them with one kit.
-//
-// Aggregates read the rollups (token_usage_5min / token_usage_daily); only the
-// request-grade questions the rollups cannot answer — outcomes, latency,
-// cache tokens, the raw listing — touch token_usage, and each of those is
-// bounded by the same indexed scope columns the fact table already carries.
-
-// AnalyticsScope is the boundary a query is confined to plus the optional
-// dimension filters inside it. Every field is a conjunct; the zero value is
-// the whole platform.
-//
-// A nil pointer means "any"; a pointer to zero means "unattributed" (the
-// rollups store 0 / the all-zeros UUID for rows recorded without that
-// dimension, the raw table stores NULL). APIKeyID follows the v2 filter
-// vocabulary: "" any, KeyFilterUnattributed, or a UUID.
 type AnalyticsScope struct {
 	UserID         string
 	OrganizationID *uint
 	TeamID         *uint
-	// TeamIDs widens TeamID to a SET: the team and every team beneath it
-	// (`include_descendants=true`). When non-empty it replaces
-	// TeamID in every predicate; TeamID is kept alongside so callers that
-	// need "which team was asked for" (rosters, digests) still know.
-	TeamIDs  []uint
-	APIKeyID string
-	Model    string
-	Provider string
-	// AgentID narrows to one agent identity as recorded at request time:
-	// "" any, UnattributedBreakdownKey for rows recorded without an
-	// assignment, or a validated agentattr identity. The rollups do not carry
-	// it, so a query with an agent filter is answered from the fact table and
-	// is bounded to MaxReliabilitySpan by the handler.
-	AgentID string
-	// Tag narrows to the requests carrying one caller X-Tokevo-Tag label:
-	// "" any, UnattributedBreakdownKey for untagged requests, or a
-	// tag in usagemeta.NormalizeTag form. Labels only: it narrows inside the
-	// scope above and never widens it. Like AgentID it has no rollup column,
-	// so a tag-filtered query reads the fact table, bounded to
-	// MaxReliabilitySpan by the handler.
-	Tag string
-	// Client narrows client-session reads (Insights) to one coding tool as the
-	// telemetry names it ("claude-code", "codex-cli", …). The billing rollups
-	// carry no client, so usage analytics requests that name one are refused.
-	Client string
+	TeamIDs        []uint
+	APIKeyID       string
+	Model          string
+	Provider       string
+	AgentID        string
+	Tag            string
+	Client         string
 }
 
-// ReadsFactTable reports whether the scope carries a predicate only the raw
-// fact table can answer, so the rollup readers must fall back to it.
 func (s AnalyticsScope) ReadsFactTable() bool {
 	return s.AgentID != "" || s.Tag != ""
 }
 
-// AnalyticsQuery is a scope over a half-open time window [StartDate, EndDate).
 type AnalyticsQuery struct {
-	Scope     AnalyticsScope
-	StartDate time.Time
-	EndDate   time.Time
-	// ExportByOrganization sums an export over teams and API keys, which its
-	// rows then leave empty.
+	Scope                AnalyticsScope
+	StartDate            time.Time
+	EndDate              time.Time
 	ExportByOrganization bool
 }
 
@@ -136,31 +94,20 @@ type ReliabilityPoint struct {
 	AvgTTFTMS *float64 `json:"avg_ttft_ms" gorm:"column:avg_ttft_ms"`
 }
 
-// BreakdownDimension names a rollup dimension a scope can be grouped by.
 type BreakdownDimension string
 
 const (
-	BreakdownModel        BreakdownDimension = "model"
-	BreakdownProvider     BreakdownDimension = "provider"
-	BreakdownAPIKey       BreakdownDimension = "api_key"
-	BreakdownUser         BreakdownDimension = "user"
-	BreakdownTeam         BreakdownDimension = "team"
-	BreakdownOrganization BreakdownDimension = "organization"
-	// BreakdownWorkloadClass groups by the caller-declared workload class. It is
-	// read from the fact table, not the rollups.
+	BreakdownModel         BreakdownDimension = "model"
+	BreakdownProvider      BreakdownDimension = "provider"
+	BreakdownAPIKey        BreakdownDimension = "api_key"
+	BreakdownUser          BreakdownDimension = "user"
+	BreakdownTeam          BreakdownDimension = "team"
+	BreakdownOrganization  BreakdownDimension = "organization"
 	BreakdownWorkloadClass BreakdownDimension = "workload_class"
-	// BreakdownAgent groups by the API key's manual agent classification as
-	// recorded at request time. Fact-table only, like workload class;
-	// the row Key is the stable agent identity, and rows recorded without an
-	// assignment fold into UnattributedBreakdownKey.
-	BreakdownAgent BreakdownDimension = "agent"
-	// BreakdownTag groups by caller X-Tokevo-Tag labels. Fact-table
-	// only. A request carrying two tags counts under both, so tag rows do not
-	// sum to the scope total; untagged rows fold into UnattributedBreakdownKey.
-	BreakdownTag BreakdownDimension = "tag"
+	BreakdownAgent         BreakdownDimension = "agent"
+	BreakdownTag           BreakdownDimension = "tag"
 )
 
-// ParseBreakdownDimension accepts the wire vocabulary; ok is false otherwise.
 func ParseBreakdownDimension(raw string) (BreakdownDimension, bool) {
 	switch BreakdownDimension(raw) {
 	case BreakdownModel, BreakdownProvider, BreakdownAPIKey, BreakdownUser, BreakdownTeam, BreakdownOrganization, BreakdownWorkloadClass, BreakdownAgent, BreakdownTag:
@@ -169,14 +116,10 @@ func ParseBreakdownDimension(raw string) (BreakdownDimension, bool) {
 	return "", false
 }
 
-// ReadsFactTable reports whether a dimension lives only on token_usage (no
-// rollup column), so its breakdown and grouped series scan the fact table and
-// are bounded to MaxReliabilitySpan.
 func (d BreakdownDimension) ReadsFactTable() bool {
 	return d == BreakdownWorkloadClass || d == BreakdownAgent || d == BreakdownTag
 }
 
-// BreakdownSort orders a breakdown; the wire vocabulary is the field name.
 type BreakdownSort string
 
 const (
@@ -185,7 +128,6 @@ const (
 	BreakdownSortRequests BreakdownSort = "requests"
 )
 
-// ParseBreakdownSort accepts the wire vocabulary, defaulting to tokens.
 func ParseBreakdownSort(raw string) (BreakdownSort, bool) {
 	switch BreakdownSort(raw) {
 	case "":
@@ -196,10 +138,6 @@ func ParseBreakdownSort(raw string) (BreakdownSort, bool) {
 	return "", false
 }
 
-// UnattributedBreakdownKey is the Key a breakdown row carries when the
-// dimension was not recorded (session traffic for keys, no team, no org).
-// It doubles as the filter value that selects those rows again, which is
-// what lets a dashboard drill into "everything without a team".
 const UnattributedBreakdownKey = KeyFilterUnattributed
 
 // BreakdownRow is one group of a breakdown. Label is resolved where core owns
@@ -222,8 +160,6 @@ type BreakdownRow struct {
 	PrincipalKind string `json:"principal_kind,omitempty"`
 }
 
-// PrincipalKindAgent marks a row, member or session whose principal is an
-// organization's agent rather than a person.
 const PrincipalKindAgent = "agent"
 
 // BreakdownPage is one page of a breakdown; Total counts distinct keys so the
@@ -260,8 +196,6 @@ type ReliabilitySeries struct {
 	Points      []ReliabilityPoint  `json:"points"`
 }
 
-// DefaultAnalyticsGranularity picks the bucket a window renders legibly at:
-// 5-minute buckets up to two days, hours up to two weeks, days beyond.
 func DefaultAnalyticsGranularity(start, end time.Time) ActivityGranularity {
 	span := end.Sub(start)
 	switch {
@@ -274,9 +208,6 @@ func DefaultAnalyticsGranularity(start, end time.Time) ActivityGranularity {
 	}
 }
 
-// MaxAnalyticsSpan bounds a window per granularity so one request cannot
-// demand tens of thousands of buckets: 5-minute buckets over a month are
-// ~8.6k points, hours over a year ~8.8k.
 func MaxAnalyticsSpan(g ActivityGranularity) time.Duration {
 	switch g {
 	case Activity5Min:
@@ -288,48 +219,24 @@ func MaxAnalyticsSpan(g ActivityGranularity) time.Duration {
 	}
 }
 
-// MinAnalyticsSpan is the shortest window the family answers. The finest
-// rollup is five minutes, so a sub-minute window has no honest answer, and
-// PreviousWindow's one-second adjacency needs a window it cannot swallow.
 const MinAnalyticsSpan = time.Minute
 
-// MaxReliabilitySpan bounds the window the reliability endpoints answer.
-// Unlike the aggregate figures, which read the pre-summarised rollups,
-// reliability reads the raw token_usage table with ordered-set percentile
-// aggregates (a sort over every matched row), so a year-long window is a
-// year-long scan on every request — cheap for the caller, not for the
-// database, and reachable from the low-privilege self and org-member
-// surfaces. Ninety-two days covers the longest preset (90 days) with slack;
-// a longer window still gets its rollup-backed totals and series, just not
-// the raw-scan reliability figures.
 const MaxReliabilitySpan = 92 * 24 * time.Hour
 
-// ReliabilityAvailable reports whether a window is short enough for the
-// reliability endpoints. The frontend checks the same bound so it skips the
-// request rather than showing an error.
 func ReliabilityAvailable(start, end time.Time) bool {
 	return end.Sub(start) <= MaxReliabilitySpan
 }
 
-// MaxUnalignedAnalyticsSpan bounds a window whose bounds do not sit on UTC
-// day edges. Such a window is answered from the 5-minute rollup (a daily
-// bucket cannot express "from noon"), and a year of 5-minute rows across a
-// busy organization is not a dashboard query. Date-only bounds get the full
-// MaxAnalyticsSpan.
 const MaxUnalignedAnalyticsSpan = 31 * 24 * time.Hour
 
-// DayAligned reports whether both exclusive window edges are UTC midnights.
 func DayAligned(start, end time.Time) bool {
 	return start.Equal(start.UTC().Truncate(24*time.Hour)) && end.Equal(end.UTC().Truncate(24*time.Hour))
 }
 
-// PreviousWindow is the adjacent half-open window of equal duration.
 func PreviousWindow(start, end time.Time) (time.Time, time.Time) {
 	return start.Add(-end.Sub(start)), start
 }
 
-// GetAnalyticsSummary reads the scope's totals for the window and for the
-// window before it.
 func (s *Service) GetAnalyticsSummary(ctx context.Context, q AnalyticsQuery) (*AnalyticsSummary, error) {
 	current, err := s.repo.GetAnalyticsTotals(ctx, q)
 	if err != nil {
@@ -348,9 +255,6 @@ func (s *Service) GetAnalyticsSummary(ctx context.Context, q AnalyticsQuery) (*A
 	}, nil
 }
 
-// GetAnalyticsSeries reads the scope's activity time-series, grouped by a
-// dimension when groupBy is set (top N groups by tokens; the rest are left to
-// the client to fold into "other" from the ungrouped totals).
 func (s *Service) GetAnalyticsSeries(ctx context.Context, q AnalyticsQuery, g ActivityGranularity, groupBy BreakdownDimension, top int) (*AnalyticsSeries, error) {
 	points, err := s.repo.GetActivityPoints(ctx, ActivityFilter{
 		UserID:         q.Scope.UserID,
@@ -387,7 +291,6 @@ func (s *Service) GetAnalyticsSeries(ctx context.Context, q AnalyticsQuery, g Ac
 	return out, nil
 }
 
-// GetAnalyticsBreakdown reads one page of the scope grouped by a dimension.
 func (s *Service) GetAnalyticsBreakdown(ctx context.Context, q AnalyticsQuery, by BreakdownDimension, sort BreakdownSort, limit, offset int) (*BreakdownPage, error) {
 	rows, total, err := s.repo.GetAnalyticsBreakdown(ctx, q, by, sort, limit, offset)
 	if err != nil {
@@ -399,7 +302,6 @@ func (s *Service) GetAnalyticsBreakdown(ctx context.Context, q AnalyticsQuery, b
 	return &BreakdownPage{OrganizationID: q.Scope.OrganizationID, Dimension: by, Rows: rows, Total: total, Limit: limit, Offset: offset}, nil
 }
 
-// GetAnalyticsReliability reads the scope's outcome and latency aggregate.
 func (s *Service) GetAnalyticsReliability(ctx context.Context, q AnalyticsQuery) (*AnalyticsReliability, error) {
 	rel, err := s.repo.GetAnalyticsReliability(ctx, q)
 	if err != nil {
@@ -414,7 +316,6 @@ func (s *Service) GetAnalyticsReliability(ctx context.Context, q AnalyticsQuery)
 	return &rel, nil
 }
 
-// GetAnalyticsReliabilitySeries reads the scope's outcome/latency series.
 func (s *Service) GetAnalyticsReliabilitySeries(ctx context.Context, q AnalyticsQuery, g ActivityGranularity) (*ReliabilitySeries, error) {
 	points, err := s.repo.GetAnalyticsReliabilitySeries(ctx, q, g)
 	if err != nil {
@@ -426,8 +327,6 @@ func (s *Service) GetAnalyticsReliabilitySeries(ctx context.Context, q Analytics
 	return &ReliabilitySeries{Granularity: g, Points: points}, nil
 }
 
-// ListAnalyticsRequests returns one page of the scope's raw generations plus
-// whether another page exists (the handler encodes the cursor opaquely).
 func (s *Service) ListAnalyticsRequests(ctx context.Context, q AnalyticsQuery, status RequestStatusFilter, route RouteFilter, limit int, beforeCreatedAt time.Time, beforeID int64) ([]Generation, bool, error) {
 	return s.ListMyRequests(ctx, RequestFilter{
 		UserID:          q.Scope.UserID,

@@ -1,15 +1,3 @@
--- 000004: virtual models (ADR-0005).
---
--- A virtual model is a platform-wide id (for example acme/high) that
--- names an ordered chain of catalog models. A Messages request naming it is
--- served by the first candidate that accepts it, falling back down the chain
--- while nothing has reached the client yet. Candidates are catalog
--- model_public_id values; fallback_on is the list of upstream statuses that
--- abandon a candidate; max_attempts bounds the candidates one request tries.
---
--- Locks (R6): the table is new and nothing references it; the bound only
--- keeps a boot from waiting should anything hold a schema lock. Every
--- statement is idempotent, so a failed boot simply reruns it.
 SET LOCAL lock_timeout = '5s';
 
 CREATE TABLE IF NOT EXISTS {{SCHEMA}}.virtual_models (

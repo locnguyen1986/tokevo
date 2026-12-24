@@ -1,6 +1,3 @@
-//! HTTPS against a private certificate authority, and proxies, with the real
-//! binary: `tokevo auth status` reports "Could not reach" for a failed TLS
-//! handshake and a verdict on the key once the server answered.
 #![cfg(unix)]
 
 use std::path::Path;
@@ -28,7 +25,6 @@ fn openssl(dir: &Path, args: &[&str]) {
     );
 }
 
-/// A CA made for this test and a server certificate it signed.
 fn certificates(dir: &Path) {
     std::fs::write(
         dir.join("leaf.ext"),
@@ -134,7 +130,6 @@ fn a_private_authority_is_trusted_once_the_machine_names_it_and_loopback_skips_t
             .env_clear()
             .env("PATH", std::env::var("PATH").unwrap_or_default())
             .env("HOME", dir)
-            // Nothing listens here, so a proxied request fails.
             .env("HTTPS_PROXY", "http://127.0.0.1:1");
         if trusted {
             command.env("SSL_CERT_FILE", dir.join("ca.pem"));

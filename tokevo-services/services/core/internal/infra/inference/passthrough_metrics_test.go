@@ -15,8 +15,6 @@ import (
 	"tokevo/core/internal/domain/routing/inferencemetrics"
 )
 
-// The series that the passthrough forward produces.
-
 func sseUpstream(t *testing.T, events string) *httptest.Server {
 	t.Helper()
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -53,8 +51,6 @@ func TestStreamEndCountsACompleteStream(t *testing.T) {
 	}
 }
 
-// The caller hung up. Core keeps reading for usage evidence (DetachedContext),
-// and the stream is still counted as one the client left, not a complete one.
 func TestStreamEndCountsAClientThatWentAway(t *testing.T) {
 	ts := sseUpstream(t, completeAnthropicStream)
 	gone := inferencemetrics.StreamEndCount(inferencemetrics.StreamEndClientGone)
@@ -70,8 +66,6 @@ func TestStreamEndCountsAClientThatWentAway(t *testing.T) {
 	}
 }
 
-// An in-stream error event and a connection the upstream dropped mid-body are
-// both upstream errors.
 func TestStreamEndCountsUpstreamErrors(t *testing.T) {
 	t.Run("error event", func(t *testing.T) {
 		ts := sseUpstream(t, "event: error\n"+`data: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`+"\n\n")
@@ -102,7 +96,6 @@ func TestStreamEndCountsUpstreamErrors(t *testing.T) {
 	})
 }
 
-// A whole JSON answer is not a stream and is not counted as one.
 func TestStreamEndIgnoresNonStreamedAnswers(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -153,8 +146,6 @@ func TestStreamEndCountsAStartedStreamTheUpstreamFailed(t *testing.T) {
 	})
 }
 
-// Two forwards to one upstream: the first dials, the second reuses the idle
-// pooled connection.
 func TestUpstreamConnectionReuseIsCounted(t *testing.T) {
 	ts := sseUpstream(t, completeAnthropicStream)
 	fresh := inferencemetrics.UpstreamConnCount(false)
@@ -169,8 +160,6 @@ func TestUpstreamConnectionReuseIsCounted(t *testing.T) {
 	}
 }
 
-// The park histogram records what the cooldown store keeps — the configured
-// ceiling, not the upstream's Retry-After — labelled by provider kind.
 func TestCooldownParkRecordsTheStoredDuration(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Retry-After", "900")

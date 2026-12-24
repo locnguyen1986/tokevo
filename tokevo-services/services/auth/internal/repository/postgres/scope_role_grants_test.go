@@ -8,10 +8,6 @@ import (
 	"tokevo/auth/internal/domain/rbac"
 )
 
-// TestScopeRoleGrantsAndSnapshot pins the entity-attached grant semantics
-// ported from core: a grant binds a role to a scope and every member of the
-// scope inherits it via the permission snapshot; platform grants apply to
-// everyone; the snapshot also carries the new-user platform Member baseline.
 func TestScopeRoleGrantsAndSnapshot(t *testing.T) {
 	store := openTestStore(t)
 	c := ctx()
@@ -19,7 +15,6 @@ func TestScopeRoleGrantsAndSnapshot(t *testing.T) {
 	alice := mustUser(t, store, "srg-alice", "srg-alice@example.com")
 	bob := mustUser(t, store, "srg-bob", "srg-bob@example.com")
 
-	// New-user baseline: every principal is born a platform Member.
 	snap, _, err := store.PermissionSnapshot(c, strconv.FormatInt(alice.ID, 10))
 	if err != nil {
 		t.Fatalf("baseline snapshot: %v", err)
@@ -28,7 +23,6 @@ func TestScopeRoleGrantsAndSnapshot(t *testing.T) {
 		t.Fatalf("new user must hold the platform Member baseline; got %+v", snap.Permissions)
 	}
 
-	// Team roster: alice on team 77 as manager; bob not on the team.
 	if err := store.SyncTeamOwner(c, 77, bob.ID, 0); err != nil {
 		t.Fatalf("seed owner: %v", err)
 	}
@@ -36,15 +30,10 @@ func TestScopeRoleGrantsAndSnapshot(t *testing.T) {
 		t.Fatalf("add alice: %v", err)
 	}
 
-	// Attach the team admin role to team 77: every member inherits it.
 	adminRoleID, err := store.systemRoleID(c, "team", "admin")
 	if err != nil {
 		t.Fatalf("resolve team admin role: %v", err)
 	}
-	// Attaching a SYSTEM role to a scope is refused since Phase 2 (see
-	// TestRoleModelIsFrozen). Resolving and detaching rows that predate the
-	// freeze must still work until Phase 7 drops the table — which is what
-	// this test covers — so the grant is seeded directly.
 	scopeID := int64(77)
 	grantPublicID := seedScopeRoleGrantDirect(t, store, "team", scopeID, adminRoleID)
 
@@ -52,14 +41,10 @@ func TestScopeRoleGrantsAndSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("snapshot after grant: %v", err)
 	}
-	// team.admin, not team.members.remove: this migration deletes the latter as
-	// unenforced, and openTestStore runs the real migrations — so asserting a
-	// deleted string here fails for anyone with TOKEVO_AUTH_TEST_DB_DSN set.
 	if !snap.Permissions["team:77"]["team.admin"] {
 		t.Fatalf("team member must inherit the entity-attached admin grant; got %+v", snap.Permissions["team:77"])
 	}
 
-	// A non-member does not inherit a scoped grant.
 	outsider := mustUser(t, store, "srg-outsider", "srg-outsider@example.com")
 	snap, _, err = store.PermissionSnapshot(c, strconv.FormatInt(outsider.ID, 10))
 	if err != nil {
@@ -69,7 +54,6 @@ func TestScopeRoleGrantsAndSnapshot(t *testing.T) {
 		t.Fatalf("outsider must not inherit scoped grants; got %+v", snap.Permissions["team:77"])
 	}
 
-	// Role/scope mismatch is rejected.
 	orgRoleID, err := store.systemRoleID(c, "org", "admin")
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +64,6 @@ func TestScopeRoleGrantsAndSnapshot(t *testing.T) {
 		t.Fatalf("mismatched role scope err = %v, want ErrInvalidScopeKind", err)
 	}
 
-	// Detach removes the inherited permissions.
 	if err := store.DetachScopeRole(c, grantPublicID); err != nil {
 		t.Fatalf("detach: %v", err)
 	}
@@ -96,10 +79,6 @@ func TestScopeRoleGrantsAndSnapshot(t *testing.T) {
 	}
 }
 
-// TestSweepExpiredGrantsOwnerFloor pins the sweep's R8 guard: an expired
-// assignment is hygiene-deleted unless it is the scope's last owner, in
-// which case it is kept (inert) and reported so operators transfer
-// ownership instead of losing the owner of record silently.
 func TestSweepExpiredGrantsOwnerFloor(t *testing.T) {
 	store := openTestStore(t)
 	c := ctx()
@@ -116,7 +95,6 @@ func TestSweepExpiredGrantsOwnerFloor(t *testing.T) {
 		t.Fatalf("seed member: %v", err)
 	}
 
-	// Expire both team assignments behind the store's back.
 	if _, err := store.db.ExecContext(c, `
 UPDATE rbac_assignments SET expires_at = now() - interval '1 hour'
 WHERE principal_kind = 'user' AND principal_id IN ($1, $2)
@@ -146,9 +124,6 @@ WHERE principal_kind = 'user' AND principal_id = $1 AND scope_kind = 'team' AND 
 		t.Fatalf("carol's expired owner row must survive the sweep; rows = %d", carolRows)
 	}
 
-	// A second live owner releases the floor: the expired row sweeps away.
-	// Owner is no longer directly assignable, but a second live owner is the
-	// state that lets the expired row sweep, so seed it directly.
 	seedOwnerAssignmentDirect(t, store, erin.ID, "team", teamID)
 
 	swept, skipped, err = store.SweepExpiredGrants(c)

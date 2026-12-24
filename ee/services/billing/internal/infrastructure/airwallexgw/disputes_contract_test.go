@@ -15,9 +15,6 @@ func TestRefundSucceededWireStatus(t *testing.T) {
 	}
 }
 
-// Fixtures follow the provider's documented wire contract, independently of
-// fakeairwallex: reason is an object; page_after is returned and sent as page.
-// https://www.airwallex.com/docs/api/2022-09-09/payments/payment_disputes
 func TestDisputeReasonObject(t *testing.T) {
 	f := newFakeAWX(t)
 	f.handlers["GET /api/v1/pa/payment_disputes/dst_1"] = func(w http.ResponseWriter, r *http.Request) {
@@ -108,8 +105,6 @@ func TestDiscoveryReportsAnUnreadableItemBesideTheOthers(t *testing.T) {
 	}
 }
 
-// Its own deadline leaves an unfinished window for the caller to halve; a caller
-// that went away is an error.
 func TestDiscoveryOutOfTimeIsAnUnfinishedWindow(t *testing.T) {
 	for _, callerGone := range []bool{false, true} {
 		f := newFakeAWX(t)

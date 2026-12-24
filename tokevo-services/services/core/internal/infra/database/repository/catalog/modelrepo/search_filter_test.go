@@ -13,7 +13,6 @@ import (
 	"tokevo/core/internal/infra/database/gormgen"
 )
 
-// dryRun builds SQL against the Postgres dialect without a database.
 func dryRun(t *testing.T) *gorm.DB {
 	t.Helper()
 	db, err := gorm.Open(postgres.New(postgres.Config{DSN: "host=127.0.0.1 user=dry dbname=dry sslmode=disable"}),
@@ -33,11 +32,6 @@ func whereOf(t *testing.T, statement string) string {
 	return statement[i:]
 }
 
-// A search must not escape the other filters. Chaining .Or() onto the query
-// built `(provider AND active AND a OR b OR c OR d) AND deleted_at IS NULL`, so a
-// row matching b, c or d came back inactive and under any provider. (GORM's
-// soft-delete clause wraps the rest in parentheses, which is why deleted rows
-// never leaked and a looser "is there a group" check passes the broken query.)
 func TestProviderModelSearchStaysInsideTheOtherFilters(t *testing.T) {
 	q := gormgen.Use(dryRun(t))
 	active, providerID, search := true, uint(7), "sonnet"
@@ -55,8 +49,6 @@ func TestProviderModelSearchStaysInsideTheOtherFilters(t *testing.T) {
 	}
 }
 
-// The bare-id index reads each model id once, over every row state but never
-// a soft-deleted row.
 func TestProviderModelIDListingIsDistinctAndSkipsDeletedRows(t *testing.T) {
 	q := gormgen.Use(dryRun(t))
 	do := distinctModelPublicIDs(q, q.ProviderModel.WithContext(context.Background()))

@@ -13,9 +13,6 @@ func TestIsPublicCorePath_Swagger(t *testing.T) {
 	}
 }
 
-// The PKCE token proxy is reached by a browser that is mid-login and holds no
-// credential yet, so it must clear the gateway's credential gate on POST — and
-// only on POST. If this regresses, the login flow 401s before Core is reached.
 func TestIsPublicCorePath_OIDCTokenProxy(t *testing.T) {
 	if !isPublicCorePath(http.MethodPost, "/v1/auth/oidc/token") {
 		t.Error("POST /v1/auth/oidc/token must be public")

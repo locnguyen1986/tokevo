@@ -11,21 +11,10 @@ import (
 	"strings"
 )
 
-// Off Linux the object operations go through the os.Root by path, after an
-// Lstat walk that refuses symlink components (noSymlinks). os.Root still
-// keeps every lookup inside the store root; the walk and the operation are
-// separate steps here, which Linux closes with descriptor-relative calls.
-
-// descriptorRelative is false: NewLocal refuses this implementation outside
-// this package's tests (ErrLocalStoreUnsupported).
 const descriptorRelative = false
 
 func (s *LocalStore) initPlatform() error { return nil }
 
-// claim makes sure the staging directory is this store's, takes the
-// ownership lock and, holding it, unlinks every leftover staging file (an
-// earlier process's unpublished Put), whatever its age: only this store
-// writes there, and the lock means no other process is writing now.
 func (s *LocalStore) claim() error {
 	if err := s.ensureStaging(); err != nil {
 		return err
@@ -45,9 +34,6 @@ func (s *LocalStore) claim() error {
 	entries, err := fs.ReadDir(s.dir.FS(), stagingDir)
 	if err == nil {
 		for _, e := range entries {
-			// Only what Put creates: a regular file named by stagingName.
-			// Anything else (the lock, the marker, a directory, a link) is
-			// left alone.
 			if !e.Type().IsRegular() || !isStagingName(e.Name()) {
 				continue
 			}
@@ -69,7 +55,6 @@ func (s *LocalStore) claim() error {
 	return nil
 }
 
-// probeStaging proves Put can stage an object (see local_linux.go).
 func (s *LocalStore) probeStaging() error {
 	name, err := stagingName()
 	if err != nil {
@@ -86,7 +71,6 @@ func (s *LocalStore) probeStaging() error {
 	return errors.Join(werr, serr, cerr, rerr)
 }
 
-// syncDir fsyncs dir through the root (path-based; see the file comment).
 func (s *LocalStore) syncDir(dir string) error {
 	f, err := s.dir.Open(dir)
 	if err != nil {
@@ -95,15 +79,12 @@ func (s *LocalStore) syncDir(dir string) error {
 	return syncClose(f)
 }
 
-// createStaged creates the staging file name exclusively.
 func (s *LocalStore) createStaged(name string) (*os.File, error) {
 	return s.dir.OpenFile(filepath.Join(stagingDir, name), os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 }
 
-// removeStaged discards an unpublished staging file.
 func (s *LocalStore) removeStaged(name string) { _ = s.dir.Remove(filepath.Join(stagingDir, name)) }
 
-// openObject opens rel for reading, refusing a symlink component.
 func (s *LocalStore) openObject(rel string) (*os.File, error) {
 	if err := s.noSymlinks(rel); err != nil {
 		return nil, err
@@ -111,7 +92,6 @@ func (s *LocalStore) openObject(rel string) (*os.File, error) {
 	return s.dir.OpenFile(rel, openReadFlags, 0)
 }
 
-// publish renames the staging file name over rel, creating its directories.
 func (s *LocalStore) publish(name, rel string) error {
 	name = filepath.Join(stagingDir, name)
 	dir := filepath.Dir(rel)
@@ -134,7 +114,6 @@ func (s *LocalStore) publish(name, rel string) error {
 	}
 }
 
-// removeObject unlinks rel (absent is an error wrapping os.ErrNotExist).
 func (s *LocalStore) removeObject(rel string) error {
 	if err := s.noSymlinks(rel); err != nil {
 		return err
@@ -142,9 +121,6 @@ func (s *LocalStore) removeObject(rel string) error {
 	return s.dir.Remove(rel)
 }
 
-// noSymlinks Lstats each existing component of rel through the root and
-// refuses a symlink anywhere in it. A missing component ends the check
-// (nothing below it exists yet).
 func (s *LocalStore) noSymlinks(rel string) error {
 	cur := ""
 	for _, seg := range strings.Split(rel, string(filepath.Separator)) {

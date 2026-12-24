@@ -17,10 +17,6 @@ import (
 	middlewares "tokevo/core/internal/middleware"
 )
 
-// orgAdminSnapshotAt builds a minimal snapshot the principal-first
-// endpoints accept as evidence the caller administers orgID, so the
-// scope-visibility filter doesn't drop assignments returned by the fake
-// client.
 func orgAdminSnapshotAt(orgID uint) *rbac.Snapshot {
 	scope := rbac.Scope{Kind: rbac.ScopeOrg, ID: &orgID}
 	return &rbac.Snapshot{
@@ -124,8 +120,6 @@ func TestCreateRoleDefaultsOrganizationIDFromRBACSnapshot(t *testing.T) {
 		"scope_kind":"org"
 	}`))
 	c.Request.Header.Set("Content-Type", "application/json")
-	// Auth-built snapshots carry effective permissions only; org standing
-	// is read off the org-scope permission keys.
 	c.Set("rbac_snapshot", &rbac.Snapshot{
 		Permissions: map[string]map[string]bool{
 			(rbac.Scope{Kind: rbac.ScopeOrg, ID: &orgID}).Key(): {"org.admin": true},
@@ -209,8 +203,6 @@ func TestListPrincipalAssignmentsHidesCrossOrg(t *testing.T) {
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodGet, "/v1/admin/rbac/principals/user/7/assignments", nil)
 	c.Params = gin.Params{{Key: "principalKind", Value: "user"}, {Key: "principalId", Value: "7"}}
-	// Caller is org-admin at org 99 — but the fake returns assignments
-	// at org 42. The visibility filter must drop them.
 	middlewares.SetSnapshotInContext(c, orgAdminSnapshotAt(99))
 
 	h.ListPrincipalAssignments(c)
@@ -327,7 +319,6 @@ func TestListAuditParsesFilters(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodGet, "/v1/admin/rbac/audit?actor=user:42&action=assignment.grant&from=2026-05-01T00:00:00Z&to=2026-05-08T23:59:59Z&page=2", nil)
-	// The audit stream is platform-scoped; see ListAudit.
 	middlewares.InjectTestAdminSnapshot(c, 42)
 
 	h.ListAudit(c)
@@ -381,11 +372,6 @@ func TestAssignAcceptsExpiryAndReason(t *testing.T) {
 	store := &captureRBACAdmin{}
 	h := NewHandler(store)
 
-	// Use a dynamic future expiry. RBAC validation requires expires_at to be
-	// at least a minute in the future, so a hardcoded literal date becomes a
-	// time-bomb that starts failing once it passes. Computing relative to now
-	// keeps the test green indefinitely. RFC3339 at second precision so the
-	// value round-trips byte-for-byte through the handler.
 	expiresAt := time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339)
 
 	w := httptest.NewRecorder()
@@ -426,11 +412,6 @@ func TestAssignAcceptsExpiryAndReason(t *testing.T) {
 	}
 }
 
-// captureRBACAdmin stubs the RBACAdmin port the handlers consume (the
-// production implementation is the auth-forwarding HTTP client). It
-// captures write inputs + the audit metadata travelling on ctx so tests
-// keep asserting behavior at the same interface boundary the auth client
-// implements.
 type captureRBACAdmin struct {
 	created        *rbac.Role
 	assigned       *rbac.Assignment
@@ -442,14 +423,10 @@ type captureRBACAdmin struct {
 	addedParentID  uint
 	lastAudit      rbac.AuditContext
 	lastAuditQuery rbac.AuditLogQuery
-	roles          []rbac.Role      // returned by ListRoles; nil for most tests
-	roleDetail     *rbac.RoleDetail // returned by GetRoleDetail when set
+	roles          []rbac.Role
+	roleDetail     *rbac.RoleDetail
 }
 
-// roleScopeKind mirrors the role fixtures the legacy captureRBACStore
-// stubbed via GetRoleByID. The auth service validates role existence +
-// scope match server-side; the stub reproduces those responses so the
-// scope-grant flows keep their status assertions.
 func (s *captureRBACAdmin) roleScopeKind(roleID uint) (rbac.ScopeKind, bool) {
 	switch roleID {
 	case 3, 10, 22:
@@ -470,10 +447,6 @@ func (s *captureRBACAdmin) ListRoleDetails(context.Context, rbac.ScopeKind, *uin
 	return nil, nil
 }
 
-// GetRoleDetail resolves the same fixtures roleScopeKind knows about, because
-// the role-write authority check reads the role before deciding. Roles 3/10/22
-// are org-scope catalog rows (no organization_id — the shared system catalog);
-// 21 is platform. Anything else is genuinely unknown.
 func (s *captureRBACAdmin) GetRoleDetail(ctx context.Context, id uint) (*rbac.RoleDetail, error) {
 	if s.roleDetail != nil {
 		return s.roleDetail, nil

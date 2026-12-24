@@ -81,7 +81,6 @@ describe("needsYou", () => {
       now,
     });
     expect(out).toHaveLength(4);
-    // Three budget warnings first (insertion order within a severity), then the wallet; the info item falls off the cap.
     expect(out[3]).toMatchObject({ key: "wallet:runway", severity: "warn", title: "Wallet runway is 19 days", to: "/settings/billing" });
     expect(out.some((a) => a.key === "agents:unattributed")).toBe(false);
     const few = needsYou({ meters: [], wallet: { available: 100, burnPerDay: 10 }, unattributedShare: 0.5, canManageLimits: false, now });
@@ -106,7 +105,6 @@ describe("setupSteps", () => {
   it("treats unknown facts as undone and adds owner steps", () => {
     const member = setupSteps({ requests: null, sessions: 0, budgets: 2, insights: true, owner: false, members: null, orgPolicies: null });
     expect(member.map((s) => [s.key, s.done])).toEqual([["request", false], ["launch", false], ["budget", true]]);
-    // Insights unknown keeps the launch step undone; Insights off drops it, since it could never complete.
     expect(setupSteps({ requests: 1, sessions: null, budgets: 1, insights: null, owner: false, members: null, orgPolicies: null }).map((s) => s.key)).toEqual(["request", "launch", "budget"]);
     expect(setupSteps({ requests: 1, sessions: null, budgets: 1, insights: false, owner: false, members: null, orgPolicies: null }).map((s) => s.key)).toEqual(["request", "budget"]);
     const owner = setupSteps({ requests: 12, sessions: 3, budgets: 1, insights: true, owner: true, members: 1, orgPolicies: 0 });

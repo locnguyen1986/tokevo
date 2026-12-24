@@ -12,24 +12,15 @@ import (
 	"github.com/rs/zerolog"
 )
 
-// defaultLease bounds one generation. A build reads one month and takes
-// seconds; a worker that dies mid-build leaves the row to be reclaimed.
 const defaultLease = 10 * time.Minute
 
-// maxGenerateAttempts bounds the builds of one report. Every claim counts,
-// so a report whose worker keeps dying (out of memory on that organization's
-// month, a crash loop) is reclaimed at most this many times and then failed,
-// instead of being rebuilt on every lease expiry forever.
 const maxGenerateAttempts = 5
 
-// notifyWindow is how long after it finished a scheduled report is still
-// worth emailing; maxNotifyAttempts bounds the retries.
 const (
 	notifyWindow      = 7 * 24 * time.Hour
 	maxNotifyAttempts = 5
 )
 
-// Service requests, generates, schedules and announces reports.
 type Service struct {
 	store    Store
 	builder  *Builder
@@ -41,24 +32,18 @@ type Service struct {
 	lease    time.Duration
 }
 
-// NewService wires the service; notifier may be nil (email off).
 func NewService(store Store, builder *Builder, data DataReader, notifier Notifier, appURL string, log zerolog.Logger) *Service {
 	return &Service{store: store, builder: builder, data: data, notifier: notifier, appURL: strings.TrimRight(appURL, "/"),
 		log: log.With().Str("component", "usage-reports").Logger(), now: time.Now, lease: defaultLease}
 }
 
-// WithClock replaces the service's clock (tests, and replaying a schedule).
 func (s *Service) WithClock(now func() time.Time) *Service {
 	s.now = now
 	return s
 }
 
-// EmailConfigured reports whether scheduled reports can be announced.
 func (s *Service) EmailConfigured() bool { return s != nil && s.notifier != nil }
 
-// Request queues a report for one month of the organization. The current
-// month is allowed and is generated as month to date (partial). A complete
-// month that already has a report needs regenerate.
 func (s *Service) Request(ctx context.Context, orgID uint, m Month, regenerate bool, actor *uint, trigger Trigger) (*Report, error) {
 	now := s.now().UTC()
 	if m.Start().After(now) {
@@ -89,12 +74,10 @@ func (s *Service) Request(ctx context.Context, orgID uint, m Month, regenerate b
 	return &r, nil
 }
 
-// List returns the organization's reports, newest month first.
 func (s *Service) List(ctx context.Context, orgID uint) ([]Report, error) {
 	return s.store.List(ctx, orgID, 60)
 }
 
-// Get returns one report of the organization.
 func (s *Service) Get(ctx context.Context, orgID uint, id string) (*Report, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return nil, ErrNotFound
@@ -102,7 +85,6 @@ func (s *Service) Get(ctx context.Context, orgID uint, id string) (*Report, erro
 	return s.store.Get(ctx, orgID, id)
 }
 
-// Snapshot returns a finished report's decoded snapshot.
 func (s *Service) Snapshot(ctx context.Context, orgID uint, id string) (*Report, *Snapshot, error) {
 	r, err := s.Get(ctx, orgID, id)
 	if err != nil {
@@ -118,7 +100,6 @@ func (s *Service) Snapshot(ctx context.Context, orgID uint, id string) (*Report,
 	return r, snap, nil
 }
 
-// Decode reads a stored snapshot.
 func Decode(raw []byte) (*Snapshot, error) {
 	var snap Snapshot
 	if err := json.Unmarshal(raw, &snap); err != nil {
@@ -130,12 +111,10 @@ func Decode(raw []byte) (*Snapshot, error) {
 	return &snap, nil
 }
 
-// Settings returns the organization's report settings.
 func (s *Service) Settings(ctx context.Context, orgID uint) (Settings, error) {
 	return s.store.Settings(ctx, orgID)
 }
 
-// SaveSettings stores the organization's report settings.
 func (s *Service) SaveSettings(ctx context.Context, st Settings) (Settings, error) {
 	st.UpdatedAt = s.now().UTC()
 	if err := s.store.SaveSettings(ctx, st); err != nil {
@@ -144,12 +123,6 @@ func (s *Service) SaveSettings(ctx context.Context, st Settings) (Settings, erro
 	return s.store.Settings(ctx, st.OrganizationID)
 }
 
-// RunOnce generates one queued report and reports whether it found one.
-//
-// A build is bounded by buildTimeout, inside the lease, so a build that hangs
-// ends in 'failed' under the lease it holds instead of being reclaimed and
-// rebuilt on every lease expiry. A panicking build is recovered and failed
-// the same way, so one report cannot take the job (or the process) down.
 func (s *Service) RunOnce(ctx context.Context) (found bool) {
 	now := s.now().UTC()
 	held := now.Add(s.lease).Truncate(time.Microsecond)
@@ -162,7 +135,6 @@ func (s *Service) RunOnce(ctx context.Context) (found bool) {
 		return false
 	}
 	if r.State == StateFailed {
-		// The claim found the attempts used up and failed the report itself.
 		s.log.Error().Str("report_id", r.ID).Uint("organization_id", r.OrganizationID).Str("month", r.Month.String()).
 			Int("attempts", r.GenerateAttempts).Msg("usage report abandoned: every generation attempt ended without a result")
 		return true
@@ -209,8 +181,6 @@ func (s *Service) RunOnce(ctx context.Context) (found bool) {
 	return true
 }
 
-// buildTimeout leaves a tenth of the lease (at least a second) for the
-// fenced Finish or Fail after the build.
 func buildTimeout(lease time.Duration) time.Duration {
 	margin := lease / 10
 	if margin < time.Second {
@@ -222,9 +192,6 @@ func buildTimeout(lease time.Duration) time.Duration {
 	return lease - margin
 }
 
-// ScheduleOnce queues last month's report for every organization that asked
-// for monthly generation, once the month has settled. It reports how many it
-// queued.
 func (s *Service) ScheduleOnce(ctx context.Context) (int, error) {
 	now := s.now().UTC()
 	last := MonthOf(now).Previous()
@@ -249,16 +216,6 @@ func (s *Service) ScheduleOnce(ctx context.Context) (int, error) {
 	return queued, nil
 }
 
-// NotifyOnce emails the owners and admins of organizations whose scheduled
-// report is ready. It reports how many announcements this worker claimed.
-//
-// Every core replica runs it. A worker sends an announcement only after
-// ClaimNotification leased it, so overlapping passes never send the same
-// attempt twice; the attempt is counted at the claim, so the five-try cap
-// holds even for a worker that dies mid-send. Each recipient an attempt
-// reaches is recorded, and a retry sends only to the recipients no earlier
-// attempt reached. Delivery is at least once: an email sent but not recorded
-// (the worker died, or MarkNotified failed) is sent again on the next try.
 func (s *Service) NotifyOnce(ctx context.Context) (int, error) {
 	if s.notifier == nil {
 		return 0, nil
@@ -278,7 +235,7 @@ func (s *Service) NotifyOnce(ctx context.Context) (int, error) {
 			return 0, err
 		}
 		if claim == nil {
-			continue // another worker owns it, or it was sent meanwhile
+			continue
 		}
 		handled++
 		delivered, err := s.notify(ctx, r, held, claim.Delivered)
@@ -302,20 +259,10 @@ func (s *Service) NotifyOnce(ctx context.Context) (int, error) {
 	return handled, nil
 }
 
-// errNotifyLeaseExpired stops an attempt whose lease ran out mid-send: another
-// worker may own the announcement now, and it sends the rest.
 var errNotifyLeaseExpired = errors.New("announcement lease expired before every recipient was sent")
 
-// errNotifyPanicked ends an attempt whose notifier panicked; the recipients
-// it reached before the panic are still recorded.
 var errNotifyPanicked = errors.New("internal error while sending the announcement")
 
-// notify sends the announcement to every recipient not in already, under the
-// lease held, and returns the delivery keys it reached. A panic (in the
-// notifier, or reading the recipients) is recovered into an error, so the
-// caller still records this attempt and the recipients reached before it
-// instead of leaving the announcement leased until it expires and re-sending
-// to those recipients on the next try.
 func (s *Service) notify(ctx context.Context, r Report, held time.Time, already []string) (delivered []string, err error) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -368,12 +315,8 @@ func (s *Service) notify(ctx context.Context, r Report, held time.Time, already 
 	return delivered, errors.Join(errs...)
 }
 
-// ReportsPath is the customer app page that lists an organization's reports.
 const ReportsPath = "/admin/organization/reports"
 
-// NotificationText is the e-mail announcing a ready report. It names the
-// month and the organization and links to the Reports page; the figures stay
-// behind sign-in.
 func NotificationText(orgName string, m Month, appURL string) (string, string) {
 	subject := fmt.Sprintf("%s usage report for %s is ready", m.Label(), orgName)
 	var b strings.Builder

@@ -452,9 +452,6 @@ func TestMCPStreamableHTTPOfficialClient(testContext *testing.T) {
 	}
 }
 
-// A standard MCP client (Claude Code, Cursor) holding a person's OAuth grant
-// sends no X-Tokevo-User-Email and no user_email argument: the grant names
-// the caller. A mismatched email in either place is still refused.
 func TestMCPOAuthGrantWithoutEmail(testContext *testing.T) {
 	actor := testActor(grantaccess.UsagePermission)
 	server, _ := testHTTPServer(testContext, actor)
@@ -477,7 +474,6 @@ func TestMCPOAuthGrantWithoutEmail(testContext *testing.T) {
 	result, err = session.CallTool(ctx, &mcp.CallToolParams{Name: "tokevo_usage_summary", Arguments: map[string]any{"user_email": "victim@example.test"}})
 	require.NoError(testContext, err)
 	require.True(testContext, result.IsError)
-	// A supplied blank email names nobody: refused, unlike an omitted one.
 	result, err = session.CallTool(ctx, &mcp.CallToolParams{Name: "tokevo_usage_summary", Arguments: map[string]any{"user_email": "     "}})
 	require.NoError(testContext, err)
 	require.True(testContext, result.IsError, "blank user_email accepted")
@@ -529,7 +525,6 @@ func TestMCPTransportBoundaries(testContext *testing.T) {
 			require.NoError(testContext, err)
 			request.Header.Set("Content-Type", "application/json")
 			request.Header.Set("Accept", "application/json, text/event-stream")
-			// "" sends no header; " " sends a present blank one.
 			if test.email != "" {
 				request.Header[http.CanonicalHeaderKey(grantaccess.EmailHeader)] = []string{test.email}
 			}
@@ -614,8 +609,6 @@ func TestMCPHTTPClientCancellationReachesReader(testContext *testing.T) {
 	}
 }
 
-// serviceActor is an organization's service token acting as
-// the organization's MCP principal.
 func serviceActor() insightsaccess.Actor {
 	return insightsaccess.Actor{UserID: 88, Grant: &grantaccess.Grant{ID: "token-a", OrganizationID: 42, Scopes: []string{grantaccess.UsageRead, grantaccess.InsightsRead}, Permissions: []string{grantaccess.UsagePermission, grantaccess.InsightsPermission}, Owner: grantaccess.OwnerOrganization, TokenName: "example-app"}}
 }
@@ -637,7 +630,6 @@ func TestMCPServiceTokenActsForTheOrganization(testContext *testing.T) {
 		require.NoError(testContext, err)
 		require.NotContains(testContext, string(encoded), "user_email", tool.Name)
 		if strings.Contains(string(encoded), `"self"`) {
-			// Offered for a caller that names a member; refused below without one.
 			require.Contains(testContext, string(encoded), grantaccess.EmailHeader, tool.Name)
 		}
 	}
@@ -694,9 +686,6 @@ func callEnvelope(testContext *testing.T, session *mcp.ClientSession, name strin
 	return result, envelope
 }
 
-// A service token acting for the member its caller names reads as that
-// member: "self" is theirs, and the organization only as far as their own
-// role reaches.
 func TestMCPServiceTokenActsForAMember(testContext *testing.T) {
 	actor := delegatedActor()
 	server, _ := testHTTPServer(testContext, actor)
@@ -725,8 +714,6 @@ func TestMCPServiceTokenActsForAMember(testContext *testing.T) {
 	_, access := callEnvelope(testContext, session, "tokevo_get_access", map[string]any{})
 	require.Equal(testContext, map[string]any{"self": true, "organization": false}, access["data"].(map[string]any)["usage"])
 
-	// Neither the organization, another member, nor another caller email:
-	// the member's own role grants none, whatever the token could read.
 	for _, arguments := range []map[string]any{{"scope": "organization"}, {"scope": "member", "member_email": "member@example.test"}, {"user_email": "member@example.test"}, {"organization_id": 43}} {
 		result, _ := callEnvelope(testContext, session, "tokevo_usage_summary", arguments)
 		require.True(testContext, result.IsError, "%v", arguments)
@@ -734,7 +721,6 @@ func TestMCPServiceTokenActsForAMember(testContext *testing.T) {
 	result, _ := callEnvelope(testContext, session, "tokevo_usage_breakdown", map[string]any{"by": "user"})
 	require.True(testContext, result.IsError, "a per-user breakdown needs the organization")
 
-	// The header must name the member the grant was resolved for.
 	for _, email := range []string{"", "member@example.test"} {
 		request, err := http.NewRequest("POST", server.URL+"/v1/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":9,"method":"ping"}`))
 		require.NoError(testContext, err)
@@ -752,8 +738,6 @@ func TestMCPServiceTokenActsForAMember(testContext *testing.T) {
 	}
 }
 
-// A member whose own role reads the organization keeps that reach through
-// the token, up to the token's scopes.
 func TestMCPServiceTokenActsForAnAdmin(testContext *testing.T) {
 	actor := delegatedActor(grantaccess.UsagePermission, grantaccess.InsightsPermission)
 	server, _ := testHTTPServer(testContext, actor)
@@ -800,8 +784,6 @@ func TestMCPServiceTokenRoleChecks(testContext *testing.T) {
 	}
 }
 
-// Through an identity-domain alias the header may name the member by the
-// address the caller knows; the envelope says which.
 func TestMCPServiceTokenActsForAnAlias(testContext *testing.T) {
 	actor := delegatedActor()
 	actor.Grant.RequestedAs = "ana@alias.test"
@@ -831,9 +813,6 @@ func TestMCPServiceTokenActsForAnAlias(testContext *testing.T) {
 	}
 }
 
-// A token issued to an agent under the earlier agent-owned scheme may still be in flight during
-// a deploy: it reads exactly like an organization's token, labelled with its
-// agent.
 func TestMCPAgentServiceTokenStillReadsTheOrganization(testContext *testing.T) {
 	actor := serviceActor()
 	actor.Grant.Owner, actor.Grant.TokenName = "", ""
@@ -856,9 +835,6 @@ func TestMCPAgentServiceTokenStillReadsTheOrganization(testContext *testing.T) {
 	require.Equal(testContext, map[string]any{"kind": "agent", "agent_id": "sa_0123456789abcdef", "agent_name": "slack-jan"}, envelope["actor"])
 }
 
-// An application's token acting for a member by delegation reads as that
-// member, names the account, the application and the consent, and accepts no
-// email and no other account.
 func TestMCPServiceTokenActsByDelegation(testContext *testing.T) {
 	const account = "usr_0123456789abcdef0123456789abcdef"
 	actor := delegatedActor(grantaccess.UsagePermission)

@@ -59,10 +59,6 @@ export const Multiple: Story = {
   ),
 };
 
-// Brand-tinted segmented control — the canonical pattern for picking ONE view
-// mode from a small bordered set (List / Gantt / Calendar etc.). Soft Blaze
-// Orange active state keeps the selection visible without making each chip
-// scream like a primary CTA.
 export const Segmented: Story = {
   render: () => {
     const [view, setView] = React.useState("list");
@@ -88,9 +84,6 @@ export const Segmented: Story = {
   },
 };
 
-// Same segmented variant but at `default` size (~h-9) and four options.
-// Demonstrates the variant scales from tight filter rows to comfortable
-// view-picker rows without changing the class string.
 export const SegmentedDefault: Story = {
   render: () => {
     const [mode, setMode] = React.useState("kanban");
@@ -115,8 +108,6 @@ export const SegmentedDefault: Story = {
   },
 };
 
-// Multi-select filter chips — each priority/tag can be toggled independently.
-// Uses type="multiple"; ToggleGroup keeps the array of active values.
 export const SegmentedMultiple: Story = {
   render: () => {
     const [priorities, setPriorities] = React.useState<string[]>([

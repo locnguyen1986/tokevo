@@ -6,14 +6,12 @@ import (
 	"time"
 )
 
-// SignInSwitches is one value per Tokevo-served sign-in switch.
 type SignInSwitches struct {
 	Password   bool `json:"password"`
 	EmailCode  bool `json:"email_code"`
 	SelfSignup bool `json:"self_signup"`
 }
 
-// Get reads a switch by its stored name.
 func (s SignInSwitches) Get(key string) bool {
 	switch key {
 	case "password":
@@ -26,32 +24,14 @@ func (s SignInSwitches) Get(key string) bool {
 	return false
 }
 
-// SignInOverrideSource lists the platform-admin overrides.
 type SignInOverrideSource interface {
 	ListSignInOverrides(ctx context.Context) (map[string]bool, error)
 }
 
-// SignInSwitchReader answers "is this method on right now". Both sign-in
-// services consult it on every request, so a console change takes effect
-// without a restart.
 type SignInSwitchReader interface {
 	Effective(ctx context.Context) SignInSwitches
 }
 
-// SignInPolicy combines three inputs into what is live:
-//
-//	capable   what this deployment CAN serve: Keycloak, SMTP and signing
-//	          secrets are configured. Env-owned, fixed at boot. A method that
-//	          is not capable can never be switched on from the console.
-//	defaults  the env switches (PASSWORD_LOGIN_ENABLED and friends).
-//	overrides what a platform admin set in the console; absent means "use the
-//	          default", so removing an override is a reset to env.
-//
-//	effective = capable AND (override, else default)
-//
-// Overrides are read through a short cache. A database error serves the last
-// known overrides instead of flipping methods on or off, and a policy that
-// has never read them uses the env defaults.
 type SignInPolicy struct {
 	source   SignInOverrideSource
 	defaults SignInSwitches
@@ -66,7 +46,6 @@ type SignInPolicy struct {
 	loaded    bool
 }
 
-// NewSignInPolicy builds the policy. ttl <= 0 means 5 seconds.
 func NewSignInPolicy(source SignInOverrideSource, defaults, capable SignInSwitches, ttl time.Duration) *SignInPolicy {
 	if ttl <= 0 {
 		ttl = 5 * time.Second
@@ -74,25 +53,20 @@ func NewSignInPolicy(source SignInOverrideSource, defaults, capable SignInSwitch
 	return &SignInPolicy{source: source, defaults: defaults, capable: capable, ttl: ttl, now: time.Now}
 }
 
-// SetReasons records, for each switch that is not capable, what the
-// deployment is missing. The console shows it next to the disabled toggle.
 func (p *SignInPolicy) SetReasons(reasons map[string]string) {
 	if p != nil {
 		p.reasons = reasons
 	}
 }
 
-// SignInState is the full picture the console shows.
 type SignInState struct {
-	Effective SignInSwitches  `json:"effective"`
-	Capable   SignInSwitches  `json:"capable"`
-	Defaults  SignInSwitches  `json:"defaults"`
-	Overrides map[string]bool `json:"overrides"`
-	// NotConfigured explains each switch that cannot be turned on here.
+	Effective     SignInSwitches    `json:"effective"`
+	Capable       SignInSwitches    `json:"capable"`
+	Defaults      SignInSwitches    `json:"defaults"`
+	Overrides     map[string]bool   `json:"overrides"`
 	NotConfigured map[string]string `json:"not_configured"`
 }
 
-// State returns the live state, with the current overrides.
 func (p *SignInPolicy) State(ctx context.Context) SignInState {
 	overrides := p.currentOverrides(ctx)
 	return SignInState{
@@ -112,7 +86,6 @@ func (p *SignInPolicy) State(ctx context.Context) SignInState {
 	}
 }
 
-// Effective implements SignInSwitchReader.
 func (p *SignInPolicy) Effective(ctx context.Context) SignInSwitches {
 	if p == nil {
 		return SignInSwitches{}
@@ -120,7 +93,6 @@ func (p *SignInPolicy) Effective(ctx context.Context) SignInSwitches {
 	return p.resolve(p.currentOverrides(ctx))
 }
 
-// Capable reports what the deployment can serve at all.
 func (p *SignInPolicy) Capable() SignInSwitches {
 	if p == nil {
 		return SignInSwitches{}
@@ -128,7 +100,6 @@ func (p *SignInPolicy) Capable() SignInSwitches {
 	return p.capable
 }
 
-// Invalidate drops the cache so the next read sees a write immediately.
 func (p *SignInPolicy) Invalidate() {
 	if p == nil {
 		return
@@ -167,7 +138,6 @@ func (p *SignInPolicy) currentOverrides(ctx context.Context) map[string]bool {
 			return copyOverrides(fresh)
 		}
 	}
-	// Keep serving what was last known; retry on the next call.
 	return copyOverrides(p.overrides)
 }
 

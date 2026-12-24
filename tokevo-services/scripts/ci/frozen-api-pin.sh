@@ -1,13 +1,4 @@
 #!/usr/bin/env bash
-# Integration-level frozen-API pin. Hits the gateway and verifies that
-# the three frozen paths (/v1/chat/completions, /v1/messages, /v1/responses)
-# are reachable, present in the route table, and answered by a
-# running gateway and core.
-#
-# Runs against `${GATEWAY_URL:-http://localhost:8080}` after `make up-full`.
-# This script is intentionally permissive on auth — every frozen path
-# requires Bearer auth, and we don't have a working token in CI. A 401
-# response is treated as success since it proves the route exists.
 set -euo pipefail
 
 name="frozen-api-pin"

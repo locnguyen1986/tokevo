@@ -7,27 +7,15 @@ import (
 	"sort"
 )
 
-// PricingHash content-addresses a price-line list: the lines are sorted by
-// unit, amount and currency, an empty currency reads as USD, and the result is
-// the first 8 bytes of the SHA-256 of their JSON, in hex. Order and an omitted
-// USD currency therefore never change it; any change of a price does.
-//
-// It lives here so that sync can compare a reported price with a stored one
-// without importing billingceiling, which imports this package.
-// billingceiling.PricingVersionOf is "pv1-" + PricingHash and must keep that
-// output byte for byte: every billing attempt records it.
 func PricingHash(lines []PriceLine) string {
 	raw, err := json.Marshal(canonicalPriceLines(lines))
 	if err != nil {
-		// Unreachable: canonicalPriceLines is a slice of plain structs.
 		return "unmarshalable"
 	}
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:8])
 }
 
-// canonicalPriceLine is the hashed form of one price line. Its field order and
-// JSON names are part of the hash; do not change them.
 type canonicalPriceLine struct {
 	Unit     string `json:"unit"`
 	Amount   int64  `json:"amount_micro_usd"`

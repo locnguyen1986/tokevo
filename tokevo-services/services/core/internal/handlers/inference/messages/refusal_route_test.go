@@ -15,8 +15,6 @@ import (
 	"tokevo/core/internal/testhelpers/refusalgolden"
 )
 
-// refusalAuthGate stands in for the gateway auth chain: it resolves the app
-// user the route reads and lets the request through.
 type refusalAuthGate struct{}
 
 func (refusalAuthGate) RequireAuth() gin.HandlerFunc {
@@ -30,9 +28,6 @@ func (g refusalAuthGate) WithAppUserAuthChain(handlers ...gin.HandlerFunc) []gin
 	return append([]gin.HandlerFunc{g.RequireAuth()}, handlers...)
 }
 
-// refusalEngine mounts the REAL MessagesRoute on /v1 behind a principal with
-// an organization and no billing subject, so the real credit gate refuses the
-// paid request with principal_provisioning.
 func refusalEngine(h *MessagesHandler, mw ...gin.HandlerFunc) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
@@ -69,17 +64,11 @@ func serveRefusedMessage(t *testing.T, mw ...gin.HandlerFunc) *httptest.Response
 	return rec
 }
 
-// TestCreateMessage_RefusalMatchesTheGoldenBody drives a real billing refusal
-// through the real handler, the real passthrough admission and the real route
-// writer, and pins the body the Messages route answers with.
 func TestCreateMessage_RefusalMatchesTheGoldenBody(t *testing.T) {
 	rec := serveRefusedMessage(t)
 	refusalgolden.Compare(t, refusalgolden.RouteMessages, "billing_principal_provisioning", rec)
 }
 
-// TestCreateMessage_DialectRefusalMatchesTheGoldenBody is the same refusal with
-// the Messages route switched to its own dialect (B3): the Anthropic error
-// object Claude Code and omp read, with `billing` beside it.
 func TestCreateMessage_DialectRefusalMatchesTheGoldenBody(t *testing.T) {
 	rec := serveRefusedMessage(t, refusaldialect.Middleware(refusaldialect.Routes{Messages: true}))
 	refusalgolden.Compare(t, refusalgolden.RouteMessages, "billing_principal_provisioning.dialect", rec)

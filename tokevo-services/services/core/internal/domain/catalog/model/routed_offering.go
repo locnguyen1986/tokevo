@@ -2,11 +2,6 @@ package model
 
 import "sort"
 
-// LegacySelect preserves the pre-experiment routing policy: lowest pricing line,
-// then the Jan provider on ties or absent pricing, then existing order.
-// routingcost.LegacySelect, the selection inference uses, is this function; it
-// lives here so the catalog checks of this package can ask which offering
-// routing picks without importing routingcost.
 func LegacySelect(candidates []*ProviderModel) *ProviderModel {
 	var best *ProviderModel
 	var bestPrice MicroUSD
@@ -33,15 +28,6 @@ func LegacySelect(candidates []*ProviderModel) *ProviderModel {
 	return best
 }
 
-// RoutedOffering is the offering legacy routing selects for a request on
-// key among offerings: the eligible ones (active, not paused, on an active
-// provider) serving key, in id order as the inference lookup returns them,
-// through LegacySelect, the pricing the request is admitted at read from
-// their provider_models.pricing. except names an offering left out, as after
-// pausing or deactivating it (0 for none). Nil when no offering serves the
-// key. Admission refuses a request on it unless it is billable for its
-// dialect at the price admission charges it (AdmissionBillable), whatever
-// its siblings price.
 func RoutedOffering(offerings []*ProviderModel, providerActive map[uint]bool, key string, except uint) *ProviderModel {
 	candidates := []*ProviderModel{}
 	for _, pm := range offerings {

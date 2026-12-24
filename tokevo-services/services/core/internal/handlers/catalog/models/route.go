@@ -21,9 +21,6 @@ import (
 const HeaderIncludeProviderData = "X-PROVIDER-DATA"
 const HeaderNativeClaudeRouting = "X-Tokevo-Native-Claude-Routing"
 
-// accessibleModelSource is the narrow read surface ModelRoute needs to build
-// the /v1/models listing. Production injects the concrete *ModelHandler; the
-// listing tests inject a fake (see route_test.go).
 type accessibleModelSource interface {
 	BuildAccessibleProviderModels(ctx context.Context) (*domainmodel.AccessibleModels, error)
 	MergeModels(providerModels []*domainmodel.ProviderModel, providerByID map[uint]*domainmodel.Provider) []*domainmodel.ProviderModel
@@ -34,20 +31,10 @@ type ModelRoute struct {
 	modelCatalogHandler *ModelCatalogHandler
 	modelProvider       *ModelProviderRoute
 	authHandler         contract.AuthGate
-	// autoModels lists `tokevo/auto` for organizations that may use it; nil
-	// never lists it.
-	autoModels autoModelSource
-	// modelAliases renames listed ids and maps an aliased catalog request
-	// home. Nil means "no aliases" (tests); an error from it degrades to the
-	// un-aliased listing rather than failing /v1/models, because a listing
-	// every OpenAI-compatible client depends on must not go down with a
-	// presentation-layer table.
-	modelAliases modelAliasSource
-	// byokModels appends models only the caller org's own provider keys serve;
-	// nil lists the platform's models alone.
-	byokModels byokModelSource
-	// virtualModels lists virtual models (ADR-0005); nil lists none.
-	virtualModels virtualModelSource
+	autoModels          autoModelSource
+	modelAliases        modelAliasSource
+	byokModels          byokModelSource
+	virtualModels       virtualModelSource
 }
 
 func NewModelRoute(
@@ -81,15 +68,12 @@ func NewModelRoute(
 	return route
 }
 
-// catalogAliasTarget is the model id behind an aliased catalog request, or
-// false when the request is not an alias or aliases are unavailable.
 func (ModelRoute *ModelRoute) catalogAliasTarget(ctx context.Context, requested string) (string, bool) {
 	if ModelRoute.modelAliases == nil {
 		return "", false
 	}
 	target, ok, err := ModelRoute.modelAliases.Resolve(ctx, requested)
 	if err != nil {
-		// A catalog read stays a 404 on a miss, but an outage must be visible.
 		log.Warn().Err(err).Str("requested", requested).Msg("[models] alias lookup failed; catalog lookup stays exact-only")
 		return "", false
 	}
@@ -99,8 +83,6 @@ func (ModelRoute *ModelRoute) catalogAliasTarget(ctx context.Context, requested 
 	return target, true
 }
 
-// aliasesByModel is the listing's rename map; empty when aliases are
-// unconfigured or unavailable.
 func (ModelRoute *ModelRoute) aliasesByModel(ctx context.Context) map[string]string {
 	if ModelRoute.modelAliases == nil {
 		return nil
@@ -113,18 +95,6 @@ func (ModelRoute *ModelRoute) aliasesByModel(ctx context.Context) map[string]str
 	return aliases
 }
 
-// RegisterRouter mounts the /v1/models surface.
-//
-// /v1/models requires the app-user auth chain (the handler indirectly
-// resolves caller-accessible providers).
-//
-// /v1/models/catalogs/*modelPublicId is registered without
-// WithAppUserAuthChain — the parent group already runs the standard auth
-// middleware, so the JWT-validated principal is present, but the handler
-// does not need a fully-resolved DB user. Wildcard param name kept
-// snake_case (`model_public_id`) for now because the same name appears
-// on /v1/admin/models/catalogs/*modelPublicId and renaming requires
-// touching both — tracked in legacy_param_grandfather.txt.
 func (ModelRoute *ModelRoute) RegisterRouter(router *gin.RouterGroup) {
 	reg := contract.NewRegistrar(router.Group("models"), nil, contract.ServiceCore, nil)
 	authPolicy := contract.RoutePolicy{
@@ -171,11 +141,6 @@ func (ModelRoute *ModelRoute) GetModels(reqCtx *gin.Context) {
 	}
 
 	providerByID := make(map[uint]*domainmodel.Provider, len(accessibleModels.Providers))
-	// Advertise configuration support, not account entitlement or model access.
-	// Older/unconfigured servers must not silently receive unpinned CLI runs.
-	// This is an any-provider capability for this deployment, independent of
-	// iteration order. Caller-organization Pool eligibility remains an inference
-	// check; the signal does not expose which organization supplies discovery.
 	reqCtx.Header(HeaderNativeClaudeRouting, "unconfigured")
 	for _, provider := range accessibleModels.Providers {
 		if provider == nil {
@@ -189,18 +154,11 @@ func (ModelRoute *ModelRoute) GetModels(reqCtx *gin.Context) {
 		}
 	}
 
-	// `tokevo/auto` is listed, last, only where a request naming it would be
-	// routed: the caller's organization has an enabled policy.
 	autoPolicy := ModelRoute.autoModelPolicy(reqCtx)
 
 	aliases := ModelRoute.aliasesByModel(ctx)
 	virtual := listedVirtualModels(ctx, ModelRoute.virtualModels, accessibleModels.ProviderModels)
 	if includeProviderData {
-		// The provider-data rows keep the canonical id and carry the alias
-		// beside it. Their consumers are admin forms (usage-limit policies
-		// pick a model from them), and chat/responses admit and record
-		// under the canonical id, so a policy saved on the alias would
-		// never match.
 		rows, err := offeringProviderRows(ctx, accessibleModels.ProviderModels)
 		if err != nil {
 			responses.HandleError(reqCtx, err, "Failed to read the model prices")
@@ -210,8 +168,6 @@ func (ModelRoute *ModelRoute) GetModels(reqCtx *gin.Context) {
 		for i := range items {
 			items[i].Alias = aliases[items[i].ID]
 		}
-		// The virtual model is appended after the aliases apply: it is never
-		// renamed, and an alias cannot take its id (domainmodel.ValidateAlias).
 		for _, vm := range virtual {
 			items = append(items, virtualModelProviderRow(vm, accessibleModels.ProviderModels))
 		}
@@ -225,9 +181,6 @@ func (ModelRoute *ModelRoute) GetModels(reqCtx *gin.Context) {
 		return
 	}
 
-	// Coding agents pick from this list, so voice-only models (Realtime,
-	// transcription) stay off it: they answer only the voice routes. The
-	// provider-data rows above keep them for admin forms.
 	listed, err := offeringDisplayRows(ctx, textModels(accessibleModels.ProviderModels))
 	if err != nil {
 		responses.HandleError(reqCtx, err, "Failed to read the model prices")
@@ -248,7 +201,6 @@ func (ModelRoute *ModelRoute) GetModels(reqCtx *gin.Context) {
 	})
 }
 
-// autoModelPolicy is the caller organization's enabled routing policy, or nil.
 func (ModelRoute *ModelRoute) autoModelPolicy(reqCtx *gin.Context) *modelrouter.Policy {
 	if ModelRoute.autoModels == nil {
 		return nil
@@ -274,12 +226,8 @@ func (ModelRoute *ModelRoute) autoModelPolicy(reqCtx *gin.Context) *modelrouter.
 // @Router /v1/models/catalogs/{model_public_id} [get]
 func (route *ModelRoute) GetModelCatalog(reqCtx *gin.Context) {
 	ctx := reqCtx.Request.Context()
-	// Wildcard param includes leading slash, so trim it
 	publicID := strings.TrimPrefix(reqCtx.Param("modelPublicId"), "/")
 	catalog, err := route.modelCatalogHandler.GetCatalogForClient(ctx, publicID)
-	// The listing may have handed the client an alias; the catalog row lives
-	// under the model id. Exact id first, alias only on a miss (same rule as
-	// request resolution), so an id is never shadowed.
 	if err != nil && platformerrors.IsErrorType(err, platformerrors.ErrorTypeNotFound) {
 		if target, ok := route.catalogAliasTarget(ctx, publicID); ok {
 			catalog, err = route.modelCatalogHandler.GetCatalogForClient(ctx, target)

@@ -15,8 +15,6 @@ import (
 	"tokevo/core/internal/domain/people/persondirectory"
 )
 
-// ── fakes ────────────────────────────────────────────────────────────
-
 type fakeAuthDir struct {
 	summaries    map[uint]persondirectory.AuthSummary
 	summariesErr error
@@ -52,7 +50,6 @@ func (f *fakeAuthDir) RevokeUserSessions(_ context.Context, id uint) (int64, err
 	return f.revoked, f.revokeErr
 }
 
-// stubRepo is the minimum persondirectory.Repository the handler needs.
 type stubRepo struct {
 	people []persondirectory.Person
 	total  int64
@@ -62,15 +59,9 @@ type stubRepo struct {
 	logins []persondirectory.LoginEvent
 	stats  persondirectory.Stats
 
-	// lastQuery captures what the handler actually asked the storage layer
-	// for, which is the only way to tell a filter pushed into the query from
-	// one applied to the page afterwards.
 	lastQuery persondirectory.ListQuery
-	// listCalls counts List calls, so a test can prove a request was
-	// refused BEFORE the storage layer ran an unfiltered query.
 	listCalls int
 
-	// People filters: organization and team references the stub resolves.
 	orgRefs   map[string]uint
 	teamRefs  map[uint]map[string]uint
 	orgTeams  []persondirectory.OrgTeam
@@ -146,8 +137,6 @@ func doRequest(h gin.HandlerFunc, method, target string, params gin.Params) *htt
 	return rec
 }
 
-// setTestPrincipal mirrors what the auth middleware puts on the context, so
-// the self-targeting guards can be exercised without the middleware.
 func setTestPrincipal(c *gin.Context, id string) {
 	c.Set("principal", domain.Principal{ID: id, Email: "operator@example.com"})
 }
@@ -160,8 +149,6 @@ func decode(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 	}
 	return body
 }
-
-// ── window parsing ───────────────────────────────────────────────────
 
 func TestParseWindowDefaultsToThirtyDays(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -184,7 +171,6 @@ func TestParseWindowAcceptsTheShorthandAndCapsIt(t *testing.T) {
 	}{
 		{"window=7d", 6.5, 7.5},
 		{"window=90d", 89.5, 90.5},
-		// A 92-day ceiling, matching the analytics breakdowns.
 		{"window=365d", 91.5, 92.5},
 	} {
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
@@ -218,8 +204,6 @@ func TestParseWindowRejectsAnInvertedRange(t *testing.T) {
 	}
 }
 
-// ── the list ─────────────────────────────────────────────────────────
-
 func TestListUsersKeepsTheOldContractAndAddsTheDirectoryColumns(t *testing.T) {
 	now := time.Now().UTC()
 	repo := &stubRepo{
@@ -245,7 +229,6 @@ func TestListUsersKeepsTheOldContractAndAddsTheDirectoryColumns(t *testing.T) {
 	rows := body["data"].([]any)
 	row := rows[0].(map[string]any)
 
-	// The contract the old handler published, unchanged.
 	for _, field := range []string{"id", "email", "object", "is_admin", "enabled", "created_at", "last_login_at"} {
 		if _, ok := row[field]; !ok {
 			t.Fatalf("the old field %q disappeared from the list response", field)
@@ -254,7 +237,6 @@ func TestListUsersKeepsTheOldContractAndAddsTheDirectoryColumns(t *testing.T) {
 	if row["id"] != "7" {
 		t.Fatalf("ids must stay strings on the wire, got %#v", row["id"])
 	}
-	// ... plus the new columns.
 	if row["is_admin"] != true {
 		t.Fatal("the batched platform-admin flag did not reach the row")
 	}
@@ -262,7 +244,6 @@ func TestListUsersKeepsTheOldContractAndAddsTheDirectoryColumns(t *testing.T) {
 	if keys["total"].(float64) != 3 || keys["known"] != true {
 		t.Fatalf("key counts did not reach the row: %#v", keys)
 	}
-	// A real company beats the auto-provisioned personal org in the pill.
 	if row["primary_org"] != "Jan" {
 		t.Fatalf("expected the company org in the pill, got %#v", row["primary_org"])
 	}
@@ -299,9 +280,6 @@ func TestListUsersPushesTheEnabledFilterIntoTheQuery(t *testing.T) {
 		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
 
-	// The filter must reach the storage layer, so LIMIT/OFFSET applies to the
-	// filtered set. Applying it to the page afterwards would make the total
-	// describe one page and would skip matching people outside the window.
 	q := repo.lastQuery
 	if q.Suspended == nil || !*q.Suspended {
 		t.Fatalf("enabled=false did not ask the query for suspended accounts: %+v", q.Suspended)
@@ -338,8 +316,6 @@ func TestListUsersLeavesTheQueryUnfilteredWithoutTheParameter(t *testing.T) {
 }
 
 func TestListUsersReportsTheQueryTotalNotThePageLength(t *testing.T) {
-	// One row returned out of a much larger filtered set: the total must
-	// describe the whole set, which is what paging depends on.
 	repo := &stubRepo{people: []persondirectory.Person{{ID: 1}}, total: 137}
 	h := newTestHandler(repo, &fakeAuthDir{disabled: map[uint]bool{1: true}})
 
@@ -355,9 +331,6 @@ func TestListUsersRefusesToPretendTheFilterAppliedWhenAuthIsDown(t *testing.T) {
 
 	rec := doRequest(h.ListUsers, http.MethodGet, "/users?enabled=false", nil)
 
-	// Every other read on this page degrades. This one cannot: returning an
-	// unfiltered page under a filtered heading is a wrong answer, not a
-	// missing one.
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("expected 502 when the suspended set is unavailable, got %d", rec.Code)
 	}
@@ -381,8 +354,6 @@ func TestListUsersReportsTheWindowItMeasured(t *testing.T) {
 	}
 }
 
-// ── the person page ──────────────────────────────────────────────────
-
 func TestGetUserAnswersTheDetailInsteadOfNotImplemented(t *testing.T) {
 	now := time.Now().UTC()
 	repo := &stubRepo{person: &persondirectory.Person{ID: 5, Email: "x@y.z", CreatedAt: now}}
@@ -400,7 +371,6 @@ func TestGetUserAnswersTheDetailInsteadOfNotImplemented(t *testing.T) {
 	if _, ok := body["user"]; !ok {
 		t.Fatal("the detail payload has no user")
 	}
-	// Auth's mirror travels beside core's own so a sync gap stays visible.
 	if _, ok := body["auth_organizations"]; !ok {
 		t.Fatal("auth's membership mirror is missing from the detail")
 	}
@@ -447,8 +417,6 @@ func TestListUserAPIKeysNeverReturnsNullForAnEmptyList(t *testing.T) {
 func TestListUserAPIKeysSurfacesAnAuthFailureAsABadGateway(t *testing.T) {
 	rec := doRequest(newTestHandler(&stubRepo{}, &fakeAuthDir{keysErr: errors.New("nope")}).ListUserAPIKeys,
 		http.MethodGet, "/users/1/api-keys", gin.Params{{Key: "id", Value: "1"}})
-	// The keys tab has no core-owned half to fall back on, so an auth failure
-	// is reported rather than rendered as "no keys".
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("expected 502, got %d", rec.Code)
 	}
@@ -478,8 +446,6 @@ func TestListUserSessionsCarriesTheDurableLoginHistory(t *testing.T) {
 	if history[0].(map[string]any)["ip_hash"] != "abcd" {
 		t.Fatal("the login history lost its origin hash")
 	}
-	// CLI device rows are swept, so the flag tells the console to say so
-	// rather than render an empty list as "never used the CLI".
 	if body["cli_ephemeral"] != true {
 		t.Fatal("the CLI ephemerality flag is missing")
 	}
@@ -525,8 +491,6 @@ func TestRevokeUserSessionsReportsWhatAuthActuallyDid(t *testing.T) {
 func TestRevokeUserSessionsDoesNotClaimSuccessWhenAuthFailed(t *testing.T) {
 	rec := doRequest(newTestHandler(&stubRepo{}, &fakeAuthDir{revokeErr: errors.New("down")}).RevokeUserSessions,
 		http.MethodPost, "/users/4/sessions/revoke", gin.Params{{Key: "id", Value: "4"}})
-	// Reporting success on a security action that did not happen would be a
-	// lie; this one propagates rather than degrading.
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("expected 502, got %d", rec.Code)
 	}
@@ -569,7 +533,6 @@ func TestDirectoryStatsOmitsTheSuspendedCountWhenAuthIsUnreachable(t *testing.T)
 	if body["total"].(float64) != 333 || body["active_today"].(float64) != 47 {
 		t.Fatalf("core's own counts are missing: %#v", body)
 	}
-	// Absent, not zero: "we could not ask" is not "nobody is suspended".
 	if _, present := body["disabled"]; present {
 		t.Fatal("a suspended count was reported despite auth being unreachable")
 	}

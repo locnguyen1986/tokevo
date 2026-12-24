@@ -25,10 +25,6 @@ import {
 import { billingAdminService, type Dispute, type WriteOffDecision } from "@/services/billing-admin-service";
 import { Gate, ReasonDialog, StateBadge, age, money, useBillingResource, when } from "./shared";
 
-// Money going back out: refund orders billing is settling, and disputes the
-// card network opened. A dispute freezes the wallet until it is resolved; the
-// close verb here is the manual resolution.
-
 export function BillingRefunds() {
   const [tab, setTab] = useState<"refunds" | "disputes">("refunds");
   return (

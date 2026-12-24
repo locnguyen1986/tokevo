@@ -13,12 +13,6 @@ import (
 	"tokevo/contract"
 )
 
-// TestActingOrganizationHeaderIsStrippedFromUpstreamResponses.
-//
-// httputil.ReverseProxy copies upstream headers onto the ResponseWriter
-// ADDITIVELY, so an upstream that also emitted this header would produce two
-// values and leave a client choosing between them — which is exactly the
-// ambiguity the header exists to remove. The gateway must be its only writer.
 func TestActingOrganizationHeaderIsStrippedFromUpstreamResponses(t *testing.T) {
 	resp := &http.Response{Header: http.Header{}}
 	resp.Header.Set(contract.ActingOrganizationHeader, "999")
@@ -36,13 +30,6 @@ func TestActingOrganizationHeaderIsStrippedFromUpstreamResponses(t *testing.T) {
 	}
 }
 
-// TestActingOrganizationHeaderIsExposedToBrowsers.
-//
-// The web app runs on a different origin from the gateway in dev and in every
-// split-host deployment. An unexposed response header is invisible to fetch(),
-// so the assertion would be made by the gateway and never received by the only
-// client that needs it — a failure that shows up as "the check never fires"
-// rather than as an error.
 func TestActingOrganizationHeaderIsExposedToBrowsers(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	rr := httptest.NewRecorder()
@@ -57,25 +44,14 @@ func TestActingOrganizationHeaderIsExposedToBrowsers(t *testing.T) {
 	}
 }
 
-// TestActingOrganizationHeaderIsStrippedOnIngressForEveryRoute.
-//
-// The first version of this strip lived inside forwardMinter.Mint, which is not
-// enough: wrapServiceProxy returns early on a `Public: true` route and never
-// calls Mint. `/v1/billing/checkout/*` and the Stripe webhook are exactly those
-// routes — they have to be public — so a client could have sent an
-// acting-organization header of its own choosing straight through to billing.
-//
-// Nothing downstream reads it today. That is the wrong thing to rely on: the
-// header exists so that a downstream will eventually trust it, and a strip that
-// covers only the authenticated paths stops working on the day one does.
 func TestActingOrganizationHeaderIsStrippedOnIngressForEveryRoute(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, path := range []string{
-		"/v1/billing/credits", // authenticated
-		"/v1/billing/checkout/success/11111111-1111-1111-1111-111111111111", // public
-		"/v1/billing/webhooks/stripe",                                       // public
-		"/v1/billing/webhooks/airwallex",                                    // public
-		"/v1/chat/completions",                                              // core fall-through
+		"/v1/billing/credits",
+		"/v1/billing/checkout/success/11111111-1111-1111-1111-111111111111",
+		"/v1/billing/webhooks/stripe",
+		"/v1/billing/webhooks/airwallex",
+		"/v1/chat/completions",
 		"/healthz",
 	} {
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
@@ -91,23 +67,8 @@ func TestActingOrganizationHeaderIsStrippedOnIngressForEveryRoute(t *testing.T) 
 	}
 }
 
-// TestGatewaySetHeaderSurvivesTheProxyAndTheUpstreamDoesNot.
-//
-// The claim under test is a property of httputil.ReverseProxy rather than of our
-// code: it copies upstream headers onto the ResponseWriter with Add, not Set. So
-// a header the gateway pre-set survives the proxy — which is what makes setting
-// it before `inner(c)` work at all — and an upstream that emitted the SAME name
-// would arrive ALONGSIDE it, leaving a client with two values and no way to tell
-// which one the gateway meant.
-//
-// Both halves are asserted here because either one alone is a broken feature: if
-// the pre-set value did not survive, the assertion would never be delivered; if
-// the upstream copy were not deleted, the assertion would be ambiguous, which is
-// worse than absent.
 func TestGatewaySetHeaderSurvivesTheProxyAndTheUpstreamDoesNot(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		// An upstream that also asserts an acting organization — a
-		// misconfiguration, or a compromised peer.
 		w.Header().Set(contract.ActingOrganizationHeader, "999")
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Content-Type", "application/json")
@@ -128,8 +89,6 @@ func TestGatewaySetHeaderSurvivesTheProxyAndTheUpstreamDoesNot(t *testing.T) {
 	}
 
 	rr := httptest.NewRecorder()
-	// What forwardMinter.Mint does, at the point it does it: the value is on the
-	// ResponseWriter before the proxy runs.
 	rr.Header().Set(contract.ActingOrganizationHeader, "42")
 	proxy.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/v1/billing/credits", nil))
 

@@ -74,7 +74,6 @@ describe("displayToMicro", () => {
     expect(displayToMicro("per_1k_prompt_tokens", "0.15")).toBe(150);
     expect(displayToMicro("per_1k_prompt_tokens", "0.001")).toBe(1);
     expect(displayToMicro("per_1k_prompt_tokens", " 1234.567 ")).toBe(1234567);
-    // 0.1 + 0.2 style float error must not appear.
     expect(displayToMicro("per_1k_prompt_tokens", "0.29")).toBe(290);
   });
 
@@ -326,8 +325,6 @@ describe("model attribute drafts", () => {
   });
 
   describe("one dirty check for every field", () => {
-    // Stored values with whitespace and an id the form's validation would refuse:
-    // none of it is the operator's edit, so none of it may be sent or validated.
     const padded: CatalogModel = {
       ...model,
       public_id: " acme/x ",
@@ -336,7 +333,6 @@ describe("model attribute drafts", () => {
       description: "  d\n",
       max_completion_tokens: 1000,
     };
-    // An edit of each field the dialog has.
     const edit: { [K in keyof AttributesDraft]: AttributesDraft[K] } = {
       public_id: "acme/y",
       display_name: "Y",
@@ -445,12 +441,10 @@ describe("latest request guard", () => {
     let resolvePreview: (v: string) => void = () => {};
     const pending = new Promise<string>((r) => (resolvePreview = r));
 
-    // Preview asked for draft A.
     const token = latest.begin();
     const run = pending.then((result) => {
       if (latest.isCurrent(token)) shown = result;
     });
-    // The admin edits the draft while it is pending.
     latest.invalidate();
     resolvePreview("totals for draft A");
     await run;
@@ -526,7 +520,6 @@ describe("readSellPriceTarget", () => {
       kind: "found",
       target: { current: price(200), openVersionId: 42 },
     });
-    // Exactly the model's history, and nothing else.
     expect(svc.listSellPrices.mock.calls).toEqual([[1]]);
     expect(svc.getModel).not.toHaveBeenCalled();
   });
@@ -538,7 +531,6 @@ describe("readSellPriceTarget", () => {
       target: { current: price(500), openVersionId: 13, upstreamModelId: "up-c" },
       offering: offering(9, "up-c"),
     });
-    // Exactly the model's detail, and nothing else.
     expect(svc.getModel.mock.calls).toEqual([[1]]);
     expect(svc.listSellPrices).not.toHaveBeenCalled();
   });

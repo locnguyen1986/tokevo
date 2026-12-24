@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# ──────────────────────────────────────────────────────────────────────
-# install-test.sh — Verify Tokevo CLI install flow (macOS/Linux)
-# ──────────────────────────────────────────────────────────────────────
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../helpers/test-framework.sh"
@@ -26,17 +23,14 @@ chmod +x "$INSTALL_BIN" 2>/dev/null || true
 assert_file_exists "$INSTALL_BIN" "copied binary to temp install dir"
 assert_executable "$INSTALL_BIN" "installed binary is executable"
 
-# Verify it runs
 VERSION_OUT=$("$INSTALL_BIN" version 2>&1) || true
 assert_contains "$VERSION_OUT" "." "installed binary outputs version"
 
-# Verify --version flag
 VERSION_FLAG=$("$INSTALL_BIN" --version 2>&1) || true
 assert_contains "$VERSION_FLAG" "." "installed binary --version flag works"
 
 suite "Install — Config Directory Bootstrap"
 
-# Tokevo expects ~/.tokevo — verify installer would create it
 TOKEVO_HOME="$HOME/.tokevo"
 if [[ -d "$TOKEVO_HOME" ]]; then
   pass "~/.tokevo directory exists"
@@ -46,32 +40,23 @@ fi
 
 suite "Install — Install Paths (Convention Checks)"
 
-# The update command installs to ~/.local/bin on Linux/macOS
 EXPECTED_INSTALL_DIR="$HOME/.local/bin"
 
-# Check the install dir convention from update.ts
 SOURCE_UPDATE=$(cat "$CLI_DIR/src/commands/update.rs")
 assert_contains "$SOURCE_UPDATE" ".local" "update.ts references ~/.local/bin install path"
 assert_contains "$SOURCE_UPDATE" "tokevo" "update.ts references tokevo binary name"
 
-# Verify chmod for non-Windows
 assert_contains "$SOURCE_UPDATE" "set_permissions" "update.ts sets executable permission (set_permissions)"
 assert_contains "$SOURCE_UPDATE" "codesign" "update.ts prepares macOS binaries with codesign"
 
 SOURCE_INSTALL=$(cat "$REPO_ROOT/tokevo-web/public/install.sh")
 assert_contains "$SOURCE_INSTALL" "prepare_macos_binary" "install.sh prepares macOS binaries"
 assert_contains "$SOURCE_INSTALL" "codesign --force --sign -" "install.sh ad-hoc signs macOS binaries"
-# The Bun build needed a JIT/W^X entitlement set; the Rust binary must be
-# signed plainly, so assert those entitlements are *gone* from both the
-# installer and the CLI's own updater.
 assert_not_contains "$SOURCE_INSTALL" "com.apple.security.cs.allow-jit" "install.sh no longer grants Bun JIT entitlements"
 assert_not_contains "$SOURCE_UPDATE" "com.apple.security.cs.allow-jit" "update no longer grants Bun JIT entitlements"
 
 suite "Install — Download Integrity"
 
-# The manifest publishes sha256_<binary>; the installer must verify the
-# reassembled download before moving it into place. This is the one moment the
-# user is piping a remote script into a shell.
 assert_contains "$SOURCE_INSTALL" "sha256_" "install.sh reads the manifest checksum"
 assert_contains "$SOURCE_INSTALL" "failed checksum verification" "install.sh refuses a mismatched download"
 assert_contains "$SOURCE_INSTALL" "verify_download" "install.sh verifies before installing"
@@ -84,17 +69,6 @@ assert_contains "$SOURCE_INSTALL_PS1" "failed checksum verification" "install.ps
 
 suite "Install — install.sh End-to-End (mock manifest)"
 
-# The assertions above read install.sh as text. This suite actually runs it
-# against a mock release source served over file:// — curl treats it like any
-# other URL — so the download, checksum decision and install are exercised for
-# real, in a throwaway HOME. Without this, a refactor could keep every string
-# the greps look for while breaking the behaviour they stand for.
-
-# The same four-hasher ladder install.sh itself walks, so the suite runs
-# wherever the installer does. Empty only if none of the four exist, which the
-# caller treats as "cannot run this suite" rather than a failure: an empty
-# checksum would fail install.sh's 64-hex grep and make the good-download
-# assertions misreport.
 file_sha256_for_test() {
   if command -v sha256sum >/dev/null 2>&1; then
     sha256sum "$1" | awk '{print $1}'
@@ -121,19 +95,14 @@ if [[ -n "$E2E_SKIP_REASON" ]]; then
 else
   CDN_DIR=$(mktemp -d)
 
-  # A stand-in for the release binary. install.sh finishes by running
-  # `tokevo auth`, so make that instantaneous and harmless.
   PAYLOAD="$CDN_DIR/payload"
   printf '#!/bin/sh\nexit 0\n' > "$PAYLOAD"
   PAYLOAD_SHA=$(file_sha256_for_test "$PAYLOAD")
 
-  # Publish the payload under every name install.sh may ask for, so the suite
-  # runs on whatever platform the runner is.
   for name in tokevo-linux-x64 tokevo-linux-arm64 tokevo-darwin-x64 tokevo-darwin-arm64; do
     cp "$PAYLOAD" "$CDN_DIR/$name"
   done
 
-  # $1 = the sha to advertise, or "none" to publish no checksum at all.
   write_mock_manifest() {
     local advertised="$1" entries="" name
     for name in tokevo-linux-x64 tokevo-linux-arm64 tokevo-darwin-x64 tokevo-darwin-arm64; do
@@ -143,14 +112,6 @@ else
       > "$CDN_DIR/manifest.json"
   }
 
-  # Runs install.sh in a throwaway HOME and echoes its output. install.sh ends
-  # with `tokevo auth </dev/tty`, which fails on a runner with no controlling
-  # terminal — that is after the install, so the exit code is not the signal
-  # here; what landed in HOME is.
-  #
-  # FAKE_HOME is rotated by its own function because the caller reads the
-  # output with $(...), and an assignment made inside that subshell would never
-  # reach the assertions below.
   FAKE_HOME=""
   new_fake_home() {
     if [[ -n "$FAKE_HOME" ]]; then rm -rf "$FAKE_HOME"; fi
@@ -177,7 +138,6 @@ else
     pass "install.sh refuses to install a tampered download"
   fi
 
-  # A manifest entry always carries its checksum; one without it is refused.
   write_mock_manifest none
   new_fake_home
   OUT=$(run_install_sh)
@@ -193,16 +153,6 @@ fi
 
 suite "Install — install.ps1 End-to-End (mock manifest)"
 
-# install.ps1 is the Windows install path, and nothing anywhere executed it:
-# there is no Windows job in tokevo-cli-ci, so its only coverage was the
-# source greps above. A wrong property lookup in the checksum block would have
-# shipped. Run it for real the same way install.sh is run — except PowerShell
-# rejects file:// URIs ("The 'file' scheme is not supported"), so this one
-# needs a local HTTP server.
-#
-# pwsh on Linux/macOS runs the script fine; the parts of install.ps1 that are
-# genuinely Windows-only (the user PATH registry write) are no-ops off Windows
-# and come after the checksum decision this suite is about.
 PS1_SKIP_REASON=""
 if ! command -v pwsh >/dev/null 2>&1; then
   PS1_SKIP_REASON="pwsh not installed"
@@ -216,13 +166,10 @@ else
   PS_CDN=$(mktemp -d)
   PS_BINARY="tokevo-windows-x64.exe"
 
-  # install.ps1 checks the new binary's --version against the manifest, then
-  # finishes by running it for auth; make both instant and harmless.
   printf '#!/bin/sh\n[ "$1" = --version ] && echo 0.0.0-test\nexit 0\n' > "$PS_CDN/payload"
   PS_SHA=$(file_sha256_for_test "$PS_CDN/payload")
   cp "$PS_CDN/payload" "$PS_CDN/$PS_BINARY"
 
-  # Bind port 0 so concurrent runs cannot collide, and report what we got.
   PS_PORT_FILE=$(mktemp)
   python3 - "$PS_CDN" "$PS_PORT_FILE" >/dev/null 2>&1 <<'PYSERVE' &
 import functools, http.server, socketserver, sys
@@ -260,10 +207,6 @@ PYSERVE
       fi
     }
 
-    # install.ps1 installs to $USERPROFILE\.tokevo\versions\<release>, with
-    # bin a link to it, so bin\tokevo.exe is the installed binary. Rotated in
-    # its own function because the caller reads output with $(...), where an
-    # assignment made in that subshell would not survive.
     PS_HOME=""
     new_ps_home() {
       if [[ -n "$PS_HOME" ]]; then rm -rf "$PS_HOME"; fi
@@ -289,8 +232,6 @@ PYSERVE
       fail "install.ps1 links bin to the release directory" "$(ls -la "$PS_HOME/.tokevo" 2>&1)"
     fi
 
-    # An install from before the versioned layout: bin is a real directory
-    # holding the exe and an npm-era wrapper. It is migrated, not overwritten.
     new_ps_home
     mkdir -p "$PS_HOME/.tokevo/bin"
     printf 'old' > "$PS_HOME/.tokevo/bin/tokevo.exe"
@@ -307,7 +248,6 @@ PYSERVE
       pass "install.ps1 takes the old wrapper off PATH"
     fi
 
-    # A binary that does not report the promised release is never linked.
     write_ps_manifest "$PS_SHA"
     sed -i 's/"version": "0.0.0-test"/"version": "9.9.9"/' "$PS_CDN/manifest.json"
     new_ps_home
@@ -334,7 +274,6 @@ PYSERVE
       pass "install.ps1 cleans up the rejected download"
     fi
 
-    # A manifest without a checksum entry publishes no binary.
     write_ps_manifest none
     new_ps_home
     PS_OUT=$(run_install_ps1)
@@ -353,10 +292,6 @@ fi
 
 suite "Install — PATH Availability"
 
-# If a `tokevo` on PATH is the binary under test, verify it runs from PATH.
-# Asserting on whatever else happens to be named `tokevo` makes this suite
-# depend on unrelated host state (a stale global install, or another tool of
-# the same name), so that case is skipped rather than failed.
 PATH_TOKEVO=$(command -v tokevo 2>/dev/null || true)
 if [[ -z "$PATH_TOKEVO" ]]; then
   skip "tokevo found in PATH" "not installed globally"
@@ -370,21 +305,17 @@ fi
 
 suite "Install — Self-Update Flow (Dry Check)"
 
-# Verify the update command exists in the binary
 HELP_OUT=$("$INSTALL_BIN" help 2>&1) || true
 assert_contains "$HELP_OUT" "update" "help output includes 'update' command"
 
-# Verify update command help
 UPDATE_HELP=$("$INSTALL_BIN" update --help 2>&1) || true
 assert_contains "$UPDATE_HELP" "Update" "update --help shows description"
 
 suite "Install — Upgrade Preserves Config"
 
-# Simulate: create config, re-install, verify config untouched
 TEST_CONFIG_DIR="$TOKEVO_E2E_CONFIG_DIR"
 mkdir -p "$TEST_CONFIG_DIR"
 
-# Write test config
 cat > "$TEST_CONFIG_DIR/config.json" << 'EOF'
 {
   "config_version": 2,
@@ -400,14 +331,12 @@ EOF
 
 CONFIG_BEFORE=$(cat "$TEST_CONFIG_DIR/config.json")
 
-# Simulate re-install (copy binary again)
 cp "$TOKEVO_BIN" "$INSTALL_BIN"
 chmod +x "$INSTALL_BIN" 2>/dev/null || true
 
 CONFIG_AFTER=$(cat "$TEST_CONFIG_DIR/config.json")
 assert_eq "$CONFIG_BEFORE" "$CONFIG_AFTER" "config.json unchanged after binary re-install"
 
-# Cleanup
 rm -rf "$INSTALL_DIR"
 cleanup_test_config
 

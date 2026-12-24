@@ -1,10 +1,8 @@
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from "@tokevo/ui";
 import { ADVANCED_ROLES, organizationRoleHelp, organizationRoleLabels, type PeopleRole } from "@/components/admin/people-model";
 
-/** Picks an organization role: Member and Admin first, the rest under Advanced. */
 export function RoleSelect({ value, roles, label, disabled, onChange, className }: {
   value: string;
-  /** Roles the caller may give; the current role is shown but not offered. */
   roles: PeopleRole[];
   label: string;
   disabled?: boolean;

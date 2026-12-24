@@ -9,8 +9,6 @@ import (
 	"tokevo/auth/internal/domain/invite"
 )
 
-// fakeInviteRepo implements InviteRepository for service-level tests. Only the
-// methods exercised here carry behavior; the rest satisfy the interface.
 type fakeInviteRepo struct {
 	approved    bool
 	approvedErr error
@@ -104,7 +102,6 @@ func TestInviteService_EnsureApproved(t *testing.T) {
 		t.Fatalf("expected reviewer 42, got %d", repo.ensuredReviewer)
 	}
 
-	// Invalid email is rejected before the repo is touched.
 	repo.ensuredEmail = ""
 	if _, err := svc.EnsureApproved(context.Background(), "not-an-email", 1); err == nil {
 		t.Fatal("expected invalid-email error")

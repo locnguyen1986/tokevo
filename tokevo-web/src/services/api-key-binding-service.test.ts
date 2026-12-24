@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Capture fetchJsonWithAuth so the URL, the method and the BODY are assertable
-// without a network. Mock before importing the service.
 const fetchJsonWithAuth = vi.fn();
 vi.mock("@tokevo/session/api-client", () => ({
   fetchJsonWithAuth: (...args: unknown[]) => fetchJsonWithAuth(...args),
@@ -16,10 +14,6 @@ beforeEach(() => {
   fetchJsonWithAuth.mockReset().mockResolvedValue({});
 });
 
-// A BINDING IS PERMANENT: it decides which organization pays for every future
-// request the key makes. These tests exist because the defect of letting
-// the backend infer "the caller's active org" — is invisible to any test that
-// only checks the call happened.
 describe("apiKeyService.bindApiKey", () => {
   it("sends the organization id in the body when it is given", async () => {
     await apiKeyService.bindApiKey("key_1", 7);
@@ -31,9 +25,6 @@ describe("apiKeyService.bindApiKey", () => {
   });
 
   it("sends an empty body when the caller names no organization", async () => {
-    // The backend then resolves the caller's active org itself and refuses with
-    // `organization_required` when that is ambiguous. Callers who KNOW which
-    // organization they mean must say so — see api-keys-tab.
     await apiKeyService.bindApiKey("key_1");
     const [, init] = fetchJsonWithAuth.mock.calls[0] as [string, RequestInit];
     expect(JSON.parse(init.body as string)).toEqual({});

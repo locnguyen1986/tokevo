@@ -39,7 +39,6 @@ describe("billing_enabled", () => {
     expect(useDeploymentStore.getState().billingProbeFailed).toBe(true);
     expect(billingKnownDisabled()).toBe(false);
 
-    // The failure is not cached: the next read asks again and settles it.
     getAuthConfig.mockResolvedValueOnce({ auth_mode: "oauth", billing_enabled: false });
     await useDeploymentStore.getState().loadCapabilities();
     expect(getAuthConfig).toHaveBeenCalledTimes(3);

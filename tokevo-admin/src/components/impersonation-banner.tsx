@@ -3,18 +3,6 @@ import { Button } from "@tokevo/ui";
 
 import { useAuth } from "@/stores/auth-store";
 
-// The way back out of an impersonation session.
-//
-// Without it the console's flagship "Impersonate owner" flow is a one-way
-// door: startImpersonation swaps the operator's own tokens for the org
-// owner's, and the next forced admin re-check — SignInGate on mount, or the
-// admin store's visibilitychange refresh — evaluates that owner's standing,
-// correctly finds they are not a platform administrator, and signs the
-// operator out of their own console.
-//
-// Rendered above the shell rather than inside a page so it is reachable from
-// every route, including any that fail to load as the impersonated user.
-// Styled with the semantic warning token so it follows the theme.
 export function ImpersonationBanner() {
   const isImpersonating = useAuth((s) => s.isImpersonating);
   const user = useAuth((s) => s.user);

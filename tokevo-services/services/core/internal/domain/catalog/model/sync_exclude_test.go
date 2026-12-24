@@ -16,7 +16,6 @@ func TestExcludeSyncedModelsDropsEffortVariants(t *testing.T) {
 	if len(got) != 2 || got[0].ID != "claude-opus-5-5" || got[1].ID != "gpt-6.2-sol" {
 		t.Fatalf("kept %+v", got)
 	}
-	// No pattern, or one that no longer compiles: nothing is excluded.
 	if len(ExcludeSyncedModels(&Provider{}, in)) != 4 {
 		t.Fatal("no pattern must keep everything")
 	}
@@ -56,7 +55,6 @@ func TestKeepUnlistedMatchesTheUpstreamID(t *testing.T) {
 	}
 }
 
-// Legacy sync never deactivates a kept offering the listing omits.
 func TestModelsRemovedUpstreamSparesKeptOfferings(t *testing.T) {
 	p := &Provider{Metadata: map[string]string{MetadataKeySyncKeepUnlistedPattern: `^gpt-6\.2-sol$`}}
 	sol := &ProviderModel{ID: 1, ModelPublicID: "openai/gpt-6.2-sol", ProviderOriginalModelID: "gpt-6.2-sol", Active: true}

@@ -1,11 +1,3 @@
-// The platform-administrator side of a Lite install, over the public API:
-// what `tokevo up` does to reach a working key, and `tokevo admin`, which
-// exposes the same steps and any other documented endpoint. Every command
-// prints JSON.
-//
-// The provider, price and key flow is the one scripts/onboard/onboard.py runs
-// for the Docker install; both read scripts/onboard/presets.json.
-
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -16,10 +8,8 @@ use super::{Failure, Install};
 use crate::http::{http_request, is_loopback_url, HttpResponse};
 
 const PRESETS: &str = include_str!("../../../scripts/onboard/presets.json");
-/// The bundled synthetic upstream (launcher.DemoPort).
 const DEMO_URL: &str = "http://127.0.0.1:18876/v1";
 const TIMEOUT: Duration = Duration::from_secs(90);
-/// How long one call waits in all for the request limit to let it through.
 const MAX_WAIT: Duration = Duration::from_secs(90);
 
 #[derive(Debug, Clone, PartialEq)]
@@ -33,7 +23,6 @@ pub struct Preset {
     pub key_required: bool,
     pub fixed_key: Option<String>,
     pub price_help: String,
-    /// (model, USD in, USD out) per 1M tokens; only the demo has them.
     pub models: Vec<(String, String, String)>,
 }
 
@@ -86,7 +75,6 @@ pub struct ProviderOptions {
     pub models: Vec<String>,
     pub price_in: Option<String>,
     pub price_out: Option<String>,
-    /// Accept the models and prices the server suggests where none are given.
     pub suggested: bool,
 }
 
@@ -103,7 +91,6 @@ impl ProviderOptions {
     }
 }
 
-/// A checked provider choice: everything known before the server is asked.
 #[derive(Debug)]
 pub struct Plan {
     preset: Preset,
@@ -111,22 +98,13 @@ pub struct Plan {
     pub(super) name: String,
     api_key: String,
     pub(super) models: Vec<String>,
-    /// One price for every model, and prices for single models.
     price: Option<Price>,
     pub(super) prices: Prices,
     suggested: bool,
-    /// The caller asked for this provider, rather than getting the default.
     explicit: bool,
-    /// Presets whose key is set in the environment but were not chosen.
     detected: Vec<String>,
 }
 
-/// Decide the provider from the options and the environment.
-///
-/// Without options: exactly one provider key in the environment together with
-/// models means that provider; otherwise the demo, so a first start always
-/// ends with a key that works. Keys found and not used are reported, never
-/// silently ignored.
 pub fn plan(
     options: &ProviderOptions,
     env: &dyn Fn(&str) -> Option<String>,
@@ -258,8 +236,6 @@ pub fn plan(
     })
 }
 
-/// USD per 1M tokens to the catalog's unit, micro-USD per 1K tokens, exactly:
-/// the catalog stores whole micro-USD, so at most three decimals.
 pub fn micro_per_1k(usd: &str) -> Result<u64, Failure> {
     let bad = || {
         Failure::new(
@@ -282,14 +258,11 @@ fn usd_per_million(micro: u64) -> String {
     text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-/// Micro-USD per unit for each price line, cached input included when known.
 pub(super) type Price = BTreeMap<String, u64>;
 
 const INPUT: &str = "per_1k_prompt_tokens";
 const OUTPUT: &str = "per_1k_completion_tokens";
 
-/// Input and output in USD per 1M tokens. Cached input has no line, so the
-/// server counts it at the input price.
 pub(super) fn price_of(input: &str, output: &str) -> Result<Price, Failure> {
     Ok(Price::from([
         (INPUT.to_string(), micro_per_1k(input)?),
@@ -305,7 +278,6 @@ fn price_body(price: &Price) -> Value {
     json!({ "lines": lines })
 }
 
-/// The lines of a price object, when it has both an input and an output price.
 fn read_price(price: &Value) -> Option<Price> {
     let lines: Price = price["lines"]
         .as_array()?
@@ -320,27 +292,21 @@ fn read_price(price: &Value) -> Option<Price> {
     (lines.contains_key(INPUT) && lines.contains_key(OUTPUT)).then_some(lines)
 }
 
-/// A price a listing states. Zero both ways is as often "unknown" as "free".
 fn listed_price(price: &Value) -> Option<Price> {
     read_price(price).filter(|p| p[INPUT] > 0 || p[OUTPUT] > 0)
 }
 
-/// The reason recorded with every catalog change made here.
 const REASON: &str = "tokevo CLI";
 
 const UNCHANGED: &str = "none";
 
-/// A provider that is ready to be saved.
 struct Checked<'a> {
     plan: &'a Plan,
     body: Value,
-    /// Its id, when it is already registered.
     existing: Option<String>,
     models: Vec<String>,
-    /// The ids they are expected to get in the catalog.
     public_ids: Vec<String>,
     prices: Vec<(Price, &'static str)>,
-    /// What the models in use cost now.
     current: Prices,
 }
 
@@ -398,17 +364,13 @@ impl Checked<'_> {
     }
 }
 
-/// A provider's name and whether it answered.
 pub(super) type ProviderAnswer = (String, Result<(), Failure>);
-
-// ── The API client ─────────────────────────────────────────────────
 
 pub struct Client {
     base: String,
     token: String,
 }
 
-/// Every list endpoint answers `{data: [...]}`, `{<key>: [...]}` or `[...]`.
 fn items(value: &Value, key: &str) -> Vec<Value> {
     value
         .as_array()
@@ -450,8 +412,6 @@ fn send(
                 "Start it with `tokevo up`, or pass --url",
             )
         })?;
-        // The administrator's own request limit refuses before anything is done,
-        // so the same call can follow as soon as the server says.
         let pause = Duration::from_secs(
             response
                 .headers
@@ -507,9 +467,6 @@ impl Client {
         }
     }
 
-    /// The administrator: TOKEVO_ADMIN_TOKEN, the TOKEVO_LITE_ADMIN_* pair,
-    /// or the sign-in `tokevo up` created. That last one is only ever sent to
-    /// the install it belongs to.
     pub fn connect(url: Option<&str>, install: &Install) -> Result<Self, Failure> {
         let env = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
         let own = install.web_url();
@@ -554,9 +511,6 @@ impl Client {
         Ok(response.json_or_empty())
     }
 
-    /// The organization to act in: the oldest shared one, else the person's own.
-    /// A new install gets a shared one, so that people can be invited to it: the
-    /// personal one appears a moment after the first sign-in.
     fn organization(&self, new_install: bool) -> Result<Value, Failure> {
         self.call(
             "create your account in core",
@@ -585,7 +539,6 @@ impl Client {
                 "/v1/organizations",
                 Some(&json!({"name": "Tokevo", "template": "api_only"})),
             )?;
-            // The directory is filled from core a moment later.
             for _ in 0..300 {
                 found = find()?;
                 if found.is_some() {
@@ -606,16 +559,12 @@ impl Client {
         Ok(organization)
     }
 
-    /// Register the provider (or re-sync it), price the models and switch
-    /// them on. Returns the provider and its models. Safe to repeat.
     fn add_provider(&self, plan: &Plan) -> Result<Value, Failure> {
         let checked = self.check_provider(plan)?;
         let saved = self.save_provider(&checked)?;
         Ok(checked.report(&saved))
     }
 
-    /// Everything a provider needs before it is saved: it answers, it serves
-    /// the models and every model has a price.
     fn check_provider<'a>(&self, plan: &'a Plan) -> Result<Checked<'a>, Failure> {
         let mut body = json!({
             "name": plan.name, "vendor": plan.preset.vendor, "base_url": plan.base_url,
@@ -636,7 +585,6 @@ impl Client {
             }
         }
 
-        // Ask the provider what it serves before anything is saved.
         let offered = items(
             &self
                 .call(
@@ -703,8 +651,6 @@ impl Client {
                 format!("It offers: {}", some(&ids)),
             ));
         }
-        // A model already in use keeps its price unless one is given: repeating
-        // the command must not undo what an administrator set.
         let current: BTreeMap<String, Price> = match found {
             Some(provider) => self
                 .active_rows()?
@@ -829,8 +775,6 @@ impl Client {
         })
     }
 
-    /// Bring the install to what a setup file says. Every provider is checked
-    /// before the first one is saved; nothing outside the file is touched.
     fn apply(
         &self,
         file: &SetupFile,
@@ -867,8 +811,6 @@ impl Client {
         Ok(result)
     }
 
-    /// The monthly limit that stops requests: of each person, or of the
-    /// organization as a whole. An existing one gets the new amount.
     fn set_limit(
         &self,
         organization: &Value,
@@ -945,8 +887,6 @@ impl Client {
         Ok(change)
     }
 
-    /// Every offering. The list answers 20 rows unless asked for more, so it is
-    /// read page by page, in an order that adding rows keeps.
     fn provider_rows(&self) -> Result<Vec<Value>, Failure> {
         const PAGE: usize = 100;
         let mut rows = Vec::new();
@@ -967,7 +907,6 @@ impl Client {
         }
     }
 
-    /// The offerings that are switched on, without Tokevo's own router entries.
     fn active_rows(&self) -> Result<Vec<Value>, Failure> {
         let mut rows = self.provider_rows()?;
         rows.retain(|r| r["active"] == true && r["provider_id"] != "prov_tokevoinhouse");
@@ -991,7 +930,6 @@ impl Client {
             .collect())
     }
 
-    /// Ask every active provider for its models, as a request would reach it.
     pub(super) fn provider_answers(&self) -> Result<Vec<ProviderAnswer>, Failure> {
         let providers = items(
             &self.call("list providers", "GET", "/v1/admin/providers", None)?,
@@ -1010,9 +948,6 @@ impl Client {
             .collect())
     }
 
-    /// An install that syncs into the Discovery inbox serves nothing new until
-    /// it is published: put each chosen model that has no offering yet into the
-    /// catalog, unpublished. `price_model` then prices it and makes it live.
     fn publish_discovered(
         &self,
         provider_id: &str,
@@ -1103,9 +1038,6 @@ impl Client {
         Ok(())
     }
 
-    /// Price one provider's offering of a model and switch it on; returns the
-    /// model's public id. The price goes on the offering itself, which is
-    /// what usage is costed from.
     fn price_model(
         &self,
         provider_id: &str,
@@ -1170,9 +1102,6 @@ impl Client {
                 Some(&json!({"offering_id": offering["id"], "price": price_body(price), "reason": reason})),
             )?;
         }
-        // What the provider charges: the given price, unless the provider
-        // reported its own or an administrator set one. Read after pricing: on
-        // an install without versioned prices the cost follows the price.
         let detail = self.call(
             "read model",
             "GET",
@@ -1245,7 +1174,6 @@ impl Client {
     }
 }
 
-/// A model with its suggested price, for a message.
 fn describe(id: &str, listed: &Value) -> String {
     let price =
         listed_price(&listed["pricing"]).or_else(|| listed_price(&listed["reference_pricing"]));
@@ -1259,7 +1187,6 @@ fn describe(id: &str, listed: &Value) -> String {
     }
 }
 
-/// An id as it appears in a path, whether the API sends it as text or number.
 fn plain(value: &Value) -> String {
     value
         .as_str()
@@ -1267,8 +1194,6 @@ fn plain(value: &Value) -> String {
         .unwrap_or_else(|| value.to_string())
 }
 
-/// The models a key may call, or None when the key itself is refused. Any other
-/// failure is not the key's fault, so it never leads to a replacement key.
 pub(super) fn key_models(base: &str, key: &str) -> Result<Option<Vec<String>>, Failure> {
     let response = send(base, "GET", "/v1/models", Some(key), None)?;
     if matches!(response.status, 401 | 403) {
@@ -1285,8 +1210,6 @@ pub(super) fn key_models(base: &str, key: &str) -> Result<Option<Vec<String>>, F
     ))
 }
 
-/// Bring a running install to a working API key: `{api_key, model, ...}`.
-/// An install that already has one, asked for nothing new, is left as it is.
 pub fn onboard(
     install: &Install,
     plan: &Plan,
@@ -1310,7 +1233,6 @@ pub fn onboard(
             say("Applying the setup file");
             result.extend(client.apply(file, &organization, false)?);
         }
-        // A lost key on an install that already serves models needs a key only.
         let kept = match (plan.explicit, file) {
             (true, _) => None,
             (false, Some(_)) => client.served_model()?,
@@ -1340,7 +1262,6 @@ pub fn onboard(
         )?;
         result.insert("verified".into(), json!(reply.ok()));
         if !reply.ok() {
-            // The install works; the provider's own answer says what to change.
             result.insert(
                 "warning".into(),
                 json!(refused("a test request to the model was refused", &reply).message),
@@ -1366,8 +1287,6 @@ pub fn onboard(
     result.insert("next".into(), json!(next));
     Ok(result)
 }
-
-// ── `tokevo admin` ─────────────────────────────────────────────────
 
 pub enum AdminCommand {
     ProviderList,
@@ -1405,7 +1324,6 @@ pub fn run(url: Option<&str>, command: &AdminCommand) -> ! {
 }
 
 fn execute(url: Option<&str>, install: &Install, command: &AdminCommand) -> Result<Value, Failure> {
-    // Checked before signing in: a wrong flag needs no server.
     let planned = match command {
         AdminCommand::ProviderAdd(options) => {
             if !options.any() {
@@ -1760,7 +1678,6 @@ mod tests {
         options.suggested = true;
         let added = add(&options).unwrap();
         assert_eq!(added["models"][0]["price_source"], "public_list");
-        // The cached-input price comes along: most of a coding tool's input is cached.
         assert_eq!(
             read_price(&stored.lock().unwrap()).unwrap()["per_1k_cache_read_tokens"],
             300
@@ -1805,7 +1722,6 @@ limits: {each_person: 50}
 
     #[test]
     fn a_limit_is_added_once_and_then_only_changed() {
-        // A budget for one model is somebody else's: it is never taken over.
         let other = json!({"id": 1, "scope_kind": "organization", "allocation": "per_user", "enabled": true,
             "window_kind": "calendar_month", "enforcement_mode": "block", "limit_usd": "5", "model_ids": ["x"]});
         let policies = Arc::new(Mutex::new(vec![other]));
@@ -1903,7 +1819,6 @@ limits: {each_person: 50}
                     .find(|(k, _)| k == name)
                     .and_then(|(_, v)| v.parse::<usize>().ok())
             };
-            // Like the server: 20 rows unless asked for more.
             let (limit, offset) = (value("limit").unwrap_or(20), value("offset").unwrap_or(0));
             let rows: Vec<_> = (offset..230.min(offset + limit))
                 .map(|n| json!({"id": n}))

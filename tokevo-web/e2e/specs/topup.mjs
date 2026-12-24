@@ -1,6 +1,3 @@
-// A purchase through the STUB adapter: quote → pay in place → the return leg
-// re-reads the deposit → the balance rose by the PRINCIPAL → the history row
-// carries a receipt link.
 import {
   addDecimal,
   api,
@@ -32,8 +29,6 @@ export default async function topup({ page, spec }) {
   await page.waitForSelector('[data-testid="deposit-form"]', { timeout: config.timeoutMs });
   await shot(page, spec, "01-form");
 
-  // A saved card may be pre-selected from an earlier run; pay with a NEW card
-  // so the Payment Element leg is the one exercised.
   const newCard = await page.$('[data-testid="deposit-card-picker"] input[value="new"]');
   if (newCard) await newCard.click();
   await typeTestId(page, "deposit-amount", AMOUNT);
@@ -53,14 +48,11 @@ export default async function topup({ page, spec }) {
   await fillStubCard(page);
   await page.click('[data-testid="deposit-pay"]');
 
-  // The in-place confirm ends in a navigation to ?deposit=<id>.
   await waitFor(page, (p) => /[?&]deposit=/.test(p.url()), config.timeoutMs);
   const depositId = new URL(page.url()).searchParams.get("deposit");
   assert(depositId, "the return leg carried no deposit id");
   await shot(page, spec, "03-return-leg");
 
-  // The webhook may lag the browser. Wait for the SERVICE to say credited,
-  // then reload so the landing re-reads it.
   const credited = await waitFor(
     page,
     async () => {
@@ -75,7 +67,6 @@ export default async function topup({ page, spec }) {
   await waitForText(page, "Payment applied");
   await shot(page, spec, "04-credited");
 
-  // The balance rose by the principal (the fee is not credit).
   const after = await api(token, "GET", "/v1/billing/credits");
   assert(after.ok, `GET /v1/billing/credits → ${after.status}`);
   const expected = addDecimal(availableBefore, credited.credited_principal ?? AMOUNT);
@@ -84,7 +75,6 @@ export default async function topup({ page, spec }) {
     `available should be at least ${expected} (was ${availableBefore}), got ${after.body.available}`,
   );
 
-  // The history row and its receipt link.
   const row = await waitFor(page, (p) => p.$(`[data-deposit-id="${depositId}"]`), config.timeoutMs);
   assert(row, `no history row for ${depositId}`);
   const receipt = await row.$('[data-testid="deposit-receipt"]');

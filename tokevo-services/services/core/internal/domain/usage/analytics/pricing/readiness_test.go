@@ -20,8 +20,6 @@ func (f fakeProviders) FindAllActiveProviders(context.Context) ([]*domainmodel.P
 	return f.active, f.err
 }
 
-// fakeModels returns its rows as they are, inactive and paused ones too, so
-// a test sees that the check itself skips what inference cannot route.
 type fakeModels struct {
 	rows   []*domainmodel.ProviderModel
 	called bool
@@ -34,8 +32,6 @@ func (f *fakeModels) FindInferenceEligible(context.Context) ([]*domainmodel.Prov
 	return f.rows, f.err
 }
 
-// FindByModelKey returns every row of key, inactive and paused ones too, as
-// the repository does.
 func (f *fakeModels) FindByModelKey(_ context.Context, key string) ([]*domainmodel.ProviderModel, error) {
 	out := []*domainmodel.ProviderModel{}
 	for _, pm := range f.rows {
@@ -62,18 +58,10 @@ func unpriced(providerID uint, model string) *domainmodel.ProviderModel {
 	return &domainmodel.ProviderModel{ProviderID: providerID, ModelPublicID: model, Active: true}
 }
 
-// unpricedInactiveRow is a row no inference route resolves, for any principal.
 func unpricedInactiveRow(providerID uint, model string) *domainmodel.ProviderModel {
 	return &domainmodel.ProviderModel{ProviderID: providerID, ModelPublicID: model, Active: false}
 }
 
-// TestCheckReadiness_JudgesTheOfferingsAdmissionDialect: a row is priced when
-// admission can bound a request in the dialect the offering serves
-// (domainmodel.AdmissionBillable), never by a text-token test alone. An
-// image offering priced per image, as the go-live guard and Images
-// admission accept it, and a transcription priced per audio second stay in
-// service; a cache-only text price, which leaves the generation unpriced,
-// and an empty one do not.
 func TestCheckReadiness_JudgesTheOfferingsAdmissionDialect(t *testing.T) {
 	line := func(u domainmodel.PriceUnit, amount int64) domainmodel.PriceLine {
 		return domainmodel.PriceLine{Unit: u, Amount: domainmodel.MicroUSD(amount), Currency: "USD"}
@@ -101,12 +89,6 @@ func TestCheckReadiness_JudgesTheOfferingsAdmissionDialect(t *testing.T) {
 	}
 }
 
-// TestCheckReadiness_TranscriptionPricedPerSecondWhateverItsID: an offering
-// whose id names no voice model (a Deepgram nova-3) and whose price bills
-// audio seconds only is what the transcription endpoint admits, so boot
-// keeps it in service, also when it borrows that rate from a sibling of its
-// key. A text offering with no token price is still unpriced: a per_request
-// line alone does not bound a text request.
 func TestCheckReadiness_TranscriptionPricedPerSecondWhateverItsID(t *testing.T) {
 	seconds := domainmodel.Pricing{Lines: []domainmodel.PriceLine{
 		{Unit: domainmodel.Per1KAudioInputSeconds, Amount: 120, Currency: "USD"}}}
@@ -115,7 +97,6 @@ func TestCheckReadiness_TranscriptionPricedPerSecondWhateverItsID(t *testing.T) 
 	models := &fakeModels{rows: []*domainmodel.ProviderModel{
 		{ID: 1, PublicID: "nova-3", ProviderID: 1, ProviderOriginalModelID: "nova-3",
 			ModelPublicID: "deepgram/nova-3", Category: "Chat", Active: true, Pricing: seconds},
-		// Unpriced itself; admission charges it the key's per-second rate.
 		{ID: 2, PublicID: "nova-3-b", ProviderID: 1, ProviderOriginalModelID: "nova-3",
 			ModelPublicID: "deepgram/nova-3", Active: true},
 		{ID: 3, PublicID: "chat-x", ProviderID: 1, ProviderOriginalModelID: "chat-x",
@@ -137,11 +118,6 @@ func TestCheckReadiness_TranscriptionPricedPerSecondWhateverItsID(t *testing.T) 
 	}
 }
 
-// TestCheckReadiness_AnotherUpstreamsPerSecondRateDoesNotPriceText: under
-// one key, an unpriced nova-3 row borrowing its own upstream's per-second
-// rate is ready, while an unpriced chat-x row whose key rate carries only
-// nova-3's per-second line is a text offering with no token price and is
-// deactivated: another upstream's tariff never chooses the dialect.
 func TestCheckReadiness_AnotherUpstreamsPerSecondRateDoesNotPriceText(t *testing.T) {
 	seconds := domainmodel.Pricing{Lines: []domainmodel.PriceLine{
 		{Unit: domainmodel.Per1KAudioInputSeconds, Amount: 120, Currency: "USD"}}}
@@ -162,15 +138,11 @@ func TestCheckReadiness_AnotherUpstreamsPerSecondRateDoesNotPriceText(t *testing
 	}
 }
 
-// TestCheckReadiness_FlagsOnlyServableModels. A model under a disabled provider
-// cannot be reached, so no request can be mispriced through it, and flagging it
-// is the kind of false positive that gets a boot gate switched off.
 func TestCheckReadiness_FlagsOnlyServableModels(t *testing.T) {
 	providers := fakeProviders{active: []*domainmodel.Provider{{ID: 1}}}
 	models := &fakeModels{rows: []*domainmodel.ProviderModel{
 		priced(1, "tokevo-1-preview"),
 		unpriced(1, "claude-sonnet-4"),
-		// Under provider 2, which is NOT active.
 		unpriced(2, "some-disabled-model"),
 	}}
 
@@ -189,14 +161,6 @@ func TestCheckReadiness_FlagsOnlyServableModels(t *testing.T) {
 	}
 }
 
-// TestCheckReadiness_IgnoresInactiveProviderModels. Routing resolves active
-// rows only, for API keys as well as sessions, so an unpriced inactive row
-// cannot be reached and must not be reported (or deactivated again).
-//
-// It used to be the opposite: API-key requests resolved through
-// SelectProviderModelForModelPublicIDIncludingInactive, and this
-// check had to count inactive rows. If that lookup ever comes back to an
-// inference route, this test and the Active filter must go with it.
 func TestCheckReadiness_IgnoresInactiveProviderModels(t *testing.T) {
 	providers := fakeProviders{active: []*domainmodel.Provider{{ID: 1}}}
 	models := &fakeModels{rows: []*domainmodel.ProviderModel{
@@ -219,8 +183,6 @@ func TestCheckReadiness_IgnoresInactiveProviderModels(t *testing.T) {
 	}
 }
 
-// TestCheckReadiness_IgnoresPausedRows. A paused offering keeps its active
-// flag but takes no traffic, so it is not counted.
 func TestCheckReadiness_IgnoresPausedRows(t *testing.T) {
 	paused := unpriced(1, "paused")
 	at := time.Now()
@@ -236,11 +198,6 @@ func TestCheckReadiness_IgnoresPausedRows(t *testing.T) {
 	}
 }
 
-// TestCheckReadiness_PausedPriceCountsInTheKeyRate. A priced offering A is
-// paused while its unpriced sibling B stays eligible: A is no routing
-// candidate, but admission charges B the model-wide rate of the key, A's
-// price included (AdmissionPricing, ModelKeyRate), so B is priced and boot
-// neither refuses nor deactivates it. An inactive row lends nothing.
 func TestCheckReadiness_PausedPriceCountsInTheKeyRate(t *testing.T) {
 	at := time.Now()
 	a := withID(priced(1, "m"), 1, "pm-a")
@@ -265,8 +222,6 @@ func TestCheckReadiness_PausedPriceCountsInTheKeyRate(t *testing.T) {
 	}
 }
 
-// TestCheckReadiness_SurfacesKeyRateFailures. A failed read of a key's rows
-// is an error, never a ready report.
 func TestCheckReadiness_SurfacesKeyRateFailures(t *testing.T) {
 	_, err := CheckReadiness(context.Background(),
 		fakeProviders{active: []*domainmodel.Provider{{ID: 1}}},
@@ -276,9 +231,6 @@ func TestCheckReadiness_SurfacesKeyRateFailures(t *testing.T) {
 	}
 }
 
-// TestCheckReadiness_CountsRowsAndModelsSeparately. Two broken rows behind one
-// model id: reporting only the deduplicated count would understate the repair
-// as "1 of 2".
 func TestCheckReadiness_CountsRowsAndModelsSeparately(t *testing.T) {
 	providers := fakeProviders{active: []*domainmodel.Provider{{ID: 1}, {ID: 2}}}
 	models := &fakeModels{rows: []*domainmodel.ProviderModel{
@@ -300,7 +252,6 @@ func TestCheckReadiness_CountsRowsAndModelsSeparately(t *testing.T) {
 	}
 }
 
-// TestCheckReadiness_AllPricedIsReady.
 func TestCheckReadiness_AllPricedIsReady(t *testing.T) {
 	report, err := CheckReadiness(context.Background(),
 		fakeProviders{active: []*domainmodel.Provider{{ID: 1}, {ID: 2}}},
@@ -316,10 +267,6 @@ func TestCheckReadiness_AllPricedIsReady(t *testing.T) {
 	}
 }
 
-// TestCheckReadiness_NoActiveProviderIsReady. With nothing serving, no request
-// can reach a provider and no cost can be mispriced. Reporting ready is correct
-// rather than lenient — and failing here would block a fresh deployment that has
-// not configured a provider yet.
 func TestCheckReadiness_NoActiveProviderIsReady(t *testing.T) {
 	report, err := CheckReadiness(context.Background(),
 		fakeProviders{},
@@ -335,9 +282,6 @@ func TestCheckReadiness_NoActiveProviderIsReady(t *testing.T) {
 	}
 }
 
-// TestCheckReadiness_SurfacesLookupFailures. A check that could not read the
-// catalog must not report ready: "I could not tell" and "everything is fine" are
-// different answers, and only one of them may let a billing-enabled process boot.
 func TestCheckReadiness_SurfacesLookupFailures(t *testing.T) {
 	if _, err := CheckReadiness(context.Background(),
 		fakeProviders{err: errors.New("db down")}, &fakeModels{}); err == nil {
@@ -353,9 +297,6 @@ func TestCheckReadiness_SurfacesLookupFailures(t *testing.T) {
 	}
 }
 
-// TestCheckReadiness_DeduplicatesByModelName. One model exposed through several
-// providers should be reported once; a list that repeated it would make a single
-// missing price look like several.
 func TestCheckReadiness_DeduplicatesByModelName(t *testing.T) {
 	report, err := CheckReadiness(context.Background(),
 		fakeProviders{active: []*domainmodel.Provider{{ID: 1}, {ID: 2}}},
@@ -395,11 +336,6 @@ func withID(pm *domainmodel.ProviderModel, id uint, publicID string) *domainmode
 	return pm
 }
 
-// TestCheckReadiness_JudgesTheKeyRateLeftAfterItsDeactivations: a
-// prompt-only and a completion-only row are each unpriced, and their
-// unpriced sibling, which would borrow their lines, is unpriced too once
-// they are deactivated. Without another priced model that is a missing
-// catalog, refused before anything changes.
 func TestCheckReadiness_JudgesTheKeyRateLeftAfterItsDeactivations(t *testing.T) {
 	line := func(u domainmodel.PriceUnit) domainmodel.PriceLine {
 		return domainmodel.PriceLine{Unit: u, Amount: 5, Currency: "USD"}
@@ -409,8 +345,6 @@ func TestCheckReadiness_JudgesTheKeyRateLeftAfterItsDeactivations(t *testing.T) 
 		pm.Pricing = domainmodel.Pricing{Lines: lines}
 		return withID(pm, id, fmt.Sprintf("pm-%d", id))
 	}
-	// The borrower is read first, so a single pass would judge it while the
-	// partial rows still count in the key rate.
 	rows := []*domainmodel.ProviderModel{
 		split(3),
 		split(1, line(domainmodel.Per1KPromptTokens)),
@@ -434,12 +368,6 @@ func TestCheckReadiness_JudgesTheKeyRateLeftAfterItsDeactivations(t *testing.T) 
 	}
 }
 
-// TestCheckReadiness_AnInvalidTariffIsNoDonorInAnyOrder: under one key, a
-// complete tariff, a tariff carrying a unit this build cannot price and an
-// empty-price borrower. The invalid tariff is unpriced on its own and is
-// no donor, so the borrower is priced from the complete tariff alone: the
-// rows stay active, deactivated and active ([true,false,true]) whichever
-// order the rows are read in.
 func TestCheckReadiness_AnInvalidTariffIsNoDonorInAnyOrder(t *testing.T) {
 	complete := withID(priced(1, "mixed"), 1, "pm-complete")
 	invalid := withID(unpriced(1, "mixed"), 2, "pm-invalid")
@@ -469,8 +397,6 @@ func TestCheckReadiness_AnInvalidTariffIsNoDonorInAnyOrder(t *testing.T) {
 	}
 }
 
-// TestCheckReadiness_ListsTheRowsToDeactivate. The inactive row is already out
-// of service, and the priced row is fine.
 func TestCheckReadiness_ListsTheRowsToDeactivate(t *testing.T) {
 	report, err := CheckReadiness(context.Background(),
 		fakeProviders{active: []*domainmodel.Provider{{ID: 1}}},
@@ -491,7 +417,6 @@ func TestCheckReadiness_ListsTheRowsToDeactivate(t *testing.T) {
 	}
 }
 
-// TestReadinessReport_CatalogMissing separates "no price anywhere" from a gap.
 func TestReadinessReport_CatalogMissing(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -510,9 +435,6 @@ func TestReadinessReport_CatalogMissing(t *testing.T) {
 	}
 }
 
-// TestDeactivateUnpriced_TargetsOnlyTheReportedRows pins the filter. The
-// repository drops an empty IDs filter, so a write without the ids would
-// deactivate every provider model.
 func TestDeactivateUnpriced_TargetsOnlyTheReportedRows(t *testing.T) {
 	d := &fakeDeactivator{n: 2}
 	report := ReadinessReport{ToDeactivate: []UnpricedRow{
@@ -535,8 +457,6 @@ func TestDeactivateUnpriced_TargetsOnlyTheReportedRows(t *testing.T) {
 	}
 }
 
-// TestDeactivateUnpriced_WritesNothingWithoutIDs is the guard against the
-// empty-filter write that would switch every model off.
 func TestDeactivateUnpriced_WritesNothingWithoutIDs(t *testing.T) {
 	for _, report := range []ReadinessReport{
 		{},

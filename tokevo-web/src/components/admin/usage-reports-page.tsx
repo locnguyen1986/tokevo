@@ -36,15 +36,6 @@ import {
 } from "@/services/usage-report-service";
 import { useReportsAccess } from "./usage-reports-access";
 
-// Organization settings → Reports (/admin/organization/reports), for the
-// organization's owners and administrators (org.admin). An admin picks a
-// month and generates its usage report; the list keeps every report, polls
-// while one is being generated, and downloads each as an HTML document (which
-// prints to PDF from the browser) or a zip of CSV files. The platform operator
-// switches the `usage_reports` feature on in the console. Contract:
-// GET/POST /v1/admin/active-org/usage-reports, …/:reportId/report.{html,zip},
-// GET/PUT /v1/admin/active-org/usage-report-settings.
-
 const POLL_MS = 4000;
 
 const STATE_TONE: Record<UsageReportState, Tone> = { queued: "muted", running: "info", done: "success", failed: "destructive" };
@@ -54,8 +45,6 @@ export function UsageReportsPage() {
   const access = useReportsAccess();
   const orgId = access.orgId;
   const overview = useLoaded(() => usageReportService.overview(orgId as number), [orgId], Boolean(orgId) && access.isAdmin);
-  // A settings write answers the new settings; patched in place, keyed by the
-  // load it patched so a reload (or an organization switch) supersedes it.
   const [patch, setPatch] = useState<{ base: UsageReportsOverview; settings: UsageReportSettings } | null>(null);
   const ov = overview.data ? { ...overview.data, settings: patch && patch.base === overview.data ? patch.settings : overview.data.settings } : null;
 
@@ -206,8 +195,6 @@ function saveBlob(blob: Blob, filename: string) {
 function ReportActions({ orgId, report }: { orgId: number; report: UsageReport }) {
   const [busy, setBusy] = useState<UsageReportFormat | "open" | null>(null);
   const run = async (kind: UsageReportFormat | "open") => {
-    // Open the tab inside the click so a popup blocker allows it; it is
-    // pointed at the document once the download arrives.
     const tab = kind === "open" ? window.open("", "_blank") : null;
     setBusy(kind);
     try {

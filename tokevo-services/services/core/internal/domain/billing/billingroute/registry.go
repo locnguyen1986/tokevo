@@ -4,68 +4,26 @@ import (
 	"fmt"
 )
 
-// ProviderReachingImport is the import path that makes a handler package a
-// candidate producer: it is the only way code under internal/handlers/ can
-// issue an outbound call to an upstream model provider.
-//
-// The conformance check discovers candidates by this import rather than by a
-// hand-kept list of package names, because a hand-kept list is exactly what a
-// new package is missing from.
 const ProviderReachingImport = "tokevo/core/internal/infra/inference"
 
-// WebSearchProviderImport is the second way out: domain/content/websearch selects a
-// web search provider and hands back the adapter that calls it, so a handler
-// importing it reaches Serper, Exa or DeepSeek without importing
-// infra/inference.
 const WebSearchProviderImport = "tokevo/core/internal/domain/content/websearch"
 
-// ProviderReachingImports is every import that makes a handler package a
-// candidate producer.
 var ProviderReachingImports = []string{ProviderReachingImport, WebSearchProviderImport}
 
-// PackageDeclaration classifies one handler package. It exists so a package
-// that reaches a provider but produces nothing billable can be settled with one
-// reviewed statement instead of a row per route — handlers/catalog/models has fifteen
-// admin routes and none of them is a generation.
 type PackageDeclaration struct {
-	// HandlerPackage is the import-path suffix, e.g. "handlers/inference/chat".
 	HandlerPackage string
 
-	// ReachesProvider mirrors the discovery predicate. It is declared as well as
-	// discovered so the two can be compared: a package declared not to reach a
-	// provider while importing the inference client is a declaration that has
-	// gone stale, and that is worth failing on.
 	ReachesProvider bool
 
-	// Producers are this package's classified routes. A package may declare
-	// none.
 	Producers []Classification
 
-	// MutatingRoutesAreProducers, when false, asserts that no POST/PUT/PATCH
-	// route in this package other than those listed in Producers causes a
-	// customer-billable generation.
-	//
-	// This is the escape hatch for admin/catalog packages, and it is a REVIEWED
-	// assertion, not a waiver: the conformance check still requires Rationale,
-	// and it still fails if the package later starts metering usage or
-	// forwarding through passthrough — the two things a generation route cannot
-	// avoid doing.
 	MutatingRoutesAreProducers bool
 
 	Rationale string
 
-	// FollowUp is mandatory when the package reaches a provider and declares no
-	// billable producer.
 	FollowUp string
 }
 
-// Declarations is the registry. It is a function rather than a package-level
-// var so callers cannot mutate it, and so the returned slices cannot be
-// aliased into shared state.
-//
-// Every entry below is a decision about money. handlers/catalog/models is
-// here because it reaches a provider for catalog probes (preview/sync), which is
-// a platform-admin operation rather than a customer generation.
 func Declarations() []PackageDeclaration {
 	return []PackageDeclaration{
 		{
@@ -297,10 +255,8 @@ func Declarations() []PackageDeclaration {
 			}},
 		},
 		{
-			HandlerPackage:  "handlers/inference/realtime",
-			ReachesProvider: true,
-			// client_secrets mints a Tokevo token and hangup ends a call; neither
-			// starts a generation. The generations are the turns inside a session.
+			HandlerPackage:             "handlers/inference/realtime",
+			ReachesProvider:            true,
 			MutatingRoutesAreProducers: false,
 			Rationale: "The OpenAI Realtime API over WebSocket and WebRTC. Core terminates the " +
 				"session (or holds the call's control channel) and admits and settles every turn " +
@@ -449,10 +405,6 @@ func Declarations() []PackageDeclaration {
 						"there is no absorbed cost to account for.",
 				},
 			},
-			// The remaining five OTLP routes (the telemetry metrics stub and the
-			// four traces stubs) are the same drain-and-200 handler; they are
-			// covered by MutatingRoutesAreProducers = false plus this rationale
-			// rather than by five identical rows.
 		},
 		{
 			HandlerPackage:  "handlers/catalog/models",
@@ -469,7 +421,6 @@ func Declarations() []PackageDeclaration {
 	}
 }
 
-// Lookup returns the classification for a route, if one is declared.
 func Lookup(method, path string) (Classification, bool) {
 	for _, d := range Declarations() {
 		for _, c := range d.Producers {
@@ -481,11 +432,6 @@ func Lookup(method, path string) (Classification, bool) {
 	return Classification{}, false
 }
 
-// MustLookup is the form C1's route wiring uses. It panics rather than
-// returning a zero value, because a zero Classification would default to
-// "AdmissionNone, ChargeNoneV1" — the most permissive possible answer — and a
-// route that reaches a provider under that default is unmetered spend that
-// boots cleanly.
 func MustLookup(method, path string) Classification {
 	c, ok := Lookup(method, path)
 	if !ok {
@@ -498,12 +444,6 @@ func MustLookup(method, path string) Classification {
 	return c
 }
 
-// LookupProducer returns the classification for a producer key.
-//
-// It exists for the producers that have NO route of their own — passthrough is
-// the case, and the only one today. MustLookup keys on (method, path), which a
-// KindInHandlerForwarder deliberately does not carry (Validate refuses one that
-// does), so a forwarder cannot be looked up that way at all.
 func LookupProducer(p Producer) (Classification, bool) {
 	for _, d := range Declarations() {
 		for _, c := range d.Producers {
@@ -515,10 +455,6 @@ func LookupProducer(p Producer) (Classification, bool) {
 	return Classification{}, false
 }
 
-// MustLookupProducer is the form the in-handler forwarders use. It panics for the
-// same reason MustLookup does: a zero Classification defaults to "AdmissionNone,
-// ChargeNoneV1" — the most permissive answer available — and a producer that
-// reaches a provider under that default is unmetered spend that boots cleanly.
 func MustLookupProducer(p Producer) Classification {
 	c, ok := LookupProducer(p)
 	if !ok {
@@ -529,7 +465,6 @@ func MustLookupProducer(p Producer) Classification {
 	return c
 }
 
-// DeclarationFor returns the package declaration for an import-path suffix.
 func DeclarationFor(handlerPackage string) (PackageDeclaration, bool) {
 	for _, d := range Declarations() {
 		if d.HandlerPackage == handlerPackage {
@@ -539,12 +474,6 @@ func DeclarationFor(handlerPackage string) (PackageDeclaration, bool) {
 	return PackageDeclaration{}, false
 }
 
-// Validate checks the registry's internal consistency. It returns every
-// problem rather than the first, so a review sees the whole picture.
-//
-// The rules are the ones that make a classification MEAN something. A registry
-// that type-checks but says "reaches a provider, charges nothing, no follow-up"
-// has recorded a decision nobody made.
 func Validate() []error {
 	var problems []error
 	add := func(format string, args ...any) {
@@ -601,11 +530,6 @@ func Validate() []error {
 				add("%s/%s: unknown RouteKind %q", d.HandlerPackage, c.Producer, c.Kind)
 			}
 
-			// A billable producer is exactly the AT-18 shape: it needs
-			// admission, it keys usage on execution_id, and it settles through
-			// the fenced finalizer. Any other combination is a producer that
-			// charges money without one of the three things that makes the charge
-			// recoverable.
 			if c.Billable() {
 				if !c.ReachesProvider {
 					add("%s/%s: charges per settlement resolution but does not reach a "+
@@ -628,14 +552,11 @@ func Validate() []error {
 				}
 			}
 
-			// The converse: no admission means no attempt row, so nothing can be
-			// settled or reaped.
 			if c.Admission == AdmissionNone && c.CrashSettlement == CrashFencedFinalizer {
 				add("%s/%s: declares no admission but a fenced finalizer; the finalizer "+
 					"resolves authorizations, and there is none", d.HandlerPackage, c.Producer)
 			}
 
-			// The absorbed-cost rule, per route.
 			if c.ReachesProvider && !c.Billable() && c.FollowUp == "" {
 				add("%s/%s: reaches a provider and charges nothing, so the platform absorbs a "+
 					"real cost. FollowUp is mandatory for that combination — it is how "+
@@ -644,18 +565,12 @@ func Validate() []error {
 			}
 		}
 
-		// The absorbed-cost rule, per package: a package that reaches a provider
-		// and declares no billable producer at all is the "unmetered producer"
-		// case one level up.
 		if d.ReachesProvider && !anyBillable && d.FollowUp == "" {
 			add("%s: reaches a provider and declares no billable producer, so FollowUp is "+
 				"mandatory", d.HandlerPackage)
 		}
 	}
 
-	// Coverage, by name. The discovery rule cannot find OTLP (it reaches no
-	// provider) or passthrough (it mounts no route), so they are
-	// checked explicitly.
 	required := []Producer{
 		ProducerChatCompletions, ProducerMessages, ProducerResponses,
 		ProducerPassthrough, ProducerImageGeneration, ProducerOTLPTaskLogs,

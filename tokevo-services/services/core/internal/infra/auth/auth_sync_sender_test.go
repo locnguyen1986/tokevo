@@ -12,9 +12,6 @@ import (
 	"tokevo/core/internal/domain/people/authsync"
 )
 
-// payloadFor builds a minimally valid payload for one kind so route() can
-// decode the ids it needs. Kinds whose route ignores the body get an empty
-// object.
 func payloadFor(t *testing.T, kind authsync.EventKind) json.RawMessage {
 	t.Helper()
 	var payload any
@@ -50,13 +47,6 @@ func payloadFor(t *testing.T, kind authsync.EventKind) json.RawMessage {
 	return raw
 }
 
-// TestRouteCoversEveryEventKind is the second half of the EventKind
-// exhaustiveness guard (the first is
-// authsync.TestAllEventKindsListsEveryDeclaredKind). route() is the single
-// canonical translation point from a kind to an auth endpoint; a kind it does
-// not know is answered with a PERMANENT error, i.e. the outbox row is marked
-// dispatched-with-an-error and the fact is dropped. This test makes that
-// unreachable for any kind AllEventKinds() lists.
 func TestRouteCoversEveryEventKind(t *testing.T) {
 	sender := NewSyncSender(&config.Config{AuthServiceURL: "http://auth", AuthServiceToken: "svc_test"})
 	seenPaths := map[string]authsync.EventKind{}
@@ -107,9 +97,6 @@ func fakeAuth(t *testing.T, status int) (*httptest.Server, *[]capturedRequest) {
 	return srv, &captured
 }
 
-// TestSendStampsTheSubjectVersionOnLifecycleEvents pins the wire behaviour
-// BS-11a depends on: the body auth (and later billing) receives carries the
-// monotone order-carrier, taken from the outbox row id.
 func TestSendStampsTheSubjectVersionOnLifecycleEvents(t *testing.T) {
 	srv, captured := fakeAuth(t, http.StatusNoContent)
 	sender := NewSyncSender(&config.Config{AuthServiceURL: srv.URL, AuthServiceToken: "svc_test"})
@@ -140,7 +127,6 @@ func TestSendStampsTheSubjectVersionOnLifecycleEvents(t *testing.T) {
 	}
 }
 
-// TestSendDoesNotStampMembershipEvents: only lifecycle facts carry a version.
 func TestSendDoesNotStampMembershipEvents(t *testing.T) {
 	srv, captured := fakeAuth(t, http.StatusNoContent)
 	sender := NewSyncSender(&config.Config{AuthServiceURL: srv.URL, AuthServiceToken: "svc_test"})
@@ -159,9 +145,6 @@ func TestSendDoesNotStampMembershipEvents(t *testing.T) {
 	}
 }
 
-// TestSendClassifiesLifecycleRefusals: a 4xx from auth on a lifecycle fact is
-// permanent (the event itself is unacceptable), a 5xx is transient. Getting
-// this backwards either drops a financial fact forever or wedges the queue.
 func TestSendClassifiesLifecycleRefusals(t *testing.T) {
 	for _, tc := range []struct {
 		name          string

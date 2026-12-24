@@ -1,6 +1,3 @@
-// Package websearch holds one adapter per web search provider kind (Serper,
-// Exa, DeepSeek) behind domain/content/websearch.Client, and the DNS half of the fetch
-// URL check.
 package websearch
 
 import (
@@ -19,22 +16,16 @@ import (
 )
 
 const (
-	// searchTimeout and fetchTimeout bound one provider call. A live crawl
-	// is slower than a search.
-	searchTimeout = 30 * time.Second
-	fetchTimeout  = 60 * time.Second
-	// maxResponseBytes bounds what is read from a provider.
+	searchTimeout    = 30 * time.Second
+	fetchTimeout     = 60 * time.Second
 	maxResponseBytes = 16 << 20
 )
 
-// Registry maps provider kinds to adapters.
 type Registry struct {
 	clients map[domainmodel.ProviderKind]domain.Client
 }
 
-// NewRegistry builds the three adapters on one HTTP client.
 func NewRegistry() *Registry {
-	// A redirect would carry the provider's key to another host.
 	h := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return &Registry{clients: map[domainmodel.ProviderKind]domain.Client{
 		domainmodel.ProviderSerper:         &Serper{http: h},
@@ -43,15 +34,11 @@ func NewRegistry() *Registry {
 	}}
 }
 
-// ClientFor implements domain.Clients.
 func (r *Registry) ClientFor(kind domainmodel.ProviderKind) (domain.Client, bool) {
 	c, ok := r.clients[kind]
 	return c, ok
 }
 
-// postJSON sends body to url and returns the status and the response bytes.
-// A transport failure is an upstream error; the status is the caller's to
-// classify.
 func postJSON(ctx context.Context, client *http.Client, timeout time.Duration, url string, headers map[string]string, body any) (int, []byte, error) {
 	payload, err := json.Marshal(body)
 	if err != nil {
@@ -86,9 +73,6 @@ func postJSON(ctx context.Context, client *http.Client, timeout time.Duration, u
 	return resp.StatusCode, raw, nil
 }
 
-// providerMessage pulls a human message out of a provider error body, in the
-// shapes the three providers use: {"error":{"message"}}, {"error":"..."} and
-// {"message":"..."}. It is bounded and never includes the request.
 func providerMessage(raw []byte) string {
 	var shapes struct {
 		Error   json.RawMessage `json:"error"`
@@ -116,9 +100,6 @@ func providerMessage(raw []byte) string {
 	return truncateRunes(msg, 300)
 }
 
-// classifyStatus turns a non-2xx provider answer into a domain error. fetch
-// says whether the call was a page fetch, where a 403/404/422 is about the
-// page rather than about us.
 func classifyStatus(status int, raw []byte, fetch bool) *domain.Error {
 	msg := providerMessage(raw)
 	switch {
@@ -135,7 +116,6 @@ func classifyStatus(status int, raw []byte, fetch bool) *domain.Error {
 	}
 }
 
-// truncateRunes cuts s to at most n characters on a rune boundary.
 func truncateRunes(s string, n int) string {
 	if n <= 0 || utf8.RuneCountInString(s) <= n {
 		return s
@@ -150,13 +130,11 @@ func truncateRunes(s string, n int) string {
 	return s
 }
 
-// clip cuts a page to max characters and reports whether it did.
 func clip(content string, max int) (string, bool) {
 	out := truncateRunes(content, max)
 	return out, len(out) < len(content)
 }
 
-// options checks provider_options against the keys an adapter accepts.
 func options(in map[string]any, allowed ...string) error {
 	for k := range in {
 		ok := false
@@ -188,8 +166,6 @@ func stringOption(in map[string]any, key string) (string, bool, error) {
 	return s, true, nil
 }
 
-// siteOperators renders include/exclude domains as search operators, for the
-// providers that take them inside the query (Serper, DeepSeek).
 func siteOperators(include, exclude []string) string {
 	var b strings.Builder
 	for i, d := range include {

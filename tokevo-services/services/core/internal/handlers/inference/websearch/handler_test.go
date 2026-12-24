@@ -19,7 +19,6 @@ import (
 	"tokevo/core/internal/handlers/inference/creditgate"
 )
 
-// fakeClient answers every call with what the test set.
 type fakeClient struct {
 	search    *domain.SearchResults
 	fetch     *domain.FetchedPage
@@ -41,7 +40,6 @@ func (f *fakeClient) Fetch(_ context.Context, _ domain.Endpoint, req domain.Fetc
 	return f.fetch, f.err
 }
 
-// fakeSelector serves one provider, or a selection error.
 type fakeSelector struct {
 	sel     *domain.Selected
 	err     error

@@ -156,8 +156,6 @@ func TestDuplicatePendingOrgInvitationAndReinviteAfterConsumption(t *testing.T) 
 	}
 }
 
-// Organization invitations share a table with platform access requests. The
-// platform calls must neither show nor change them.
 func TestPlatformInviteCallsLeaveOrgInvitationsAlone(t *testing.T) {
 	store := openTestStore(t)
 	orgID := seedOrg(t, store, "platform-isolation", false)

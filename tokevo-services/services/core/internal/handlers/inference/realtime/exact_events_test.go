@@ -39,8 +39,6 @@ func dialSession(t *testing.T, url string) *websocket.Conn {
 	return conn
 }
 
-// The event core acts on is the one the provider reads: exact keys, the last
-// occurrence of a duplicate, escapes decoded, nested keys ignored.
 func TestEventType_ReadsKeysAsTheProviderDoes(t *testing.T) {
 	for raw, want := range map[string]string{
 		`{"type":"response.create","Type":"x"}`:            "response.create",
@@ -59,8 +57,6 @@ func TestEventType_ReadsKeysAsTheProviderDoes(t *testing.T) {
 	}
 }
 
-// A response.create cannot hide behind a differently cased key: it is
-// admitted, capped and settled like any other.
 func TestSession_ADisguisedResponseCreateIsMetered(t *testing.T) {
 	up, url, settledTurns := harness(t)
 	conn := dialSession(t, url)
@@ -76,7 +72,7 @@ func TestSession_AudioIsCountedFromTheExactKey(t *testing.T) {
 	up, url, _ := harness(t)
 	conn := dialSession(t, url)
 	h := up.h
-	audio := strings.Repeat("AAAA", 16_000) // 48,000 bytes, one second
+	audio := strings.Repeat("AAAA", 16_000)
 	writeRaw(t, conn, `{"type":"input_audio_buffer.append","audio":"`+audio+`","Audio":"","AUDIO":7}`)
 	eventually(t, func() bool {
 		h.mu.Lock()
@@ -93,7 +89,6 @@ func TestSession_AudioIsCountedFromTheExactKey(t *testing.T) {
 	})
 }
 
-// A response with no ticket could never be charged, so it is cancelled.
 func TestSession_AResponseCoreDidNotAdmitIsCancelled(t *testing.T) {
 	up, url, _ := harness(t)
 	dialSession(t, url)
@@ -111,7 +106,6 @@ func TestSession_AResponseCoreDidNotAdmitIsCancelled(t *testing.T) {
 	})
 }
 
-// A billing outage is a server error, never a lack of credit.
 func TestSession_ABillingOutageIsNotInsufficientQuota(t *testing.T) {
 	up, url, _ := harness(t)
 	conn := dialSession(t, url)
@@ -132,7 +126,6 @@ func (unreadableStore) Get(context.Context, string) (string, bool, error) {
 	return "", false, errors.New("store unavailable")
 }
 
-// A store that cannot be read does not say the call is gone.
 func TestHangup_AStoreErrorIsNotUnknownCall(t *testing.T) {
 	up, url, _ := harness(t)
 	up.h.store = unreadableStore{realtimestore.NewMemory()}
@@ -142,7 +135,6 @@ func TestHangup_AStoreErrorIsNotUnknownCall(t *testing.T) {
 	require.Equal(t, http.StatusServiceUnavailable, resp.StatusCode)
 }
 
-// A row with no provider model id sends the bare id the provider knows.
 func TestResolveModel_UsesTheSharedUpstreamModelID(t *testing.T) {
 	up, _, _ := harness(t)
 	pm := realtimePM("openai/gpt-realtime-2.1")
@@ -153,8 +145,6 @@ func TestResolveModel_UsesTheSharedUpstreamModelID(t *testing.T) {
 	require.Equal(t, "gpt-realtime-2.1", m.upstream)
 }
 
-// A billing outage during speech is a 503 before audio and a fixed SSE
-// message after it; the internal error is never sent.
 func TestSpeech_ABillingOutageIsNotAProviderFailure(t *testing.T) {
 	failAfter := func(n int) func(creditgate.Request) error {
 		return func(creditgate.Request) error {
@@ -165,14 +155,14 @@ func TestSpeech_ABillingOutageIsNotAProviderFailure(t *testing.T) {
 		}
 	}
 	up, url, _ := harness(t)
-	up.h.refuse = failAfter(1)                                          // the affordability probe passes
+	up.h.refuse = failAfter(1)
 	resp := postSpeech(t, url, map[string]any{"input": "Hello there."}) //nolint:bodyclose // the post helper closes the body in t.Cleanup
 	require.Equal(t, http.StatusServiceUnavailable, resp.StatusCode)
 	var body ErrorResponse
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
 	require.Equal(t, "billing_unavailable", *body.Error.Code)
 
-	up.h.refuse = failAfter(2)                                                                            // and the first sentence
+	up.h.refuse = failAfter(2)
 	resp = postSpeech(t, url, map[string]any{"input": "Hello there. Again now.", "stream_format": "sse"}) //nolint:bodyclose // the post helper closes the body in t.Cleanup
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	raw := new(strings.Builder)
@@ -182,8 +172,6 @@ func TestSpeech_ABillingOutageIsNotAProviderFailure(t *testing.T) {
 	require.NotContains(t, raw.String(), "10.0.0.1")
 }
 
-// Speech instructions reach the model, so the organization's policy screens
-// them with the input.
 func TestSpeech_InstructionsAreScreened(t *testing.T) {
 	up, _, _ := harness(t)
 	svc := guardrail.NewService(guardrailtest.New(), guardrailtest.Features{9: true}, nil, zerolog.Nop())

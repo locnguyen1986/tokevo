@@ -32,9 +32,6 @@ func (f *fakeOrgStore) SetActiveOrganization(_ context.Context, userID, orgID in
 	return f.setErr
 }
 
-// orgRouter builds a gin engine wired to the org handlers. orgs may be nil to
-// exercise the "store unavailable" path. The authorizer resolves the caller's
-// identity via the core fallback (store is nil), so callers pass a fake core.
 func orgRouter(t *testing.T, coreURL string, orgs orgStore) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -100,7 +97,6 @@ func TestListOrganizations_RequiresCredential(t *testing.T) {
 }
 
 func TestListOrganizations_StoreUnavailable(t *testing.T) {
-	// orgs == nil → 503 regardless of credential.
 	rec := orgRequest(t, orgRouter(t, "http://core.invalid", nil), http.MethodGet, "/v1/me/organizations", "", "Bearer x")
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503; body=%s", rec.Code, rec.Body.String())
@@ -154,14 +150,7 @@ func TestSetActiveOrganization_RejectsMissingOrgID(t *testing.T) {
 	}
 }
 
-// A credential the store rejects (expired signature, malformed JWT, unknown
-// subject) must answer 401 like every other authenticated surface — not the
-// StatusBadGateway default. Verified live before the fix: an expired token got
-// 502 from GET /v1/me/organizations and 401 from GET /v1/me/identity, so the
-// SPA treated its own stale session as a backend outage instead of refreshing.
 func TestListOrganizations_RejectedCredentialIsUnauthorized(t *testing.T) {
-	// core-compat off and store nil → a.identity() returns ErrInvalidCredential,
-	// which is exactly what an expired/garbage bearer produces in production.
 	gin.SetMode(gin.TestMode)
 	authz := newAuthorizer("", false, nil)
 	authz.orgs = &fakeOrgStore{}
@@ -176,7 +165,6 @@ func TestListOrganizations_RejectedCredentialIsUnauthorized(t *testing.T) {
 	}
 }
 
-// Same contract on the sibling handler — it shares callerUserID.
 func TestSetActiveOrganization_RejectedCredentialIsUnauthorized(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	authz := newAuthorizer("", false, nil)
@@ -192,11 +180,6 @@ func TestSetActiveOrganization_RejectedCredentialIsUnauthorized(t *testing.T) {
 	}
 }
 
-// A caller who has never switched organizations has users.active_organization_id
-// NULL, so the store reports active=false on every row. GET /v1/me/identity
-// resolves one anyway (withDefaultActiveOrg), so the switcher showed no
-// organization selected while every request acted inside one. Both now apply
-// the same rule.
 func TestListOrganizations_MarksAnActiveOrgWhenNoneIsPersisted(t *testing.T) {
 	core := fakeCoreAuthServer(t, `{"id":"23"}`, `{}`)
 	defer core.Close()
@@ -214,14 +197,11 @@ func TestListOrganizations_MarksAnActiveOrgWhenNoneIsPersisted(t *testing.T) {
 	if strings.Count(body, `"active":true`) != 1 {
 		t.Fatalf("exactly one org must be reported active, got %s", body)
 	}
-	// The store orders by name, and withDefaultActiveOrg takes the first — so
-	// the first row the store returned is the one that must be flagged.
 	if !strings.Contains(body, `"id":9,"public_id":"org_har","name":"Harbor","role":"member","active":true`) {
 		t.Fatalf("the first org the store returned must be the active one, got %s", body)
 	}
 }
 
-// An org the user HAS switched to stays the active one.
 func TestListOrganizations_RespectsAPersistedActiveOrg(t *testing.T) {
 	core := fakeCoreAuthServer(t, `{"id":"23"}`, `{}`)
 	defer core.Close()

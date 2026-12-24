@@ -53,7 +53,6 @@ func TestSortMemberStatsOrders(t *testing.T) {
 	if first("active") != 3 || first("cost") != 2 || first("prompts") != 2 || first("errors") != 2 || first("last_seen") != 3 {
 		t.Fatalf("orders: active=%d cost=%d prompts=%d errors=%d last_seen=%d", first("active"), first("cost"), first("prompts"), first("errors"), first("last_seen"))
 	}
-	// Ties on active time fall back to the name.
 	cp := append([]MemberStats(nil), rows[:2]...)
 	sortMemberStats(cp, "active")
 	if cp[0].UserID != 2 {
@@ -62,7 +61,6 @@ func TestSortMemberStatsOrders(t *testing.T) {
 }
 
 func TestLocalDaysAndFillSeriesAlignToTheCallerCalendar(t *testing.T) {
-	// UTC+7: 2026-09-17T20:00Z is already the 18th locally.
 	start := time.Date(2026, 9, 15, 20, 0, 0, 0, time.UTC)
 	end := time.Date(2026, 9, 17, 20, 0, 0, 0, time.UTC)
 	days := localDays(start, end, 420)

@@ -18,10 +18,6 @@ import (
 	authdatabase "tokevo/auth/internal/infrastructure/database"
 )
 
-// TestAgentCaptureModeOverHTTP covers an agent's data-capture ceiling (auth
-// the schema) through the real router and store: it is set at creation or by
-// whoever manages the agent, refused to anyone else, validated, audited, and
-// read live by the agent key's identity, which is what the gateway mints.
 func TestAgentCaptureModeOverHTTP(t *testing.T) {
 	dsn := os.Getenv("TOKEVO_AUTH_TEST_DB_DSN")
 	if dsn == "" {
@@ -116,7 +112,6 @@ FROM rbac_role_definitions r WHERE r.name=$4 AND r.scope_kind='team' AND r.organ
 		return ident["capture_cap"]
 	}
 
-	// The default is inherit, and the agent key's identity says so.
 	code, inherit := call(asOwner, http.MethodPost, "/auth/service-accounts", `{"name":"pr-reviewer","first_key":{"name":"ci","expires_in_days":30}}`)
 	if code != 201 || agentOf(inherit)["capture_mode"] != "inherit" {
 		t.Fatalf("default create = %d %v", code, inherit)
@@ -125,8 +120,6 @@ FROM rbac_role_definitions r WHERE r.name=$4 AND r.scope_kind='team' AND r.organ
 		t.Fatalf("default identity capture_cap = %v", got)
 	}
 
-	// An agent can be created with capture off, so not one request is
-	// recorded before somebody remembers to change it.
 	code, created := call(asLead, http.MethodPost, "/auth/service-accounts",
 		`{"name":"payroll-sync","team_id":77,"capture_mode":"off","first_key":{"name":"ci","expires_in_days":30}}`)
 	if code != 201 || agentOf(created)["capture_mode"] != "off" {
@@ -148,8 +141,6 @@ FROM rbac_role_definitions r WHERE r.name=$4 AND r.scope_kind='team' AND r.organ
 		return call(who, http.MethodPatch, "/auth/service-accounts/"+agentID, fmt.Sprintf(`{"expected_revision":%d,%s}`, revision(), body))
 	}
 
-	// A member cannot change it; an unknown value is refused; the team's
-	// admin, who manages the agent, can. The key's identity follows at once.
 	if code, body := patch(asMember, `"capture_mode":"inherit"`); code != 403 || body["code"] != "permission_denied" {
 		t.Fatalf("member patch capture = %d %v", code, body)
 	}
@@ -162,12 +153,10 @@ FROM rbac_role_definitions r WHERE r.name=$4 AND r.scope_kind='team' AND r.organ
 	if got := identityCap(secret); got != "metadata_only" {
 		t.Fatalf("identity after patch = %v, want metadata_only", got)
 	}
-	// The revision CAS covers it like any edit.
 	stale := fmt.Sprintf(`{"expected_revision":%d,"capture_mode":"off"}`, revision()-1)
 	if code, body := call(asLead, http.MethodPatch, "/auth/service-accounts/"+agentID, stale); code != 409 || body["code"] != "revision_stale" {
 		t.Fatalf("stale capture patch = %d %v", code, body)
 	}
-	// Editing the purpose leaves the ceiling alone.
 	if code, body := patch(asLead, `"description":"Reconciles payroll exports."`); code != 200 || agentOf(body)["capture_mode"] != "metadata_only" {
 		t.Fatalf("description patch = %d %v", code, body)
 	}
@@ -178,8 +167,6 @@ FROM rbac_role_definitions r WHERE r.name=$4 AND r.scope_kind='team' AND r.organ
 		t.Fatalf("identity after raise = %v, want inherit", got)
 	}
 
-	// Every change is its own audit event naming both values; an edit that
-	// does not touch the ceiling records none.
 	_, activity := call(asOwner, http.MethodGet, "/auth/service-accounts/"+agentID+"/activity", "")
 	var changes []string
 	for _, e := range activity["events"].([]any) {

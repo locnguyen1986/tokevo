@@ -11,7 +11,6 @@ import (
 	"tokevo/core/internal/domain/catalog/price"
 )
 
-// TokenUsage represents a single token usage record
 type TokenUsage struct {
 	RunID *string `gorm:"column:run_id;type:uuid"`
 
@@ -19,140 +18,66 @@ type TokenUsage struct {
 	PricingVersion  *string `gorm:"column:pricing_version"`
 	RoutingDecision *string `gorm:"column:routing_decision;type:jsonb"`
 
-	ID int64 `gorm:"primaryKey;autoIncrement"`
-	// Inserted is a committed write receipt, never a persisted business field.
-	Inserted bool `gorm:"-" json:"-"`
+	ID       int64 `gorm:"primaryKey;autoIncrement"`
+	Inserted bool  `gorm:"-" json:"-"`
 
-	// SettledAt marks a row that carries a SETTLED customer charge (AT-30).
-	//
-	// It is set only by the AT-17 settle transaction, and once set the database
-	// refuses to change or delete the row: the resolution and its envelope record the
-	// same charge, and reconciliation runs forward from a watermark — so a later
-	// rewrite of the customer-facing copy would never be re-examined by anything.
 	SettledAt *time.Time `gorm:"column:settled_at"`
 
-	UserID         string  `gorm:"column:user_id;not null;index"`
-	ProjectID      *string `gorm:"column:project_id;index"`
-	OrganizationID *int64  `gorm:"column:organization_id;index"`
-	// TeamID is the container the CREDENTIAL acts in, resolved at admission
-	// from the signed tokevo.principal.team_id claim. NULL means the request
-	// had no team context — a personal key with no default team, or a session
-	// caller. It is never reconstructed by joining team_members: a user in two
-	// teams has no determinate team for a past request.
-	TeamID           *int64          `gorm:"column:team_id;index"`
-	Model            string          `gorm:"column:model;not null;index"`
-	Provider         string          `gorm:"column:provider;not null;index"`
-	PromptTokens     int             `gorm:"column:prompt_tokens;not null;default:0"`
-	CompletionTokens int             `gorm:"column:completion_tokens;not null;default:0"`
-	TotalTokens      int             `gorm:"column:total_tokens;not null;default:0"`
-	EstimatedCostUSD decimal.Decimal `gorm:"column:estimated_cost_usd;type:decimal(24,12)"`
-	// ProviderCostUSD is the cost to serve: what the provider charged for this
-	// request, from the provider model's catalog price lines at record time.
-	// NULL when the model had no price line — "unpriced", which is
-	// not "free". EstimatedCostUSD stays the price charged.
-	ProviderCostUSD *decimal.Decimal `gorm:"column:provider_cost_usd;type:decimal(24,12)"`
-	// ExecutionID is the A0 EX-1 canonical generation id: server-minted, one per
-	// attempt, never caller-suppliable (EX-2), and the join key between this row
-	// and the money half (EX-3). NULL on rows recorded before billing PR C0 and
-	// on OTLP rows, which key on RequestID instead (EX-4).
-	ExecutionID         *string `gorm:"column:execution_id;type:uuid"`
-	RequestID           *string `gorm:"column:request_id"`
-	Stream              bool    `gorm:"column:stream;default:false"`
-	UserAgent           *string `gorm:"column:user_agent"`
-	ClientName          *string `gorm:"column:client_name"`
-	Source              string  `gorm:"column:source;size:20;default:proxy"`
-	CacheReadTokens     int     `gorm:"column:cache_read_tokens;default:0"`
-	CacheCreationTokens int     `gorm:"column:cache_creation_tokens;default:0"`
-	// CacheCreation1hTokens is the part of CacheCreationTokens written with a
-	// one-hour TTL. A SUBSET: the 5m part is
-	// CacheCreationTokens minus this, and TotalTokens does not count it again.
-	// Zero on rows written before the split, which were all metered as 5m.
-	CacheCreation1hTokens        int     `gorm:"column:cache_creation_1h_tokens;default:0"`
-	UsageLimitReservationGroupID *string `gorm:"column:usage_limit_reservation_group_id;type:uuid"`
-	// RoutingTarget is the upstream/provider model id actually executed for this
-	// request. It differs from Model (the requested/public model id) whenever
-	// routing resolved a different provider model or a fallback was triggered
-	// (e.g. Anthropic -> MiniMax). Empty when no routing was attributed.
-	RoutingTarget string `gorm:"column:routing_target;size:255"`
-	// Request-grade analytics dimensions. All nullable:
-	// history predating the migration, and paths that cannot capture a value,
-	// read NULL rather than a fake zero. APIKeyID is the auth-side
-	// api_keys.id; on the gateway-fronted path it stays nil until the
-	// delegation claim from billing A2a is consumed (analytics A5).
-	APIKeyID *string `gorm:"column:api_key_id;type:uuid"`
-	// AgentType / AgentID / AgentRevision are the key's manual agent
-	// classification as admitted for this request:
-	// claude_code | codex | opencode | custom, the stable grouping identity
-	// (the type name, or custom:<16 hex>), and the assignment revision the
-	// request observed. NULL on history, on unassigned keys and on session
-	// traffic; never back-filled from the key's current assignment.
-	AgentType          *string `gorm:"column:agent_type;size:16"`
-	AgentID            *string `gorm:"column:agent_id;size:32"`
-	AgentRevision      *int    `gorm:"column:agent_revision"`
-	DurationMS         *int    `gorm:"column:duration_ms"`
-	TimeToFirstTokenMS *int    `gorm:"column:time_to_first_token_ms"`
-	// Status is what the client received; UpstreamStatus is what the provider
-	// returned when the two differ (fallback responses mask upstream errors).
-	Status         *int16  `gorm:"column:status"`
-	UpstreamStatus *int16  `gorm:"column:upstream_status"`
-	ErrorClass     *string `gorm:"column:error_class;size:64"`
-	// UsageReported separates missing provider accounting from measured zeroes.
-	// Nil leaves presence unspecified for producers that do not supply the flag.
-	UsageReported *bool   `gorm:"column:usage_reported"`
-	FinishReason  *string `gorm:"column:finish_reason;size:32"`
-	// WorkloadClass is the caller-declared class of work this request was
-	// (X-Tokevo-Workload-Class): lower-case, at most 64 characters,
-	// open vocabulary until the Big-T taxonomy publishes its tiers. NULL when
-	// the request carried none.
-	WorkloadClass *string `gorm:"column:workload_class;size:64"`
-	// LaunchID, ClientSessionID and UpstreamRequestID are what the CLIENT
-	// attached to the request: the id `tokevo launch` minted for
-	// its process (X-Tokevo-Launch-Id, shared with the OTLP exports), the
-	// session id the agent put in its body or headers, and the request id the
-	// client saw on the response. Insights joins client telemetry to this row by
-	// them. Labels only — never authorization, pricing or quota inputs.
-	LaunchID          *string `gorm:"column:launch_id;size:64"`
-	ClientSessionID   *string `gorm:"column:client_session_id;size:64"`
-	UpstreamRequestID *string `gorm:"column:upstream_request_id;size:128"`
-	// Tags are the caller's X-Tokevo-Tag labels: lower-case, sorted,
-	// at most 16 of at most 64 characters each. NULL when the request carried
-	// none. Labels only — never authorization, pricing or quota inputs.
-	Tags pq.StringArray `gorm:"column:tags;type:text[]"`
-	// CredentialSource is which secret served the request: "provider_key" or
-	// "pool" (domain/routing/credentialsource). PoolCredentialID is the Claude Pool
-	// credential when the source is the pool. Both nullable:
-	// history reads NULL, and there is no FK so rows outlive a revoked credential
-	// just as api_key_id outlives key deletion.
-	CredentialSource *string `gorm:"column:credential_source;size:16"`
-	PoolCredentialID *int64  `gorm:"column:pool_credential_id"`
-	// OrgCredentialID is the organization's own key that served the row
-	// (credential_source "org_key"). ListCostUSD is Tokevo's
-	// list value of such a request: estimated_cost_usd then holds the org's
-	// internal price, and nothing was charged.
-	OrgCredentialID *int64           `gorm:"column:org_credential_id"`
-	ListCostUSD     *decimal.Decimal `gorm:"column:list_cost_usd;type:decimal(24,12)"`
-	CreatedAt       time.Time        `gorm:"column:created_at;autoCreateTime"`
-	// CostIsExplicit says the producer priced the row, so a zero
-	// EstimatedCostUSD is the price (an organization's free internal price)
-	// and not a missing one. Not stored.
-	CostIsExplicit bool `gorm:"-"`
+	UserID                       string           `gorm:"column:user_id;not null;index"`
+	ProjectID                    *string          `gorm:"column:project_id;index"`
+	OrganizationID               *int64           `gorm:"column:organization_id;index"`
+	TeamID                       *int64           `gorm:"column:team_id;index"`
+	Model                        string           `gorm:"column:model;not null;index"`
+	Provider                     string           `gorm:"column:provider;not null;index"`
+	PromptTokens                 int              `gorm:"column:prompt_tokens;not null;default:0"`
+	CompletionTokens             int              `gorm:"column:completion_tokens;not null;default:0"`
+	TotalTokens                  int              `gorm:"column:total_tokens;not null;default:0"`
+	EstimatedCostUSD             decimal.Decimal  `gorm:"column:estimated_cost_usd;type:decimal(24,12)"`
+	ProviderCostUSD              *decimal.Decimal `gorm:"column:provider_cost_usd;type:decimal(24,12)"`
+	ExecutionID                  *string          `gorm:"column:execution_id;type:uuid"`
+	RequestID                    *string          `gorm:"column:request_id"`
+	Stream                       bool             `gorm:"column:stream;default:false"`
+	UserAgent                    *string          `gorm:"column:user_agent"`
+	ClientName                   *string          `gorm:"column:client_name"`
+	Source                       string           `gorm:"column:source;size:20;default:proxy"`
+	CacheReadTokens              int              `gorm:"column:cache_read_tokens;default:0"`
+	CacheCreationTokens          int              `gorm:"column:cache_creation_tokens;default:0"`
+	CacheCreation1hTokens        int              `gorm:"column:cache_creation_1h_tokens;default:0"`
+	UsageLimitReservationGroupID *string          `gorm:"column:usage_limit_reservation_group_id;type:uuid"`
+	RoutingTarget                string           `gorm:"column:routing_target;size:255"`
+	APIKeyID                     *string          `gorm:"column:api_key_id;type:uuid"`
+	AgentType                    *string          `gorm:"column:agent_type;size:16"`
+	AgentID                      *string          `gorm:"column:agent_id;size:32"`
+	AgentRevision                *int             `gorm:"column:agent_revision"`
+	DurationMS                   *int             `gorm:"column:duration_ms"`
+	TimeToFirstTokenMS           *int             `gorm:"column:time_to_first_token_ms"`
+	Status                       *int16           `gorm:"column:status"`
+	UpstreamStatus               *int16           `gorm:"column:upstream_status"`
+	ErrorClass                   *string          `gorm:"column:error_class;size:64"`
+	UsageReported                *bool            `gorm:"column:usage_reported"`
+	FinishReason                 *string          `gorm:"column:finish_reason;size:32"`
+	WorkloadClass                *string          `gorm:"column:workload_class;size:64"`
+	LaunchID                     *string          `gorm:"column:launch_id;size:64"`
+	ClientSessionID              *string          `gorm:"column:client_session_id;size:64"`
+	UpstreamRequestID            *string          `gorm:"column:upstream_request_id;size:128"`
+	Tags                         pq.StringArray   `gorm:"column:tags;type:text[]"`
+	CredentialSource             *string          `gorm:"column:credential_source;size:16"`
+	PoolCredentialID             *int64           `gorm:"column:pool_credential_id"`
+	OrgCredentialID              *int64           `gorm:"column:org_credential_id"`
+	ListCostUSD                  *decimal.Decimal `gorm:"column:list_cost_usd;type:decimal(24,12)"`
+	CreatedAt                    time.Time        `gorm:"column:created_at;autoCreateTime"`
+	CostIsExplicit               bool             `gorm:"-"`
 }
 
-// TableName returns the table name for TokenUsage
 func (TokenUsage) TableName() string {
 	return "token_usage"
 }
 
-// TokenUsageDaily represents aggregated daily token usage
 type TokenUsageDaily struct {
-	ID     int64     `gorm:"primaryKey;autoIncrement"`
-	Date   time.Time `gorm:"column:usage_date;not null;index"`
-	UserID string    `gorm:"column:user_id;not null;index"`
-	// OrganizationID is the owning org dimension of the rollup row; 0 means
-	// the raw rows were never attributed (pre-backfill history only).
-	OrganizationID int64 `gorm:"column:organization_id;not null;default:0"`
-	// APIKeyID is the credential dimension of the rollup row; the all-zeros
-	// UUID means unattributed (session traffic, pre-A5 history).
+	ID                    int64           `gorm:"primaryKey;autoIncrement"`
+	Date                  time.Time       `gorm:"column:usage_date;not null;index"`
+	UserID                string          `gorm:"column:user_id;not null;index"`
+	OrganizationID        int64           `gorm:"column:organization_id;not null;default:0"`
 	APIKeyID              string          `gorm:"column:api_key_id;not null;default:'00000000-0000-0000-0000-000000000000'"`
 	ProjectID             *string         `gorm:"column:project_id"`
 	Model                 string          `gorm:"column:model;not null"`
@@ -166,7 +91,6 @@ type TokenUsageDaily struct {
 	UpdatedAt             time.Time       `gorm:"column:updated_at;autoUpdateTime"`
 }
 
-// TableName returns the table name for TokenUsageDaily
 func (TokenUsageDaily) TableName() string {
 	return "token_usage_daily"
 }
@@ -226,7 +150,6 @@ type DailyAggregate struct {
 	EstimatedCostUSD      decimal.Decimal `json:"estimated_cost_usd"`
 }
 
-// UserUsage represents usage for a specific user
 type UserUsage struct {
 	UserID                string          `json:"user_id"`
 	TotalPromptTokens     int64           `json:"total_prompt_tokens"`
@@ -236,7 +159,6 @@ type UserUsage struct {
 	EstimatedCostUSD      decimal.Decimal `json:"estimated_cost_usd"`
 }
 
-// UsageFilter represents filter options for querying usage
 type UsageFilter struct {
 	UserID    string
 	ProjectID string
@@ -246,7 +168,6 @@ type UsageFilter struct {
 	EndDate   time.Time
 }
 
-// UserUsageDetail represents detailed usage for a specific user (admin view)
 type UserUsageDetail struct {
 	UserID                string          `json:"user_id"`
 	Email                 string          `json:"email,omitempty"`
@@ -259,14 +180,10 @@ type UserUsageDetail struct {
 	ByModel               []UsageSummary  `json:"by_model,omitempty" gorm:"-"`
 	ByProvider            []UsageSummary  `json:"by_provider,omitempty" gorm:"-"`
 
-	// Name is the principal's display name: a person's name, or an agent's
-	// name when PrincipalKind is "agent" (agents have no email). Filled by
-	// the scoped member listing only.
 	Name          string `json:"name,omitempty"`
 	PrincipalKind string `json:"principal_kind,omitempty"`
 }
 
-// ActivityBucket represents a 5-minute bucket of usage activity
 type ActivityBucket struct {
 	BucketTime            time.Time `json:"bucket_time"`
 	TotalPromptTokens     int64     `json:"total_prompt_tokens"`
@@ -275,16 +192,11 @@ type ActivityBucket struct {
 	RequestCount          int64     `json:"request_count"`
 }
 
-// TokenUsage5Min represents aggregated 5-minute token usage
 type TokenUsage5Min struct {
-	ID         int64     `gorm:"primaryKey;autoIncrement"`
-	BucketTime time.Time `gorm:"column:bucket_time;not null;index"`
-	UserID     string    `gorm:"column:user_id;not null;index"`
-	// OrganizationID is the owning org dimension of the rollup row; 0 means
-	// the raw rows were never attributed (pre-backfill history only).
-	OrganizationID int64 `gorm:"column:organization_id;not null;default:0"`
-	// APIKeyID is the credential dimension of the rollup row; the all-zeros
-	// UUID means unattributed (session traffic, pre-A5 history).
+	ID                    int64           `gorm:"primaryKey;autoIncrement"`
+	BucketTime            time.Time       `gorm:"column:bucket_time;not null;index"`
+	UserID                string          `gorm:"column:user_id;not null;index"`
+	OrganizationID        int64           `gorm:"column:organization_id;not null;default:0"`
 	APIKeyID              string          `gorm:"column:api_key_id;not null;default:'00000000-0000-0000-0000-000000000000'"`
 	ProjectID             string          `gorm:"column:project_id;not null;default:''"`
 	Model                 string          `gorm:"column:model;not null"`
@@ -298,36 +210,18 @@ type TokenUsage5Min struct {
 	UpdatedAt             time.Time       `gorm:"column:updated_at;autoUpdateTime"`
 }
 
-// TableName returns the table name for TokenUsage5Min
 func (TokenUsage5Min) TableName() string {
 	return "token_usage_5min"
 }
 
-// ModelPrice is the per-token rate pair for one model, including
-// cache-creation and cache-read pricing when the provider charges separately.
-// All values are USD per single token (multiply by 1e6 for $/M).
-//
-// For Anthropic prompt-caching: cache-creation is billed at 1.25× the prompt rate,
-// cache-read at 0.10× the prompt rate. A model whose price has no
-// cache line carries the prompt rate here, so cached input is never free by
-// omission; a zero field means the price sets that line to zero.
 type ModelPrice struct {
-	PromptPrice        decimal.Decimal
-	CompletionPrice    decimal.Decimal
-	CacheCreationPrice decimal.Decimal
-	CacheReadPrice     decimal.Decimal
-	// CacheCreation1hPrice is the one-hour cache-write rate, nil when the catalog
-	// carries no per_1k_cache_creation_1h_tokens line; 1h writes are then priced
-	// at CacheCreationPrice. A pointer with omitempty so a price without the line
-	// marshals exactly as it did before the field existed, which keeps the
-	// estimate-v1 pricing_version hash of every existing model unchanged.
+	PromptPrice          decimal.Decimal
+	CompletionPrice      decimal.Decimal
+	CacheCreationPrice   decimal.Decimal
+	CacheReadPrice       decimal.Decimal
 	CacheCreation1hPrice *decimal.Decimal `json:",omitempty"`
 }
 
-// CacheCreationSplit divides a cache-write total into its five-minute and
-// one-hour parts. oneHour is a subset of total, so it is clamped to [0, total]:
-// the parts always sum to the total and neither is negative, whatever a caller
-// passes.
 func CacheCreationSplit(total, oneHour int) (fiveMin, oneHourPart int) {
 	if total <= 0 {
 		return 0, 0
@@ -341,7 +235,6 @@ func CacheCreationSplit(total, oneHour int) (fiveMin, oneHourPart int) {
 	return total - oneHour, oneHour
 }
 
-// Granularity represents the time granularity for aggregated queries
 type Granularity string
 
 const (
@@ -350,7 +243,6 @@ const (
 	GranularityDays    Granularity = "days"
 )
 
-// ParseGranularity converts a string to a Granularity value, defaulting to days
 func ParseGranularity(s string) Granularity {
 	switch s {
 	case "minutes":
@@ -362,7 +254,6 @@ func ParseGranularity(s string) Granularity {
 	}
 }
 
-// UsageStatistics represents min/mean/max statistics for usage
 type UsageStatistics struct {
 	Period            Period      `json:"period"`
 	TotalDays         int         `json:"total_days"`
@@ -373,14 +264,12 @@ type UsageStatistics struct {
 	ActiveUsersPerDay StatRow     `json:"active_users_per_day"`
 }
 
-// StatRow represents min/mean/max values
 type StatRow struct {
 	Min  int64   `json:"min"`
 	Mean float64 `json:"mean"`
 	Max  int64   `json:"max"`
 }
 
-// PlatformDailyTrend represents daily trend data for platform-wide charts
 type PlatformDailyTrend struct {
 	Date                  time.Time       `json:"date"`
 	TotalPromptTokens     int64           `json:"total_prompt_tokens"`
@@ -391,34 +280,27 @@ type PlatformDailyTrend struct {
 	EstimatedCostUSD      decimal.Decimal `json:"estimated_cost_usd"`
 }
 
-// LeaderboardEntry represents a single user entry in the leaderboard
 type LeaderboardEntry struct {
-	Rank                  int     `json:"rank"`
-	UserID                string  `json:"user_id"`
-	Email                 string  `json:"email,omitempty"`
-	Username              string  `json:"username,omitempty"`
-	TotalPromptTokens     int64   `json:"total_prompt_tokens"`
-	TotalCompletionTokens int64   `json:"total_completion_tokens"`
-	TotalTokens           int64   `json:"total_tokens"`
-	RequestCount          int64   `json:"request_count"`
-	DailyAvgTokens        float64 `json:"daily_avg_tokens"`
-	// AvgTokensPerRequest = total_tokens / request_count. Performance
-	// carries the same figure.
-	AvgTokensPerRequest float64 `json:"avg_tokens_per_request"`
-	// Deprecated: alias for AvgTokensPerRequest, kept for API clients that
-	// still read it.
-	Performance      float64          `json:"performance"`
-	EstimatedCostUSD decimal.Decimal  `json:"estimated_cost_usd"`
-	DailyUsage       []UserDailyUsage `json:"daily_usage,omitempty"`
+	Rank                  int              `json:"rank"`
+	UserID                string           `json:"user_id"`
+	Email                 string           `json:"email,omitempty"`
+	Username              string           `json:"username,omitempty"`
+	TotalPromptTokens     int64            `json:"total_prompt_tokens"`
+	TotalCompletionTokens int64            `json:"total_completion_tokens"`
+	TotalTokens           int64            `json:"total_tokens"`
+	RequestCount          int64            `json:"request_count"`
+	DailyAvgTokens        float64          `json:"daily_avg_tokens"`
+	AvgTokensPerRequest   float64          `json:"avg_tokens_per_request"`
+	Performance           float64          `json:"performance"`
+	EstimatedCostUSD      decimal.Decimal  `json:"estimated_cost_usd"`
+	DailyUsage            []UserDailyUsage `json:"daily_usage,omitempty"`
 }
 
-// UserDailyUsage represents a single day's usage for a user (for mini charts)
 type UserDailyUsage struct {
 	Date        time.Time `json:"date"`
 	TotalTokens int64     `json:"total_tokens"`
 }
 
-// LeaderboardResponse represents the paginated leaderboard response
 type LeaderboardResponse struct {
 	Period  Period             `json:"period"`
 	Entries []LeaderboardEntry `json:"entries"`
@@ -427,18 +309,16 @@ type LeaderboardResponse struct {
 	Offset  int                `json:"offset"`
 }
 
-// LeaderboardFilter represents filter/sort options for the leaderboard
 type LeaderboardFilter struct {
 	StartDate    time.Time
 	EndDate      time.Time
-	SortBy       string // "tokens", "requests", "daily_avg", "performance"
+	SortBy       string
 	Limit        int
 	Offset       int
-	InternalOnly bool   // Filter to INTERNAL_EMAIL domains or approved invites
-	Provider     string // Filter by provider (e.g. "anthropic", "minimax", "research")
+	InternalOnly bool
+	Provider     string
 }
 
-// PlatformStats represents aggregated platform statistics for stats cards
 type PlatformStats struct {
 	Period        Period `json:"period"`
 	TotalUsers    int64  `json:"total_users"`
@@ -449,7 +329,6 @@ type PlatformStats struct {
 	TopUserEmail  string `json:"top_user_email,omitempty"`
 }
 
-// UserUsageDetailEnhanced represents enhanced detailed usage for a specific user (admin view)
 type UserUsageDetailEnhanced struct {
 	UserID                string             `json:"user_id"`
 	Email                 string             `json:"email,omitempty"`
@@ -470,38 +349,22 @@ type UserUsageDetailEnhanced struct {
 	DailyUsage            []DailyUsageDetail `json:"daily_usage,omitempty" gorm:"-"`
 }
 
-// DailyUsageDetail represents a single day's detailed usage for chart data
 type DailyUsageDetail struct {
 	Date         time.Time `json:"date"`
 	TotalTokens  int64     `json:"total_tokens"`
 	RequestCount int64     `json:"request_count"`
 }
 
-// PriceLookup resolves a model identifier to its pricing rate. The only real
-// implementation is the provider_models catalog (analytics/pricing.DBSource),
-// which bootstrap registers with SetDefaultPriceLookup. There is no hardcoded
-// price table behind it: a model the catalog does not price costs the
-// fallback rate, and billing refuses to charge at that rate (pricing.CheckReadiness).
 type PriceLookup interface {
 	Lookup(model string) (ModelPrice, bool)
 }
 
-// unpricedLookup prices nothing. It is the lookup before bootstrap registers
-// the catalog, so a process that never wires one (a unit test, an offline
-// tool) estimates every model at the fallback rate instead of at a price
-// nobody configured.
 type unpricedLookup struct{}
 
 func (unpricedLookup) Lookup(string) (ModelPrice, bool) { return ModelPrice{}, false }
 
-// defaultLookup is mutable so application bootstrap can swap in the DB-backed
-// catalog at startup.
 var defaultLookup PriceLookup = unpricedLookup{}
 
-// SetDefaultPriceLookup overrides the package-level price source of the
-// estimates. Call this once at application
-// bootstrap to point pricing at the admin-editable DB-backed source. nil
-// restores the lookup that prices nothing.
 func SetDefaultPriceLookup(l PriceLookup) {
 	if l == nil {
 		defaultLookup = unpricedLookup{}
@@ -510,12 +373,8 @@ func SetDefaultPriceLookup(l PriceLookup) {
 	defaultLookup = l
 }
 
-// DefaultPriceLookup returns the currently registered lookup (for tests
-// and the backfill command).
 func DefaultPriceLookup() PriceLookup { return defaultLookup }
 
-// FallbackPrice is the conservative $3/$6 per 1M rate an estimate uses for a
-// model the catalog does not price. Billing refuses to charge at it.
 var FallbackPrice = ModelPrice{
 	PromptPrice:        decimal.NewFromFloat(0.000003),
 	CompletionPrice:    decimal.NewFromFloat(0.000006),
@@ -523,9 +382,6 @@ var FallbackPrice = ModelPrice{
 	CacheReadPrice:     decimal.NewFromFloat(0.000003),
 }
 
-// PriceOf is the per-token price of a catalog price, each class at the rate it
-// is charged at (price.Rate). It is false when the price has neither a prompt
-// nor a completion line.
 func PriceOf(p domainmodel.Pricing) (ModelPrice, bool) {
 	perToken := func(unit domainmodel.PriceUnit) decimal.Decimal {
 		amount, _ := price.Rate(p.Lines, unit)
@@ -546,13 +402,10 @@ func PriceOf(p domainmodel.Pricing) (ModelPrice, bool) {
 	return out, prompt || completion
 }
 
-// Tokens are one request's token counts by class. CacheCreation1h is the
-// one-hour part of CacheCreation, not a class beside it.
 type Tokens struct {
 	Prompt, Completion, CacheCreation, CacheCreation1h, CacheRead int
 }
 
-// Cost is what the tokens cost at the price.
 func (p ModelPrice) Cost(t Tokens) decimal.Decimal {
 	fiveMin, oneHour := CacheCreationSplit(t.CacheCreation, t.CacheCreation1h)
 	oneHourPrice := p.CacheCreationPrice
@@ -572,8 +425,6 @@ func (p ModelPrice) Cost(t Tokens) decimal.Decimal {
 	return total
 }
 
-// CacheSavings is what cacheReadTokens saved against the full prompt rate. It
-// is zero for a model without a cheaper cache-read rate.
 func CacheSavings(lookup PriceLookup, model string, cacheReadTokens int) decimal.Decimal {
 	p, ok := lookup.Lookup(model)
 	if !ok || cacheReadTokens <= 0 || p.CacheReadPrice.IsZero() || p.PromptPrice.LessThanOrEqual(p.CacheReadPrice) {
@@ -582,9 +433,6 @@ func CacheSavings(lookup PriceLookup, model string, cacheReadTokens int) decimal
 	return p.PromptPrice.Sub(p.CacheReadPrice).Mul(decimal.NewFromInt(int64(cacheReadTokens)))
 }
 
-// EstimateCost prices tokens at the first of models the lookup knows, or at
-// FallbackPrice. Callers pass the public id and the executed upstream id,
-// because catalog rows are keyed by either.
 func EstimateCost(lookup PriceLookup, models []string, t Tokens) decimal.Decimal {
 	for _, m := range models {
 		if m == "" {
@@ -599,7 +447,6 @@ func EstimateCost(lookup PriceLookup, models []string, t Tokens) decimal.Decimal
 	return FallbackPrice.Cost(t)
 }
 
-// ResolvePriceWithBasis obtains one rate snapshot and its evidence together.
 func ResolvePriceWithBasis(models []string) (ModelPrice, string) {
 	lookup := DefaultPriceLookup()
 	for _, m := range models {

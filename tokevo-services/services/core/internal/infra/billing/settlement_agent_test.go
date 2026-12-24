@@ -11,9 +11,6 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// The SETTLED write path carries the agent classification exactly
-// as the bypassed path does. Without this the gated (billed) rows — the ones
-// that matter most — would read Unassigned while free traffic was attributed.
 func TestSettlementWriterPreservesAgentAttribution(t *testing.T) {
 	repo := &dimensionUsageRepo{}
 	writer := NewSettlementUsageWriter(tokenusage.NewService(repo))

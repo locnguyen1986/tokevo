@@ -13,7 +13,6 @@ import (
 	"tokevo/core/internal/infra/inference"
 )
 
-// requestRecorder keeps the request a forward sent.
 type requestRecorder struct{ got inference.PassthroughRequest }
 
 func (f *requestRecorder) ForwardPassthrough(_ context.Context, w http.ResponseWriter, req inference.PassthroughRequest) (int, *inference.PassthroughUsage, error) {
@@ -22,8 +21,6 @@ func (f *requestRecorder) ForwardPassthrough(_ context.Context, w http.ResponseW
 	return http.StatusOK, &inference.PassthroughUsage{}, nil
 }
 
-// providerView reads a forwarded body as a provider's own parser does: exact
-// keys, the last occurrence of a duplicate.
 func providerView(t *testing.T, body []byte) map[string]any {
 	t.Helper()
 	var view map[string]any
@@ -33,9 +30,6 @@ func providerView(t *testing.T, body []byte) map[string]any {
 	return view
 }
 
-// Whatever a caller does with key case, duplicates, escapes or nesting, a body
-// the provider streams always asks for usage, and a body it does not stream is
-// forwarded with only its model changed.
 func TestForward_StreamsAreAlwaysMetered(t *testing.T) {
 	const forced = `"stream_options":{"include_usage":true}`
 	for _, tc := range []struct{ body, want string }{
@@ -47,7 +41,6 @@ func TestForward_StreamsAreAlwaysMetered(t *testing.T) {
 		{`{"model":"m","stream":true,"x":{"stream":false,"stream_options":{"include_usage":true}}}`,
 			`{"model":"up","stream":true,"x":{"stream":false,"stream_options":{"include_usage":true}},` + forced + `}`},
 		{"{ \"model\" : \"m\" ,\n\t\"stream\" : true }", "{ \"model\" : \"up\" ,\n\t\"stream\" : true ," + forced + "}"},
-		// Not a stream to the provider: nothing is added.
 		{`{"model":"m","stream":false,"stream_options":"odd"}`, `{"model":"up","stream":false,"stream_options":"odd"}`},
 		{`{"model":"m","x":{"stream":true}}`, `{"model":"up","x":{"stream":true}}`},
 		{`{"model":"m","stream":null}`, `{"model":"up","stream":null}`},
@@ -78,7 +71,6 @@ func TestForward_StreamsAreAlwaysMetered(t *testing.T) {
 	}
 }
 
-// A lenient provider reads these as true and would stream with no usage.
 func TestForward_RefusesAStreamThatIsNotABoolean(t *testing.T) {
 	for _, value := range []string{`"true"`, `1`, `[]`, `{}`} {
 		body := `{"model":"m","stream":` + value + `}`
@@ -91,7 +83,6 @@ func TestForward_RefusesAStreamThatIsNotABoolean(t *testing.T) {
 	}
 }
 
-// A provider that folds key case would read these instead of the real key.
 func TestForward_RefusesLookAlikeKeys(t *testing.T) {
 	for _, body := range []string{
 		`{"model":"cheap","Model":"dear"}`, `{"MODEL":"dear"}`,
@@ -124,14 +115,10 @@ func TestModelOfRequest_ReadsTheLastExactKey(t *testing.T) {
 	}
 }
 
-// repeatedKeys is a body of about size bytes made of n repeated members.
 func repeatedKeys(member string, n int) []byte {
 	return []byte(`{"stream":true,` + strings.Repeat(member+",", n) + `"end":0}`)
 }
 
-// The rewrite is linear: a body of many repeated keys costs what its size
-// costs. The bound is far above a linear pass and far below a quadratic one
-// (minutes at this size).
 func TestRewriteBody_ManyRepeatedKeysStayLinear(t *testing.T) {
 	for _, member := range []string{`"model":"a"`, `"stream_options":{}`} {
 		raw := repeatedKeys(member, 200_000)

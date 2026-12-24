@@ -6,11 +6,8 @@ import (
 	"tokevo/core/internal/utils/httpclients/chat"
 )
 
-// maxManualModelIDs bounds how many ids one provider can name by hand.
 const maxManualModelIDs = 100
 
-// ManualModelIDs is the provider's MetadataKeyManualModelIDs value as a list
-// without blanks or repeats.
 func ManualModelIDs(provider *Provider) []string {
 	if provider == nil {
 		return nil
@@ -34,7 +31,6 @@ func ManualModelIDs(provider *Provider) []string {
 	return ids
 }
 
-// WithManualModels adds the ids missing from the provider's own list.
 func WithManualModels(listed []chat.Model, ids []string) []chat.Model {
 	if len(ids) == 0 {
 		return listed

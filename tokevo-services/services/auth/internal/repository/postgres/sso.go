@@ -95,9 +95,6 @@ func (s *Store) DeleteSSOConnection(ctx context.Context, organizationID int64) e
 	return nil
 }
 
-// RemoveSSODomain drops one domain from the organization's connection. A
-// connection left without domains is disabled: it can no longer vouch for
-// anyone, and enforcement would otherwise apply to nothing.
 func (s *Store) RemoveSSODomain(ctx context.Context, organizationID int64, domain string) error {
 	_, err := s.db.ExecContext(ctx, `
 WITH removed AS (
@@ -115,8 +112,6 @@ UPDATE sso_connections c SET enabled = false, updated_at = now()
 	return nil
 }
 
-// RecordSSOAliasDomains appends domains to the alias's history; it never
-// removes any.
 func (s *Store) RecordSSOAliasDomains(ctx context.Context, alias string, domains []string) error {
 	for _, d := range domains {
 		if _, err := s.db.ExecContext(ctx, `INSERT INTO sso_alias_domains (alias, domain) VALUES ($1, $2) ON CONFLICT DO NOTHING`, alias, d); err != nil {
@@ -126,9 +121,6 @@ func (s *Store) RecordSSOAliasDomains(ctx context.Context, alias string, domains
 	return nil
 }
 
-// AnySSOProvenance reports whether any connection has ever existed. Accounts
-// a since-deleted connection created still need checking, so this reads the
-// append-only history, not the live connections.
 func (s *Store) AnySSOProvenance(ctx context.Context) (bool, error) {
 	var any bool
 	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sso_alias_domains)`).Scan(&any); err != nil {
@@ -137,7 +129,6 @@ func (s *Store) AnySSOProvenance(ctx context.Context) (bool, error) {
 	return any, nil
 }
 
-// SSOAliasDomains returns every domain the alias's connection has covered.
 func (s *Store) SSOAliasDomains(ctx context.Context, alias string) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT domain FROM sso_alias_domains WHERE alias = $1 ORDER BY domain`, alias)
 	if err != nil {
@@ -155,8 +146,6 @@ func (s *Store) SSOAliasDomains(ctx context.Context, alias string) ([]string, er
 	return out, rows.Err()
 }
 
-// storedEmail returns the email on the row for (issuer, subject), and whether
-// the row exists.
 func (s *Store) storedEmail(ctx context.Context, issuer, subject string) (string, bool, error) {
 	var email sql.NullString
 	err := s.db.QueryRowContext(ctx, `SELECT email FROM users WHERE issuer = $1 AND subject = $2 AND deleted_at IS NULL LIMIT 1`, issuer, subject).Scan(&email)

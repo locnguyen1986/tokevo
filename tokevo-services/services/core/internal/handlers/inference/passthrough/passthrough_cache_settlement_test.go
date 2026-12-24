@@ -14,9 +14,6 @@ import (
 	"tokevo/core/internal/infra/inference"
 )
 
-// capturingTokenRepo keeps the rows RecordUsage writes. The embedded nil
-// interface satisfies the rest of the (large) repository method set at compile
-// time and panics loudly if this test ever reaches one.
 type capturingTokenRepo struct {
 	tokenusage.Repository
 
@@ -24,8 +21,6 @@ type capturingTokenRepo struct {
 	rows []tokenusage.TokenUsage
 }
 
-// CreateBatchWithRollups is the path RecordUsage actually reaches: the service
-// funnels a single record through RecordUsageBatch.
 func (r *capturingTokenRepo) CreateBatchWithRollups(
 	_ context.Context, rows []*tokenusage.TokenUsage,
 ) (int64, error) {
@@ -45,29 +40,16 @@ func (r *capturingTokenRepo) snapshot() []tokenusage.TokenUsage {
 	return append([]tokenusage.TokenUsage(nil), r.rows...)
 }
 
-// TestRecordUsage_CacheClassesReachTheRowAndTheLimit is the handler half of A2.
-//
-// The scanner can now decode both Anthropic cache classes, but the producer has
-// to carry them the rest of the way or the fix stops at the struct. Before this
-// change `token_usage.cache_read_tokens` was 0 on EVERY passthrough row — so no
-// dashboard could show the gap — and both the row total and the usage-limit
-// finalize were `prompt + completion`, which let a heavily cached caller consume
-// 128k tokens against a limit that recorded 12.
 func TestRecordUsage_CacheClassesReachTheRowAndTheLimit(t *testing.T) {
 	repo := &capturingTokenRepo{}
 	limitRepo := &recordingLimitRepo{}
 	limits := usagelimits.NewService(limitRepo)
-	// The finalize rides on the token_usage write when it succeeds, so the
-	// finalizer is wired into the tracking service rather than left to
-	// RecordUsage's failure fallback.
 	tracking := usagetracking.NewService(
 		tokenusage.NewService(repo), limits, nil, zerolog.Nop())
 
 	c, _ := newCtx(`{"model":"claude-sonnet-4-5"}`, false)
 	group := "grp_cached_forward"
 
-	// The live shape the defect was found in: 120k served from cache, 8k written to
-	// it, four uncached prompt tokens.
 	settled := RecordUsage(c, tracking, limits, 42, "claude-sonnet-4-5", "anthropic",
 		http.StatusOK,
 		&inference.PassthroughUsage{
@@ -112,8 +94,6 @@ func TestRecordUsage_CacheClassesReachTheRowAndTheLimit(t *testing.T) {
 	}
 }
 
-// TestRecordUsage_NoCacheTokensIsUnchanged pins that the uncached forward — the
-// overwhelming majority — writes exactly the row it always did.
 func TestRecordUsage_NoCacheTokensIsUnchanged(t *testing.T) {
 	repo := &capturingTokenRepo{}
 	tracking := usagetracking.NewService(

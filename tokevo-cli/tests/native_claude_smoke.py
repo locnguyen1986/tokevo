@@ -62,7 +62,6 @@ def check(binary, selected, expected_prefix):
                 "TOKEVO_API_KEY": "local-test-only",
                 "TOKEVO_BASE_URL": f"http://127.0.0.1:{server.server_port}",
                 "TOKEVO_SKIP_AUTO_UPDATE": "1",
-                # Deliberately inherited stale values must be cleared by Tokevo.
                 "ANTHROPIC_MODEL": saved, "ANTHROPIC_DEFAULT_OPUS_MODEL": saved,
                 "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "200000",
                 "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "80",

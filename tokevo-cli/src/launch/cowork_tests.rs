@@ -226,21 +226,17 @@ mod tests {
         };
         configure(&normal, &third, &cfg).unwrap();
         let path = files(&normal, &third)[0].clone();
-        // What Claude Desktop does on its next start.
         let mut sealed = config_files::read_object(&path).unwrap();
         sealed["inferenceGatewayApiKey"] = json!("__sealed__:v1:AQAAANCMnd8BFdERjHoAwE");
         std::fs::write(&path, serde_json::to_string_pretty(&sealed).unwrap()).unwrap();
-        // Relaunch without a repair prompt, and the key is written fresh.
         configure(&normal, &third, &cfg).unwrap();
         assert_eq!(
             config_files::read_object(&path).unwrap()["inferenceGatewayApiKey"],
             "plain-key"
         );
-        // Sealed again, then restored without "changed after setup".
         std::fs::write(&path, serde_json::to_string_pretty(&sealed).unwrap()).unwrap();
         restore(&normal, &third).unwrap();
         assert!(!path.exists());
-        // A real edit is still caught.
         assert!(!same_json(
             Some(r#"{"a":"__sealed__:v1:x","b":1}"#),
             Some(r#"{"a":"k","b":2}"#)
@@ -261,7 +257,6 @@ mod tests {
         let original = r#"{"inferenceModels":["original-model"],"modelDiscoveryEnabled":false,"modelPrefer1mContext":true,"chatTabEnabled":false}"#;
         std::fs::write(&path, original).unwrap();
         configure(&normal, &third, &Default::default()).unwrap();
-        // Reproduce an older launcher's pinned profile and matching journal.
         let mut pinned = config_files::read_object(&path).unwrap();
         pinned["inferenceModels"] = json!(["old-tokevo-model"]);
         pinned["modelDiscoveryEnabled"] = json!(false);
@@ -315,7 +310,6 @@ mod tests {
         assert_eq!(on["otlpTracesEnabled"], false);
         let off = profile(json!({}), &config, false).unwrap();
         assert_eq!(off["otlpContentCapture"], json!([]));
-        // No identity means no export at all, so nothing to capture into.
         let no_identity = profile(json!({}), &Default::default(), true).unwrap();
         assert_eq!(no_identity["otlpContentCapture"], json!([]));
         assert_eq!(no_identity["otlpAuthMode"], "none");
@@ -454,7 +448,6 @@ mod focused_tests {
         configure(&normal, &third, &Default::default()).unwrap();
         let paths = files(&normal, &third);
         let state = config_files::read_object(&third.join("tokevo-restore.json")).unwrap();
-        // Simulate one file rolled back to its pre-reconfiguration value.
         std::fs::write(&paths[0], state["files"][0]["before"].as_str().unwrap()).unwrap();
         let before: Vec<_> = paths
             .iter()
@@ -516,7 +509,6 @@ mod library_contract_tests {
 
     fn native_profile(third: &Path) -> Option<Value> {
         let meta = config_files::read_object(&third.join("configLibrary/_meta.json")).ok()?;
-        // Mirrors the installed desktop's acceptance rule, not Tokevo's constants.
         let id = meta["appliedId"].as_str()?;
         if id.len() != 36
             || !id
@@ -638,9 +630,6 @@ mod library_contract_tests {
     }
 }
 
-/// The desktop preference files belong to Claude, which rewrites, resets and
-/// deletes them on its own. Tokevo owns a single key there, so that drift is
-/// re-applicable — and every remaining conflict is repairable on request.
 #[cfg(test)]
 mod reconcile_tests {
     use super::*;
@@ -666,8 +655,6 @@ mod reconcile_tests {
                     "delete-file" => std::fs::remove_file(&path).unwrap(),
                     _ => std::fs::write(&path, r#"{"deploymentMode":"3p"}"#).unwrap(),
                 }
-                // Claude changed a key Tokevo owns; writing it again costs the
-                // user nothing, so the launch must not stop to ask.
                 configure(&normal, &third, &Default::default()).unwrap();
                 let doc = config_files::read_object(&path).unwrap();
                 assert_eq!(doc["deploymentMode"], "3p");
@@ -694,13 +681,9 @@ mod reconcile_tests {
             std::fs::write(&path, original).unwrap();
             configure(&normal, &third, &Default::default()).unwrap();
             let mut doc = config_files::read_object(&path).unwrap();
-            // A value Claude never writes: something other than Claude chose
-            // this deployment.
             doc["deploymentMode"] = json!("managed");
             doc["preferences"]["theme"] = json!("light");
             std::fs::write(&path, doc.to_string()).unwrap();
-            // Someone chose another deployment: neither reconfiguring nor a
-            // plain restore may decide that for them.
             assert!(configure(&normal, &third, &Default::default()).is_err());
             assert!(restore(&normal, &third).is_err());
             reconcile(&normal, &third, &Default::default(), false).unwrap();
@@ -788,7 +771,6 @@ mod reconcile_tests {
         );
         assert_eq!(library["appliedId"], PROFILE_ID);
         restore(&normal, &third).unwrap();
-        // Their profile outlives ours; nothing of Tokevo's is left behind.
         let library = config_files::read_object(&paths[1]).unwrap();
         assert_eq!(library["entries"], json!([{"id":"mine","name":"Mine"}]));
         assert!(library.get("appliedId").is_none());
@@ -802,8 +784,6 @@ mod reconcile_tests {
         let normal = dir.path().join("Claude");
         let third = dir.path().join("Claude-3p");
         configure(&normal, &third, &Default::default()).unwrap();
-        // Rewrite the journal as the pre-UUID release wrote it, then strand the
-        // UUID document beside it so both ids are present.
         let state_path = third.join("tokevo-restore.json");
         let mut state = config_files::read_object(&state_path).unwrap();
         state.as_object_mut().unwrap().remove("profileId");
@@ -829,7 +809,6 @@ mod reconcile_tests {
         assert!(desktop_reapplyable(Some("{}")));
         assert!(desktop_reapplyable(Some(r#"{"deploymentMode":"3p"}"#)));
         assert!(desktop_reapplyable(Some(r#"{"mcpServers":{}}"#)));
-        // Claude 2.x writes "1p" itself when the user switches to Claude.ai.
         assert!(desktop_reapplyable(Some(r#"{"deploymentMode":"1p"}"#)));
         assert!(!desktop_reapplyable(Some(
             r#"{"deploymentMode":"managed"}"#
@@ -850,18 +829,15 @@ mod reconcile_tests {
         std::fs::write(&path, original).unwrap();
         configure(&normal, &third, &Default::default()).unwrap();
         assert!(!switched_to_first_party(&third));
-        // What Claude 2.x writes when the user picks Claude.ai sign-in.
         let mut doc = config_files::read_object(&path).unwrap();
         doc["deploymentMode"] = json!("1p");
         doc["preferences"]["theme"] = json!("light");
         std::fs::write(&path, doc.to_string()).unwrap();
         assert!(switched_to_first_party(&third));
-        // An explicit launch switches back without asking.
         configure(&normal, &third, &Default::default()).unwrap();
         let doc = config_files::read_object(&path).unwrap();
         assert_eq!(doc["deploymentMode"], "3p");
         assert_eq!(doc["preferences"]["theme"], "light");
-        // A plain restore accepts Claude's own switch and keeps the newer edit.
         let mut doc = config_files::read_object(&path).unwrap();
         doc["deploymentMode"] = json!("1p");
         std::fs::write(&path, doc.to_string()).unwrap();
@@ -893,7 +869,6 @@ mod reconcile_tests {
         ] {
             assert!(data.get(key).is_none(), "{key}");
         }
-        // A feature flag, not a credential source: the user's choice stays.
         assert_eq!(data["inferenceGatewayManagedClaudeCode"], true);
     }
 
@@ -914,7 +889,6 @@ mod reconcile_tests {
             "exp-42;team:robotics"
         );
         assert_eq!(data["otlpResourceAttributes"]["enduser.id"], "kept");
-        // An untagged relaunch removes the stale tags, and an empty map.
         telemetry::set_test_attribution(telemetry::Attribution::default());
         let data = profile(data, &config, false).unwrap();
         assert!(data["otlpResourceAttributes"].get("tokevo.tags").is_none());

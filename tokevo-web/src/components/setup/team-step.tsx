@@ -8,7 +8,6 @@ import { useAuth } from "@/stores/auth-store";
 import { suggestedTeamName } from "./setup-model";
 import { FIELD, Note, Problem, Step } from "./setup-ui";
 
-/** Creates the shared organization and reopens this page inside it. */
 export function TeamStep({ teamName, canCreate }: { teamName: string | null; canCreate: boolean }) {
   const email = useAuth((s) => s.user?.email);
   const switchOrganization = useOrganizationStore((s) => s.switchOrganization);
@@ -43,7 +42,6 @@ export function TeamStep({ teamName, canCreate }: { teamName: string | null; can
         id = (await organizationService.create(name.trim())).id;
         setCreatedId(id);
       }
-      // A full reload drops everything loaded for the previous organization.
       await switchOrganization(id, { retryOnPendingMembership: true, returnTo: "/setup" });
     } catch (failure) {
       setError(id !== null

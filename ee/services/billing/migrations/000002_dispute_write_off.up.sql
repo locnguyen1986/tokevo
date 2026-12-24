@@ -1,10 +1,3 @@
--- 000002: the operator verb that decides who bears a chargeback's written-off
--- credit (dispute_write_off) may write its audit row.
---
--- Locks: swapping the check takes a brief exclusive lock on an operator table.
--- The new list only adds a value, so every stored row passes and the check is
--- added without reading them; VALIDATE then reads them under a lock that lets
--- writes through. Rerunning the file is safe.
 SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE {{SCHEMA}}.billing_ops_audit DROP CONSTRAINT IF EXISTS billing_ops_audit_action_check;

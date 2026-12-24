@@ -3,7 +3,6 @@ import path from "node:path";
 import type { Plugin, ResolvedConfig } from "vite";
 
 const installers = ["install.ps1", "install.sh"] as const;
-/** Where an installer fetches the CLI from unless told otherwise. */
 const DEFAULT_RELEASES_URL = "https://github.com/locnguyen1986/tokevo/releases/latest/download";
 const defaultLine = /^([ \t]*(?:return|echo) )"[^"]+"( # TOKEVO_INSTALLER_DEFAULT_URL)\r?$/gm;
 
@@ -32,13 +31,6 @@ export function renderInstaller(source: string, origin: string, deployment: Inst
   return rendered;
 }
 
-/**
- * Vite copies public files verbatim; stamp the installer default explicitly.
- * `releasesUrl` (build variable TOKEVO_INSTALLER_RELEASES_URL) lets a
- * self-hosted web app point its installers at its own release source, for
- * example `https://tokevo.example.com/cli`; the default is the latest GitHub
- * Release. Users can still override it with TOKEVO_RELEASES_URL.
- */
 export function installerDefaults(releasesUrl?: string, deployment: InstallerDeployment = {}): Plugin {
   const origin = (releasesUrl || DEFAULT_RELEASES_URL).trim().replace(/\/+$/, "");
   const isShellSafeUrl = (value: string) => /^https?:\/\/[^\s"'$`\\]+$/.test(value);
@@ -62,7 +54,6 @@ export function installerDefaults(releasesUrl?: string, deployment: InstallerDep
     configResolved(resolved) {
       config = resolved;
     },
-    // Use the same defaults under Vite as in the nginx/Pages build output.
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const pathname = req.url?.split("?", 1)[0];

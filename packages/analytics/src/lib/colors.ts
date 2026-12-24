@@ -1,9 +1,4 @@
 
-// Every colour is a design-system token. Series identity is fixed per metric
-// (requests are always chart-1, completion tokens always chart-2, …) so the
-// same thing reads the same across tiles, charts and legends, and dark mode
-// follows the token rather than a hex value.
-
 export const SERIES_COLOR = {
   requests: "var(--chart-1)",
   prompt: "var(--chart-1)",
@@ -16,7 +11,6 @@ export const SERIES_COLOR = {
   other: "var(--muted-foreground)",
 } as const;
 
-/** Identity palette for grouped series and breakdown swatches (8 + "other"). */
 export const GROUP_COLORS = [
   "var(--chart-1)",
   "var(--chart-2)",
@@ -34,7 +28,6 @@ export function groupColor(index: number): string {
   return GROUP_COLORS[index % GROUP_COLORS.length];
 }
 
-/** Chrome shared by every chart: grid, axis and cursor come from the theme. */
 export const CHART_CHROME = {
   grid: "var(--border)",
   cursor: "var(--muted)",

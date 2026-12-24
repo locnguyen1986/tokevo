@@ -12,21 +12,6 @@ import (
 	"tokevo/core/internal/domain/billing/billingroute"
 )
 
-// The billing tables are deliberately NOT registered with
-// database.RegisterSchemaForAutoMigrate.
-//
-// That registry feeds cmd/gormgen and, historically, GORM's AutoMigrate. Letting
-// GORM derive DDL for these tables would silently drop everything that makes
-// them safe: the schema's CHECK constraints (the projection of
-// SettlementMoney.Validate that no writer can bypass), its immutability and
-// fence-monotonicity triggers, and the partial indexes each sweeper depends on.
-// GORM tags cannot express any of those, so a generated schema would look
-// correct and enforce nothing.
-//
-// These structs exist only as row mappers for the hand-written migrations. The
-// migration is the schema; this is the reader.
-
-// BillingAttempt maps billing_attempts (ADR-0002 §3).
 type BillingAttempt struct {
 	ExecutionID   uuid.UUID  `gorm:"column:execution_id;type:uuid;primaryKey"`
 	ChargeEventID *uuid.UUID `gorm:"column:charge_event_id;type:uuid"`
@@ -48,9 +33,6 @@ type BillingAttempt struct {
 
 	UsageLimitReservationGroupID *string `gorm:"column:usage_limit_reservation_group_id;type:uuid"`
 
-	// Analytics attribution for the settle transaction's token_usage row. See the
-	// note on billingattempt.Attempt: they exist so a FINALIZER settlement is
-	// attributable, and no money decision reads them.
 	UsageUserID         int64  `gorm:"column:usage_user_id;not null"`
 	UsageOrganizationID *int64 `gorm:"column:usage_organization_id"`
 	UsageModel          string `gorm:"column:usage_model;size:255;not null"`
@@ -79,10 +61,8 @@ type BillingAttempt struct {
 	UpdatedAt time.Time `gorm:"column:updated_at;not null"`
 }
 
-// TableName returns the table name for BillingAttempt.
 func (BillingAttempt) TableName() string { return "billing_attempts" }
 
-// EtoD converts the row to the domain entity.
 func (e *BillingAttempt) EtoD() billingattempt.Attempt {
 	return billingattempt.Attempt{
 		ExecutionID:                  e.ExecutionID,
@@ -122,7 +102,6 @@ func (e *BillingAttempt) EtoD() billingattempt.Attempt {
 	}
 }
 
-// DtoE converts the domain entity to a row.
 func DtoEBillingAttempt(a *billingattempt.Attempt) BillingAttempt {
 	return BillingAttempt{
 		ExecutionID:                  a.ExecutionID,
@@ -162,7 +141,6 @@ func DtoEBillingAttempt(a *billingattempt.Attempt) BillingAttempt {
 	}
 }
 
-// BillingAttemptProvider maps billing_attempt_providers (AT-13 child records).
 type BillingAttemptProvider struct {
 	ID          uint       `gorm:"column:id;primarykey"`
 	ExecutionID uuid.UUID  `gorm:"column:execution_id;type:uuid;not null"`
@@ -190,17 +168,12 @@ type BillingAttemptProvider struct {
 	StartedAt  time.Time  `gorm:"column:started_at;not null"`
 	FinishedAt *time.Time `gorm:"column:finished_at"`
 
-	// CallLeaseUntil and CallOwner are the lease that makes resuming an unresolved
-	// provider call winner-only. See the domain field for why the deadline lives on
-	// the row rather than being computed by each reader.
 	CallLeaseUntil *time.Time `gorm:"column:call_lease_until"`
 	CallOwner      *string    `gorm:"column:call_owner;size:128"`
 }
 
-// TableName returns the table name for BillingAttemptProvider.
 func (BillingAttemptProvider) TableName() string { return "billing_attempt_providers" }
 
-// EtoD converts the row to the domain child entity.
 func (e *BillingAttemptProvider) EtoD() billingattempt.ProviderAttempt {
 	return billingattempt.ProviderAttempt{
 		ExecutionID:       e.ExecutionID,
@@ -226,12 +199,6 @@ func (e *BillingAttemptProvider) EtoD() billingattempt.ProviderAttempt {
 	}
 }
 
-// uintPtr and int64Ptr widen and narrow the nullable organization id between the
-// analytics table's int64 and the admission side's uint.
-//
-// A nil stays nil, deliberately: token_usage.organization_id is nullable and an
-// unattributed row is a real state — a personal-scope request — rather than a
-// zero org.
 func uintPtr(v *int64) *uint {
 	if v == nil {
 		return nil

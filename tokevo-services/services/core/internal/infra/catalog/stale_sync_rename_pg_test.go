@@ -12,11 +12,6 @@ import (
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
-// Legacy sync reads a filled draft by its public id, an admin renames the
-// draft, and the sync then refreshes the row from the struct it read, by
-// numeric id, as UpsertCatalog does. The refresh never writes public_id, so
-// the committed rename stands beside the offerings it re-keyed; the
-// refreshed columns are still written.
 func TestLegacyRefreshCannotRestoreARenamedDraftsIDPostgres(t *testing.T) {
 	svc, repos, db := newCatalogAdmin(t)
 	ctx := context.Background()

@@ -94,8 +94,6 @@ fn file_backed_clients_keep_attribution_and_omp_clears_model_route_overrides() {
         serde_json::from_slice(&std::fs::read(dir.path().join("models.json")).unwrap()).unwrap();
     let provider = &data["providers"]["tokevo"];
     assert_eq!(provider["headers"]["X-Client-Name"], "oh-my-pi");
-    // The registry names the variable; the child's environment holds the id,
-    // so OMP sends this launch's id and the file never carries one.
     assert_eq!(
         provider["headers"]["X-Tokevo-Launch-Id"],
         telemetry::LAUNCH_ENV
@@ -107,11 +105,6 @@ fn file_backed_clients_keep_attribution_and_omp_clears_model_route_overrides() {
     assert_eq!(provider["models"][0]["contextWindow"], 12345);
 }
 
-/// A second launch with the same inputs must leave an agent's persistent
-/// config untouched (same bytes, same mtime), so the agent's file watcher
-/// does not reload. OMP resolves its launch header from the environment, so
-/// its registry is stable; agents that cannot (Codex App, Cowork, Droid, Pi)
-/// still carry the literal id and are rewritten on every launch.
 #[test]
 fn an_unchanged_omp_launch_does_not_rewrite_the_registry() {
     let cfg = config();
@@ -138,7 +131,6 @@ fn an_unchanged_omp_launch_does_not_rewrite_the_registry() {
         std::fs::metadata(&registry).unwrap().modified().unwrap(),
         old
     );
-    // A different model is a real change and is written.
     oh_my_pi::prepare_isolated(&cfg, "other-model", &[], dir.path()).unwrap();
     assert_ne!(std::fs::read(&registry).unwrap(), first);
 }
@@ -212,7 +204,6 @@ X-Tokevo-Launch-Id: {}",
     assert!(get("OTEL_RESOURCE_ATTRIBUTES")
         .unwrap()
         .ends_with(&format!("tokevo.launch.id={}", telemetry::launch_id())));
-    // The key travels in the environment Jan reads it from, never in argv.
     assert_eq!(get("TOKEVO_API_KEY"), Some("fixture-secret"));
 }
 
@@ -228,8 +219,6 @@ fn opencode_inline_attribution_replaces_case_variants_and_keeps_feature_headers(
     );
 }
 
-/// Every header set a launch writes, by path, read back from what the agent
-/// would actually see. `None` where the path has no value for that header.
 fn inference_header_values(cfg: &TokevoConfig, name: &str) -> Vec<(&'static str, Option<String>)> {
     let dir = tempfile::tempdir().unwrap();
     let str_of = |v: &Value| v.as_str().map(String::from);
@@ -319,7 +308,6 @@ fn inference_header_values(cfg: &TokevoConfig, name: &str) -> Vec<(&'static str,
         "oh-my-pi",
         str_of(&omp["providers"]["tokevo"]["headers"][name]),
     ));
-    // OTLP env header lists: `k=v` pairs, the tag list's commas percent-encoded.
     let otlp_value = |list: &str| {
         list.split(',').find_map(|pair| {
             let (key, value) = pair.split_once('=')?;
@@ -356,7 +344,6 @@ fn every_inference_path_carries_the_tag_header_when_tags_are_set() {
         "tokevo.launch.id={},tokevo.tags=exp-42;team:robotics",
         telemetry::launch_id()
     )));
-    // The launch id is still there, and still last-but-labels on Claude.
     assert!(claude.env["ANTHROPIC_CUSTOM_HEADERS"].contains(telemetry::launch_id()));
 }
 

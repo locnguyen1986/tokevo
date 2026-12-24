@@ -1,12 +1,3 @@
-// Package orgcredentials is the HTTP surface of bring your own key
-// (domain/routing/orgcredential): an organization's owners and admins manage the
-// organization's own provider keys, the models each key serves and the
-// internal prices those requests are metered at; any member can see which
-// models the org's keys serve; platform admins set the per-org policy.
-//
-// It reaches providers only through the domain's side-effect-free prober —
-// never the inference layer — so it generates nothing and needs no billing
-// route classification. Secrets come in on create and rotate and never go out.
 package orgcredentials
 
 import (
@@ -27,18 +18,14 @@ import (
 	"tokevo/core/internal/domain/routing/orgcredential"
 )
 
-// Handler serves the routes.
 type Handler struct {
 	svc   *orgcredential.Service
 	audit *audit.AdminAuditLogger
 }
 
-// NewHandler wires the handler. audit may be nil.
 func NewHandler(svc *orgcredential.Service, auditLogger *audit.AdminAuditLogger) *Handler {
 	return &Handler{svc: svc, audit: auditLogger}
 }
-
-// ── helpers ─────────────────────────────────────────────────────────────────
 
 func orgOf(c *gin.Context) uint {
 	if ar, ok := contract.AuthorizedRequestFromContext(c); ok && ar.Principal.OrgID > 0 {
@@ -55,7 +42,6 @@ func actorOf(c *gin.Context) *uint {
 	return nil
 }
 
-// decimalSum adds decimal strings for a roll-up.
 type decimalSum struct{ d decimal.Decimal }
 
 func (s *decimalSum) add(v string) {
@@ -101,8 +87,6 @@ func bind(c *gin.Context, dst any) bool {
 	return true
 }
 
-// ── DTOs ────────────────────────────────────────────────────────────────────
-
 type settingsDTO struct {
 	BYOKEnabled   bool     `json:"byok_enabled"`
 	Precedence    string   `json:"precedence"`
@@ -120,27 +104,24 @@ func settingsOf(s orgcredential.Settings, enabled bool) settingsDTO {
 }
 
 type credentialDTO struct {
-	ID              string     `json:"id"`
-	Kind            string     `json:"kind"`
-	Alias           string     `json:"alias"`
-	SecretHint      string     `json:"secret_hint"`
-	Status          string     `json:"status"`
-	InvalidReason   *string    `json:"invalid_reason"`
-	LastErrorCode   *string    `json:"last_error_code"`
-	LastErrorAt     *time.Time `json:"last_error_at"`
-	LastUsedAt      *time.Time `json:"last_used_at"`
-	Pinned          bool       `json:"pinned"`
-	SortOrder       int        `json:"sort_order"`
-	TemplateVersion *string    `json:"template_version"`
-	AccountLabel    *string    `json:"account_label"`
-	ModelsEnabled   int        `json:"models_enabled"`
-	ModelsTotal     int        `json:"models_total"`
-	Requests7d      int64      `json:"requests_7d"`
-	CreatedByEmail  string     `json:"created_by_email"`
-	CreatedAt       time.Time  `json:"created_at"`
-	// UpstreamHeaders are the key's configured extra headers, for its own
-	// organization's key managers. The platform view omits the values (they
-	// can be account identifiers) and keeps UpstreamHeaderNames.
+	ID                  string            `json:"id"`
+	Kind                string            `json:"kind"`
+	Alias               string            `json:"alias"`
+	SecretHint          string            `json:"secret_hint"`
+	Status              string            `json:"status"`
+	InvalidReason       *string           `json:"invalid_reason"`
+	LastErrorCode       *string           `json:"last_error_code"`
+	LastErrorAt         *time.Time        `json:"last_error_at"`
+	LastUsedAt          *time.Time        `json:"last_used_at"`
+	Pinned              bool              `json:"pinned"`
+	SortOrder           int               `json:"sort_order"`
+	TemplateVersion     *string           `json:"template_version"`
+	AccountLabel        *string           `json:"account_label"`
+	ModelsEnabled       int               `json:"models_enabled"`
+	ModelsTotal         int               `json:"models_total"`
+	Requests7d          int64             `json:"requests_7d"`
+	CreatedByEmail      string            `json:"created_by_email"`
+	CreatedAt           time.Time         `json:"created_at"`
 	UpstreamHeaders     map[string]string `json:"upstream_headers,omitempty"`
 	UpstreamHeaderNames []string          `json:"upstream_header_names"`
 }
@@ -153,7 +134,6 @@ func credentialOf(c orgcredential.Credential, enabled, total int, requests int64
 		UpstreamHeaders: c.UpstreamHeaders, UpstreamHeaderNames: headerNamesOf(c.UpstreamHeaders)}
 }
 
-// headerNamesOf is a header set's names, sorted; never nil, so the JSON is [].
 func headerNamesOf(h map[string]string) []string {
 	names := make([]string, 0, len(h))
 	for name := range h {
@@ -193,9 +173,7 @@ type detailDTO struct {
 	Events            []eventDTO           `json:"events"`
 	NewTemplateModels []templateModelDTO   `json:"new_template_models"`
 	RotatedAt         *time.Time           `json:"rotated_at"`
-	// KeyFingerprint is a short, non-reversible hash of the stored secret: it
-	// tells two stored keys apart, and changes on rotation. Never the secret.
-	KeyFingerprint string `json:"key_fingerprint"`
+	KeyFingerprint    string               `json:"key_fingerprint"`
 }
 
 func detailOf(d *orgcredential.Detail) detailDTO {
@@ -253,9 +231,6 @@ func modelInputs(in []modelInput) []orgcredential.ModelInput {
 	return out
 }
 
-// ── Keys ────────────────────────────────────────────────────────────────────
-
-// List is GET /v1/admin/active-org/provider-credentials.
 func (h *Handler) List(c *gin.Context) {
 	orgID := orgOf(c)
 	res, err := h.svc.List(c.Request.Context(), orgID)
@@ -305,8 +280,6 @@ func probeOf(p orgcredential.ProbeResult) probeDTO {
 	return probeDTO{OK: p.OK, LatencyMS: p.LatencyMS, Reason: p.Reason, AccountLabel: p.AccountLabel, ModelsListed: len(p.Listed)}
 }
 
-// Discover is POST /v1/admin/active-org/provider-credentials/discover: test a
-// pasted key and propose the template mapping. Stores nothing.
 func (h *Handler) Discover(c *gin.Context) {
 	var req discoverRequest
 	if !bind(c, &req) {
@@ -327,18 +300,15 @@ func (h *Handler) Discover(c *gin.Context) {
 }
 
 type createRequest struct {
-	Kind      string       `json:"kind"`
-	Alias     string       `json:"alias"`
-	APIKey    string       `json:"api_key"`
-	Pinned    bool         `json:"pinned"`
-	SortOrder *int         `json:"sort_order"`
-	Models    []modelInput `json:"models"`
-	// UpstreamHeaders are sent with this key on every call, e.g.
-	// {"anthropic-workspace-id": "wrkspc_..."}.
+	Kind            string            `json:"kind"`
+	Alias           string            `json:"alias"`
+	APIKey          string            `json:"api_key"`
+	Pinned          bool              `json:"pinned"`
+	SortOrder       *int              `json:"sort_order"`
+	Models          []modelInput      `json:"models"`
 	UpstreamHeaders map[string]string `json:"upstream_headers"`
 }
 
-// Create is POST /v1/admin/active-org/provider-credentials.
 func (h *Handler) Create(c *gin.Context) {
 	var req createRequest
 	if !bind(c, &req) {
@@ -355,7 +325,6 @@ func (h *Handler) Create(c *gin.Context) {
 	ok(c, http.StatusCreated, detailOf(d))
 }
 
-// Get is GET /v1/admin/active-org/provider-credentials/:credId.
 func (h *Handler) Get(c *gin.Context) {
 	d, err := h.svc.Detail(c.Request.Context(), orgOf(c), c.Param("credId"))
 	if err != nil {
@@ -366,15 +335,13 @@ func (h *Handler) Get(c *gin.Context) {
 }
 
 type updateRequest struct {
-	Alias     *string `json:"alias"`
-	Status    *string `json:"status"`
-	Pinned    *bool   `json:"pinned"`
-	SortOrder *int    `json:"sort_order"`
-	// UpstreamHeaders replaces the key's whole set when present; {} clears it.
+	Alias           *string            `json:"alias"`
+	Status          *string            `json:"status"`
+	Pinned          *bool              `json:"pinned"`
+	SortOrder       *int               `json:"sort_order"`
 	UpstreamHeaders *map[string]string `json:"upstream_headers"`
 }
 
-// Update is PATCH /v1/admin/active-org/provider-credentials/:credId.
 func (h *Handler) Update(c *gin.Context) {
 	var req updateRequest
 	if !bind(c, &req) {
@@ -394,7 +361,6 @@ type rotateRequest struct {
 	APIKey string `json:"api_key"`
 }
 
-// Rotate is POST /v1/admin/active-org/provider-credentials/:credId/rotate.
 func (h *Handler) Rotate(c *gin.Context) {
 	var req rotateRequest
 	if !bind(c, &req) {
@@ -408,7 +374,6 @@ func (h *Handler) Rotate(c *gin.Context) {
 	ok(c, http.StatusOK, detailOf(d))
 }
 
-// Test is POST /v1/admin/active-org/provider-credentials/:credId/test.
 func (h *Handler) Test(c *gin.Context) {
 	res, err := h.svc.Test(c.Request.Context(), orgOf(c), actorOf(c), c.Param("credId"))
 	if err != nil {
@@ -422,7 +387,6 @@ type modelsRequest struct {
 	Models []modelInput `json:"models"`
 }
 
-// ReplaceModels is PUT /v1/admin/active-org/provider-credentials/:credId/models.
 func (h *Handler) ReplaceModels(c *gin.Context) {
 	var req modelsRequest
 	if !bind(c, &req) {
@@ -439,7 +403,6 @@ func (h *Handler) ReplaceModels(c *gin.Context) {
 	ok(c, http.StatusOK, detailOf(d))
 }
 
-// Delete is DELETE /v1/admin/active-org/provider-credentials/:credId.
 func (h *Handler) Delete(c *gin.Context) {
 	if err := h.svc.Delete(c.Request.Context(), orgOf(c), actorOf(c), c.Param("credId")); err != nil {
 		fail(c, err)
@@ -448,7 +411,6 @@ func (h *Handler) Delete(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// GetSettings is GET /v1/admin/active-org/provider-credentials/settings.
 func (h *Handler) GetSettings(c *gin.Context) {
 	st, err := h.svc.Settings(c.Request.Context(), orgOf(c))
 	if err != nil {
@@ -462,7 +424,6 @@ type settingsRequest struct {
 	Precedence string `json:"precedence"`
 }
 
-// UpdateSettings is PUT /v1/admin/active-org/provider-credentials/settings.
 func (h *Handler) UpdateSettings(c *gin.Context) {
 	var req settingsRequest
 	if !bind(c, &req) {
@@ -476,7 +437,6 @@ func (h *Handler) UpdateSettings(c *gin.Context) {
 	ok(c, http.StatusOK, settingsOf(st, true))
 }
 
-// Templates is GET /v1/admin/active-org/byok-templates.
 func (h *Handler) Templates(c *gin.Context) {
 	if !h.svc.Enabled(c.Request.Context(), orgOf(c)) {
 		fail(c, orgcredential.ErrFeatureDisabled)
@@ -484,8 +444,6 @@ func (h *Handler) Templates(c *gin.Context) {
 	}
 	ok(c, http.StatusOK, gin.H{"templates": orgcredential.Templates()})
 }
-
-// ── Prices ──────────────────────────────────────────────────────────────────
 
 type servedByDTO struct {
 	CredentialID string `json:"credential_id"`
@@ -505,7 +463,6 @@ type priceRowDTO struct {
 	UpdatedByEmail string               `json:"updated_by_email"`
 }
 
-// Prices is GET /v1/admin/active-org/model-prices.
 func (h *Handler) Prices(c *gin.Context) {
 	rows, kpis, err := h.svc.Prices(c.Request.Context(), orgOf(c))
 	if err != nil {
@@ -540,7 +497,6 @@ func (r priceRequest) input() orgcredential.PriceInput {
 		Price: orgcredential.Price{InputPerM: r.InputPerM, OutputPerM: r.OutputPerM, CacheWritePerM: r.CacheWritePerM, CacheReadPerM: r.CacheReadPerM}}
 }
 
-// PreviewPrice is GET /v1/admin/active-org/model-prices/preview.
 func (h *Handler) PreviewPrice(c *gin.Context) {
 	req := priceRequest{ModelPublicID: c.Query("model"), Source: c.Query("source"), InputPerM: c.Query("input_per_m"),
 		OutputPerM: c.Query("output_per_m"), CacheWritePerM: c.Query("cache_write_per_m"), CacheReadPerM: c.Query("cache_read_per_m")}
@@ -560,7 +516,6 @@ func (h *Handler) PreviewPrice(c *gin.Context) {
 	ok(c, http.StatusOK, gin.H{"requests_7d": p.Requests7d, "list_value_usd": p.ListValueUSD, "at_price_usd": p.AtPriceUSD, "price": p.Price})
 }
 
-// SetPrice is PUT /v1/admin/active-org/model-prices.
 func (h *Handler) SetPrice(c *gin.Context) {
 	var req priceRequest
 	if !bind(c, &req) {
@@ -573,7 +528,6 @@ func (h *Handler) SetPrice(c *gin.Context) {
 	h.Prices(c)
 }
 
-// ClearPrice is DELETE /v1/admin/active-org/model-prices?model=<id>.
 func (h *Handler) ClearPrice(c *gin.Context) {
 	if err := h.svc.ClearPrice(c.Request.Context(), orgOf(c), strings.TrimSpace(c.Query("model"))); err != nil {
 		fail(c, err)
@@ -587,7 +541,6 @@ type bulkRequest struct {
 	DiscountBPS int    `json:"discount_bps"`
 }
 
-// BulkDiscount is POST /v1/admin/active-org/model-prices/bulk-discount.
 func (h *Handler) BulkDiscount(c *gin.Context) {
 	var req bulkRequest
 	if !bind(c, &req) {
@@ -601,9 +554,6 @@ func (h *Handler) BulkDiscount(c *gin.Context) {
 	ok(c, http.StatusOK, gin.H{"updated": n})
 }
 
-// ── Usage split ─────────────────────────────────────────────────────────────
-
-// Usage is GET /v1/admin/active-org/byok/usage?days=N.
 func (h *Handler) Usage(c *gin.Context) {
 	days, _ := strconv.Atoi(c.DefaultQuery("days", "7"))
 	u, err := h.svc.Usage(c.Request.Context(), orgOf(c), days)
@@ -654,9 +604,6 @@ func membersOf(lines []orgcredential.MemberLine) []gin.H {
 	return out
 }
 
-// ── Members ─────────────────────────────────────────────────────────────────
-
-// MemberModels is GET /v1/me/org-provider-models.
 func (h *Handler) MemberModels(c *gin.Context) {
 	enabled, st, models, err := h.svc.MemberModels(c.Request.Context(), orgOf(c))
 	if err != nil {
@@ -682,9 +629,6 @@ func (h *Handler) MemberModels(c *gin.Context) {
 	ok(c, http.StatusOK, gin.H{"byok_enabled": enabled, "precedence": precedence, "models": out})
 }
 
-// ── Platform console ────────────────────────────────────────────────────────
-
-// PlatformOrganizations is GET /v1/admin/byok/organizations.
 func (h *Handler) PlatformOrganizations(c *gin.Context) {
 	orgs, err := h.svc.PlatformOrganizations(c.Request.Context())
 	if err != nil {
@@ -710,7 +654,6 @@ func (h *Handler) PlatformOrganizations(c *gin.Context) {
 		"requests_7d": requests, "fallback_usd": fallback, "fee_revenue_usd": "0.00"}})
 }
 
-// BudgetSplit is GET /v1/admin/active-org/byok/budget-usage.
 func (h *Handler) BudgetSplit(c *gin.Context) {
 	lines, err := h.svc.BudgetSplit(c.Request.Context(), orgOf(c))
 	if err != nil {
@@ -734,7 +677,6 @@ func platformOrgID(c *gin.Context) (uint, bool) {
 	return uint(id), true
 }
 
-// PlatformGet is GET /v1/admin/organizations/:id/byok.
 func (h *Handler) PlatformGet(c *gin.Context) {
 	orgID, valid := platformOrgID(c)
 	if !valid {
@@ -748,8 +690,6 @@ func (h *Handler) PlatformGet(c *gin.Context) {
 	creds := make([]credentialDTO, 0, len(items))
 	for _, it := range items {
 		dto := credentialOf(it.Credential, it.ModelsEnabled, it.ModelsTotal, it.Requests7d, "")
-		// Platform standing does not read an organization's configuration
-		// values: the names say a header is set, the values stay with the org.
 		dto.UpstreamHeaders = nil
 		creds = append(creds, dto)
 	}
@@ -762,7 +702,6 @@ type platformUpdateRequest struct {
 	AllowedKinds  []string `json:"allowed_kinds"`
 }
 
-// PlatformUpdate is PUT /v1/admin/organizations/:id/byok.
 func (h *Handler) PlatformUpdate(c *gin.Context) {
 	orgID, valid := platformOrgID(c)
 	if !valid {
@@ -782,9 +721,6 @@ func (h *Handler) PlatformUpdate(c *gin.Context) {
 	ok(c, http.StatusOK, gin.H{"settings": settingsOf(st, h.svc.Enabled(c.Request.Context(), orgID))})
 }
 
-// PlatformDelete is DELETE /v1/admin/organizations/:id/byok/credentials/:credId:
-// a platform admin removes an organization's stored key, whether or not BYOK
-// is still on for it.
 func (h *Handler) PlatformDelete(c *gin.Context) {
 	orgID, valid := platformOrgID(c)
 	if !valid {

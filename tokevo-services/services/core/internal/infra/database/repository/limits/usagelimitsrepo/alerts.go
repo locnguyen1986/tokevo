@@ -9,23 +9,14 @@ import (
 	"tokevo/core/internal/domain/limits/usagelimits"
 )
 
-// NotificationKindBudgetThreshold is the outbox kind a threshold crossing
-// enqueues.
 const NotificationKindBudgetThreshold = "budget.threshold"
 
-// emitThresholdEventsTx records every alert threshold the just-finalized
-// reservations carried their budgets across, and enqueues one notification per
-// new event. before is the settled usage without this settlement: after minus
-// actual. The unique key makes a concurrent or replayed settlement a no-op.
 func emitThresholdEventsTx(tx *gorm.DB, reservations []usagelimits.Reservation, actual usagelimits.Amount, now time.Time) error {
 	for _, reservation := range reservations {
 		var policy usagelimits.Policy
 		if err := tx.First(&policy, reservation.PolicyID).Error; err != nil {
 			return err
 		}
-		// A per-tag allowance belongs to one of an agent's own end users, of
-		// which there may be thousands; nobody here can act on one of them
-		// running low, so only the agent's pooled budgets alert.
 		if len(policy.AlertThresholds) == 0 || policy.Allocation == usagelimits.AllocationPerTag {
 			continue
 		}
@@ -47,8 +38,6 @@ func emitThresholdEventsTx(tx *gorm.DB, reservations []usagelimits.Reservation, 
 			}
 			summary := usagelimits.SummarizeRolling(policy, buckets, at)
 			after = summary.Used
-			// One alert per threshold per local day: the day's bucket, not the
-			// sliding range start, is the period that keys it.
 			periodStart, _ = usagelimits.PeriodBounds(policy, at)
 			periodEnd = summary.PeriodEnd
 		}
@@ -87,8 +76,6 @@ func emitThresholdEventsTx(tx *gorm.DB, reservations []usagelimits.Reservation, 
 	return nil
 }
 
-// policyOrganization is the organization a budget belongs to; nil for a
-// platform policy or a legacy global member policy.
 func policyOrganization(policy usagelimits.Policy) *uint {
 	if policy.ScopeKind == usagelimits.ScopeOrganization {
 		return policy.ScopeID

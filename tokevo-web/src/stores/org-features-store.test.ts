@@ -28,7 +28,6 @@ it("reads an organization's features once while a read is in flight or cached", 
 
 it("files the boot prefetch under the organization the server names, and a keyed load joins it", async () => {
   const prefetch = useOrgFeaturesStore.getState().prefetchActive();
-  // The organization list answers while the prefetch is still in flight.
   await Promise.all([useOrgFeaturesStore.getState().load(7), prefetch]);
   expect(fetchJsonWithAuth).toHaveBeenCalledTimes(1);
   expect(useOrgFeaturesStore.getState().byOrg["7"]).toEqual({ organizationId: 7, features: { insights: true } });

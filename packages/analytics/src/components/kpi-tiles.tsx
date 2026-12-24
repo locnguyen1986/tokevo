@@ -5,17 +5,14 @@ import { Skeleton } from "@tokevo/ui";
 import { cn } from "../lib/cn";
 import { type Delta, computeDelta, formatDelta } from "../lib/format";
 
-/** Which direction of change is good news for this figure. */
 export type DeltaPolarity = "higher-is-good" | "lower-is-good" | "neutral";
 
 export interface KpiTileProps {
   label: string;
   value: ReactNode;
-  /** Secondary line under the value: "vs 1.2K previous", a unit, a breakdown. */
   hint?: ReactNode;
   delta?: Delta;
   polarity?: DeltaPolarity;
-  /** Points for the mini sparkline (already ordered in time). */
   spark?: number[];
   sparkColor?: string;
   loading?: boolean;
@@ -31,7 +28,6 @@ function deltaTone(delta: Delta, polarity: DeltaPolarity): "good" | "bad" | "neu
   return up ? "bad" : "good";
 }
 
-/** One figure with its change against the previous window and a sparkline. */
 export function KpiTile({
   label,
   value,
@@ -59,7 +55,6 @@ export function KpiTile({
       data-testid={testId}
       className={cn(
         "relative flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border border-border bg-card p-4",
-        // Reserve the strip the sparkline paints in, so the hint never sits on it.
         hasSpark && !loading && "pb-9",
         className,
       )}
@@ -122,7 +117,6 @@ export function KpiTile({
   );
 }
 
-/** Convenience: a delta from two raw numbers. */
 export function deltaOf(current: number, previous: number): Delta {
   return computeDelta(current, previous);
 }

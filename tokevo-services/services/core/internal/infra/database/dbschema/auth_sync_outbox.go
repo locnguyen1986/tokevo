@@ -14,10 +14,6 @@ func init() {
 	database.RegisterSchemaForAutoMigrate(AuthSyncOutbox{})
 }
 
-// AuthSyncOutbox is the durable queue of membership/tenancy facts core must
-// deliver to the auth service (the single RBAC writer). Rows are appended by
-// business flows and drained oldest-first by the dispatcher job; dispatched
-// rows keep last_error when auth permanently rejected the event.
 type AuthSyncOutbox struct {
 	ID            uint           `gorm:"primarykey"`
 	Kind          string         `gorm:"size:40;not null"`
@@ -29,12 +25,10 @@ type AuthSyncOutbox struct {
 	DispatchedAt  *time.Time
 }
 
-// TableName returns the table name for AuthSyncOutbox.
 func (AuthSyncOutbox) TableName() string {
 	return "auth_sync_outbox"
 }
 
-// EtoD converts database schema to domain Event (Entity to Domain).
 func (e *AuthSyncOutbox) EtoD() authsync.Event {
 	return authsync.Event{
 		ID:            e.ID,

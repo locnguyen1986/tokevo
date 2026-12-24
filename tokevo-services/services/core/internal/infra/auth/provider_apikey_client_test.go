@@ -71,7 +71,7 @@ func TestStoreProviderAPIKey_ErrorStatusReturnsError(t *testing.T) {
 }
 
 func TestStoreProviderAPIKey_NotConfiguredReturnsError(t *testing.T) {
-	c := NewProviderAPIKeyClient(&config.Config{}) // no URL/token
+	c := NewProviderAPIKeyClient(&config.Config{})
 	if err := c.StoreProviderAPIKey(context.Background(), SystemOrgID, "prov_abc", "sk-secret"); err == nil {
 		t.Fatal("expected error when auth service is not configured, got nil")
 	}
@@ -193,7 +193,6 @@ func TestResolveAPIKey_LegacyCiphertextDecryptsLocally(t *testing.T) {
 		t.Fatalf("failed to encrypt fixture: %v", err)
 	}
 
-	// No auth service should be contacted for legacy keys.
 	key, err := newTestClient("http://unused").ResolveAPIKey(context.Background(), ciphertext, "prov_abc")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -204,7 +203,7 @@ func TestResolveAPIKey_LegacyCiphertextDecryptsLocally(t *testing.T) {
 }
 
 func TestResolveAPIKey_LegacyWithoutSecretReturnsError(t *testing.T) {
-	c := NewProviderAPIKeyClient(&config.Config{AuthServiceURL: "http://unused", AuthServiceToken: "t"}) // no ModelProviderSecret
+	c := NewProviderAPIKeyClient(&config.Config{AuthServiceURL: "http://unused", AuthServiceToken: "t"})
 	if _, err := c.ResolveAPIKey(context.Background(), "some-ciphertext", "prov_abc"); err == nil {
 		t.Fatal("expected error when model provider secret is not configured, got nil")
 	}
@@ -218,7 +217,6 @@ func TestAPIKeyEndpoint_EncodesProviderID(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	// A provider ID with path-special characters must not break routing.
 	if _, _, err := newTestClient(srv.URL).GetProviderAPIKey(context.Background(), SystemOrgID, "weird/id with space"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -265,7 +263,6 @@ func TestResolveAPIKey_CacheExpiryTriggersRefetch(t *testing.T) {
 	if _, err := c.ResolveAPIKey(context.Background(), AuthServiceKeyMarker, "prov_abc"); err != nil {
 		t.Fatalf("first call: unexpected error: %v", err)
 	}
-	// Still within the TTL window: served from cache, no new request.
 	clock = clock.Add(apiKeyCacheTTL - time.Second)
 	if _, err := c.ResolveAPIKey(context.Background(), AuthServiceKeyMarker, "prov_abc"); err != nil {
 		t.Fatalf("within-ttl call: unexpected error: %v", err)
@@ -273,7 +270,6 @@ func TestResolveAPIKey_CacheExpiryTriggersRefetch(t *testing.T) {
 	if got := atomic.LoadInt32(&hits); got != 1 {
 		t.Fatalf("hits before expiry = %d, want 1", got)
 	}
-	// Past the TTL: the entry is stale, so the auth service is queried again.
 	clock = clock.Add(2 * time.Second)
 	if _, err := c.ResolveAPIKey(context.Background(), AuthServiceKeyMarker, "prov_abc"); err != nil {
 		t.Fatalf("post-ttl call: unexpected error: %v", err)
@@ -349,8 +345,6 @@ func TestDeleteProviderAPIKey_InvalidatesCache(t *testing.T) {
 	if err := c.DeleteProviderAPIKey(context.Background(), SystemOrgID, "prov_abc"); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
-	// After delete the cached entry must be gone, so this re-queries the auth
-	// service, which now reports the key as absent.
 	if _, err := c.ResolveAPIKey(context.Background(), AuthServiceKeyMarker, "prov_abc"); err == nil {
 		t.Fatal("resolve after delete: expected not-found error, got nil")
 	}

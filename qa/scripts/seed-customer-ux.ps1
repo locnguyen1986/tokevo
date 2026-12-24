@@ -1,4 +1,3 @@
-# Local test identities are data fixtures; membership and permissions use APIs.
 param([int]$OrganizationId = 1)
 $ErrorActionPreference = 'Stop'
 $uxRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -9,8 +8,6 @@ $uxApi = 'http://localhost:38080'
 Get-Content -Raw (Join-Path $uxRoot 'qa/fixtures/customer-ux-users.sql') | docker exec -i $uxContainer psql -v ON_ERROR_STOP=1 -U tokevo -d tokevo | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Identity fixture failed.' }
 $uxOwner = Invoke-RestMethod -Method Post -Uri "$uxApi/auth/preview-login" -ContentType application/json -Body '{}'
-# Auth seeds the configured preview operator's durable platform owner grant at
-# startup. A fresh database has no preview identity until the first login.
 docker restart tokevo-customer-ux-tokevo-auth-1 | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Auth restart for configured operator bootstrap failed.' }
 for ($uxAttempt = 0; $uxAttempt -lt 30; $uxAttempt++) {
@@ -26,16 +23,12 @@ $uxHeaders = @{ Authorization = 'Bearer ' + $uxOwner.access_token }
 Invoke-RestMethod -Method Put -Uri "$uxApi/v1/me/active-organization" -Headers $uxHeaders -ContentType application/json -Body (@{organization_id=$OrganizationId} | ConvertTo-Json) | Out-Null
 $uxSessions = [ordered]@{ owner = $uxOwner }
 foreach ($uxPerson in @('member', 'billing', 'custom', 'personal', 'recipient')) {
-    # Platform admission is independent of tenant membership. Use the normal
-    # platform API; never bypass the admission gate or insert RBAC grants.
     Invoke-RestMethod -Method Post -Uri "$uxApi/auth/admin/invites/ensure-approved" -Headers $uxHeaders -ContentType application/json -Body (@{email="ux-$uxPerson@example.invalid"} | ConvertTo-Json) | Out-Null
     $uxSession = Invoke-RestMethod -Method Post -Uri "$uxApi/v1/admin/users/impersonate" -Headers $uxHeaders -ContentType application/json -Body (@{email="ux-$uxPerson@example.invalid"} | ConvertTo-Json)
     $uxSessions[$uxPerson] = $uxSession
     if ($uxPerson -in @('member', 'billing', 'custom')) {
         $uxRole = if ($uxPerson -eq 'billing') { 'billing_admin' } else { 'member' }
         $uxPersonHeaders = @{ Authorization = 'Bearer ' + $uxSession.access_token }
-        # People join through an invitation they accept themselves. A person who
-        # already belongs, on a second run, only needs the role.
         $uxRoster = (Invoke-RestMethod -Uri "$uxApi/v1/admin/active-org/members" -Headers $uxHeaders).data
         if ($uxRoster | Where-Object user_id -eq $uxSession.user.id) {
             Invoke-RestMethod -Method Put -Uri "$uxApi/v1/admin/active-org/members/$($uxSession.user.id)" -Headers $uxHeaders -ContentType application/json -Body (@{role=$uxRole} | ConvertTo-Json) | Out-Null

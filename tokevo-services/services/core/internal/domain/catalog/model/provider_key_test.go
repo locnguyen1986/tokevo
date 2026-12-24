@@ -10,7 +10,6 @@ import (
 	"tokevo/core/internal/utils/httpclients/chat"
 )
 
-// keyStore records what reached the auth service.
 type keyStore struct {
 	ProviderAPIKeyManager
 	stored  map[string]string

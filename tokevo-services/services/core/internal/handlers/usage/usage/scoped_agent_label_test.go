@@ -6,9 +6,6 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// The scoped member listing (the platform console's organization usage tab)
-// carries an agent's name and kind: an agent has no email, so without them it
-// reads as a nameless "User <id>".
 func TestScopedMemberRowCarriesAgentLabel(t *testing.T) {
 	got := toAdminUserUsageDetailValue(tokenusage.UserUsageDetail{UserID: "50", Name: "invoice-reader", PrincipalKind: tokenusage.PrincipalKindAgent})
 	if got.Name != "invoice-reader" || got.PrincipalKind != "agent" || got.Email != "" {

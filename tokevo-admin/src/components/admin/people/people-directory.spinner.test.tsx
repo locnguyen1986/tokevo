@@ -1,8 +1,4 @@
 // @vitest-environment jsdom
-//
-// Re-applying the selection a filter already holds (the same
-// organization, the same status) yields the same search, so no load runs.
-// The spinner used to go up anyway and nothing lowered it.
 import { useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";

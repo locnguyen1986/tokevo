@@ -15,7 +15,6 @@ import (
 	"tokevo/core/internal/infra/database/repository/catalog/modelrepo"
 )
 
-// CatalogSyncProvider wires inbox-mode provider sync.
 var CatalogSyncProvider = wire.NewSet(
 	catalog.NewSyncTx,
 	wire.Bind(new(model.CatalogTx), new(*catalog.SyncTx)),
@@ -24,8 +23,6 @@ var CatalogSyncProvider = wire.NewSet(
 	ProvideInboxSync,
 )
 
-// ProvideInboxSync reads TOKEVO_CORE_CATALOG_SYNC_MODE once, at startup,
-// and gathers what inbox-mode sync writes through.
 func ProvideInboxSync(
 	cfg *config.Config,
 	tx model.CatalogTx,
@@ -42,24 +39,19 @@ func ProvideInboxSync(
 		interval = time.Duration(cfg.ModelSyncIntervalMinutes) * time.Minute
 	}
 	return model.InboxSync{
-		Mode:      mode,
-		Discovery: discovery,
-		Prices:    prices,
-		Offerings: offerings,
-		Catalogs:  catalogs,
-		Tx:        tx,
-		Stamps:    stamps,
-		// Overlapping syncs within half this interval count one miss.
+		Mode:         mode,
+		Discovery:    discovery,
+		Prices:       prices,
+		Offerings:    offerings,
+		Catalogs:     catalogs,
+		Tx:           tx,
+		Stamps:       stamps,
 		SyncInterval: interval,
-		// Read at call time: boot registers the callback after wiring.
 		Invalidate: func() {
 			if fn := pricing.OnPricingUpdated; fn != nil {
 				fn()
 			}
 		},
-		// PRICE_SOURCE=offerings's rule for the resume and pause decisions,
-		// read at call time (boot installs the price source after wiring):
-		// the offering's versions, read in the sync's transaction.
 		OfferingProblems: func(ctx context.Context, rows []*model.ProviderModel) (map[uint][]string, bool, error) {
 			if !pricesource.Current().Authoritative() {
 				return nil, false, nil
@@ -73,8 +65,6 @@ func ProvideInboxSync(
 				if pm == nil {
 					continue
 				}
-				// No problem is pricesource.Priced: a sell version (which
-				// needs a model) billing the dialect and a cost version.
 				if problems := pricesource.Problems(pm, resolved[pm.ID]); len(problems) > 0 {
 					out[pm.ID] = problems
 				}

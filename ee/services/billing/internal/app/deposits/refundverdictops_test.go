@@ -15,30 +15,6 @@ import (
 	"tokevo/contract/billingcontract"
 )
 
-// The B4b verdict's MAJOR findings and its minors, against a real database.
-//
-// Split from refundverdict_test.go, which holds the two BLOCKERS and the shared
-// helpers (refundOrderRow, refundInputFor, reserveCommandFor, availableOf). The
-// seam is what the case is ABOUT: a blocker is a path that moves a customer's
-// money twice, and everything here is a path that records, refuses or reports the
-// wrong thing about money that moved exactly once. Both halves matter and they
-// fail differently — the first as a balance, the second as a support answer
-// nobody can act on.
-
-// ─────────────────────────────────────────────────────────────────────────────
-// MAJOR-4 — PENDING → FAILED, which the schema used to forbid
-// ─────────────────────────────────────────────────────────────────────────────
-
-// TestCancelARefundReservationStraightFromPending is the regression
-// regression at the STORE level.
-//
-// the schema's `refund_orders_requested_stamp` was a biconditional —
-// `(state = 'PENDING') = (requested_at IS NULL)` — whose second half claims every
-// non-PENDING order carries a `requested_at`. An order cancelled before the provider
-// was ever contacted has none, so the UPDATE violated the CHECK, the whole
-// transaction rolled back, and the reservation the cancel exists to RELEASE was the
-// thing the constraint kept. The customer's credit stayed unspendable and the only
-// evidence was a constraint name in a log.
 func TestCancelARefundReservationStraightFromPending(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -81,8 +57,6 @@ func TestCancelARefundReservationStraightFromPending(t *testing.T) {
 	}
 	h.assertInvariants(t)
 
-	// And the deposit is refundable again, because only a FAILED order leaves the
-	// active set.
 	out, rerr := h.svc.RefundDeposit(ctx, refundReq(dep.DepositID))
 	if rerr != nil {
 		t.Fatalf("a cancelled reservation must not block the next attempt: %v", rerr)
@@ -93,18 +67,6 @@ func TestCancelARefundReservationStraightFromPending(t *testing.T) {
 	h.assertInvariants(t)
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// MAJOR-1 — the operator verb is audited before it reads
-// ─────────────────────────────────────────────────────────────────────────────
-
-// TestTheOperatorRefundVerbAuditsEveryAttempt pins the audit as the FIRST thing the
-// verb does.
-//
-// On this verb the refused attempts are the interesting ones — an admin trying to
-// refund a purchase whose credit was spent, or one whose deposit has no charge bound
-// — and an audit written after the decision records only the attempts that got far
-// enough to succeed. That leaves the ops-audit trail describing a clean history of a
-// verb somebody had been pressing all afternoon.
 func TestTheOperatorRefundVerbAuditsEveryAttempt(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -123,7 +85,6 @@ func TestTheOperatorRefundVerbAuditsEveryAttempt(t *testing.T) {
 	t.Run("a business refusal", func(t *testing.T) {
 		subject := h.subject(t, 0xB4D8)
 		dep, _ := creditedDeposit(t, h, subject, "audit-refused", "25.00")
-		// Spend a dollar, which fails R2 for good.
 		if _, err := h.store.Authorize(ctx, billing.AuthorizeCommand{
 			ChargeEventID: "audit-ce", SubjectID: subject, MaxAmount: money.MustParse("1.00"),
 			Currency: "USD", PricingVersion: "pv-1", OperationEpoch: h.now, Now: h.now,
@@ -164,8 +125,6 @@ func TestTheOperatorRefundVerbAuditsEveryAttempt(t *testing.T) {
 		if got := h.countAudit(t, "deposit_refund", dep.DepositID); got != 1 {
 			t.Fatalf("a partial attempt must leave an audit row, got %d", got)
 		}
-		// The figure the admin TYPED is what the row has to carry: it is refused a
-		// moment later and this is the only place it survives.
 		if detail := h.auditDetail(t, "deposit_refund", dep.DepositID); !strings.Contains(detail, "10.00") {
 			t.Fatalf("the audit detail must quote the requested amount, got %s", detail)
 		}
@@ -183,18 +142,6 @@ func TestTheOperatorRefundVerbAuditsEveryAttempt(t *testing.T) {
 	})
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// MAJOR-2 — the no-charge refusal joins the locked admission
-// ─────────────────────────────────────────────────────────────────────────────
-
-// TestNoChargeIsRefusedByTheLockedAdmission pins where the refusal comes FROM.
-//
-// It used to be an application-layer short-circuit in front of the reservation, so
-// it was the one refund condition that could never be reported beside another. The
-// domain test covers accumulation (there is no way to null a bound charge on a
-// credited deposit — the guard makes `stripe_charge_id` write-once, which is
-// correct); this covers the path: the request is assembled, the reservation
-// evaluates it under the wallet lock, and NOTHING is inserted or sent.
 func TestNoChargeIsRefusedByTheLockedAdmission(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -217,7 +164,6 @@ func TestNoChargeIsRefusedByTheLockedAdmission(t *testing.T) {
 			t.Errorf("the refusal must name %s, got %v", want, conditions)
 		}
 	}
-	// ASSEMBLED, never sent. No order row, no provider call.
 	orders, oerr := h.store.RefundOrdersForDeposit(ctx, res.DepositID)
 	if oerr != nil {
 		t.Fatal(oerr)
@@ -231,32 +177,10 @@ func TestNoChargeIsRefusedByTheLockedAdmission(t *testing.T) {
 	h.assertInvariants(t)
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// MAJOR-3 — provenance, band, money and status
-// ─────────────────────────────────────────────────────────────────────────────
-
-// TestRefundVerificationRefusesABadProviderAnswer walks the four answers that must
-// never reach a `refund_debit`.
-//
-// Two of them were UNREACHABLE refusals before this change, because both guards
-// read `if res.ChargeID != "" && …` — a check that switches itself off in exactly
-// the response shape it cannot otherwise vouch for. An unexpanded charge therefore
-// skipped the provenance comparison AND the band comparison, and the order settled
-// on an object nothing had tied to our payment.
 func TestRefundVerificationRefusesABadProviderAnswer(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
 
-	// `resolvable` is what the SWEEP can do afterwards, and the split is the point.
-	//
-	// A refusal about the SHAPE of the answer (no charge expanded, a band the
-	// response mis-stated) is recoverable: the order stays in flight and the charge
-	// re-read — the authority the refused answer was not — resolves it. A refusal
-	// about the MONEY is not: the provider made that refund from our own request and
-	// it disagrees with the order about the figure or the currency, so no further
-	// reading changes the answer and a human reconciles it. Asserting "terminal" for
-	// all four would have been wrong in the direction that matters, and asserting
-	// nothing would leave the stranded-reservation branch untested.
 	cases := []struct {
 		name       string
 		stage      func(t *testing.T, dep billing.Deposit)
@@ -312,9 +236,6 @@ func TestRefundVerificationRefusesABadProviderAnswer(t *testing.T) {
 			if out.Settled {
 				t.Fatal("an unverified answer must not settle the order")
 			}
-			// The order keeps its reservation: we do not know what happened at the
-			// provider, and releasing on "we do not know" is how a refund that landed
-			// leaves the credit spendable too.
 			if refundOrderRow(t, h, out.Order.RefundOrderID).State.Terminal() {
 				t.Fatal("an unverified answer must leave the order in flight")
 			}
@@ -333,9 +254,6 @@ func TestRefundVerificationRefusesABadProviderAnswer(t *testing.T) {
 					t.Fatalf("a refusal about the MONEY must not be resolved by a machine, "+
 						"order is %s", swept.State)
 				}
-				// It stays visible instead: the reservation is still held, so the order is
-				// on the in-flight gauges with an age, which is the signal that reaches a
-				// human. And pressing the verb again PAGES rather than pretending.
 				_, again := h.svc.RefundDeposit(ctx, refundReq(dep.DepositID))
 				var pe2 *billing.ProtocolError
 				if !errors.As(again, &pe2) {
@@ -350,13 +268,6 @@ func TestRefundVerificationRefusesABadProviderAnswer(t *testing.T) {
 	}
 }
 
-// TestSettleRefundRefusesANonSucceededStatus pins the store's own guard.
-//
-// Only `succeeded` means the money has left. A `refund_debit` written for a refund
-// still in flight cannot be taken back if that refund then fails — the customer
-// would keep the credit AND the money — so the verb refuses rather than trusting its
-// caller to have mapped the status correctly. The schema's CHECK is the third
-// copy, for a writer that takes neither path.
 func TestSettleRefundRefusesANonSucceededStatus(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -386,8 +297,6 @@ func TestSettleRefundRefusesANonSucceededStatus(t *testing.T) {
 			t.Fatalf("a refused settlement must write no effect, got %d", got)
 		}
 	}
-	// The control: the same call with the provider's own `succeeded` applies, so the
-	// refusals above are about the status and not about the fixture.
 	applied, aerr := h.store.SettleRefund(ctx, billing.SettleRefundCommand{
 		RefundOrderID:    out.Order.RefundOrderID,
 		ProviderRefundID: out.Order.ProviderRefundID,
@@ -403,22 +312,6 @@ func TestSettleRefundRefusesANonSucceededStatus(t *testing.T) {
 	h.assertInvariants(t)
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// The minors
-// ─────────────────────────────────────────────────────────────────────────────
-
-// TestABoundRereadPersistsTheNewestProviderStatus covers two of the minors at once,
-// because they happen in the same transaction.
-//
-// The STATUS: a bound order used to keep whatever status the create returned,
-// forever. A refund created `pending` that later failed left a row still reading
-// `pending`, and `provider_refund_status` is precisely the column an operator
-// compares against the provider's dashboard. The re-read now re-binds the same id
-// with the fresh status before acting on it.
-//
-// The AUDIT ACTION: the sweep wrote `refund_sweep_settled` for both outcomes, so the
-// trail asserted a settlement over an order whose reservation had just been
-// released. A machine that failed an order says so.
 func TestABoundRereadPersistsTheNewestProviderStatus(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -494,10 +387,6 @@ func TestABoundRereadPersistsTheNewestProviderStatus(t *testing.T) {
 	})
 }
 
-// TestTheRefundOrderTagRidesTheProviderRequest pins the metadata contract the
-// recovery now depends on: the value we put in the create is the value a later read
-// finds. A gateway that stopped sending it, or a bridge that stopped reading it back,
-// would silently return the recovery to guessing from amounts alone.
 func TestTheRefundOrderTagRidesTheProviderRequest(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -513,8 +402,6 @@ func TestTheRefundOrderTagRidesTheProviderRequest(t *testing.T) {
 		t.Fatalf("the created refund must carry its order tag, got metadata %v",
 			res.Refund.Metadata)
 	}
-	// And through the CHARGE enumeration, which is the read the recovery actually
-	// performs — a different endpoint, a different projection.
 	charge, cerr := h.gw.ReadCharge(ctx, dep.ProviderChargeID)
 	if cerr != nil {
 		t.Fatalf("read charge: %v", cerr)
@@ -528,9 +415,6 @@ func TestTheRefundOrderTagRidesTheProviderRequest(t *testing.T) {
 	if tagged != 1 {
 		t.Fatalf("the charge's refund enumeration carries the tag on %d refunds, want 1", tagged)
 	}
-	// The band travels too, and it is now never the zero value — the verifier
-	// compares it unconditionally, so a default-false would read as test mode on a
-	// live refund.
 	if res.Livemode != h.gw.Livemode() {
 		t.Fatalf("the result's band = %v, want the credential's %v", res.Livemode, h.gw.Livemode())
 	}

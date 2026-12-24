@@ -1,19 +1,3 @@
-// Port of lib/claude-runtime.ts — the launch env-plan builder. The set/unset
-// symmetry here is load-bearing: a missed unset leaks native Claude auth into
-// router mode (or Tokevo routing into --native). Covered by the tests below,
-// ported 1:1 from tests/claude-runtime.test.ts.
-//
-// Claude has two authentication routes, with optional catalog model pinning:
-//   - "tokevo": the Tokevo API router (ANTHROPIC_BASE_URL =
-//                config.api_endpoint, ANTHROPIC_AUTH_TOKEN = the user's
-//                Tokevo key). Claude Code owns model selection, including when
-//                the server selects Claude Pool credentials.
-//   - "tokevo models": the same router with explicitly selected catalog models.
-//   - "native":  the user's own local ~/.claude auth (all Tokevo/OTEL env stripped).
-// There is deliberately NO mode for an arbitrary Anthropic-compatible endpoint
-// with a plain API key: such a gateway is reached via "tokevo" (point the
-// config's api_endpoint at it).
-
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -34,16 +18,11 @@ pub enum ClaudeMode {
 pub struct ModelInfo {
     pub id: String,
     pub owned_by: Option<String>,
-    /// The row's `display_name` (or `model_display_name`), for the pickers.
     pub display_name: Option<String>,
-    /// The row's `context_length` in tokens, for the pickers.
     pub context_length: Option<i64>,
-    /// The server's brand group (`group: {id, name, order}`) when
-    /// it sends one; the pickers fall back to a built-in vendor table otherwise.
     pub group: Option<ModelGroup>,
 }
 
-/// A picker heading: `key` identifies it, `order` sorts it, `name` is shown.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ModelGroup {
     pub key: String,
@@ -52,8 +31,6 @@ pub struct ModelGroup {
 }
 
 impl ModelInfo {
-    /// One `/v1/models` row. Rows without a string `id` are skipped; every
-    /// other field is optional, so an older server still parses.
     pub fn from_listing_row(row: &Value) -> Option<ModelInfo> {
         let text = |key: &str| {
             row.get(key)
@@ -88,7 +65,6 @@ impl ModelInfo {
     }
 }
 
-/// Every row of a `/v1/models` payload that carries an id.
 pub fn parse_model_listing(data: &Value) -> Vec<ModelInfo> {
     data.get("data")
         .and_then(Value::as_array)
@@ -138,13 +114,9 @@ pub struct ClaudeEnvPlan {
     pub context_window: Option<i64>,
     pub compact_pct: Option<i64>,
     pub context_source: ClaudeContextSource,
-    // Top-level keys merged into ~/.claude/settings.json (distinct from
-    // claude_settings_env, which is merged into settings.json's `env` block).
     pub claude_settings: Option<Map<String, Value>>,
 }
 
-/// Advanced-mode overrides. The outer Option means "leave untouched"; the
-/// inner Option means "disable for this run" (the TS undefined/null split).
 #[derive(Debug, Clone, Default)]
 pub struct ClaudeAdvancedEnvOverrides {
     pub timeout_ms: Option<Option<i64>>,
@@ -158,11 +130,6 @@ pub struct ClaudeAdvancedEnvOverrides {
 pub const DEFAULT_CLAUDE_TIMEOUT_MS: i64 = 3_000_000;
 pub const DEFAULT_AUTO_COMPACT_PCT: i64 = 80;
 pub const DEFAULT_MINIMAX_CONTEXT_WINDOW: i64 = 200_000;
-/// Anthropic's documented context window for the Claude line. The 1M window is
-/// a per-request beta opt-in rather than the default, so this is what a Claude
-/// model is worth assuming when nothing describes it. It is a floor, not a
-/// ceiling: a catalog row or a `/v1/models` row that publishes a larger window
-/// is taken ahead of it.
 pub const DEFAULT_ANTHROPIC_CONTEXT_WINDOW: i64 = 200_000;
 
 pub const TOKEVO_CLAUDE_MODEL_ENV_KEYS: [&str; 9] = [
@@ -173,15 +140,10 @@ pub const TOKEVO_CLAUDE_MODEL_ENV_KEYS: [&str; 9] = [
     "ANTHROPIC_DEFAULT_SONNET_MODEL",
     "ANTHROPIC_DEFAULT_HAIKU_MODEL",
     "CLAUDE_CODE_SUBAGENT_MODEL",
-    // Registers the self-hosted model as a custom model option, which makes Claude
-    // Code bypass model-availability validation entirely (so enforceAvailableModels
-    // / availableModels can't reject or substitute it) and surfaces it in /model.
     "ANTHROPIC_CUSTOM_MODEL_OPTION",
     "ANTHROPIC_CUSTOM_MODEL_OPTION_NAME",
 ];
 
-/// ANTHROPIC_BASE_URL, auth, every model key, and the per-run tuning vars —
-/// everything a Tokevo launch owns and a native launch must strip.
 pub fn tokevo_claude_env_keys() -> Vec<&'static str> {
     let mut keys = vec![
         "ANTHROPIC_BASE_URL",
@@ -231,11 +193,7 @@ pub const CLAUDE_OTEL_ENV_KEYS: [&str; 23] = [
     "OTEL_EXPORTER_OTLP_LOGS_PROTOCOL",
     "OTEL_EXPORTER_OTLP_METRICS_PROTOCOL",
     "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL",
-    // Carries tokevo.launch.id (see launch::telemetry) beside any operator
-    // attributes; cleared with the rest when a launch exports nothing.
     "OTEL_RESOURCE_ATTRIBUTES",
-    // The server folds only delta-temporality metric points; a cumulative sum
-    // re-states its running total on every flush and would double count.
     "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE",
 ];
 
@@ -251,7 +209,6 @@ fn unique_values(values: Vec<String>) -> Vec<String> {
         .collect()
 }
 
-/// encodeURIComponent — escapes everything except A-Za-z0-9 - _ . ! ~ * ' ( ).
 pub fn encode_uri_component(value: &str) -> String {
     let mut out = String::new();
     for byte in value.bytes() {
@@ -296,8 +253,6 @@ fn build_auth_headers(config: &TokevoConfig) -> Vec<(String, String)> {
     headers
 }
 
-// Build the comma-separated OTLP header string used to authenticate
-// telemetry. Client labels remain caller-declared, not authority.
 pub fn build_otlp_headers(api_key: &str) -> String {
     format!("x-api-key={api_key}")
 }
@@ -306,13 +261,6 @@ pub fn build_client_otlp_headers(api_key: &str, client: &str) -> String {
     format!("{},X-Client-Name={client}", build_otlp_headers(api_key))
 }
 
-// Build the standard OTLP exporter env block for clients with exporter support.
-// Configuration alone does not add an exporter to a client.
-//
-// IMPORTANT: OTEL_EXPORTER_OTLP_ENDPOINT is the *base* URL — the OTEL SDK appends
-// the signal-specific path (`/v1/logs`, `/v1/metrics`) itself. The server route is
-// `/v1/telemetry/users/:userId/v1/logs`, so the base must end at the user segment;
-// do NOT append `/v1/logs` here or signals land at `.../v1/logs/v1/logs`.
 pub fn build_otel_exporter_env(
     api_endpoint: &str,
     user_id: &str,
@@ -337,24 +285,11 @@ pub fn build_otel_exporter_env(
         ),
         ("OTEL_LOGS_EXPORTER".to_string(), "otlp".to_string()),
         ("OTEL_METRICS_EXPORTER".to_string(), "otlp".to_string()),
-        // Insights folds delta points only: each flush must carry what happened
-        // since the last one, not a running total. Claude Code already exports
-        // delta; Pi and Copilot share this block and their SDKs default to
-        // cumulative, so the preference is pinned for every client here.
         (
             "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE".to_string(),
             "delta".to_string(),
         ),
         ("OTEL_LOGS_EXPORT_INTERVAL".to_string(), "15000".to_string()),
-        // Insights (server: client_sessions) reads the session identity Claude
-        // Code stamps on every datapoint by default, and derives liveness from
-        // the export cadence: 30 s keeps a live session within one missed
-        // export of the server's five-minute window. The three include flags
-        // add bounded, low-cardinality attributes the server allowlists
-        // (launch mode, app version, repository NAME — never the URL). Prompt
-        // content stays off HERE: OTEL_LOG_USER_PROMPTS is set only by the
-        // launcher, and only after the server confirms the organization
-        // switched prompt summaries on (see apply_prompt_capture).
         (
             "OTEL_METRIC_EXPORT_INTERVAL".to_string(),
             "30000".to_string(),
@@ -371,9 +306,6 @@ pub fn build_otel_exporter_env(
             "OTEL_METRICS_INCLUDE_REPOSITORY".to_string(),
             "true".to_string(),
         ),
-        // The launch id rides on every record as a resource attribute as well
-        // as in the export headers, so a record keeps its launch even when a
-        // collector in between drops the HTTP headers.
         (
             "OTEL_RESOURCE_ATTRIBUTES".to_string(),
             crate::launch::telemetry::resource_attributes_from_env(),
@@ -406,15 +338,8 @@ pub fn resolve_claude_models(config: &TokevoConfig) -> ClaudeResolvedModels {
     }
 }
 
-/// The catalog id behind a Claude Code model name: Claude Code's `[1m]` window
-/// marker is client-side only (see `claude_code_model_id`), so a user who
-/// types `anthropic/claude-x[1m]` still means the catalog row `anthropic/claude-x`.
-/// Every metadata lookup and every catalog request goes through this, or the
-/// tagged spelling would miss the cached 1M window and pin the 200k built-in.
 pub fn catalog_model_id(model_id: &str) -> &str {
     let trimmed = model_id.trim();
-    // `strip_suffix` only splits on a char boundary; a byte-offset slice would
-    // panic on an id whose tail is a multi-byte character.
     trimmed
         .strip_suffix("[1m]")
         .or_else(|| trimmed.strip_suffix("[1M]"))
@@ -422,11 +347,6 @@ pub fn catalog_model_id(model_id: &str) -> &str {
         .unwrap_or(trimmed)
 }
 
-/// Whether the id names a model Anthropic publishes, rather than a self-hosted
-/// model that merely speaks the Claude protocol. Deliberately narrower than
-/// `discovery_covers_model`: that one mirrors Claude Code's substring filter
-/// over the picker, while a built-in window is a claim about the model itself
-/// and must not be made for somebody else's `claude`-shaped id.
 fn is_anthropic_claude_model(model_id: &str) -> bool {
     let id = model_id.trim().to_lowercase();
     match id.split_once('/') {
@@ -438,10 +358,6 @@ fn is_anthropic_claude_model(model_id: &str) -> bool {
 pub fn get_known_claude_model_metadata(model_id: &str) -> Option<ClaudeModelMetadata> {
     let context_length = match model_id.trim().to_lowercase().as_str() {
         "minimaxai/minimax-m2.1" | "minimaxai/minimax-m2.7" => DEFAULT_MINIMAX_CONTEXT_WINDOW,
-        // What an Anthropic model falls back to when the deployment describes
-        // no window for it anywhere: a catalog row whose `context_length` is
-        // NULL omits the field entirely. Anthropic's own default beats leaving
-        // the window unset for an id Claude Code has never heard of.
         id if is_anthropic_claude_model(id) => DEFAULT_ANTHROPIC_CONTEXT_WINDOW,
         _ => return None,
     };
@@ -460,11 +376,6 @@ pub fn get_stored_claude_model_metadata(
     config.model_metadata_for(catalog_model_id(model_id))
 }
 
-/// The window to pin, in the order `get_claude_context_source` reports it: the
-/// cached value first, then the built-in default. A cached row carrying only
-/// `supports_tools` - what a catalog entry with a NULL `context_length`
-/// produces - must not shadow the built-in, or the plan claims a `builtin`
-/// source with no window to show for it.
 pub fn get_claude_context_window(config: &TokevoConfig, model_id: &str) -> Option<i64> {
     fn published(metadata: Option<ClaudeModelMetadata>) -> Option<i64> {
         metadata
@@ -475,32 +386,8 @@ pub fn get_claude_context_window(config: &TokevoConfig, model_id: &str) -> Optio
         .or_else(|| published(get_known_claude_model_metadata(model_id)))
 }
 
-/// The window Claude Code's `[1m]` marker stands for. The marker is a fixed
-/// claim, not a scale: Claude Code sizes exactly 1,000,000 tokens for it, so a
-/// row publishing anything smaller must stay untagged even when it exceeds
-/// the 200k built-in, or the client would size past what the model serves.
 pub const CLAUDE_CODE_1M_CONTEXT_WINDOW: i64 = 1_000_000;
 
-/// Claude Code sizes its context window from the model id, not from the
-/// deployment: on a non-first-party base URL it is 200k unless the id carries
-/// Claude Code's own `[1m]` marker (the `CLAUDE_CODE_AUTO_COMPACT_WINDOW` pin is
-/// only an upper bound).
-///
-/// The marker never reaches the gateway. Claude Code strips it from the model
-/// field of every request it builds (in the 2.1.198 build Tokevo pins that is
-/// `model:Ju(...)`, where `Ju` is `e.replace(/\[(1|2)m\]/gi,"")`, at all six
-/// request sites), and a routed launch with the tagged id
-/// answered normally while a direct probe with the same tagged id 404s.
-/// The backend therefore does not need to understand the marker; the rewrite
-/// stays confined to the env vars Claude Code reads.
-///
-/// The marker is derived from the published window, never from the typed
-/// spelling: `anthropic/claude-sonnet-5[1m]` on a 200k row comes back untagged,
-/// so the id Claude Code sizes from and the `CLAUDE_CODE_AUTO_COMPACT_WINDOW`
-/// pin can never disagree. An Anthropic id whose window is at least 1M is
-/// tagged; any other id that carried a marker is returned stripped; an id that
-/// carried none is returned exactly as given (the shell-export layer relies on
-/// untouched values round-tripping byte for byte).
 pub fn claude_code_model_id(config: &TokevoConfig, model_id: &str) -> String {
     let trimmed = model_id.trim();
     let base = catalog_model_id(trimmed);
@@ -518,9 +405,6 @@ pub fn claude_code_model_id(config: &TokevoConfig, model_id: &str) -> String {
     }
 }
 
-/// `resolve_claude_models` with every tier rewritten through
-/// `claude_code_model_id`, so the env pins carry the window marker Claude Code
-/// actually reads.
 fn claude_code_model_ids(
     config: &TokevoConfig,
     models: &ClaudeResolvedModels,
@@ -550,7 +434,6 @@ pub fn get_claude_context_source(config: &TokevoConfig, model_id: &str) -> Claud
     ClaudeContextSource::None
 }
 
-/// Store metadata for a model; returns true when the stored value changed.
 pub fn upsert_claude_model_metadata(
     config: &mut TokevoConfig,
     model_id: &str,
@@ -565,20 +448,10 @@ pub fn upsert_claude_model_metadata(
     true
 }
 
-/// Context windows published by `/v1/models`, keyed by lowercased model id.
-///
-/// The catalog row is enrichment data: when a provider sync never carried a
-/// `context_length`, the column stays NULL and the field is omitted from
-/// `/v1/models/catalogs/{id}` altogether. The listing is built from the
-/// provider models themselves and always carries a window, so it answers what
-/// the catalog could not - the common case for Anthropic ids, whose catalog
-/// rows are frequently bare.
 fn fetch_model_listing_context_windows(
     config: &TokevoConfig,
     timeout: Duration,
 ) -> HashMap<String, i64> {
-    // Usually already fetched by the launch access probe: one listing per
-    // process, whichever step asks first.
     let shared =
         crate::launch::slug::fetch_models_listing(&config.api_endpoint, &config.api_key, timeout);
     let Ok(response) = shared.as_ref() else {
@@ -590,11 +463,6 @@ fn fetch_model_listing_context_windows(
     listing_context_windows(&response.json_or_empty())
 }
 
-/// The `/v1/models` rows' windows keyed by lowercased id — and, for a row the
-/// server lists under a `[1m]` alias, by the catalog id behind it as well.
-/// Every lookup goes through `catalog_model_id`, so an aliased row that was
-/// keyed only by its listed spelling would never be found. A row listed under
-/// the plain id keeps precedence over an alias that strips to the same id.
 fn listing_context_windows(payload: &Value) -> HashMap<String, i64> {
     let mut windows = HashMap::new();
     let mut exact = std::collections::HashSet::new();
@@ -667,10 +535,6 @@ fn fetch_claude_catalog_metadata(
     }
 }
 
-/// Catalog metadata for one model, with the listing standing in for a window
-/// the catalog row does not publish. `listing` is a lazily filled cache: a
-/// hydrate run makes at most one `/v1/models` request however many ids it
-/// covers, and none at all while every catalog row carries its own window.
 fn build_claude_model_metadata(
     config: &TokevoConfig,
     model_id: &str,
@@ -705,7 +569,6 @@ fn build_claude_model_metadata(
     metadata
 }
 
-/// Fetch+cache metadata for each model id; returns true when anything changed.
 pub fn hydrate_claude_model_metadata(
     config: &mut TokevoConfig,
     model_ids: &[String],
@@ -724,37 +587,11 @@ pub fn hydrate_claude_model_metadata(
     changed
 }
 
-/// Whether Claude Code's gateway model discovery will surface this model.
-///
-/// Discovery fetches `{ANTHROPIC_BASE_URL}/v1/models?limit=1000` and narrows the
-/// response with `data.filter(m => /(claude|anthropic)/i.test(m.id))` before
-/// anything is cached or shown; a row that fails it never reaches the picker.
-/// The predicate reads the `id` field only, as a case-insensitive substring, so
-/// the two `contains` below are the same test and not an approximation of it.
-/// Mirrored here so Tokevo knows whether the catalog supplies a model's picker
-/// row or whether it has to pin the model by hand.
-///
-/// Read out of the shipped client, Claude Code 2.1.270. It is a client-side
-/// filter with no published contract, so re-read it when the picker starts
-/// disagreeing with `discovery_covers_only_the_ids_claude_code_keeps`.
 pub fn discovery_covers_model(model_id: &str) -> bool {
     let id = model_id.to_lowercase();
     id.contains("claude") || id.contains("anthropic")
 }
 
-/// Map the resolved self-hosted models onto the Claude Code model env vars.
-///
-/// When the catalog model is one discovery covers, Tokevo pins the default and
-/// nothing else: Claude Code reads the id, label and description of every other
-/// row straight from `/v1/models`, so a tier var here would only duplicate a row
-/// discovery already produced. `resolve_claude_models` fans the default model
-/// into every tier the config leaves unset, and emitting those copies is what
-/// gave `/model` four identical rows — so a tier is emitted only where the user
-/// configured something genuinely different.
-///
-/// A model discovery drops (a self-hosted, non-Claude id) still needs every tier
-/// pinned by hand: the proxy serves only that model, and an unpinned tier would
-/// fall back to a built-in id it cannot serve.
 pub fn build_tokevo_model_env(models: &ClaudeResolvedModels) -> IndexMap<String, String> {
     let mut env = IndexMap::new();
     if has_value(&models.default_model) {
@@ -765,8 +602,6 @@ pub fn build_tokevo_model_env(models: &ClaudeResolvedModels) -> IndexMap<String,
         );
     }
 
-    // Without a default there is no session model for discovery to stand behind,
-    // so the tiers are pinned the old way rather than left to a built-in id.
     let discovered =
         has_value(&models.default_model) && discovery_covers_model(&models.default_model);
     let pin_tier = |env: &mut IndexMap<String, String>, key: &str, value: &str| {
@@ -776,14 +611,6 @@ pub fn build_tokevo_model_env(models: &ClaudeResolvedModels) -> IndexMap<String,
     };
     pin_tier(&mut env, "ANTHROPIC_DEFAULT_OPUS_MODEL", &models.opus_model);
     if !discovered {
-        // Fable is the one tier with an availability gate in front of it, and on
-        // any non-first-party base URL that gate answers yes only while
-        // ANTHROPIC_DEFAULT_FABLE_MODEL is set. So an unset var does not leak a
-        // built-in Fable id to the proxy the way an unset opus or sonnet var
-        // would — it withdraws Fast mode instead. Keeping the opus alias here
-        // leaves those launches exactly as they were; the discovered branch
-        // drops it, because a catalog Tokevo cannot read has no Fable model to
-        // name and advertising the opus model under that tier misnames it.
         pin_tier(
             &mut env,
             "ANTHROPIC_DEFAULT_FABLE_MODEL",
@@ -806,10 +633,6 @@ pub fn build_tokevo_model_env(models: &ClaudeResolvedModels) -> IndexMap<String,
         &models.subagent_model,
     );
 
-    // Registering the model as a custom option makes Claude Code bypass
-    // model-availability validation for it. Discovery already does that for the
-    // rows it returns, and the option's name would be the raw id — a worse label
-    // than the display name the catalog publishes.
     if !discovered && has_value(&models.default_model) {
         env.insert(
             "ANTHROPIC_CUSTOM_MODEL_OPTION".to_string(),
@@ -833,14 +656,10 @@ pub fn merge_unset_env(existing: Vec<String>, incoming: &[&str]) -> Vec<String> 
     merged
 }
 
-/// Claude Code's switch for the `x-claude-code-*` gateway hint headers.
 pub const GATEWAY_HINT_HEADERS_ENV: &str = "CLAUDE_CODE_GATEWAY_HINT_HEADERS";
 
-/// Claude Code's tool-search switch (`true`, `false`, `auto`, `auto:N`).
 pub const TOOL_SEARCH_ENV: &str = "ENABLE_TOOL_SEARCH";
 
-/// Whether every model this session can send is a Claude model, the only
-/// ones Tokevo is known to serve tool search for.
 fn tool_search_supported(pin_models: bool, models: &ClaudeResolvedModels) -> bool {
     !pin_models
         || [
@@ -855,15 +674,10 @@ fn tool_search_supported(pin_models: bool, models: &ClaudeResolvedModels) -> boo
         .all(|id| discovery_covers_model(id))
 }
 
-/// The process environment, as the lookup a routed launch reads the
-/// operator's own Claude Code switches through.
 pub(crate) fn env_lookup(key: &str) -> Option<String> {
     std::env::var(key).ok()
 }
 
-/// A routed launch's default for a Claude Code switch, unless the operator's
-/// own environment already sets one: an explicit value (for example `0` to
-/// opt out) is kept, so the launcher never overrides a deliberate choice.
 fn operator_value_or(key: &str, default: &str, lookup: &dyn Fn(&str) -> Option<String>) -> String {
     lookup(key)
         .map(|value| value.trim().to_string())
@@ -871,17 +685,8 @@ fn operator_value_or(key: &str, default: &str, lookup: &dyn Fn(&str) -> Option<S
         .unwrap_or_else(|| default.to_string())
 }
 
-/// What opting in to the one-hour prompt cache costs, shown wherever the
-/// setting is described.
 pub const PROMPT_CACHE_1H_COST: &str = "A 1-hour cache write is billed at a higher rate than a 5-minute one (2x base input against 1.25x at Anthropic list price). It pays off only for sessions that pause for more than 5 minutes between turns. Subagents keep the 5-minute cache. Off by default.";
 
-/// The prompt-cache TTL keys for the per-run `--settings` file. Empty unless the user opted in with `claude_prompt_cache_1h`, so a
-/// default launch keeps Claude Code's own choice, which is 5 minutes on an API
-/// key. When opted in, the main conversation is cached for one hour and the
-/// subagents are pinned to five minutes: they are short-lived and rarely
-/// resumed, so a 1h write would cost more for nothing. Claude Code's own
-/// CLAUDE_CODE_PROMPT_CACHE_TTL / CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL
-/// environment variables still take precedence over these settings.
 pub fn prompt_cache_ttl_settings(config: &TokevoConfig) -> Map<String, Value> {
     let mut settings = Map::new();
     if config.claude_prompt_cache_1h.unwrap_or(false) {
@@ -901,8 +706,6 @@ pub fn build_claude_env_plan(mode: ClaudeMode, config: Option<&TokevoConfig>) ->
     build_claude_env_plan_with(mode, config, &env_lookup)
 }
 
-/// build_claude_env_plan with the environment the operator's own switches are
-/// read from, so a test does not depend on the shell it runs in.
 pub(crate) fn build_claude_env_plan_with(
     mode: ClaudeMode,
     config: Option<&TokevoConfig>,
@@ -928,8 +731,6 @@ pub(crate) fn build_claude_env_plan_with(
         };
     };
 
-    // A saved default (including one selected during auth) is not consent to
-    // replace Claude Code's model selection on an ordinary router launch.
     let pin_models = mode == ClaudeMode::TokevoModels;
     let models = if pin_models {
         resolve_claude_models(config)
@@ -947,18 +748,10 @@ pub(crate) fn build_claude_env_plan_with(
             config.api_endpoint.clone(),
         ),
         ("ANTHROPIC_AUTH_TOKEN".to_string(), config.api_key.clone()),
-        // Client label and launch id on every inference request; the same id
-        // is on the telemetry exports below, which is how Insights joins them.
         (
             "ANTHROPIC_CUSTOM_HEADERS".to_string(),
             crate::launch::telemetry::anthropic_custom_headers("claude-code", None),
         ),
-        // Let Claude Code populate /model from the Tokevo catalog instead of
-        // its built-in model list. It reads {ANTHROPIC_BASE_URL}/v1/models and
-        // takes each row's id, display_name and description, so the picker shows
-        // what this deployment actually serves without Tokevo pinning or
-        // hardcoding any model id. Needs ANTHROPIC_BASE_URL set to a non
-        // first-party host and a bearer token, which a routed launch always has.
         (
             "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY".to_string(),
             "1".to_string(),
@@ -971,11 +764,6 @@ pub(crate) fn build_claude_env_plan_with(
                 .to_string(),
         ),
     ]);
-    // Gateway hint headers on every request: x-claude-code-request-class
-    // (main or subagent), -agent-id, -agent-type, -prompt-id (shared by a turn
-    // and its subagent calls) and -prev-tool-durations. Tokevo can attribute
-    // a subagent's requests to its turn and tell a client retry from a new
-    // prompt without reading the body. Headers only: the body is unchanged.
     env.insert(
         GATEWAY_HINT_HEADERS_ENV.to_string(),
         operator_value_or(GATEWAY_HINT_HEADERS_ENV, "1", lookup),
@@ -986,19 +774,10 @@ pub(crate) fn build_claude_env_plan_with(
             pct.to_string(),
         );
     }
-    // Pin Claude Code to the configured self-hosted model(s) so requests route to
-    // the right model through the proxy instead of Claude Code's built-in default.
     let model_env = build_tokevo_model_env(&claude_code_model_ids(config, &models));
     for (key, value) in &model_env {
         env.insert(key.clone(), value.clone());
     }
-    // Tool search: Claude Code turns it off whenever ANTHROPIC_BASE_URL is not
-    // Anthropic's, so every MCP tool definition is resent on every turn.
-    // Tokevo's Claude path forwards the tool_reference blocks it needs, so it
-    // is turned back on where the session's models are all Claude models: an
-    // unpinned launch (discovery offers only Claude rows) or pinned models
-    // discovery covers. A catalog model behind another dialect keeps Claude
-    // Code's default, since its upstream may not accept deferred tools.
     if tool_search_supported(pin_models, &models) {
         env.insert(
             TOOL_SEARCH_ENV.to_string(),
@@ -1009,19 +788,12 @@ pub(crate) fn build_claude_env_plan_with(
         "CLAUDE_CODE_ATTRIBUTION_HEADER".to_string(),
         "0".to_string(),
     )]);
-    // Self-hosted models aren't in Claude Code's known/available list. Disable
-    // availability enforcement so a configured `availableModels` allowlist can't
-    // reject or silently substitute the self-hosted model with a default tier
-    // model (e.g. opus). Harmless on versions predating the setting.
     let mut claude_settings = Map::new();
     if pin_models {
         claude_settings.insert("enforceAvailableModels".to_string(), Value::Bool(false));
     }
     claude_settings.extend(prompt_cache_ttl_settings(config));
 
-    // The saved opt-in, or the operator's own `1`/`true` in the launching shell.
-    // The shell form is the only way to opt in under the
-    // TOKEVO_API_KEY + TOKEVO_BASE_URL bypass, which has no saved file.
     let operator_opt_in = lookup("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")
         .is_some_and(|value| matches!(value.trim(), "1" | "true"));
     if config.claude_disable_nonessential_traffic.unwrap_or(false) || operator_opt_in {
@@ -1043,9 +815,6 @@ pub(crate) fn build_claude_env_plan_with(
         );
     }
 
-    // Set OTEL env vars for telemetry capture. This sends Claude Code's
-    // structured telemetry (logs + spans) to the server so usage is recorded
-    // without capturing raw request bodies.
     let user_id = config.user_id.clone().filter(|id| has_value(id));
     if let Some(user_id) = &user_id {
         env.insert("CLAUDE_CODE_ENABLE_TELEMETRY".to_string(), "1".to_string());
@@ -1058,9 +827,6 @@ pub(crate) fn build_claude_env_plan_with(
         }
     }
 
-    // Clear only the model keys we did NOT pin above, so stale values from the
-    // user's shell can't leak in for any tier left unset (e.g. when the config
-    // has no default model at all).
     let unpinned_model_keys: Vec<&str> = TOKEVO_CLAUDE_MODEL_ENV_KEYS
         .iter()
         .copied()
@@ -1073,8 +839,6 @@ pub(crate) fn build_claude_env_plan_with(
             .collect(),
         &unpinned_model_keys,
     );
-    // Bearer auth is sufficient for the gateway. Setting both auth variables
-    // triggers Claude Code's conflicting-credentials warning.
     unset_env.push("ANTHROPIC_API_KEY".to_string());
     for key in [
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
@@ -1101,10 +865,6 @@ pub(crate) fn build_claude_env_plan_with(
         env,
         claude_settings_env,
         claude_settings: Some(claude_settings),
-        // Model keys are pinned in `env` above; unset_env only clears
-        // native-auth keys plus any model tiers we couldn't resolve. When
-        // telemetry is disabled, also unset any OTEL vars the user's shell may
-        // have set so stale endpoints don't leak in.
         unset_env: if user_id.is_some() {
             merge_unset_env(unset_env, &stale_otel)
         } else {
@@ -1270,27 +1030,18 @@ pub fn get_agent_type_default_models(agent_type: &str) -> Option<ClaudeResolvedM
     };
     match agent_type {
         "minimax" | "research" | "preview" | "qa" => Some(all("minimaxai/minimax-m2.7")),
-        // Claude and Codex use their own model selection by default.
         _ => None,
     }
 }
 
-/// Quote a value for a POSIX shell (bash/zsh/sh): wrap in single quotes and
-/// close-escape-reopen any embedded single quote. Nothing inside a POSIX
-/// single-quoted string is special, so this is total — there is no input that
-/// escapes it.
 fn posix_single_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
-/// Same for fish, whose single-quoted strings differ from POSIX in one way:
-/// backslash and single quote are the two characters it still honours, both
-/// escaped with a backslash.
 fn fish_single_quote(value: &str) -> String {
     format!("'{}'", value.replace('\\', "\\\\").replace('\'', "\\'"))
 }
 
-/// Quote for whichever shell the profile belongs to.
 pub fn shell_quote_for(shell_name: &str, value: &str) -> String {
     if shell_name == "fish" {
         fish_single_quote(value)
@@ -1306,16 +1057,8 @@ pub fn build_claude_shell_exports(
     token_expression: &str,
 ) -> Vec<String> {
     let mut plan = build_claude_env_plan(mode, Some(config));
-    // The `[1m]` marker is a Claude Code convention, and only the pinned
-    // Claude Code build is known to strip it before the request leaves the
-    // client. A shell profile is inherited by every process the user starts
-    // (SDKs, curl scripts, an unpinned Claude Code), and the gateway rejects
-    // the tagged spelling, so the persisted exports carry the catalog id.
-    // The spawned-session env from `tokevo launch claude` keeps the marker.
     for key in TOKEVO_CLAUDE_MODEL_ENV_KEYS {
         if let Some(value) = plan.env.get_mut(key) {
-            // Only a value that actually carries the marker is rewritten;
-            // everything else keeps its bytes, whitespace included.
             let trimmed = value.trim();
             let stripped = catalog_model_id(trimmed);
             if stripped != trimmed {
@@ -1323,8 +1066,6 @@ pub fn build_claude_shell_exports(
             }
         }
     }
-    // The block outlives this command, so the launch id is left out of the
-    // headers and the resource attributes. Default tags stay.
     use crate::launch::telemetry::{LAUNCH_HEADER, LAUNCH_RESOURCE_ATTRIBUTE};
     for (key, separator, owned) in [
         ("ANTHROPIC_CUSTOM_HEADERS", "\n", LAUNCH_HEADER),
@@ -1354,24 +1095,9 @@ pub fn build_claude_shell_exports(
     }
 
     for (key, value) in &plan.env {
-        // Every value here is quoted, not interpolated. These statements are
-        // appended to ~/.bashrc / ~/.zshrc / config.fish, so they are re-read
-        // by every new shell — and the values are not all ours to trust:
-        // ANTHROPIC_BASE_URL is config.api_endpoint, and the model ids come
-        // verbatim from whatever /v1/models returned (auth.rs takes
-        // model["id"] as-is, and --api-url lets a caller choose that server).
-        // The TS original rendered these as "{value}", where a model id
-        // containing a double quote could close the string and run the rest as
-        // shell code on every new terminal. Single-quoting is total, so no
-        // model id can do anything but be a model id.
-        //
-        // token_expression is our own literal — a jq command substitution that
-        // has to stay unquoted to execute.
         let rendered = if key == "ANTHROPIC_AUTH_TOKEN" || key == "ANTHROPIC_API_KEY" {
             token_expression.to_string()
         } else if key == "OTEL_EXPORTER_OTLP_HEADERS" {
-            // The exporter authenticates with the same key, so it is read from
-            // the config like the token above and never written here.
             let rest = value.split_once(',').map_or("", |(_key, rest)| rest);
             let rest = shell_quote_for(shell_name, &format!(",{rest}"));
             format!("x-api-key={token_expression}{rest}")
@@ -1423,7 +1149,6 @@ mod tests {
             windows.get("anthropic/claude-sonnet-5[1m]"),
             Some(&1_000_000)
         );
-        // And the other order.
         let payload = serde_json::json!({"data": [
             {"id": "anthropic/claude-sonnet-5", "context_length": 200_000},
             {"id": "anthropic/claude-sonnet-5[1m]", "context_length": 1_000_000},
@@ -1480,10 +1205,6 @@ mod tests {
         assert_eq!(plan.env["ANTHROPIC_AUTH_TOKEN"], "fixture");
     }
 
-    // The 1h prompt cache is an explicit opt-in. A default
-    // launch writes no TTL at all, so Claude Code keeps its own 5m default on
-    // an API key; an opted-in launch caches the main loop for 1h and pins the
-    // subagents to 5m, in the per-run settings file rather than the env.
     #[test]
     fn prompt_cache_1h_is_opt_in_and_keeps_subagents_at_five_minutes() {
         for opted in [None, Some(false)] {
@@ -1513,11 +1234,9 @@ mod tests {
             let settings = plan.claude_settings.clone().unwrap();
             assert_eq!(settings["promptCacheTtl"], "1h", "{mode:?}");
             assert_eq!(settings["subagentPromptCacheTtl"], "5m", "{mode:?}");
-            // ENABLE_PROMPT_CACHING_1H would move the subagents to 1h too.
             assert!(!plan.env.contains_key("ENABLE_PROMPT_CACHING_1H"));
             assert!(!plan.env.contains_key("CLAUDE_CODE_PROMPT_CACHE_TTL"));
         }
-        // Native launches use the client's own configuration unchanged.
         let native = build_claude_env_plan(ClaudeMode::Native, Some(&config));
         assert!(native.claude_settings.is_none());
     }
@@ -1556,7 +1275,6 @@ mod tests {
         }
         let native = build_claude_env_plan(ClaudeMode::Native, Some(&config));
         assert!(!native.env.contains_key(GATEWAY_HINT_HEADERS_ENV));
-        // A native launch leaves the operator's own setting alone.
         assert!(!native
             .unset_env
             .iter()
@@ -1570,7 +1288,6 @@ mod tests {
             api_key: "fixture".into(),
             ..Default::default()
         };
-        // Unpinned: Claude Code picks from discovered Claude rows only.
         let plan = build_claude_env_plan(ClaudeMode::Tokevo, Some(&base));
         assert_eq!(plan.env[TOOL_SEARCH_ENV], "true");
 
@@ -1587,7 +1304,6 @@ mod tests {
             let plan = build_claude_env_plan(ClaudeMode::TokevoModels, Some(&pinned(model)));
             assert!(!plan.env.contains_key(TOOL_SEARCH_ENV), "{model}");
         }
-        // A Claude default with a non-Claude subagent tier is mixed: off.
         let mixed = TokevoConfig {
             claude_subagent_model: Some("minimaxai/minimax-m2.7".into()),
             ..pinned("anthropic/claude-sonnet-5")
@@ -1635,7 +1351,6 @@ mod tests {
 
     #[test]
     fn ordinary_router_launch_leaves_claude_pool_models_unpinned() {
-        // Simulate a user who previously configured every tier for Tokevo.
         let mut config = make_config();
         config.set_model_metadata(
             "minimaxai/minimax-m2.1",
@@ -1704,9 +1419,6 @@ mod tests {
         assert_eq!(plan.env["ANTHROPIC_BASE_URL"], config.api_endpoint);
         assert_eq!(plan.env["ANTHROPIC_AUTH_TOKEN"], config.api_key);
         assert!(!plan.env.contains_key("ANTHROPIC_API_KEY"));
-        // The self-hosted model must be requested by name on every tier (and
-        // subagents), otherwise Claude Code sends its built-in default (opus)
-        // to the proxy, which can't serve it.
         assert_eq!(plan.env["ANTHROPIC_MODEL"], "minimaxai/minimax-m2.1");
         assert_eq!(
             plan.env["ANTHROPIC_DEFAULT_MODEL"],
@@ -1749,8 +1461,6 @@ mod tests {
         );
         assert_eq!(plan.context_window, Some(200_000));
         assert_eq!(plan.context_source, ClaudeContextSource::Builtin);
-        // Model keys are pinned in env, so they are no longer unset; only
-        // native auth (and OTEL when telemetry is off) remain cleared.
         let mut expected: Vec<String> = NATIVE_CLAUDE_AUTH_ENV_KEYS
             .iter()
             .map(|k| k.to_string())
@@ -1772,8 +1482,6 @@ mod tests {
 
         assert!(!plan.env.contains_key("ANTHROPIC_MODEL"));
         assert!(!plan.env.contains_key("CLAUDE_CODE_SUBAGENT_MODEL"));
-        // With nothing to pin, every model key is unset so stale shell values
-        // can't leak into the agent.
         let mut expected: Vec<String> = NATIVE_CLAUDE_AUTH_ENV_KEYS
             .iter()
             .map(|k| k.to_string())
@@ -1806,17 +1514,10 @@ mod tests {
 
     #[test]
     fn discovery_covers_only_the_ids_claude_code_keeps() {
-        // Mirrors Claude Code's own filter over the rows /v1/models returns:
-        // `data.filter(m => /(claude|anthropic)/i.test(m.id))`. Anything it
-        // drops never reaches the picker, so build_tokevo_model_env has to pin
-        // that model's tiers by hand instead of leaving them to the catalog.
         for id in [
             "anthropic/claude-opus-5",
             "claude-sonnet-5",
             "Anthropic/Some-Model",
-            // Unanchored: the pattern is tested against the id anywhere in it,
-            // not as a prefix. These are the cases that tell a substring test
-            // apart from a stricter one, and a drift either way breaks here.
             "ANTHROPIC/CLAUDE-OPUS-5",
             "my-org/anthropic-hosted-llama",
             "vendor/serves-claude-too",
@@ -1827,7 +1528,6 @@ mod tests {
             "minimaxai/minimax-m2.1",
             "openai/gpt-5",
             "",
-            // Neither word appears, however Anthropic-adjacent the name looks.
             "anthr0pic/clade-opus",
         ] {
             assert!(!discovery_covers_model(id), "{id}");
@@ -1836,9 +1536,6 @@ mod tests {
 
     #[test]
     fn a_discovered_model_pins_the_default_and_leaves_the_picker_to_the_catalog() {
-        // One catalog model fanned across every tier by resolve_claude_models.
-        // Emitting a var per tier is what rendered /model as four identical
-        // rows; discovery already publishes those rows from /v1/models.
         let mut config = make_config();
         config.default_model = "anthropic/claude-opus-5".to_string();
         config.opus_model = Some("anthropic/claude-opus-5".to_string());
@@ -1881,7 +1578,6 @@ mod tests {
             plan.env["ANTHROPIC_DEFAULT_SONNET_MODEL"],
             "anthropic/claude-sonnet-5"
         );
-        // Subagents inherit the sonnet tier, which here is a real choice.
         assert_eq!(
             plan.env["CLAUDE_CODE_SUBAGENT_MODEL"],
             "anthropic/claude-sonnet-5"
@@ -1896,9 +1592,6 @@ mod tests {
 
     #[test]
     fn a_model_discovery_drops_keeps_every_tier_pinned_by_hand() {
-        // Claude Code filters non-Claude ids out of /v1/models, so a self-hosted
-        // catalog gets no picker rows at all: leaving a tier unpinned would send
-        // a built-in id the proxy cannot serve.
         let models = ClaudeResolvedModels {
             default_model: "minimaxai/minimax-m2.1".to_string(),
             opus_model: "minimaxai/minimax-m2.1".to_string(),
@@ -1914,8 +1607,6 @@ mod tests {
 
     #[test]
     fn an_unset_default_still_pins_the_tiers_it_can_resolve() {
-        // No session model means nothing for discovery to stand behind, so the
-        // configured tiers are pinned by name as they always were.
         let models = ClaudeResolvedModels {
             default_model: String::new(),
             opus_model: "anthropic/claude-opus-5".to_string(),
@@ -1938,9 +1629,6 @@ mod tests {
 
     #[test]
     fn tags_anthropic_ids_with_a_published_1m_window_for_claude_code() {
-        // Claude Code decides 200k vs 1M from the id alone; the env window pin
-        // is only a cap. An Anthropic row whose catalog window is 1M must reach
-        // Claude Code as `<id>[1m]` or /context stays at 200k.
         let mut config = make_config();
         config.default_model = "anthropic/claude-fable-5-1".to_string();
         config.opus_model = Some("anthropic/claude-fable-5-1".to_string());
@@ -1954,9 +1642,6 @@ mod tests {
                 ..Default::default()
             },
         );
-        // Sonnet has no cached window: it falls back to the 200k built-in and
-        // must stay untagged. The self-hosted haiku id is never tagged, even
-        // with a 1M window on record.
         config.set_model_metadata(
             "minimaxai/minimax-m2.1",
             &ClaudeModelMetadata {
@@ -1976,9 +1661,6 @@ mod tests {
             claude_code_model_id(&config, "anthropic/claude-sonnet-5"),
             "anthropic/claude-sonnet-5"
         );
-        // A hand-typed marker on a 200k row is a claim the catalog does not
-        // back: it is dropped so the id and the window pin agree. The same
-        // goes for a marker on a self-hosted id.
         assert_eq!(
             claude_code_model_id(&config, "anthropic/claude-sonnet-5[1m]"),
             "anthropic/claude-sonnet-5"
@@ -1991,7 +1673,6 @@ mod tests {
             claude_code_model_id(&config, "minimaxai/minimax-m2.1"),
             "minimaxai/minimax-m2.1"
         );
-        // Untagged ids round-trip byte for byte; a tagged id is normalised.
         assert_eq!(
             claude_code_model_id(&config, "  anthropic/claude-sonnet-5 "),
             "  anthropic/claude-sonnet-5 "
@@ -2000,7 +1681,6 @@ mod tests {
             claude_code_model_id(&config, "  anthropic/claude-fable-5-1 "),
             "anthropic/claude-fable-5-1[1m]"
         );
-        // A window above 200k but below 1M is not what the marker claims.
         config.set_model_metadata(
             "anthropic/claude-haiku-5",
             &ClaudeModelMetadata {
@@ -2022,8 +1702,6 @@ mod tests {
             plan.env["ANTHROPIC_DEFAULT_MODEL"],
             "anthropic/claude-fable-5-1[1m]"
         );
-        // Opus equals the default, so discovery covers it and no tier var is
-        // emitted; the differing tiers keep their own (untagged) ids.
         assert!(!plan.env.contains_key("ANTHROPIC_DEFAULT_OPUS_MODEL"));
         assert_eq!(
             plan.env["ANTHROPIC_DEFAULT_SONNET_MODEL"],
@@ -2034,7 +1712,6 @@ mod tests {
             "minimaxai/minimax-m2.1"
         );
         assert_eq!(plan.env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"], "1000000");
-        // The plan still reports the catalog id; only the env pins are tagged.
         assert_eq!(
             plan.models.as_ref().unwrap().default_model,
             "anthropic/claude-fable-5-1"
@@ -2043,16 +1720,12 @@ mod tests {
 
     #[test]
     fn a_hand_typed_1m_marker_still_reads_the_catalog_row() {
-        // `--model anthropic/claude-x[1m]` is the same catalog model; the
-        // stored window, the built-in fallback and any catalog request must all
-        // key on the untagged id, otherwise the tagged spelling pins 200k.
         assert_eq!(
             catalog_model_id(" anthropic/claude-x[1M] "),
             "anthropic/claude-x"
         );
         assert_eq!(catalog_model_id("anthropic/claude-x"), "anthropic/claude-x");
         assert_eq!(catalog_model_id("[1m]"), "");
-        // Byte-offset slicing would panic here: the tail is multi-byte.
         assert_eq!(
             catalog_model_id("anthropic/claude-🎉"),
             "anthropic/claude-🎉"
@@ -2075,7 +1748,6 @@ mod tests {
             get_claude_context_source(&config, "anthropic/claude-fable-5-1[1m]"),
             ClaudeContextSource::Cache
         );
-        // Writing through the tagged spelling lands on the untagged key.
         let mut fresh = make_config();
         assert!(upsert_claude_model_metadata(
             &mut fresh,
@@ -2108,9 +1780,6 @@ mod tests {
 
     #[test]
     fn shell_profile_exports_never_persist_the_1m_marker() {
-        // The spawned-session env carries the marker; the profile written by
-        // `tokevo config claude` must not, because every process the user
-        // starts inherits it and only Claude Code strips it on the wire.
         let mut config = make_config();
         config.set_model_metadata(
             "anthropic/claude-fable-5-1",
@@ -2191,9 +1860,6 @@ mod tests {
 
     #[test]
     fn falls_back_to_the_anthropic_default_when_nothing_describes_the_model() {
-        // The deployment's catalog row for this model carries a NULL
-        // context_length, so nothing was ever cached for it. Claude Code would
-        // otherwise size its own auto-compact window for an id it does not know.
         let mut config = make_config();
         config.default_model = "anthropic/claude-opus-5".to_string();
         config.opus_model = Some("anthropic/claude-opus-5".to_string());
@@ -2232,8 +1898,6 @@ mod tests {
                 "{id}"
             );
         }
-        // Someone else's Claude-shaped id is not Anthropic's model, and a
-        // guessed window would be worse than none.
         for id in [
             "vendor/claude-clone",
             "anthropic/not-a-claude",
@@ -2251,9 +1915,6 @@ mod tests {
 
     #[test]
     fn hydrate_takes_the_window_from_the_listing_when_the_catalog_omits_it() {
-        // `model_catalogs.context_length` is nullable and serialised with
-        // `omitempty`, so a row that was never enriched simply has no window.
-        // `/v1/models` is built from the provider models instead and does.
         let listing_hits = Arc::new(AtomicUsize::new(0));
         let hits = Arc::clone(&listing_hits);
         let server = serve(move |req| {
@@ -2279,7 +1940,6 @@ mod tests {
 
         let models = vec![
             "anthropic/claude-opus-5".to_string(),
-            // Repeated ids resolve from the one listing fetch, not another.
             "anthropic/claude-opus-5".to_string(),
         ];
         assert!(hydrate_claude_model_metadata(
@@ -2293,7 +1953,6 @@ mod tests {
         assert_eq!(stored.context_length, Some(1_000_000));
         assert_eq!(stored.supports_tools, Some(true));
         assert_eq!(stored.source.as_deref(), Some("api"));
-        // The published window wins over the built-in default, not the reverse.
         assert_eq!(
             get_claude_context_window(&config, "anthropic/claude-opus-5"),
             Some(1_000_000)
@@ -2327,8 +1986,6 @@ mod tests {
 
     #[test]
     fn a_cached_row_without_a_window_does_not_shadow_the_builtin() {
-        // What a catalog row with a NULL context_length caches: supports_tools
-        // and nothing else. The source and the window must agree about it.
         let mut config = make_config();
         config.set_model_metadata(
             "anthropic/claude-opus-5",
@@ -2436,7 +2093,6 @@ mod tests {
 
     #[test]
     fn every_set_key_is_absent_from_unset_and_vice_versa() {
-        // Symmetry invariant: a key never appears in both env and unset_env.
         for (mode, config) in [
             (ClaudeMode::Tokevo, Some(make_config())),
             (ClaudeMode::TokevoModels, Some(make_config())),
@@ -2577,7 +2233,6 @@ mod tests {
 
         assert_eq!(lines[0], "unset CLAUDE_CODE_OAUTH_TOKEN");
         assert_eq!(lines[1], "unset CLAUDE_CREDENTIALS_JSON_B64");
-        // The self-hosted model is pinned, so it is exported (not unset).
         assert!(!lines.contains(&"unset ANTHROPIC_MODEL".to_string()));
         assert!(!lines.contains(&"unset CLAUDE_CODE_SUBAGENT_MODEL".to_string()));
         assert!(
@@ -2609,15 +2264,6 @@ mod tests {
         assert!(lines.contains(&"set -gx ANTHROPIC_AUTH_TOKEN (jq -r '.api_key' cfg)".to_string()));
     }
 
-    /// A model id is whatever /v1/models said it was, and these statements get
-    /// appended to a shell profile that every new shell re-reads. The TS
-    /// original rendered them as "{value}", so an id carrying a double quote
-    /// closed the string and the rest ran as shell code — persistent execution
-    /// from a hostile or MITM'd API, or any `--api-url` a user was talked into.
-    ///
-    /// The property that matters: the rendered value is one single-quoted
-    /// string whose contents, unescaped, are exactly the input. Then no
-    /// metacharacter in it — ", `, $(), ;, |, newline — is ever shell syntax.
     #[test]
     fn a_hostile_model_id_cannot_escape_the_profile_string() {
         let attacks = [
@@ -2645,7 +2291,6 @@ mod tests {
                     .find(|line| line.contains("ANTHROPIC_MODEL"))
                     .unwrap_or_else(|| panic!("{shell}: no ANTHROPIC_MODEL statement"));
 
-                // Isolate the rendered value: `export K=<v>` or `set -gx K <v>`.
                 let rendered = line
                     .split_once("ANTHROPIC_MODEL")
                     .map(|(_, rest)| rest.trim_start_matches(['=', ' ']))
@@ -2656,8 +2301,6 @@ mod tests {
                     "{shell}: value is not single-quoted: {line}"
                 );
 
-                // Unescaping the body must give back exactly the input — proof
-                // that nothing was dropped and nothing extra can be parsed.
                 let body = &rendered[1..rendered.len() - 1];
                 let unescaped = if shell == "fish" {
                     body.replace("\\'", "'").replace("\\\\", "\\")
@@ -2669,12 +2312,10 @@ mod tests {
                     "{shell}: value does not round-trip: {line}"
                 );
 
-                // And the body cannot contain a bare quote that ends it early.
                 let bare_quote = if shell == "fish" {
                     body.match_indices('\'')
                         .any(|(at, _)| at == 0 || !body[..at].ends_with('\\'))
                 } else {
-                    // POSIX: every ' must appear exactly as the '\'' sequence.
                     body.replace("'\\''", "").contains('\'')
                 };
                 assert!(!bare_quote, "{shell}: unescaped quote in body: {line}");
@@ -2682,8 +2323,6 @@ mod tests {
         }
     }
 
-    /// A single quote inside the value is the one character that needs work:
-    /// POSIX closes-escapes-reopens, fish backslash-escapes.
     #[test]
     fn single_quotes_inside_values_are_escaped_per_shell() {
         assert_eq!(posix_single_quote("a'b"), r#"'a'\''b'"#);
@@ -2693,12 +2332,8 @@ mod tests {
     }
 }
 
-/// Feature key the server exposes on GET /v1/me/org-features when the active
-/// organization opted into Insights prompt summaries.
 pub const PROMPT_SUMMARIES_FEATURE: &str = "insights_prompt_summaries";
 
-/// Feature key the server exposes on GET /v1/me/org-features when the active
-/// organization records requests and responses (data capture, §6.2).
 pub const DATA_CAPTURE_FEATURE: &str = "data_capture";
 
 const ORG_FEATURES_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(2_500);
@@ -2721,30 +2356,18 @@ fn org_features_request(config: &TokevoConfig) -> Option<(String, Vec<(String, S
     Some((url, headers))
 }
 
-/// Start the org-features read in the background so it overlaps the
-/// launch's other requests; [`fetch_org_features`] joins it.
 pub fn prefetch_prompt_capture_enabled(config: &TokevoConfig) {
     if let Some((url, headers)) = org_features_request(config) {
         crate::http::prefetch_get(url, headers, Some(ORG_FEATURES_TIMEOUT));
     }
 }
 
-/// The organization switches a launch acts on, read from one
-/// GET /v1/me/org-features. Every field defaults to OFF.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct OrgFeatures {
     pub prompt_summaries: bool,
     pub data_capture: bool,
 }
 
-/// Ask the server for the active organization's launch-relevant features.
-/// Best effort with a short timeout: any failure reads as all OFF, so prompt
-/// text is never exported on a guess and a launch is never blocked.
-///
-/// The answer is read once per process ([`crate::http::shared_get`]), so the
-/// capture notice and the prompt-summaries decision cost one request, and is
-/// never stored on disk: an organization that turns a switch off is obeyed by
-/// the next launch.
 pub fn fetch_org_features(config: &TokevoConfig) -> OrgFeatures {
     let Some((url, headers)) = org_features_request(config) else {
         return OrgFeatures::default();
@@ -2767,16 +2390,10 @@ pub fn fetch_org_features(config: &TokevoConfig) -> OrgFeatures {
     }
 }
 
-/// Ask the server whether the active organization opted into prompt
-/// summaries (see [`fetch_org_features`]).
 pub fn fetch_prompt_capture_enabled(config: &TokevoConfig) -> bool {
     fetch_org_features(config).prompt_summaries
 }
 
-/// Apply the organization's prompt-summaries decision to a Claude env plan:
-/// ON exports the prompt body on `user_prompt` telemetry records
-/// (OTEL_LOG_USER_PROMPTS=1); OFF makes sure a stale shell value cannot turn
-/// it on behind the organization's back.
 pub fn apply_prompt_capture(plan: &mut ClaudeEnvPlan, enabled: bool) {
     if enabled && plan.env.contains_key("CLAUDE_CODE_ENABLE_TELEMETRY") {
         plan.env

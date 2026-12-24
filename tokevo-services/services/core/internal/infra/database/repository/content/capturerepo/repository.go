@@ -1,6 +1,3 @@
-// Package capturerepo is the Postgres store behind domain/content/capture: settings,
-// destinations, the staging outbox, the search index and the block index.
-// It runs on the capture pool (ProvideCaptureDB), never on settlement's.
 package capturerepo
 
 import (
@@ -18,10 +15,8 @@ import (
 	"tokevo/core/internal/domain/content/capture"
 )
 
-// Repository implements capture.Repository.
 type Repository struct{ db *gorm.DB }
 
-// New builds the repository on the capture pool.
 func New(db *gorm.DB) *Repository { return &Repository{db: db} }
 
 var _ capture.Repository = (*Repository)(nil)
@@ -52,21 +47,11 @@ func (r settingsRow) domain() capture.Settings {
 		Redact: r.Redact, DefaultTags: tags, DroppedCount: r.DroppedCount, UpdatedBy: r.UpdatedBy, UpdatedAt: r.UpdatedAt}
 }
 
-// RecordOwnerSQL is the statement an operator runs (in core's schema) to
-// record backend as the owner after moving the platform objects. It is an
-// upsert keyed by the singleton id: an upgraded database whose S3 owner was
-// only inferred from existing platform rows has no row yet, and an UPDATE
-// would change nothing there. The mismatch log prints exactly this text,
-// and the Postgres tests run it.
 func RecordOwnerSQL(backend string) string {
 	return "INSERT INTO capture_platform_backend (id, backend) VALUES (1, '" + backend + "') " +
 		"ON CONFLICT (id) DO UPDATE SET backend = EXCLUDED.backend, recorded_at = now();"
 }
 
-// PlatformBackend is the owner of the platform capture objects as a claim
-// would settle it, without recording anything: the recorded owner; else
-// "s3" when platform object references already exist (an upgrade, see
-// ClaimPlatformBackend); else "" (a fresh install, nothing owned yet).
 func (r *Repository) PlatformBackend(ctx context.Context) (string, error) {
 	var owners []string
 	if err := r.db.WithContext(ctx).Raw(`SELECT COALESCE(
@@ -86,15 +71,6 @@ func (r *Repository) PlatformBackend(ctx context.Context) (string, error) {
 	return owners[0], nil
 }
 
-// ClaimPlatformBackend makes sure capture_platform_backend names an owner of
-// the platform capture objects and returns it. When no owner is recorded it
-// records one in a single statement: "s3" when any platform object
-// reference already exists (an upgrade: before Tokevo Lite the platform
-// store was S3 only, whatever its bucket is called), else configured (a
-// fresh install). The INSERT's source is guarded by WHERE NOT EXISTS on the
-// owner row, so once an owner is recorded no legacy scan runs on later
-// starts; ON CONFLICT DO NOTHING plus the read-back still settle concurrent
-// first starts on one owner.
 func (r *Repository) ClaimPlatformBackend(ctx context.Context, configured string) (string, error) {
 	if err := r.db.WithContext(ctx).Exec(`INSERT INTO capture_platform_backend (id, backend)
 		SELECT 1, CASE WHEN EXISTS (SELECT 1 FROM capture_records WHERE storage_provider = @p)
@@ -126,8 +102,6 @@ func (r *Repository) GetSettings(ctx context.Context, orgID uint) (capture.Setti
 	return rows[0].domain(), nil
 }
 
-// UpsertSettings saves the policy. A shorter retention also applies to the
-// records already stored; a longer one does not extend them.
 func (r *Repository) UpsertSettings(ctx context.Context, s capture.Settings) (capture.Settings, error) {
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec(`
@@ -143,7 +117,6 @@ ON CONFLICT (organization_id) DO UPDATE SET mode = EXCLUDED.mode, images = EXCLU
 			s.MemberSelfExport, s.RequireTag, s.Redact, pq.StringArray(s.DefaultTags), s.UpdatedBy).Error; err != nil {
 			return err
 		}
-		// Blocks go by the current retention, so records must not outlive it.
 		return tx.Exec(`UPDATE capture_records SET expires_at = created_at + (? * interval '1 day')
  WHERE organization_id = ? AND expires_at > created_at + (? * interval '1 day')`, s.RetentionDays, s.OrganizationID, s.RetentionDays).Error
 	})
@@ -218,8 +191,6 @@ func (r *Repository) MarkDestinationVerified(ctx context.Context, orgID uint, ve
 	return r.db.WithContext(ctx).Exec(`UPDATE org_capture_destinations SET verified_at = COALESCE(?, verified_at), last_error = ? WHERE organization_id = ?`,
 		v, lastError, orgID).Error
 }
-
-// ── outbox ──────────────────────────────────────────────────────────────────
 
 func (r *Repository) InsertOutbox(ctx context.Context, rows []capture.Built) error {
 	if len(rows) == 0 {
@@ -408,8 +379,6 @@ func (r *Repository) Stats(ctx context.Context, orgID uint) (capture.Stats, erro
 	return s, nil
 }
 
-// ── retention ───────────────────────────────────────────────────────────────
-
 type indexKeyRow struct {
 	ExecutionID     string
 	OrganizationID  uint
@@ -425,9 +394,6 @@ func (k indexKeyRow) domain() capture.IndexRow {
 		ObjectKey: k.ObjectKey, CreatedAt: k.CreatedAt, ExpiresAt: k.ExpiresAt, UploadedAt: k.UploadedAt}
 }
 
-// Expired walks expired records in (expires_at, execution_id) order after the
-// cursor (capture_records_expiry); rows are deleted separately, once their
-// objects are gone.
 func (r *Repository) Expired(ctx context.Context, now time.Time, after capture.RecordCursor, limit int) ([]capture.IndexRow, error) {
 	var rows []indexKeyRow
 	err := r.db.WithContext(ctx).Raw(`SELECT execution_id, organization_id, storage_provider, object_key, created_at, expires_at
@@ -441,9 +407,6 @@ func (r *Repository) Expired(ctx context.Context, now time.Time, after capture.R
 	return out, err
 }
 
-// DeleteRecords deletes the rows and, in the same transaction, folds the
-// sessions they belonged to again, so a session never shows a deleted record's
-// title or totals. A session with no record left is EmptySessions' work.
 func (r *Repository) DeleteRecords(ctx context.Context, ids []string) error {
 	if len(ids) == 0 {
 		return nil
@@ -468,7 +431,6 @@ func (r *Repository) DeleteRecords(ctx context.Context, ids []string) error {
 	})
 }
 
-// DeleteStaged deletes staged records by the identity their index row carries.
 func (r *Repository) DeleteStaged(ctx context.Context, scope capture.PurgeScope) (int64, error) {
 	res := r.db.WithContext(ctx).Exec(`DELETE FROM capture_outbox
  WHERE organization_id = ? AND (?::text = '' OR index_row->>'user_id' = ?)
@@ -477,7 +439,6 @@ func (r *Repository) DeleteStaged(ctx context.Context, scope capture.PurgeScope)
 	return res.RowsAffected, res.Error
 }
 
-// RecordsOutside walks (uploaded_at, execution_id) downwards.
 func (r *Repository) RecordsOutside(ctx context.Context, scope capture.PurgeScope, provider string, from, to time.Time, after capture.RecordCursor, limit int) ([]capture.IndexRow, error) {
 	where, args := "", []any{scope.OrganizationID, provider, from, to, scope.UserID, scope.UserID, scope.From, scope.To}
 	if !after.At.IsZero() {
@@ -524,9 +485,6 @@ func (r *Repository) StoredBlocks(ctx context.Context, orgID uint, provider stri
 	return storedBlocks(rows), err
 }
 
-// RemoveBlock holds the row while the objects go. An upload that already
-// decided to reuse the block waits for the lock and then inserts the row anew,
-// which CompleteOutbox answers with ErrBlockGone.
 func (r *Repository) RemoveBlock(ctx context.Context, b capture.StoredBlock, deleteObjects func() error) (bool, error) {
 	removed := false
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -546,7 +504,6 @@ func (r *Repository) RemoveBlock(ctx context.Context, b capture.StoredBlock, del
 	return removed && err == nil, err
 }
 
-// EmptySessions walks sessions without a record in primary-key order.
 func (r *Repository) EmptySessions(ctx context.Context, orgID uint, after capture.EmptySession, limit int) ([]capture.EmptySession, error) {
 	where, args := "", []any{after.OrganizationID, after.SessionKey}
 	if orgID != 0 {
@@ -575,8 +532,6 @@ func (r *Repository) DeleteEmptySession(ctx context.Context, orgID uint, key str
    AND NOT EXISTS (SELECT 1 FROM capture_records r WHERE r.organization_id = s.organization_id AND r.session_key = s.session_key)`, orgID, key).Error
 }
 
-// StaleBlocks walks stale blocks in primary-key order after the given block,
-// so blocks kept after a failed object delete do not hide the rest.
 func (r *Repository) StaleBlocks(ctx context.Context, now time.Time, after capture.StoredBlock, limit int) ([]capture.StoredBlock, error) {
 	var rows []blockRow
 	err := r.db.WithContext(ctx).Raw(`SELECT b.organization_id, b.storage_provider, b.sha256, b.first_seen, b.last_seen FROM capture_blocks b
@@ -588,14 +543,8 @@ func (r *Repository) StaleBlocks(ctx context.Context, now time.Time, after captu
 	return storedBlocks(rows), err
 }
 
-// RecordsInRange walks one organization's records created in [from, to) in
-// (created_at, execution_id) order after the cursor (capture_records_org_time).
-// It deletes nothing: Purge deletes the objects, then DeleteRecords the rows.
 func (r *Repository) RecordsInRange(ctx context.Context, orgID uint, userID string, from, to time.Time, after capture.RecordCursor, limit int) ([]capture.IndexRow, error) {
 	var rows []indexKeyRow
-	// The user predicate is added only when a principal is named, so a scoped
-	// purge walks capture_records_org_user_time instead of every
-	// record of the organization in the range.
 	where, args := "organization_id = ?", []any{orgID}
 	if userID != "" {
 		where, args = "organization_id = ? AND user_id = ?", []any{orgID, userID}
@@ -612,7 +561,6 @@ func (r *Repository) RecordsInRange(ctx context.Context, orgID uint, userID stri
 	return out, err
 }
 
-// cursorTime is the keyset start: the zero cursor starts before every row.
 func cursorTime(c capture.RecordCursor) time.Time {
 	if c.At.IsZero() {
 		return time.Unix(0, 0).UTC().AddDate(-100, 0, 0)

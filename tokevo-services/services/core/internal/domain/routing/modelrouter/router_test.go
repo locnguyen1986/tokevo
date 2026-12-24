@@ -15,12 +15,10 @@ import (
 	"tokevo/core/internal/domain/routing/accesspolicy"
 )
 
-// ── fakes ───────────────────────────────────────────────────────────────────
-
 type memRepo struct {
 	byOrg map[uint]*Policy
 	def   *Policy
-	mu    sync.Mutex // concurrent Routes read the repo (classify tests)
+	mu    sync.Mutex
 	gets  int
 }
 
@@ -131,8 +129,6 @@ func route(t *testing.T, r *Router, body []byte) (*Decision, error) {
 	t.Helper()
 	return r.Route(context.Background(), Request{Subject: Subject{OrganizationID: 7, UserID: 3}, Dialect: DialectChat, Body: body})
 }
-
-// ── tests ───────────────────────────────────────────────────────────────────
 
 func TestRoute_NoPolicyOrDisabledLeavesTheRequestAlone(t *testing.T) {
 	cls := &fakeClassifier{answer: classified("fast", 0.9)}
@@ -258,9 +254,6 @@ func TestRoute_CandidateWalk(t *testing.T) {
 }
 
 func TestRoute_AccessPolicyExcludedCandidateIsNeverChosen(t *testing.T) {
-	// The org allows only the medium model, in block mode. Classified fast,
-	// the router must skip mock/small and land on mock/medium — never the
-	// excluded model, whatever the classifier says.
 	set := accesspolicy.NewSet(accesspolicy.Policy{
 		ScopeKind: accesspolicy.ScopeOrg, AllowedModels: []string{"mock/medium"}, EnforcementMode: accesspolicy.ModeBlock,
 	})
@@ -318,8 +311,6 @@ func TestRoute_ContextWindow(t *testing.T) {
 	require.Equal(t, "mock/medium", d.Model)
 	require.Equal(t, RejectContextWindow, d.Rejected[0].Reason)
 
-	// Nothing declares a window big enough: the first window-only rejection
-	// serves rather than refusing on a bytes/4 estimate.
 	res.models["mock/medium"].TokenLimits.ContextLength = 8000
 	res.models["mock/large"].TokenLimits = &domainmodel.TokenLimits{ContextLength: 8000}
 	d, err = r.Route(context.Background(), req)
@@ -336,8 +327,6 @@ func TestRoute_ClassificationIsCachedPerHumanTurn(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, first.Cached)
 
-	// A tool-loop turn: same human text, new tool results. Same model, no
-	// second classifier call.
 	loop := []byte(`{"model":"tokevo/auto","messages":[{"role":"user","content":"write a function"},` +
 		`{"role":"assistant","content":"calling tool"},{"role":"tool","content":"result"}]}`)
 	second, err := route(t, r, loop)
@@ -346,14 +335,12 @@ func TestRoute_ClassificationIsCachedPerHumanTurn(t *testing.T) {
 	require.Equal(t, first.Model, second.Model)
 	require.Len(t, cls.calls, 1)
 
-	// A new policy revision is a new question.
 	_, err = r.policies.Save(context.Background(), validPolicyWithVersion(repo.def.Version))
 	require.NoError(t, err)
 	_, err = route(t, r, chatBody("write a function"))
 	require.NoError(t, err)
 	require.Len(t, cls.calls, 2)
 
-	// Previews never read or write the cache.
 	_, err = r.Preview(context.Background(), repo.def, Request{Dialect: DialectChat, Body: chatBody("write a function")})
 	require.NoError(t, err)
 	require.Len(t, cls.calls, 3)
@@ -379,12 +366,10 @@ func TestRoute_OrganizationOverrideGovernsItsOrganization(t *testing.T) {
 	require.Equal(t, "org/small", d.Model)
 	require.Equal(t, "organization", d.PolicyScope)
 
-	// Other organizations keep the platform default.
 	d, err = r.Route(context.Background(), Request{Subject: Subject{OrganizationID: 8}, Dialect: DialectChat, Body: chatBody("hi")})
 	require.NoError(t, err)
 	require.Equal(t, "mock/small", d.Model)
 
-	// Switching the override off disables the virtual model for org 7 only.
 	off := validPolicy()
 	off.OrganizationID = &org
 	off.Enabled = false
@@ -490,7 +475,6 @@ func TestRoute_CacheOnlyNeverCallsTheClassifier(t *testing.T) {
 	require.Equal(t, "mock/large", d.Model, "an unclassified count goes to the fallback tier")
 	require.Empty(t, cls.calls)
 
-	// Once the turn has been classified by a generation, a count reuses it.
 	_, err = r.Route(context.Background(), Request{Subject: count.Subject, Dialect: DialectMessages, Body: count.Body})
 	require.NoError(t, err)
 	d, err = r.Route(context.Background(), count)
@@ -546,18 +530,15 @@ func TestRoute_BackoffIsPerPolicyAndIgnoresCancelledRequests(t *testing.T) {
 	own.OrganizationID = &org
 	repo.byOrg = map[uint]*Policy{7: own}
 
-	// Org 7's own policy fails and backs off...
 	_, err := route(t, r, chatBody("ask 1"))
 	require.NoError(t, err)
 	_, err = route(t, r, chatBody("ask 2"))
 	require.NoError(t, err)
 	require.Len(t, cls.calls, 1)
-	// ...but the platform policy other organizations use still asks.
 	_, err = r.Route(context.Background(), Request{Subject: Subject{OrganizationID: 8}, Dialect: DialectChat, Body: chatBody("ask 3")})
 	require.NoError(t, err)
 	require.Len(t, cls.calls, 2)
 
-	// A caller that went away does not start a backoff.
 	r2, _ := newTestRouter(validPolicy(), &fakeClassifier{err: context.Canceled}, resolverWith("mock/small", "mock/medium", "mock/large"), nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -588,8 +569,6 @@ func TestRoute_RecordsTierRankAndBaseline(t *testing.T) {
 
 	t.Run("a strongest candidate this request found unservable is skipped", func(t *testing.T) {
 		cls := &fakeClassifier{answer: classified("frontier", 0.99)}
-		// mock/large is not in the catalog: the walk rejects it and serves
-		// mock/large-b, which is then the baseline too.
 		r, _ := newTestRouter(validPolicy(), cls, resolverWith("mock/small", "mock/medium", "mock/large-b"), nil)
 		d, err := route(t, r, chatBody("design a system"))
 		require.NoError(t, err)
@@ -598,9 +577,6 @@ func TestRoute_RecordsTierRankAndBaseline(t *testing.T) {
 	})
 
 	t.Run("a strongest candidate a cheap route never reached is checked too", func(t *testing.T) {
-		// mock/large is out of the catalog (an inactive model): a cheap route never
-		// looks at it, but a baseline naming it has no catalog price, so the
-		// report would count no saving for any request below the strongest tier.
 		cls := &fakeClassifier{answer: classified("fast", 0.99)}
 		r, _ := newTestRouter(validPolicy(), cls, resolverWith("mock/small", "mock/medium", "mock/large-b"), nil)
 		d, err := route(t, r, chatBody("fix the typo"))
@@ -652,8 +628,6 @@ func TestRoute_RecordsTierRankAndBaseline(t *testing.T) {
 		require.Contains(t, string(d.JSON()), `"baseline_model":"mock/large"`)
 	})
 }
-
-// ── strengths and the native API ────────────────────────────────────────────
 
 func strengthPolicy() *Policy {
 	p := validPolicy()

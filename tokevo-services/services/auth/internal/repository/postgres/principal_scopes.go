@@ -9,16 +9,6 @@ import (
 	"tokevo/auth/internal/domain/rbac"
 )
 
-// PrincipalScopes is the bulk row-filtering primitive for peer services:
-// "at which scopes of this kind does the principal hold this permission?".
-// Core uses it to filter team/project lists without keeping an RBAC copy.
-//
-// The response carries the same fallback facts rbac.Allows applies per
-// request — org-admin standing (org admins see every team/project of their
-// org) and platform-admin standing (platform admins see everything) — so
-// the caller can expand them against its business data, plus the
-// rbac_version for exact cache invalidation: every delegation JWT embeds
-// the version, so callers compare and refetch only when grants changed.
 type PrincipalScopes struct {
 	ScopeIDs      []int64 `json:"scope_ids"`
 	AdminOrgIDs   []int64 `json:"admin_org_ids"`
@@ -26,8 +16,6 @@ type PrincipalScopes struct {
 	RBACVersion   int64   `json:"rbac_version"`
 }
 
-// ListPrincipalScopes resolves PrincipalScopes for a user. scopeKind must be
-// a non-platform scope kind; permission is a catalog permission name.
 func (s *Store) ListPrincipalScopes(ctx context.Context, userID int64, scopeKind, permission string) (PrincipalScopes, error) {
 	out := PrincipalScopes{ScopeIDs: []int64{}, AdminOrgIDs: []int64{}}
 	if s == nil {
@@ -66,8 +54,6 @@ func (s *Store) ListPrincipalScopes(ctx context.Context, userID int64, scopeKind
 	return out, nil
 }
 
-// scopeIDsWithPermission returns the distinct scope ids of the given kind
-// where the principal's live assignments grant the permission.
 func (s *Store) scopeIDsWithPermission(ctx context.Context, principalID, scopeKind, permission string) ([]int64, error) {
 	rows, err := s.db.QueryContext(ctx, `
 WITH RECURSIVE`+roleClosureCTE+`

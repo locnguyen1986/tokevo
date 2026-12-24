@@ -1,8 +1,3 @@
-// Package usagereports is the HTTP surface of the organization monthly usage
-// report (domain/usage/usagereport): an organization's owners and
-// admins list, request and download its reports and set whether last month's
-// report is generated and announced automatically
-// (/v1/admin/active-org/usage-reports*, /v1/admin/active-org/usage-report-settings).
 package usagereports
 
 import (
@@ -20,13 +15,11 @@ import (
 	"tokevo/core/internal/domain/usage/usagereport/render"
 )
 
-// Handler serves the report routes.
 type Handler struct {
 	svc      *usagereport.Service
 	features usagereport.FeatureSource
 }
 
-// NewHandler wires the handler.
 func NewHandler(svc *usagereport.Service, features usagereport.FeatureSource) *Handler {
 	return &Handler{svc: svc, features: features}
 }
@@ -46,10 +39,6 @@ func actor(c *gin.Context) *uint {
 	return nil
 }
 
-// scope resolves the active organization and reports whether the feature is
-// on. It writes the error itself. The acting-organization response header is
-// the gateway's to write (it strips any copy an upstream sets), so core does
-// not set it here.
 func (h *Handler) scope(c *gin.Context) (uint, bool, bool) {
 	orgID := activeOrg(c)
 	if orgID == 0 {
@@ -64,7 +53,6 @@ func (h *Handler) scope(c *gin.Context) (uint, bool, bool) {
 	return orgID, on, true
 }
 
-// requireOn is scope for every route but the listing.
 func (h *Handler) requireOn(c *gin.Context) (uint, bool) {
 	orgID, on, ok := h.scope(c)
 	if !ok {
@@ -91,8 +79,6 @@ func fail(c *gin.Context, err error) {
 		responses.HandleInternalError(c, err, "usage report request failed")
 	}
 }
-
-// ── DTOs ────────────────────────────────────────────────────────────────────
 
 type reportDTO struct {
 	ID         string     `json:"id"`

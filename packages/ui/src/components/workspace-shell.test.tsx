@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 
 import { WorkspaceShell } from "./workspace-shell";
 
-// The sidebar primitive reads a media query for its mobile branch.
 window.matchMedia ??= ((query: string) =>
   ({
     matches: false,
@@ -73,7 +72,6 @@ describe("WorkspaceShell", () => {
     expect(screen.getByText("3")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Theme" })).toBeTruthy();
     expect(screen.getByText("Page body")).toBeTruthy();
-    // Breadcrumb trail: the last crumb is the current page, the first is a link.
     expect(screen.getByRole("link", { name: "Acme" })).toBeTruthy();
     expect(screen.getByText("Overview", { selector: '[data-slot="breadcrumb-page"]' })).toBeTruthy();
   });
@@ -107,8 +105,6 @@ describe("WorkspaceShell", () => {
       </WorkspaceShell>,
     );
     const railState = () => document.querySelector('[data-slot="sidebar"]')?.getAttribute("data-state");
-    // jsdom applies no stylesheet, so "visible on desktop" means not `md:hidden`.
-    // The edge rail also answers to "Toggle Sidebar" but is out of the tab order.
     const visibleTrigger = () => {
       const triggers = screen
         .getAllByRole("button", { name: "Toggle Sidebar" })
@@ -125,7 +121,6 @@ describe("WorkspaceShell", () => {
     expect(railState()).toBe("collapsed");
     const expand = visibleTrigger();
     expect(expand.closest('[data-slot="workspace-navbar"]')).toBeTruthy();
-    // Focus follows the toggle to where it now lives, so a keyboard user can toggle straight back.
     expect(document.activeElement).toBe(expand);
     fireEvent.click(expand);
     expect(railState()).toBe("expanded");

@@ -77,8 +77,6 @@ func TestScopeRejectsEmailOrganizationAndConsentOverrides(t *testing.T) {
 	}
 }
 
-// A person's OAuth grant names its account, so a standard MCP client that
-// sends no user_email reads as that account; one it does send must match.
 func TestPersonGrantEmailIsOptional(t *testing.T) {
 	actor := Actor{UserID: 101, Email: "member@example.test", Grant: &grantaccess.Grant{ID: "grant", OrganizationID: 42, Scopes: []string{grantaccess.UsageRead}}}
 	resolver := NewResolver(&testMembers{})
@@ -92,7 +90,6 @@ func TestPersonGrantEmailIsOptional(t *testing.T) {
 	if _, err := resolver.Resolve(context.Background(), Actor{UserID: 101, Grant: actor.Grant}, Target{}, grantaccess.UsageRead); !errors.Is(err, ErrEmail) {
 		t.Fatalf("an actor with no email resolved: %v", err)
 	}
-	// Supplied but blank is an assertion that names nobody, not omission.
 	for _, blank := range []string{"", "   "} {
 		if _, err := resolver.Resolve(context.Background(), actor, Target{UserEmail: blank, UserEmailGiven: true}, grantaccess.UsageRead); !errors.Is(err, ErrEmail) {
 			t.Fatalf("supplied blank email %q accepted: %v", blank, err)
@@ -141,9 +138,6 @@ func TestServiceGrantScope(t *testing.T) {
 	}
 }
 
-// A service token acting for a member resolves as that member: "self" is
-// theirs without the model repeating their email, and the organization or
-// another member only through their own (already token-capped) permissions.
 func TestDelegatedGrantScope(t *testing.T) {
 	delegated := func(permissions ...string) Actor {
 		return Actor{UserID: 7, Email: "ana@example.test", Grant: &grantaccess.Grant{ID: "token", OrganizationID: 42, Scopes: []string{grantaccess.UsageRead, grantaccess.InsightsRead}, Permissions: permissions, Owner: grantaccess.OwnerOrganization, OnBehalfOf: "ana@example.test"}}

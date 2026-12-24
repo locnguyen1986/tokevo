@@ -17,7 +17,6 @@ import (
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
-// unreadableLimits is a budget store: failing, or empty when err is nil.
 type unreadableLimits struct {
 	limitRepoStub
 	err error
@@ -30,8 +29,6 @@ func (u *unreadableLimits) GetWindow(context.Context, int64) (*usagelimits.Windo
 	return nil, u.err
 }
 
-// A budget that could not be read is not a budget that does not exist: the
-// answer is a 500 with an id to trace and none of the cause.
 func TestLimitReads_AStoreFailureIsNotAMissingBudget(t *testing.T) {
 	routes := map[string]func(*UsageHandler, *gin.Context){
 		"platform update": (*UsageHandler).UpdateUsageLimitPolicy,
@@ -65,8 +62,6 @@ func TestLimitReads_AStoreFailureIsNotAMissingBudget(t *testing.T) {
 	}
 }
 
-// A budget keeps the organization it was created in, so a change that names one
-// is refused rather than answered as if it had been made.
 func TestLimitPatch_RefusesAnOrganization(t *testing.T) {
 	h := NewUsageHandler(nil, usagelimits.NewService(&unreadableLimits{}), nil, nil, nil, nil, nil, nil, nil, nil)
 	for _, call := range []func(*UsageHandler, *gin.Context){(*UsageHandler).UpdateUsageLimitPolicy, (*UsageHandler).UpdateOrgUsageLimitPolicy} {
@@ -78,7 +73,6 @@ func TestLimitPatch_RefusesAnOrganization(t *testing.T) {
 	}
 }
 
-// The caller's own routes answer for the period asked for or not at all.
 func TestCallerUsageRoutes_RefuseAWindowTheyWouldNotAnswer(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	h := NewUsageHandler(tokenusage.NewService(stubTokenUsageRepo{}), nil, nil, nil, nil, nil, nil, nil, nil, nil)

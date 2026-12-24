@@ -22,16 +22,11 @@ import (
 	"tokevo/core/internal/infra/database"
 )
 
-// The Insights reconciler against real PostgreSQL. Opt-in, serial,
-// database-local fixtures in the same shape as clienttelemetryrepo's
-// p5CaptureTestDB: a dedicated database, a random schema dropped on cleanup,
-// synthetic organization/user ids only, and no role creation.
-
 const (
 	p5LinkDatabase      = "tokevo_perf531_tests"
-	p5LinkOrgOne   uint = 910061 // Insights on
-	p5LinkOrgTwo   uint = 910062 // Insights on
-	p5LinkOrgOff   uint = 910063 // Insights off
+	p5LinkOrgOne   uint = 910061
+	p5LinkOrgTwo   uint = 910062
+	p5LinkOrgOff   uint = 910063
 	p5LinkUserOne  uint = 920061
 	p5LinkUserTwo  uint = 920062
 	p5LinkKeyOne        = "11000000-0000-4000-8000-000000000061"
@@ -81,8 +76,6 @@ func p5LinkTestDB(t testing.TB) *gorm.DB {
 	return db
 }
 
-// p5LinkDisposable admits only the databases kept for these fixtures: the shared
-// tokevo_perf531_tests database, or a dedicated disposable perf_* one.
 func p5LinkDisposable(name string) bool {
 	return name == p5LinkDatabase || (strings.HasPrefix(name, "perf_") && !strings.Contains(name, "/"))
 }
@@ -90,7 +83,6 @@ func p5LinkDisposable(name string) bool {
 func p5LinkOK(t testing.TB, err error, operation string) {
 	t.Helper()
 	if err != nil {
-		// Never render DSNs or SQL parameters.
 		t.Fatalf("%s failed: error_type=%T", operation, err)
 	}
 }
@@ -234,7 +226,6 @@ func p5LinkState(t testing.TB, db *gorm.DB, sql string) string {
 	return s
 }
 
-// Decisions and rollups without timestamps the writer refreshes.
 const (
 	p5LinkDecisionsSQL = `SELECT token_usage_id::text AS k, organization_id, session_row_id, tier, usage_created_at FROM session_usage_links`
 	p5LinkLinksFullSQL = `SELECT token_usage_id::text AS k, organization_id, session_row_id, tier, usage_created_at, linked_at FROM session_usage_links`
@@ -244,8 +235,6 @@ const (
 	p5LinkUsageSQL        = `SELECT id::text AS k, to_jsonb(tu) AS row FROM token_usage tu`
 )
 
-// p5LinkAssertScope checks the invariant every tier must hold: a link and its
-// target session belong to the request's own organization and user.
 func p5LinkAssertScope(t testing.TB, db *gorm.DB) {
 	t.Helper()
 	if n := p5LinkCount(t, db, `SELECT COUNT(*) FROM session_usage_links l
@@ -266,7 +255,6 @@ type p5LinkTierFixture struct {
 	excluded           []int64
 }
 
-// p5LinkSeedTiers seeds one request per tier plus rows the reader must skip.
 func p5LinkSeedTiers(t testing.TB, db *gorm.DB) p5LinkTierFixture {
 	t.Helper()
 	base := time.Now().UTC().Add(-3 * time.Hour).Truncate(time.Second)
@@ -285,7 +273,6 @@ func p5LinkSeedTiers(t testing.TB, db *gorm.DB) p5LinkTierFixture {
 	add("gap-2", p5LinkUsageRow{Org: one, Key: p5LinkKeyTwo, Client: "droid", Prompt: 4, At: base.Add(70 * time.Minute)})
 	add("none-unknown", p5LinkUsageRow{Org: one, Key: p5LinkKeyTwo, UA: "python-requests/2.31", At: base.Add(80 * time.Minute)})
 	add("none-nokey", p5LinkUsageRow{Org: one, Client: "claude-code", At: base.Add(90 * time.Minute)})
-	// Never read: wrong source, non-numeric user, no organization, opted out.
 	f.excluded = []int64{
 		p5LinkUsage(t, db, p5LinkUsageRow{Org: one, Key: p5LinkKeyOne, Client: "claude-code", Source: "otlp", At: base.Add(5 * time.Minute)}),
 		p5LinkUsage(t, db, p5LinkUsageRow{Org: one, User: "svc-account", Key: p5LinkKeyOne, Client: "claude-code", At: base.Add(5 * time.Minute)}),
@@ -339,7 +326,6 @@ func TestP5LinkTiersAndRollupPostgres(t *testing.T) {
 		t.Fatalf("gap target: %q", gapTarget)
 	}
 	otel, ok := p5LinkSessionByID(t, db, f.otel)
-	// request + session + launch + window = 10+15 / 20+10 / 40 / 50.
 	if !ok || otel.Source != "mixed" || otel.LinkQuality != "request" || otel.MeteredRequests != 4 || otel.MeteredInputTokens != 120 || otel.MeteredTotalTokens != 135 || otel.MeteredCostUSD != "0.12000000" {
 		t.Fatalf("telemetry session rollup: %+v", otel)
 	}
@@ -373,7 +359,6 @@ func TestP5LinkIdempotentRerunAndReevaluationPostgres(t *testing.T) {
 	links, sessions := p5LinkState(t, db, p5LinkLinksFullSQL), p5LinkState(t, db, p5LinkSessionsFullSQL)
 	decisions, rollups := p5LinkState(t, db, p5LinkDecisionsSQL), p5LinkState(t, db, p5LinkSessionsSQL)
 
-	// Immediate re-run: nothing unlinked, nothing decided before now−interval.
 	probe := newP5LinkProbe(t, db)
 	probe.start()
 	stats := p5LinkRun(t, svc)
@@ -381,10 +366,6 @@ func TestP5LinkIdempotentRerunAndReevaluationPostgres(t *testing.T) {
 	if stats.Linked != 0 || stats.Reevaluated != 0 || stats.Swept != 0 {
 		t.Fatalf("re-run stats: %+v", stats)
 	}
-	// A quiet tick is six statements: the single-owner lock and its release,
-	// the scan state (cursor and frontier), Unlinked, Stale and the Sweep
-	// DELETE (which runs, and opens a transaction, even with nothing to
-	// delete). A cursor that did not move is not rewritten.
 	if got.total() != 6 || got.reads != 5 || got.writes != 1 || got.writeStmts["session_usage_links"] != 1 || got.rowsWritten != 0 {
 		t.Fatalf("quiet tick statements: %s", got)
 	}
@@ -392,21 +373,16 @@ func TestP5LinkIdempotentRerunAndReevaluationPostgres(t *testing.T) {
 		t.Fatal("a quiet re-run rewrote links or sessions")
 	}
 
-	// Age every decision past the interval: the weak ones are re-evaluated
-	// and decided identically.
 	p5LinkOK(t, db.Exec(`UPDATE session_usage_links SET linked_at = linked_at - interval '10 minutes'`).Error, "age link decisions")
 	probe.start()
 	stats = p5LinkRun(t, svc)
 	got = probe.stop()
-	// session-api and launch-api (request-derived targets), window, gap-1, gap-2 (window), two none.
 	if stats.Linked != 0 || stats.Reevaluated != 7 || stats.Unchanged != 7 {
 		t.Fatalf("re-evaluation stats: %+v", stats)
 	}
 	if p5LinkState(t, db, p5LinkDecisionsSQL) != decisions || p5LinkState(t, db, p5LinkSessionsSQL) != rollups {
 		t.Fatal("re-evaluation changed decisions or rollups for unchanged evidence")
 	}
-	// The decision time still advances (the rotation moves on), but nothing
-	// else is written: not one client_sessions row, not even its timestamps.
 	if n := p5LinkCount(t, db, `SELECT COUNT(*) FROM session_usage_links WHERE linked_at > now() - interval '5 minutes'`); n != 7 {
 		t.Fatalf("re-evaluated link rows re-stamped: %d, want 7", n)
 	}
@@ -427,7 +403,6 @@ func TestP5LinkLookbackRetentionAndSweepPostgres(t *testing.T) {
 	old := p5LinkUsage(t, db, p5LinkUsageRow{Org: one, Key: p5LinkKeyOne, Client: "claude-code", At: now.Add(-94 * 24 * time.Hour)})
 	mid := p5LinkUsage(t, db, p5LinkUsageRow{Org: one, Key: p5LinkKeyOne, Client: "claude-code", At: now.Add(-72 * time.Hour)})
 	recent := p5LinkUsage(t, db, p5LinkUsageRow{Org: one, Key: p5LinkKeyOne, Client: "claude-code", At: now.Add(-time.Hour)})
-	// An aged-out request already linked to a telemetry session that carries its figures.
 	sweptAt := now.Add(-95 * 24 * time.Hour)
 	swept := p5LinkUsage(t, db, p5LinkUsageRow{Org: one, Key: p5LinkKeyTwo, Client: "claude-code", Prompt: 9, At: sweptAt})
 	aged := p5LinkSession(t, db, p5LinkOrgOne, p5LinkUserOne, p5LinkKeyTwo, "aged", "", sweptAt, sweptAt.Add(time.Minute))
@@ -455,7 +430,6 @@ func TestP5LinkLookbackRetentionAndSweepPostgres(t *testing.T) {
 		t.Fatalf("gap links: %+v %+v", links[mid], links[recent])
 	}
 
-	// Late telemetry covering both requests: only the one inside the lookback moves.
 	tel := p5LinkSession(t, db, p5LinkOrgOne, p5LinkUserOne, p5LinkKeyOne, "late", "", now.Add(-73*time.Hour), now)
 	p5LinkOK(t, db.Exec(`UPDATE session_usage_links SET linked_at = linked_at - interval '10 minutes'`).Error, "age link decisions")
 	stats = p5LinkRun(t, svc)
@@ -486,7 +460,6 @@ func TestP5LinkScopeIsolationPostgres(t *testing.T) {
 	base := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
 	one, two, off := p5LinkOrg(p5LinkOrgOne), p5LinkOrg(p5LinkOrgTwo), p5LinkOrg(p5LinkOrgOff)
 	u1, u2 := fmt.Sprint(p5LinkUserOne), fmt.Sprint(p5LinkUserTwo)
-	// Evidence exists only for organization one / user one.
 	shared := p5LinkSession(t, db, p5LinkOrgOne, p5LinkUserOne, p5LinkKeyOne, "shared-sess", "L-shared", base, base.Add(time.Hour))
 	p5LinkEvent(t, db, p5LinkOrgOne, p5LinkUserOne, "shared-sess", "req-shared", base.Add(5*time.Minute))
 	ids := map[string]int64{
@@ -530,7 +503,6 @@ func TestP5LinkScopeIsolationPostgres(t *testing.T) {
 		t.Fatalf("sessions built for an opted-out organization: %d", n)
 	}
 	p5LinkAssertScope(t, db)
-	// Re-evaluation keeps the same walls.
 	p5LinkOK(t, db.Exec(`UPDATE session_usage_links SET linked_at = linked_at - interval '10 minutes'`).Error, "age link decisions")
 	p5LinkRun(t, svc)
 	p5LinkAssertScope(t, db)
@@ -556,11 +528,9 @@ func TestP5LinkBacklogOrderAndGapContinuityPostgres(t *testing.T) {
 			firstB = tick
 		}
 	}
-	// OBSERVED: one global oldest-first queue capped at Batch×MaxPasses rows per tick.
 	if fmt.Sprint(perTick) != "[10 10 6 0]" || firstB != 3 {
 		t.Fatalf("per tick %v; other owner first linked on tick %d", perTick, firstB)
 	}
-	// Five passes over three ticks still built exactly one gap session.
 	var rows []struct {
 		MeteredRequests int64
 	}
@@ -571,9 +541,6 @@ func TestP5LinkBacklogOrderAndGapContinuityPostgres(t *testing.T) {
 	p5LinkAssertScope(t, db)
 }
 
-// Unlinked and Stale admit the same organizations: once an organization
-// switches Insights off its links are left exactly as they are (the sweep ages
-// them out) — neither re-evaluated nor its request-derived sessions rewritten.
 func TestP5LinkStaleReevaluationAfterOptOutPostgres(t *testing.T) {
 	db := p5LinkTestDB(t)
 	base := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
@@ -600,15 +567,12 @@ func TestP5LinkStaleReevaluationAfterOptOutPostgres(t *testing.T) {
 	if l := p5LinkLinks(t, db)[first]; l.Tier != "window" {
 		t.Fatalf("the opted-out link was dropped instead of left for the sweep: %+v", l)
 	}
-	// Switching back on resumes both passes.
 	p5LinkOK(t, db.Exec(`UPDATE organizations SET enabled_features = enabled_features || '{"insights": true}'::jsonb WHERE id = ?`, p5LinkOrgOne).Error, "opt in")
 	if stats := p5LinkRun(t, svc); stats.Linked != 1 || stats.Reevaluated != 1 {
 		t.Fatalf("opted back in: %+v", stats)
 	}
 }
 
-// p5LinkHold takes the reconciler's tick lock on a connection of its own, the
-// way another core replica mid-tick holds it.
 func p5LinkHold(t testing.TB, db *gorm.DB) (release func()) {
 	t.Helper()
 	sqlDB, err := db.DB()
@@ -630,8 +594,6 @@ func p5LinkHold(t testing.TB, db *gorm.DB) (release func()) {
 	}
 }
 
-// p5LinkLockFree reports whether nobody holds the tick lock now, by taking
-// and releasing it from a session of its own.
 func p5LinkLockFree(t testing.TB, db *gorm.DB) bool {
 	t.Helper()
 	sqlDB, err := db.DB()
@@ -652,7 +614,6 @@ func TestP5LinkTickIsSingleOwnerPostgres(t *testing.T) {
 	f := p5LinkSeedTiers(t, db)
 	svc := p5LinkService(db, insightlink.Config{})
 
-	// Another replica mid-tick: this one reads and writes nothing.
 	release := p5LinkHold(t, db)
 	probe := newP5LinkProbe(t, db)
 	probe.start()
@@ -666,7 +627,6 @@ func TestP5LinkTickIsSingleOwnerPostgres(t *testing.T) {
 	}
 	release()
 
-	// Through Exclusive itself: a tick started while one is in progress skips.
 	repo := NewRepository(db)
 	var inner insightlink.Stats
 	ran, err := repo.Exclusive(context.Background(), func(insightlink.Repository) error {
@@ -680,7 +640,6 @@ func TestP5LinkTickIsSingleOwnerPostgres(t *testing.T) {
 		t.Fatal("the lock outlived Exclusive")
 	}
 
-	// A failing or panicking tick still releases the lock.
 	boom := errors.New("boom")
 	if _, err := repo.Exclusive(context.Background(), func(insightlink.Repository) error { return boom }); err == nil {
 		t.Fatal("tick error was swallowed")
@@ -696,9 +655,6 @@ func TestP5LinkTickIsSingleOwnerPostgres(t *testing.T) {
 		t.Fatal("a panicking tick left the lock held")
 	}
 
-	// Cancellation can discard the connection instead of confirming an unlock.
-	// Client close does not wait for the backend to process the disconnect, so
-	// observe bounded release from a session pinned before the tick starts.
 	observer := p5LinkLockObserver(t, db)
 	ctx, cancel := context.WithCancel(context.Background())
 	_, _ = repo.Exclusive(ctx, func(pinned insightlink.Repository) error {
@@ -710,17 +666,12 @@ func TestP5LinkTickIsSingleOwnerPostgres(t *testing.T) {
 		t.Fatal("a cancelled tick left the lock held after the backend teardown deadline")
 	}
 
-	// Free again: the tick runs and links everything.
 	if stats := p5LinkRun(t, svc); stats.Skipped || stats.Linked != len(f.ids) {
 		t.Fatalf("free tick: %+v", stats)
 	}
 	p5LinkAssertScope(t, db)
 }
 
-// Concurrent replicas (smoke): of several ticks started together, those that
-// overlap skip and every row is linked once. Whether the goroutines actually
-// overlap is up to the scheduler; TestP5LinkTickIsSingleOwnerPostgres is the
-// deterministic proof of the exclusion.
 func TestP5LinkConcurrentReplicasPostgres(t *testing.T) {
 	db := p5LinkTestDB(t)
 	f := p5LinkSeedTiers(t, db)
@@ -756,8 +707,6 @@ func TestP5LinkConcurrentReplicasPostgres(t *testing.T) {
 	p5LinkAssertScope(t, db)
 }
 
-// A request that extends a request-derived session still widens it and rolls
-// it up; the guarded upsert only skips rows it would leave unchanged.
 func TestP5LinkGuardedWritesStillExtendPostgres(t *testing.T) {
 	db := p5LinkTestDB(t)
 	f := p5LinkSeedTiers(t, db)
@@ -787,10 +736,6 @@ func TestP5LinkGuardedWritesStillExtendPostgres(t *testing.T) {
 	if n := p5LinkCount(t, db, `SELECT COUNT(*) FROM client_sessions WHERE id = ? AND models = ARRAY['gpt-x','gpt-y']::text[]`, f.conv); n != 1 {
 		t.Fatal("session-tier api row models not unioned")
 	}
-	// Every touched session is still recomputed under unchanged links; only
-	// the write is skipped when nothing differs. A rollup that disagrees with
-	// the ledger (here forced; in production a figure that moved after the
-	// link) is rewritten by the next re-evaluation.
 	p5LinkOK(t, db.Exec(`UPDATE client_sessions SET metered_requests = 99, metered_cost_usd = 9 WHERE id = ?`, gapTarget).Error, "corrupt a rollup")
 	p5LinkOK(t, db.Exec(`UPDATE session_usage_links SET linked_at = linked_at - interval '10 minutes'`).Error, "age link decisions")
 	if stats := p5LinkRun(t, svc); stats.Reevaluated == 0 || stats.Unchanged != stats.Reevaluated {

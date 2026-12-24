@@ -14,9 +14,8 @@ import (
 )
 
 type fakeServiceAccountRepo struct {
-	teamOK  bool
-	created *authpostgres.CreateServiceAccountParams
-	// orgTeams are the teams of org 1; agents are the live agents GetServiceAccount finds.
+	teamOK   bool
+	created  *authpostgres.CreateServiceAccountParams
 	orgTeams []int64
 	agents   map[string]serviceaccount.Account
 	writes   int
@@ -110,12 +109,9 @@ func TestServiceAccountCreate(t *testing.T) {
 		!strings.HasPrefix(out.Secret, "sk_test_") || apikey.Hash(out.Secret) != k.Hash {
 		t.Fatalf("first key = %+v secret=%q", k, out.Secret)
 	}
-	// The agent is the identity: its keys carry no personal-key classification
-	// (ck_api_keys_service_inference), so the client is observed, not declared.
 	if k.AgentAssigned() || k.AgentLabel != "" || k.AgentID != "" {
 		t.Fatalf("agent key is classified: type=%q label=%q id=%q", k.AgentType, k.AgentLabel, k.AgentID)
 	}
-	// 400 days is clamped to the 180-day ceiling.
 	if ttl := time.Until(k.ExpiresAt); ttl > 181*24*time.Hour || ttl < 179*24*time.Hour {
 		t.Fatalf("key ttl = %v, want the 180-day ceiling", ttl)
 	}
@@ -164,7 +160,6 @@ var (
 	teamLead = serviceaccount.Authority{Teams: map[int64]bool{3: true}}
 )
 
-// A team's owner/admin creates agents in that team only.
 func TestServiceAccountCreateInOwnTeam(t *testing.T) {
 	repo := &fakeServiceAccountRepo{teamOK: true}
 	if _, err := newTestServiceAccountService(repo).Create(context.Background(), CreateServiceAccountInput{
@@ -174,7 +169,6 @@ func TestServiceAccountCreateInOwnTeam(t *testing.T) {
 	}
 }
 
-// Authority narrows a caller's team.admin buckets to the active org's teams.
 func TestServiceAccountAuthority(t *testing.T) {
 	svc := newTestServiceAccountService(&fakeServiceAccountRepo{orgTeams: []int64{3, 5}})
 	a, err := svc.Authority(context.Background(), 1, false, []int64{3, 99})
@@ -189,8 +183,6 @@ func TestServiceAccountAuthority(t *testing.T) {
 	}
 }
 
-// Every write and manager-only read refuses an agent whose owner the caller
-// does not reach, before anything is written.
 func TestServiceAccountManageFollowsOwner(t *testing.T) {
 	const orgAgent, teamAgent, otherAgent = "sa_00000000000000000001", "sa_00000000000000000003", "sa_00000000000000000004"
 	repo := &fakeServiceAccountRepo{agents: map[string]serviceaccount.Account{
@@ -265,8 +257,6 @@ func TestServiceAccountGetRejectsForeignIDs(t *testing.T) {
 	}
 }
 
-// An agent's capture ceiling is normalized on the way in: empty is inherit,
-// case and spaces are forgiven, anything else is refused before a write.
 func TestServiceAccountCaptureMode(t *testing.T) {
 	repo := &fakeServiceAccountRepo{teamOK: true}
 	svc := newTestServiceAccountService(repo)
@@ -295,7 +285,6 @@ func TestServiceAccountCaptureMode(t *testing.T) {
 	if _, err := svc.Update(context.Background(), 1, "sa_0123456789abcdef", 7, teamLead, UpdateServiceAccountInput{ExpectedRevision: 1, CaptureMode: &mode}); !errors.Is(err, serviceaccount.ErrInvalidCaptureMode) || repo.updated != nil {
 		t.Fatalf("unknown mode: err = %v, update = %+v", err, repo.updated)
 	}
-	// Whoever cannot manage the agent cannot change its ceiling either.
 	mode = "off"
 	if _, err := svc.Update(context.Background(), 1, "sa_0123456789abcdef", 7, serviceaccount.Authority{}, UpdateServiceAccountInput{ExpectedRevision: 1, CaptureMode: &mode}); err == nil || repo.updated != nil {
 		t.Fatalf("member update: err = %v, update = %+v", err, repo.updated)

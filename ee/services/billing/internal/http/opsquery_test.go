@@ -9,7 +9,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// The row cap must not shorten the age filter: the console offers one day.
 func TestOpsQueryBounds(t *testing.T) {
 	request := func(query string) *gin.Context {
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())

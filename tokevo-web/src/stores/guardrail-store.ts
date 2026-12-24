@@ -14,19 +14,6 @@ import {
 } from "@/services/guardrail-service";
 import { useOrganizationStore } from "@/stores/organization-store";
 
-// The active organization's guardrail state: the policies overview, the editor
-// catalog, the key bindings and the settings. Every slice belongs to ONE
-// organization (`orgId`); scoping to another one empties the store and bumps
-// `generation`, so a response that lands after a switch is dropped instead of
-// being shown under the wrong account. Writes are refused while the
-// organization store is switching or names another organization, because the
-// gateway acts for the organization store's active id.
-//
-// The matches feed and the sandbox are paged / one-shot reads and stay in their
-// components (keyed on the organization id); this store holds what several
-// tabs share.
-
-/** The gateway acts for the organization store's active id; a switch in flight means nobody. */
 function actingAs(orgId: number): boolean {
   const org = useOrganizationStore.getState();
   return !org.isSwitching && org.activeOrganizationId === orgId;
@@ -57,7 +44,6 @@ interface GuardrailState {
   bindings: Slice<GuardrailBinding[]>;
   settings: Slice<GuardrailSettingsView>;
 
-  /** Points the store at an organization; another one than before empties it. */
   scope: (orgId: number | null | undefined) => void;
   loadOverview: (orgId: number, force?: boolean) => Promise<void>;
   loadMeta: (orgId: number, force?: boolean) => Promise<void>;
@@ -87,7 +73,6 @@ const initial = {
 };
 
 export const useGuardrailStore = create<GuardrailState>()((set, get) => {
-  /** Still the same organization and the same generation as when the read started. */
   const current = (orgId: number, gen: number) => get().orgId === orgId && get().generation === gen && actingAs(orgId);
 
   function loader<K extends SliceKey>(key: K, fetcher: () => Promise<NonNullable<GuardrailState[K]["data"]>>) {
@@ -109,7 +94,6 @@ export const useGuardrailStore = create<GuardrailState>()((set, get) => {
     };
   }
 
-  /** Runs a write for the organization, refusing it when the gateway acts for another one. */
   async function write<T>(orgId: number, op: () => Promise<T>): Promise<{ value: T; fresh: boolean }> {
     if (get().orgId !== orgId || !actingAs(orgId)) throw new GuardrailScopeError();
     const gen = get().generation;
@@ -119,7 +103,6 @@ export const useGuardrailStore = create<GuardrailState>()((set, get) => {
 
   const reloadOverview = (orgId: number) => void get().loadOverview(orgId, true);
 
-  /** Patches a saved policy into the overview without refetching the counters. */
   const patchPolicy = (p: GuardrailPolicy) =>
     set((s) => {
       const ov = s.overview.data;

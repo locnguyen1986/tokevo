@@ -12,9 +12,6 @@ import (
 	"tokevo/auth/internal/domain/servicetoken"
 )
 
-// CreateServiceToken inserts a row into tokevo_auth.service_tokens.
-// The caller must supply the precomputed hash; the plaintext is never
-// persisted. Returns the freshly-stored token row (without the secret).
 func (s *Store) CreateServiceToken(ctx context.Context, token servicetoken.Token, hash string) (servicetoken.Token, error) {
 	if s == nil {
 		return servicetoken.Token{}, ErrNoCredential
@@ -41,16 +38,11 @@ RETURNING id::text, service_name, audience, scopes, expires_at, revoked_at,
 	if err := scanServiceTokenRow(row, &stored); err != nil {
 		return servicetoken.Token{}, fmt.Errorf("insert service token: %w", err)
 	}
-	// Prefix and Suffix are derived from the plaintext; the caller can
-	// re-inject Suffix after this returns so listings can show last-6.
 	stored.Prefix = token.Prefix
 	stored.Suffix = token.Suffix
 	return stored, nil
 }
 
-// ListServiceTokens returns service tokens optionally filtered by name and
-// audience. Empty filters return all tokens (active and revoked) ordered by
-// created_at DESC.
 func (s *Store) ListServiceTokens(ctx context.Context, serviceName, audience string) ([]servicetoken.Token, error) {
 	if s == nil {
 		return nil, ErrNoCredential
@@ -92,7 +84,6 @@ WHERE 1=1`)
 	return out, nil
 }
 
-// RevokeServiceToken sets revoked_at on the matching row.
 func (s *Store) RevokeServiceToken(ctx context.Context, tokenID string, revokedAt time.Time) error {
 	if s == nil {
 		return ErrNoCredential
@@ -118,9 +109,6 @@ WHERE id::text = $1 AND revoked_at IS NULL`, tokenID, revokedAt.UTC())
 	return nil
 }
 
-// ValidateServiceToken looks up a token by its plaintext, returning the row
-// when it is active. Returns servicetoken.ErrNotFound / ErrRevoked /
-// ErrExpired as appropriate. The token is not stored; only its hash is.
 func (s *Store) ValidateServiceToken(ctx context.Context, rawToken string) (servicetoken.Token, error) {
 	if s == nil {
 		return servicetoken.Token{}, ErrNoCredential

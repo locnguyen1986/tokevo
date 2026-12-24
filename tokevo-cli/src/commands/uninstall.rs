@@ -1,5 +1,3 @@
-// Port of commands/uninstall.ts — `tokevo uninstall [--force] [--purge]`.
-
 use std::path::{Path, PathBuf};
 
 use crate::commands::update::{host_installed_binary_path, windows_layout::move_aside};
@@ -22,8 +20,6 @@ pub fn default_uninstall_paths() -> UninstallPaths {
     }
 }
 
-/// Remove the installed program. On Windows a running one can only be renamed;
-/// the file left behind is returned.
 fn remove_binary(
     path: &Path,
     windows: bool,
@@ -36,7 +32,6 @@ fn remove_binary(
     }
 }
 
-/// Returns the process exit code instead of exiting, for testability.
 pub fn run_uninstall_with(
     force: bool,
     purge: bool,
@@ -51,7 +46,6 @@ pub fn run_uninstall_with(
         return 1;
     }
 
-    // Show summary of what will be removed.
     log_info("The following will be removed:");
     if binary_exists {
         log_info(&format!("  Binary: {}", paths.binary_path.display()));
@@ -65,7 +59,6 @@ pub fn run_uninstall_with(
         log_info(&format!("  Config file: {}", paths.config_file.display()));
     }
 
-    // Prompt for confirmation unless --force.
     if !force {
         let answer = confirm().trim().to_lowercase();
         if answer != "y" && answer != "yes" {
@@ -75,8 +68,6 @@ pub fn run_uninstall_with(
     }
 
     if purge {
-        // `tokevo up` keeps its data in here: deleting a database under a
-        // running server leaves that server broken and unreachable.
         let stopped = crate::lite::Install::open(paths.config_dir.join("lite"))
             .and_then(|install| install.stop());
         match stopped {
@@ -89,8 +80,6 @@ pub fn run_uninstall_with(
         }
     }
 
-    // The credentials go first. The binary is running, and Windows does not
-    // delete a running program, so what follows can leave files behind.
     if paths.config_file.exists() {
         match std::fs::remove_file(&paths.config_file) {
             Ok(()) => log_success(&format!(
@@ -124,7 +113,6 @@ pub fn run_uninstall_with(
                 "Removed config directory: {}",
                 paths.config_dir.display()
             )),
-            // The Windows install lives in this directory.
             Err(_) if left_behind.is_some() => left_behind = Some(paths.config_dir.clone()),
             Err(err) => {
                 log_error(&format!("Failed to remove config directory: {err}"));
@@ -209,7 +197,6 @@ mod tests {
         let paths = temp_paths(dir.path());
         std::fs::create_dir_all(&paths.config_dir).unwrap();
         std::fs::write(&paths.config_file, "{}").unwrap();
-        // A directory in the binary's place cannot be removed as a file.
         std::fs::create_dir(&paths.binary_path).unwrap();
         let mut confirm = || "y".to_string();
         run_uninstall_with(true, false, &paths, &mut confirm);
@@ -229,7 +216,6 @@ mod tests {
         assert_eq!(run_uninstall_with(false, false, &paths, &mut confirm), 0);
         assert!(!paths.binary_path.exists());
         assert!(!paths.config_file.exists());
-        // Without --purge the rest of ~/.tokevo stays.
         assert!(paths.config_dir.join("other.json").exists());
     }
 

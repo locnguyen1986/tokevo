@@ -14,10 +14,6 @@ import (
 	"tokevo/core/internal/infra/database/transaction"
 )
 
-// A per-member budget meters the organization's agents too, keyed user:<id> on
-// their service-account principal. Agents have no membership row, so before
-// this the workspace only labelled agents with their own agent budget and the
-// rest rendered as "Former member #<id>" on the budget detail page.
 func TestBudgetWorkspaceLabelsAgentsHoldingPerMemberWindows(t *testing.T) {
 	h := New(t)
 	h.MigrateTo(t, baselineVersion)

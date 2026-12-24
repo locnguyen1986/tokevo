@@ -6,14 +6,9 @@ import (
 	"time"
 )
 
-// ttlCache is a bounded LRU whose entries also expire. It is per process:
-// replicas each warm their own, which costs at most one extra classifier call
-// per replica per conversation turn.
 type ttlCache[K comparable, V any] struct {
-	mu  sync.Mutex
-	ttl time.Duration
-	// maxAge, when set, makes the TTL sliding: a hit extends the entry to
-	// ttl from now, but never past maxAge after it was stored.
+	mu       sync.Mutex
+	ttl      time.Duration
 	maxAge   time.Duration
 	max      int
 	now      func() time.Time
@@ -95,8 +90,6 @@ func (c *ttlCache[K, V]) put(key K, value V) {
 	}
 }
 
-// newSlidingTTLCache is a ttlCache whose hits extend an entry's life to ttl
-// from the hit, up to maxAge after it was stored.
 func newSlidingTTLCache[K comparable, V any](max int, ttl, maxAge time.Duration, now func() time.Time) *ttlCache[K, V] {
 	cache := newTTLCache[K, V](max, ttl, now)
 	cache.maxAge = maxAge
@@ -132,7 +125,6 @@ func (c *ttlCache[K, V]) remove(element *list.Element) {
 	}
 }
 
-// purge drops every entry, for writes that change what the cache answers.
 func (c *ttlCache[K, V]) purge() {
 	c.mu.Lock()
 	defer c.mu.Unlock()

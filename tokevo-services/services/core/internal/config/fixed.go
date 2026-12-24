@@ -2,10 +2,6 @@ package config
 
 import "time"
 
-// fixed holds the values that are the same in every deployment: batch sizes,
-// intervals, leases and timeouts inside core. They are fields rather than
-// constants so a test can use its own. A value that a deployment needs to
-// change becomes an env-tagged field of Config.
 func fixed() *Config {
 	return &Config{
 		BillingChargeBackoffBase:                5 * time.Second,

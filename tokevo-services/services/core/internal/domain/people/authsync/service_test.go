@@ -11,10 +11,9 @@ import (
 )
 
 type fakeOutbox struct {
-	events     []Event
-	dispatched map[uint]string
-	retried    map[uint]time.Time
-	// lockUnavailable simulates another replica holding the dispatch lock.
+	events          []Event
+	dispatched      map[uint]string
+	retried         map[uint]time.Time
 	lockUnavailable bool
 	nextID          uint
 }
@@ -71,9 +70,6 @@ func (s *scriptedSender) Send(_ context.Context, event Event) error {
 	return s.results[event.ID]
 }
 
-// TestDispatchPending_OrderAndOutcomes pins the dispatcher contract: events
-// go out oldest-first; successes finalize; permanent rejections finalize
-// with the error recorded and do NOT stall the queue.
 func TestDispatchPending_OrderAndOutcomes(t *testing.T) {
 	outbox := newFakeOutbox()
 	rec := NewRecorder(outbox)
@@ -108,9 +104,6 @@ func TestDispatchPending_OrderAndOutcomes(t *testing.T) {
 	}
 }
 
-// TestDispatchPending_TransientStopsCycle pins ordering under failure: a
-// transient error schedules a retry and ends the cycle, so newer events for
-// the same aggregate can never overtake the failed one.
 func TestDispatchPending_TransientStopsCycle(t *testing.T) {
 	outbox := newFakeOutbox()
 	rec := NewRecorder(outbox)
@@ -141,8 +134,6 @@ func TestDispatchPending_TransientStopsCycle(t *testing.T) {
 	}
 }
 
-// TestBackoffCapped pins the retry schedule: exponential from the base,
-// capped at the max.
 func TestBackoffCapped(t *testing.T) {
 	d := NewDispatcher(newFakeOutbox(), &scriptedSender{})
 	if got := d.backoff(1); got != 5*time.Second {
@@ -156,8 +147,6 @@ func TestBackoffCapped(t *testing.T) {
 	}
 }
 
-// TestRecorderPayloadContract pins the wire payloads against accidental
-// field renames — auth's handlers parse these exact keys.
 func TestRecorderPayloadContract(t *testing.T) {
 	outbox := newFakeOutbox()
 	rec := NewRecorder(outbox)
@@ -189,17 +178,6 @@ func TestRecorderPayloadContract(t *testing.T) {
 	}
 }
 
-// TestDrainStopsAtABackedOffEventInsteadOfSkippingIt is the ordering guarantee
-// the lifecycle payload's subject_version depends on.
-//
-// Ending the cycle on a transient failure only preserved ordering WITHIN a
-// cycle. Across cycles the backed-off event was excluded by its
-// next_attempt_at while the events behind it stayed eligible, so the next tick
-// delivered them FIRST. For org lifecycle facts that is a correctness failure,
-// not a latency quirk: archive and unarchive are reversible toggles, so an
-// older org.unarchived retried after a newer org.archived clears archived_at
-// and makes an archived organization admissible again — and the receiver cannot
-// defend itself, because it has nowhere to record the last-applied version.
 func TestDrainStopsAtABackedOffEventInsteadOfSkippingIt(t *testing.T) {
 	outbox := newFakeOutbox()
 	ctx := context.Background()
@@ -213,7 +191,6 @@ func TestDrainStopsAtABackedOffEventInsteadOfSkippingIt(t *testing.T) {
 	sender := &scriptedSender{results: map[uint]error{1: errors.New("auth 503")}}
 	dispatcher := NewDispatcher(outbox, sender)
 
-	// Cycle 1: event 1 fails transiently and the cycle ends before event 2.
 	if _, err := dispatcher.DispatchPending(ctx); err != nil {
 		t.Fatalf("cycle 1: %v", err)
 	}
@@ -224,8 +201,6 @@ func TestDrainStopsAtABackedOffEventInsteadOfSkippingIt(t *testing.T) {
 		t.Fatal("event 1 should have been scheduled for retry")
 	}
 
-	// The next tick, while event 1's backoff is still in the future. It must
-	// NOT deliver event 2 ahead of event 1.
 	outbox.events[0].NextAttemptAt = time.Now().Add(time.Minute)
 	if _, err := dispatcher.DispatchPending(ctx); err != nil {
 		t.Fatalf("cycle 2: %v", err)
@@ -234,7 +209,6 @@ func TestDrainStopsAtABackedOffEventInsteadOfSkippingIt(t *testing.T) {
 		t.Fatalf("cycle 2 sent %v; event 2 overtook the backed-off event 1", sender.sent)
 	}
 
-	// Once the backoff elapses and event 1 succeeds, event 2 follows — in order.
 	outbox.events[0].NextAttemptAt = time.Now().Add(-time.Second)
 	sender.results[1] = nil
 	if _, err := dispatcher.DispatchPending(ctx); err != nil {
@@ -245,8 +219,6 @@ func TestDrainStopsAtABackedOffEventInsteadOfSkippingIt(t *testing.T) {
 	}
 }
 
-// TestDrainSkipsNothingWhenEverythingIsDue guards the head-of-line rule against
-// over-reach: a queue with no backoff must still drain in one cycle.
 func TestDrainSkipsNothingWhenEverythingIsDue(t *testing.T) {
 	outbox := newFakeOutbox()
 	ctx := context.Background()
@@ -264,9 +236,6 @@ func TestDrainSkipsNothingWhenEverythingIsDue(t *testing.T) {
 	}
 }
 
-// TestPermanentRejectionDoesNotBlockTheQueue: the head-of-line rule applies to
-// BACKOFF, not to refusals. A permanently-rejected event is finalized, so it
-// must not wedge everything behind it.
 func TestPermanentRejectionDoesNotBlockTheQueue(t *testing.T) {
 	outbox := newFakeOutbox()
 	ctx := context.Background()
@@ -288,10 +257,6 @@ func TestPermanentRejectionDoesNotBlockTheQueue(t *testing.T) {
 	}
 }
 
-// A transient failure returns a nil error by design, so the stall report is
-// the ONLY signal that the queue is blocked. Without it, an auth service
-// refusing every event (e.g. 401 from an unprovisioned service token) drains
-// nothing for hours and logs nothing at all.
 func TestDispatchPending_ReportsStallOnTransientFailure(t *testing.T) {
 	outbox := newFakeOutbox()
 	rec := NewRecorder(outbox)
@@ -316,8 +281,6 @@ func TestDispatchPending_ReportsStallOnTransientFailure(t *testing.T) {
 	if res.Stalled.ID != 1 {
 		t.Errorf("Stalled.ID = %d, want the head event 1", res.Stalled.ID)
 	}
-	// Attempts is the count INCLUDING the failure just observed, so an
-	// operator reading the log sees how many times it has really been tried.
 	if res.Stalled.Attempts != 1 {
 		t.Errorf("Stalled.Attempts = %d, want 1", res.Stalled.Attempts)
 	}
@@ -329,8 +292,6 @@ func TestDispatchPending_ReportsStallOnTransientFailure(t *testing.T) {
 	}
 }
 
-// A clean cycle must not look stalled, or the warning it drives would fire
-// forever once anything had ever failed.
 func TestDispatchPending_NoStallWhenEverythingDelivers(t *testing.T) {
 	outbox := newFakeOutbox()
 	rec := NewRecorder(outbox)
@@ -351,9 +312,6 @@ func TestDispatchPending_NoStallWhenEverythingDelivers(t *testing.T) {
 	}
 }
 
-// A permanent rejection finalizes its event and the queue keeps moving, so it
-// is explicitly NOT a stall — conflating the two would raise a "queue
-// blocked" alarm for a queue that is draining fine.
 func TestDispatchPending_PermanentRejectionIsNotAStall(t *testing.T) {
 	outbox := newFakeOutbox()
 	rec := NewRecorder(outbox)
@@ -377,11 +335,6 @@ func TestDispatchPending_PermanentRejectionIsNotAStall(t *testing.T) {
 	}
 }
 
-// THE REGRESSION THIS GUARDS: during a real outage most ticks break at a
-// backed-off head WITHOUT re-calling Send, because backoff quickly exceeds the
-// dispatcher's tick interval. Those cycles used to return a nil Stalled, which
-// the job read as "recovered" — flapping WARN/false-INFO/WARN for the whole
-// incident instead of warning once. Both cycles here must report the stall.
 func TestDispatchPending_ReportsStallAcrossABackoffWindow(t *testing.T) {
 	outbox := newFakeOutbox()
 	rec := NewRecorder(outbox)
@@ -397,7 +350,6 @@ func TestDispatchPending_ReportsStallAcrossABackoffWindow(t *testing.T) {
 	}}
 	d := NewDispatcher(outbox, sender)
 
-	// Cycle 1: the head is due, Send is attempted and fails.
 	first, err := d.DispatchPending(ctx)
 	if err != nil {
 		t.Fatalf("cycle 1: %v", err)
@@ -406,8 +358,6 @@ func TestDispatchPending_ReportsStallAcrossABackoffWindow(t *testing.T) {
 		t.Fatalf("cycle 1 Stalled = %+v, want the head event 1", first.Stalled)
 	}
 
-	// Cycle 2: the head is still backed off, so the loop breaks before Send.
-	// The queue is fully wedged and must still be reported as such.
 	outbox.events[0].NextAttemptAt = time.Now().Add(time.Minute)
 	outbox.events[0].Attempts = 1
 	outbox.events[0].LastError = "auth sync unauthorized (401): check AUTH_SERVICE_TOKEN"
@@ -421,7 +371,6 @@ func TestDispatchPending_ReportsStallAcrossABackoffWindow(t *testing.T) {
 	if second.Stalled.ID != 1 {
 		t.Errorf("cycle 2 Stalled.ID = %d, want 1", second.Stalled.ID)
 	}
-	// Recorded count, not incremented: no new attempt was made this cycle.
 	if second.Stalled.Attempts != 1 {
 		t.Errorf("cycle 2 Stalled.Attempts = %d, want the recorded 1", second.Stalled.Attempts)
 	}
@@ -433,8 +382,6 @@ func TestDispatchPending_ReportsStallAcrossABackoffWindow(t *testing.T) {
 	}
 }
 
-// A not-yet-due event that has NEVER been attempted is scheduled, not stalled.
-// Reporting it would raise an outage alarm for a healthy queue.
 func TestDispatchPending_FutureEventWithNoAttemptsIsNotAStall(t *testing.T) {
 	outbox := newFakeOutbox()
 	rec := NewRecorder(outbox)
@@ -453,9 +400,6 @@ func TestDispatchPending_FutureEventWithNoAttemptsIsNotAStall(t *testing.T) {
 	}
 }
 
-// A cycle that loses the dispatch lock attempted nothing, so its zero result
-// must be distinguishable from a clean cycle — otherwise a multi-replica
-// deployment logs a false all-clear mid-outage.
 func TestDispatchPending_ReportsWhetherTheCycleRan(t *testing.T) {
 	outbox := newFakeOutbox()
 	rec := NewRecorder(outbox)

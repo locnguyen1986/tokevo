@@ -1,10 +1,5 @@
-// `tokevo disable-log` / `tokevo enable-log`: whether the CLI's own calls carry
-// `X-Tokevo-No-Log: true`. The Tokevo server does not act on that header, so
-// the commands say so instead of promising privacy.
-
 use crate::ui::logger::{log_error, log_info, log_success, log_warning};
 
-/// What the header does not do, and what does it.
 pub const NO_EFFECT: &str = "The Tokevo server does not act on this header: it still records \
 requests for usage and activity, and launched agents never send it. To keep a run out of \
 organization data capture, use `tokevo launch <tool> --no-capture`.";

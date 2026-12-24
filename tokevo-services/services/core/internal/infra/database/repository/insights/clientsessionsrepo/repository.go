@@ -1,6 +1,3 @@
-// Package clientsessionsrepo is the read side of Insights: client_sessions,
-// one session's events for its timeline, and the read-only attribution join on
-// token_usage. It writes nothing.
 package clientsessionsrepo
 
 import (
@@ -27,25 +24,10 @@ func repoError(ctx context.Context, err error) error {
 	return platformerrors.AsErrorWithUUID(ctx, platformerrors.LayerRepository, err, "session activity unavailable", "3b6f2c1e-8d0a-4f5b-9c7e-2a1d4e6f8b90")
 }
 
-// insightsOptInSQL is the organizations that switched Insights on
-// (organization.FeatureInsights, off by default: a missing key is off).
 const insightsOptInSQL = `SELECT o.id FROM organizations o WHERE COALESCE((o.enabled_features->>'insights')::boolean, false)`
 
-// scopeSQL narrows on the session row. Provider and agent never reach here
-// (the service refuses them); model matches any model the session used.
-//
-// Agents' sessions never match (see the first predicate).
-//
-// A scope with NO organization is the platform operator's cross-tenant
-// aggregate. The handler cannot consult a switch there, so the predicate does:
-// only organizations that opted in contribute, and an organization that
-// switched Insights off disappears from the platform picture as well as from its
-// own. A scope pinned to one organization was already admitted by the handler
-// against that organization's switch.
 func scopeSQL(scope tokenusage.AnalyticsScope, alias string) (string, []interface{}) {
 	col := func(name string) string { return alias + "." + name }
-	// Insights describe how people work: an organization's agents are left out of every view, people table, heatmap, sessions and
-	// digest alike. Their usage stays in usage analytics and on /agents.
 	parts := []string{"NOT EXISTS (SELECT 1 FROM users ua WHERE ua.id = " + col("user_id") + " AND ua.auth_provider = 'service_account')"}
 	var args []interface{}
 	if scope.UserID != "" {
@@ -92,8 +74,6 @@ func scopeSQL(scope tokenusage.AnalyticsScope, alias string) (string, []interfac
 	return " AND " + strings.Join(parts, " AND "), args
 }
 
-// windowSQL selects sessions that OVERLAP [start, end): still running at the
-// start, or started before the end.
 func windowSQL(alias string) string {
 	return alias + ".last_seen_at >= ? AND " + alias + ".started_at < ?"
 }
@@ -186,7 +166,6 @@ func (row sessionRow) toSession() clientsessions.Session {
 	if row.LaunchID != nil {
 		s.LaunchID = *row.LaunchID
 	}
-	// The reconciler's figures, in the shape older readers expect.
 	s.Attribution = clientsessions.Attribution{Method: row.LinkQuality, Requests: row.MeteredRequests, Tokens: row.MeteredTotalTokens, UsageCost: row.MeteredCostUSD}
 	if s.Attribution.Method == "" {
 		s.Attribution.Method = clientsessions.LinkNone
@@ -292,9 +271,6 @@ func (r *Repository) Get(ctx context.Context, scope tokenusage.AnalyticsScope, i
 	return &s, nil
 }
 
-// Timeline reads one session's own events; the session row fixes the owner,
-// tenant and window so the query stays on the partial (user, session, time)
-// index and never crosses into another owner's identical session id.
 func (r *Repository) Timeline(ctx context.Context, session *clientsessions.Session) ([]clientsessions.TimelineBucket, error) {
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
@@ -325,11 +301,6 @@ func (r *Repository) Timeline(ctx context.Context, session *clientsessions.Sessi
 	return buckets, nil
 }
 
-// Heatmap places each session's span into local hour slots (the caller's UTC
-// offset applied), so a cell's active minutes are the minutes of sessions that
-// overlapped that slot and its sessions are the distinct sessions that touched
-// it. Reading the projection rather than the event table keeps a 92-day
-// organization heat map to one index range scan.
 func (r *Repository) Heatmap(ctx context.Context, q tokenusage.AnalyticsQuery, grain clientsessions.Grain, tzOffsetMinutes int) (*clientsessions.Heatmap, error) {
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
@@ -338,8 +309,6 @@ func (r *Repository) Heatmap(ctx context.Context, q tokenusage.AnalyticsQuery, g
 	if grain == clientsessions.GrainDay {
 		slotUnit = "day"
 	}
-	// Every span is clipped to the window so a session that started before it
-	// does not paint hours the caller did not ask about.
 	spans := `WITH spans AS (
  SELECT s.id, s.user_id,
         GREATEST(s.started_at, ?::timestamptz) + make_interval(mins => ?) AS a,
@@ -413,7 +382,6 @@ func (r *Repository) Heatmap(ctx context.Context, q tokenusage.AnalyticsQuery, g
 			m.Cells = append(m.Cells, clientsessions.Cell{Hour: row.Hour, Sessions: row.Sessions, ActiveMinutes: row.ActiveMinutes})
 			m.TotalActiveMinutes += row.ActiveMinutes
 		}
-		// Distinct sessions per member are counted once, not per hour.
 		var perUser []struct {
 			UserID   uint
 			Sessions int64
@@ -439,18 +407,10 @@ func (r *Repository) Heatmap(ctx context.Context, q tokenusage.AnalyticsQuery, g
 	return hm, nil
 }
 
-// kindSQL matches events of one canonical kind. Rows written before that schema change
-// carry kind 'unknown' and are matched by their client name's tail instead,
-// so a timeline of an older session does not go blank.
 func kindSQL(kind string) string {
 	return "(e.kind = '" + kind + "' OR (e.kind = 'unknown' AND e.name LIKE '%." + kind + "'))"
 }
 
-// Attribute completes the metered figures the rows already carry (the
-// reconciler's rollup) with the one thing the rollup cannot know per
-// row: whether a WINDOW-matched session overlapped another session of the
-// same owner and key, which makes its share an upper bound. It reads
-// client_sessions only and writes nothing.
 func (r *Repository) Attribute(ctx context.Context, sessions []clientsessions.Session) error {
 	if len(sessions) == 0 {
 		return nil

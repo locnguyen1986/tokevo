@@ -7,9 +7,6 @@ import (
 	"tokevo/core/internal/domain/routing/credentialsource"
 )
 
-// Tests for a retry whose client never built is
-// undone; corrupt rows are marked invalid.
-
 func TestSession_UndoRestoresTheContactedCredential(t *testing.T) {
 	repo := &fakeRepo{
 		settings: &OrgSettings{OrganizationID: 7, Enabled: true, CredentialOrder: OrderPoolFirst},
@@ -22,7 +19,6 @@ func TestSession_UndoRestoresTheContactedCredential(t *testing.T) {
 	if next, ok := s.Next(ctx, Observation{Status: 401}); !ok || next.Secret != "b" {
 		t.Fatalf("expected b, got %+v %v", next, ok)
 	}
-	// The client for b could not be built: nothing contacted b.
 	s.Undo()
 	if s.Credential().Secret != "a" {
 		t.Fatalf("Undo must put the cursor back on a; got %q", s.Credential().Secret)
@@ -31,7 +27,6 @@ func TestSession_UndoRestoresTheContactedCredential(t *testing.T) {
 	if src != credentialsource.SourcePool || id == nil || *id != 1 {
 		t.Fatalf("attribution must stay with the credential that was contacted; got %v %v", src, id)
 	}
-	// And the retry budget is not consumed by a retry that never happened.
 	if next, ok := s.Next(ctx, Observation{Status: 401}); !ok || next.Secret != "b" {
 		t.Fatalf("after Undo the same step is available again; got %+v %v", next, ok)
 	}

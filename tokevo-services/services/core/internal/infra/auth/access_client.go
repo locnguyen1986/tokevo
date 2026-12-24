@@ -18,14 +18,8 @@ import (
 	"tokevo/core/internal/domain/people/authz"
 )
 
-// errAuthRejected marks definitive auth-service rejections — HTTP 4xx other
-// than 429. Those are answers ("unknown principal", "bad credential"), not
-// outages, so the degraded-mode stale fallback must not mask them with old
-// grants. 5xx, network failures, and 429 stay eligible for the fallback.
 var errAuthRejected = errors.New("auth service rejected the request")
 
-// classifyAuthStatus wraps a non-200 response in errAuthRejected when the
-// status is a definitive rejection.
 func classifyAuthStatus(statusCode int, err error) error {
 	if statusCode >= 400 && statusCode < 500 && statusCode != http.StatusTooManyRequests {
 		return fmt.Errorf("%w: %w", errAuthRejected, err)
@@ -33,15 +27,6 @@ func classifyAuthStatus(statusCode int, err error) error {
 	return err
 }
 
-// AccessClient implements authz.AccessReader against the auth service's
-// principal-scopes endpoint, with an in-memory cache keyed by
-// (user, scope kind, permission) and validated by rbac_version.
-//
-// Freshness contract: every delegation JWT carries the rbac_version current
-// at mint time. Callers pass it as minVersion; a cached answer computed at
-// or above that version is exact (grants can only have changed by bumping
-// the version). A short TTL bounds staleness for callers without a version
-// (background jobs).
 type AccessClient struct {
 	authServiceURL   string
 	authServiceToken string
@@ -64,19 +49,11 @@ type cachedSnapshot struct {
 	fetchedAt time.Time
 }
 
-// Cache caps. Entries are tiny (a permission key plus a scope-id set), so
-// the caps are generous; they exist to bound a long-running process serving
-// many principals, where the maps would otherwise grow monotonically.
 const (
 	maxAccessEntries   = 8192
 	maxSnapshotEntries = 4096
 )
 
-// pruneAccessLocked bounds the access cache. Call with mu held after an
-// insert. Entries idle past 4×TTL go first; if the map is still over cap,
-// the oldest-fetched entry goes. Evicted entries are refetched on next use —
-// the stale-on-error fallback only weakens for principals idle long enough
-// to be evicted, which is the memory bound doing its job.
 func (c *AccessClient) pruneAccessLocked(now time.Time) {
 	if len(c.cache) <= maxAccessEntries {
 		return
@@ -99,8 +76,6 @@ func (c *AccessClient) pruneAccessLocked(now time.Time) {
 	}
 }
 
-// pruneSnapshotsLocked bounds the snapshot cache; same policy as
-// pruneAccessLocked.
 func (c *AccessClient) pruneSnapshotsLocked(now time.Time) {
 	if len(c.snapshots) <= maxSnapshotEntries {
 		return
@@ -142,9 +117,6 @@ func NewAccessClient(cfg *config.Config) *AccessClient {
 	}
 }
 
-// ScopeAccess resolves the principal's standing for (scopeKind, permission),
-// serving from cache when the cached answer is at least minVersion fresh
-// (or within the TTL when minVersion is 0).
 func (c *AccessClient) ScopeAccess(ctx context.Context, userID uint, scopeKind, permission string, minVersion int64) (authz.ScopeAccess, error) {
 	if c == nil || userID == 0 {
 		return authz.ScopeAccess{}, fmt.Errorf("authz access client: invalid principal")
@@ -156,7 +128,6 @@ func (c *AccessClient) ScopeAccess(ctx context.Context, userID uint, scopeKind, 
 	}
 
 	access, err := shared(ctx, &c.group, key, minVersion, scopeVersion, func(ctx context.Context) (authz.ScopeAccess, error) {
-		// Re-check under the flight: a concurrent fetch may have satisfied us.
 		if access, ok := c.cached(key, minVersion); ok {
 			return access, nil
 		}
@@ -172,13 +143,6 @@ func (c *AccessClient) ScopeAccess(ctx context.Context, userID uint, scopeKind, 
 		return access, nil
 	})
 	if err != nil {
-		// Fail-degraded: serve a stale cached answer (even below minVersion)
-		// rather than denying every row when auth is briefly unreachable.
-		// Staleness is bounded by the last successful fetch; permission
-		// REVOCATIONS may take effect up to that staleness late, grants are
-		// never invented. Definitive 4xx rejections are NOT outages and
-		// propagate instead — stale grants must not mask a revoked
-		// credential or an unknown principal.
 		if !errors.Is(err, errAuthRejected) {
 			if access, ok := c.cachedAnyVersion(key); ok {
 				return access, nil
@@ -192,11 +156,6 @@ func (c *AccessClient) ScopeAccess(ctx context.Context, userID uint, scopeKind, 
 func scopeVersion(a authz.ScopeAccess) int64           { return a.Version }
 func snapshotVersion(s authz.PermissionSnapshot) int64 { return s.Version }
 
-// shared collapses concurrent fetches of one key. The fetch does not end when
-// the caller that started it disconnects (the HTTP client bounds it), while
-// each caller still stops waiting when its own context ends. A caller that
-// joined a fetch started before its version existed asks once more; that
-// second fetch cannot have started before the caller did.
 func shared[T any](ctx context.Context, group *singleflight.Group, key string, minVersion int64,
 	version func(T) int64, fetch func(context.Context) (T, error)) (T, error) {
 	var zero T
@@ -247,7 +206,6 @@ func (c *AccessClient) cachedAnyVersion(key string) (authz.ScopeAccess, bool) {
 	return entry.access, ok
 }
 
-// principalScopesResponse mirrors auth's wire shape.
 type principalScopesResponse struct {
 	ScopeIDs      []uint `json:"scope_ids"`
 	AdminOrgIDs   []uint `json:"admin_org_ids"`
@@ -297,11 +255,6 @@ func (c *AccessClient) fetch(ctx context.Context, userID uint, scopeKind, permis
 	return access, nil
 }
 
-// PermissionSnapshot resolves the principal's full permission snapshot,
-// serving from cache when the cached answer is at least minVersion fresh
-// (or within the TTL when minVersion is 0). Same freshness + degraded-mode
-// contract as ScopeAccess: singleflight collapses concurrent fetches and a
-// stale cached snapshot is served when auth is briefly unreachable.
 func (c *AccessClient) PermissionSnapshot(ctx context.Context, userID uint, minVersion int64) (authz.PermissionSnapshot, error) {
 	if c == nil || userID == 0 {
 		return authz.PermissionSnapshot{}, fmt.Errorf("authz access client: invalid principal")
@@ -311,11 +264,8 @@ func (c *AccessClient) PermissionSnapshot(ctx context.Context, userID uint, minV
 		return snap, nil
 	}
 
-	// "snapshot|<id>" cannot collide with the ScopeAccess keys, whose
-	// first segment is always the numeric user id.
 	key := fmt.Sprintf("snapshot|%d", userID)
 	snap, err := shared(ctx, &c.group, key, minVersion, snapshotVersion, func(ctx context.Context) (authz.PermissionSnapshot, error) {
-		// Re-check under the flight: a concurrent fetch may have satisfied us.
 		if snap, ok := c.cachedSnapshot(userID, minVersion); ok {
 			return snap, nil
 		}
@@ -331,13 +281,6 @@ func (c *AccessClient) PermissionSnapshot(ctx context.Context, userID uint, minV
 		return snap, nil
 	})
 	if err != nil {
-		// Fail-degraded: serve a stale cached answer (even below minVersion)
-		// rather than denying every check when auth is briefly unreachable.
-		// Staleness is bounded by the last successful fetch; permission
-		// REVOCATIONS may take effect up to that staleness late, grants are
-		// never invented. Definitive 4xx rejections are NOT outages and
-		// propagate instead — stale grants must not mask a revoked
-		// credential or an unknown principal.
 		if !errors.Is(err, errAuthRejected) {
 			if snap, ok := c.cachedSnapshotAnyVersion(userID); ok {
 				return snap, nil
@@ -374,8 +317,6 @@ func (c *AccessClient) cachedSnapshotAnyVersion(userID uint) (authz.PermissionSn
 	return entry.snapshot, ok
 }
 
-// permissionSnapshotResponse mirrors auth's wire shape for
-// GET /api/auth/internal/principals/{userId}/permission-snapshot.
 type permissionSnapshotResponse struct {
 	UserID      uint                       `json:"user_id"`
 	Permissions map[string]map[string]bool `json:"permissions"`
@@ -410,13 +351,9 @@ func (c *AccessClient) fetchSnapshot(ctx context.Context, userID uint) (authz.Pe
 
 	permissions := payload.Permissions
 	if permissions == nil {
-		// Auth serves the zero snapshot (permissions: null) for principals
-		// with no grants; normalize so callers can index without nil checks.
 		permissions = map[string]map[string]bool{}
 	}
 	return authz.PermissionSnapshot{
-		// The requested principal, not payload.UserID: the zero snapshot
-		// auth serves for grantless principals carries user_id 0.
 		UserID:      userID,
 		Permissions: permissions,
 		Version:     payload.Version,
