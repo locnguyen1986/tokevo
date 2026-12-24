@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -89,6 +91,7 @@ func TestEveryPolicySignsOnlyTheAuthenticatedOrganization(t *testing.T) {
 			var delegated string
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				delegated = strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+				w.Header().Set(contract.ActingOrganizationHeader, "999")
 				w.WriteHeader(http.StatusNoContent)
 			}))
 			defer upstream.Close()
@@ -132,6 +135,13 @@ func TestEveryPolicySignsOnlyTheAuthenticatedOrganization(t *testing.T) {
 					}
 					if got := claims.PrincipalOrganizationID(); got != want {
 						t.Errorf("%s %s (%s): principal organization=%d want %d", rt.method, rt.path, source, got, want)
+					}
+					var wantHeader []string
+					if want != 0 {
+						wantHeader = []string{strconv.FormatInt(want, 10)}
+					}
+					if got := response.Result().Header.Values(contract.ActingOrganizationHeader); !slices.Equal(got, wantHeader) {
+						t.Errorf("%s %s (%s): %s=%v want %v", rt.method, rt.path, source, contract.ActingOrganizationHeader, got, wantHeader)
 					}
 					if got := claims.TokevoScopeOrganizationID; got != 0 && got != identity.org {
 						t.Errorf("%s %s (%s): scope organization=%d", rt.method, rt.path, source, got)
@@ -186,7 +196,7 @@ func TestSignedScopeKeepsWhatAuthDecided(t *testing.T) {
 	}
 	jwks := delegation.NewJWKS(map[string]ed25519.PublicKey{"test-kid": publicKey})
 	p := &coreProxy{minter: minter}
-	token, err := p.mintCoreToken(httptest.NewRequest(http.MethodGet, "/v1/example", http.NoBody),
+	token, orgID, err := p.mintCoreToken(httptest.NewRequest(http.MethodGet, "/v1/example", http.NoBody),
 		identityResponse{ID: "23", AuthMethod: "jwt"}, true, orgCheck, contract.AuthorizationCheckResponse{Allowed: true})
 	if err != nil {
 		t.Fatal(err)
@@ -198,8 +208,8 @@ func TestSignedScopeKeepsWhatAuthDecided(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if claims.PrincipalOrganizationID() != 42 || claims.TokevoScopeID != 42 {
-		t.Fatalf("authorized organization was lost: principal=%d scope=%d", claims.PrincipalOrganizationID(), claims.TokevoScopeID)
+	if orgID != 42 || claims.PrincipalOrganizationID() != 42 || claims.TokevoScopeID != 42 {
+		t.Fatalf("authorized organization was lost: returned=%d principal=%d scope=%d", orgID, claims.PrincipalOrganizationID(), claims.TokevoScopeID)
 	}
 }
 

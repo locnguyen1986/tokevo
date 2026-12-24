@@ -480,7 +480,7 @@ func (p *coreProxy) handler(stripPrefix string) gin.HandlerFunc {
 			}
 			return
 		}
-		token, err := p.mintCoreToken(c.Request, identity, ok, authzReq, authzResp)
+		token, orgID, err := p.mintCoreToken(c.Request, identity, ok, authzReq, authzResp)
 		if err != nil {
 			metricDelegationMints.WithLabelValues(contract.AudienceCore, "error").Inc()
 			log.Error().Err(err).Msg("mint core delegation token")
@@ -492,6 +492,7 @@ func (p *coreProxy) handler(stripPrefix string) gin.HandlerFunc {
 		c.Request.Header.Del("X-API-Key")
 		c.Request.Header.Del("Cookie")
 		stripCallerScopeHeaders(c.Request.Header)
+		assertActingOrganization(c, orgID)
 		if stripPrefix == "/api/core" {
 			c.Request.URL.Path = "/v1" + strings.TrimPrefix(c.Request.URL.Path, "/api/core")
 			if c.Request.URL.Path == "/v1" {
@@ -855,7 +856,7 @@ func (p *coreProxy) mintCoreToken(
 	ok bool,
 	authzReq contract.AuthorizationCheckRequest,
 	authzResp contract.AuthorizationCheckResponse,
-) (string, error) {
+) (string, int64, error) {
 	subject := "anonymous"
 	pType := pkgdelegation.PrincipalService
 	email := ""
@@ -906,7 +907,7 @@ func (p *coreProxy) mintCoreToken(
 		requestID = uuid.NewString()
 		r.Header.Set("X-Request-ID", requestID)
 	}
-	return p.minter.Mint(delegation.MintRequest{
+	token, err := p.minter.Mint(delegation.MintRequest{
 		MCPGrant:            identity.MCPGrant,
 		EmailVerified:       identity.EmailVerified,
 		OnboardingEligible:  identity.OnboardingEligible,
@@ -935,6 +936,7 @@ func (p *coreProxy) mintCoreToken(
 		ScopeParentTeamID:   scope.ParentTeamID,
 		TTL:                 60 * time.Second,
 	})
+	return token, orgID, err
 }
 
 type forwardMinter struct {
@@ -1058,12 +1060,16 @@ func (f *forwardMinter) Mint(
 	c.Request.Header.Del("X-API-Key")
 	c.Request.Header.Del("Cookie")
 
+	assertActingOrganization(c, orgID)
+	return true
+}
+
+func assertActingOrganization(c *gin.Context, orgID int64) {
 	if orgID != 0 {
 		c.Writer.Header().Set(contract.ActingOrganizationHeader, strconv.FormatInt(orgID, 10))
 	} else {
 		c.Writer.Header().Del(contract.ActingOrganizationHeader)
 	}
-	return true
 }
 
 var _ serviceForwarder = (*forwardMinter)(nil)

@@ -31,7 +31,7 @@ The claim under test is a property of httputil.ReverseProxy rather than of our c
 Both halves are asserted here because either one alone is a broken feature: if the pre-set value did not survive, the assertion would never be delivered; if the upstream copy were not deleted, the assertion would be ambiguous, which is worse than absent.
 
 - `w.Header().Set(contract.ActingOrganizationHeader, "999")`: An upstream that also asserts an acting organization — a misconfiguration, or a compromised peer.
-- `rr.Header().Set(contract.ActingOrganizationHeader, "42")`: What forwardMinter.Mint does, at the point it does it: the value is on the ResponseWriter before the proxy runs.
+- `rr.Header().Set(contract.ActingOrganizationHeader, "42")`: What assertActingOrganization does, at the point it does it: the value is on the ResponseWriter before the proxy runs.
 
 ## admission_test.go
 
@@ -1206,7 +1206,7 @@ policyTestPaths returns request paths a policy row matches: the plain one, and f
 
 ### `TestEveryPolicySignsOnlyTheAuthenticatedOrganization`
 
-Every route the gateway signs a token for, whatever its policy row says, must carry only the organization the identity or Auth reported.
+Every route the gateway signs a token for, whatever its policy row says, must carry only the organization the identity or Auth reported, and its response must name that same organization, or none when the token carries none. The web app refuses generation evidence whose response does not name it.
 
 - `if p.Public || p.ExactPath == insightsaccess.Endpoint ||`: Auth's own prefixes are proxied without a token, and the MCP resource takes its identity from the grant (mcp_test.go).
 - `var check contract.AuthorizationCheckRequest`: Auth echoes the caller's own organization, never the request's.
