@@ -109,6 +109,10 @@ Bring the install to what a setup file says. Every provider is checked before th
 
 set_routing overlays the file on the saved platform policy, or on the server's defaults when there is none, and saves it only when something differs.
 
+### `Client::infer`
+
+One chat request with the run's tag. It waits when a request limit says so, like `send`, and allows a slow model ten minutes.
+
 ### `Client::set_limit`
 
 The monthly limit that stops requests: of each person, or of the organization as a whole. An existing one gets the new amount.
@@ -169,6 +173,62 @@ Bring a running install to a working API key: `{api_key, model, ...}`. An instal
 ### `every_page_of_the_model_list_is_read`
 
 - `let (limit, offset) = (value("limit").unwrap_or(20), value("offset").unwrap_or(0));`: Like the server: 20 rows unless asked for more.
+
+## eval.rs
+
+`tokevo admin eval`: score models, or a routing policy, on a test set. It is a client of the public API and has no privileges beyond the administrator's own sign-in.
+
+### `MAX_CANDIDATES`
+
+The server accepts the same number. More would make the run costly and the table unreadable.
+
+### `COST_WAIT`
+
+Usage is written after an answer is sent, so the last rows arrive a moment later. An answer whose cost has not appeared by then is reported as unpriced.
+
+### `JUDGE_RULES`
+
+The judge is told that the answer is data. `Run::judge` puts the answer between two random marks, so an answer cannot pretend to end early.
+
+### `prepare`
+
+Everything that can be wrong with the files or the flags is found here, before signing in and before a request costs money.
+
+### `run`
+
+Routes are asked for only when a draft policy needs them or when the run is saved, because each one is a classifier call.
+
+### `spread`
+
+Runs `count` pieces of work on a few threads and returns the results in order.
+
+### `Run::route`
+
+What the router would do with a case: the model under the draft policy, and the tier and kind of work the classifier saw. A rule can decide without the classifier, and then there is no tier to record.
+
+### `Run::answer`
+
+The draft candidate is served by the model the preview chose, called by its own name. The judge is asked only when the cheaper checks hold: a case that already failed cannot pass.
+
+### `record`
+
+What is uploaded. Details, answers and the client's own totals are left out.
+
+## eval_checks.rs
+
+### `NOTES`
+
+Schema keywords that describe and never restrict. Any other unknown keyword is an error, so that a check never passes because it was not understood.
+
+### `unfenced`
+
+Models often wrap JSON in a code fence. The fence is not part of the answer for the JSON checks.
+
+## eval_set.rs
+
+### `digest`
+
+The hash of what is tested: the parsed content without the list of models, with field order removed. Editing a comment or adding a model keeps runs comparable; changing a case, a parameter or the judge does not.
 
 ## doctor.rs
 

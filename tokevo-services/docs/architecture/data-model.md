@@ -27,6 +27,7 @@ GORM schema structs live in `services/core/internal/infra/database/dbschema/` an
 | `model_sell_prices`, `offering_costs` | Versioned prices and costs ([ADR-0011](../../../docs/adr/0011-prices-are-confirmed-and-versioned.md)). |
 | `provider_discovered_models` | Models found by a sync, before an administrator adds them. |
 | `model_router_policies`, `access_policies` | `tokevo/auto` routing and access policy. |
+| `eval_runs` | Saved scores and costs of [evaluations](../reference/models.md#evaluations), without prompts or answers. |
 | `org_provider_credentials`, `org_credential_models`, `org_model_prices`, `org_byok_settings` | [Bring your own key](../reference/byok.md). |
 | `claude_pool_*` | [Claude Pool](../reference/claude-pool-operations.md) credentials and organization settings. |
 

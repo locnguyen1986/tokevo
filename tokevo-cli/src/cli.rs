@@ -684,10 +684,100 @@ it. TOKEVO_LITE_WEB_PORT and TOKEVO_LITE_ADMIN_PORT change ports 8080 and 8081."
     ))
 }
 
+fn eval_command() -> Command {
+    Command::new("eval")
+        .about("Score models or a routing policy on a test set, with what each one costs")
+        .after_help(
+            "
+Every case is sent through the API as an ordinary request of your account, so it
+is metered, limited and charged like one.
+
+  # evals.yaml
+  name: support
+  models: [openai/gpt-5.4-mini, tokevo/auto]
+  system: You answer for Acme support.    # optional
+  parameters: {max_tokens: 400}           # optional, added to every request
+  judge: openai/gpt-5.4                   # only for judge checks
+  cases:
+    - id: refund
+      prompt: How long does a refund take?
+      expect:                             # every check has to hold
+        contains: [refund, 14 days]       # also exact, not_contains, regex
+        judge: Says who to contact
+    - id: order
+      prompt: Extract the order number from \"order 1234 is late\" as JSON.
+      expect:
+        json_schema: {type: object, required: [order]}
+
+Examples:
+  tokevo admin eval evals.yaml --model tokevo/auto
+  tokevo admin eval evals.yaml --draft tokevo.yaml --save
+  tokevo admin eval evals.yaml --min-score 0.9     # exit code 1 below it",
+        )
+        .arg(
+            Arg::new("file")
+                .value_name("file")
+                .required(true)
+                .help("The test set"),
+        )
+        .arg(
+            value_arg(
+                "model",
+                "id",
+                "Model to test instead of the file's; repeat it for more",
+            )
+            .action(clap::ArgAction::Append),
+        )
+        .arg(value_arg(
+            "draft",
+            "setup-file",
+            "Also test tokevo/auto under the routing policy of this setup file, without saving it",
+        ))
+        .arg(value_arg(
+            "min-score",
+            "share",
+            "Fail when a candidate passes less than this share of the cases, 0 to 1",
+        ))
+        .arg(value_arg(
+            "jobs",
+            "n",
+            "Requests at the same time, 1 to 16 (default 4)",
+        ))
+        .arg(flag(
+            "save",
+            "Keep the scores on the server, for the console's Evals page (no prompts or answers)",
+        ))
+}
+
+fn eval_options(matches: &clap::ArgMatches) -> crate::lite::eval::EvalOptions {
+    let text = |name: &str| matches.get_one::<String>(name).cloned();
+    let number = |name: &str| -> Option<f64> {
+        text(name).map(|value| match value.parse() {
+            Ok(number) => number,
+            Err(_) => clap::Error::raw(
+                clap::error::ErrorKind::InvalidValue,
+                format!("--{name} needs a number, not '{value}'\n"),
+            )
+            .exit(),
+        })
+    };
+    crate::lite::eval::EvalOptions {
+        file: text("file").unwrap_or_default().into(),
+        models: matches
+            .get_many::<String>("model")
+            .map(|models| models.cloned().collect())
+            .unwrap_or_default(),
+        draft: text("draft").map(Into::into),
+        jobs: number("jobs").unwrap_or(4.0) as usize,
+        min_score: number("min-score"),
+        save: matches.get_flag("save"),
+    }
+}
+
 fn admin_command() -> Command {
     Command::new("admin")
         .about(
-            "Administer a Tokevo install: providers, models, API keys, any endpoint (JSON output)",
+            "Administer a Tokevo install: providers, models, API keys, evals, any endpoint (JSON output)",
         )
         .after_help(
             "
@@ -777,6 +867,7 @@ A provider's key comes from the variable key_env names, else the preset's own.",
                     Command::new("list").about("List every provider's models with their prices"),
                 ),
         )
+        .subcommand(eval_command())
         .subcommand(
             Command::new("key")
                 .about("API keys")
@@ -826,6 +917,7 @@ fn run_admin(matches: &clap::ArgMatches) -> ! {
             dry_run: sub.get_flag("dry-run"),
         },
         Some(("model", _)) => AdminCommand::ModelList,
+        Some(("eval", sub)) => AdminCommand::Eval(eval_options(sub)),
         Some(("key", sub)) => match sub.subcommand() {
             Some(("create", create)) => {
                 AdminCommand::KeyCreate(text(create, "name").unwrap_or_default())

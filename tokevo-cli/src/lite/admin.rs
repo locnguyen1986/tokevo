@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use serde_json::{json, Map, Value};
 
+use super::eval::{self, EvalOptions};
 use super::routing::{self, Routing};
 use super::setup_file::{self, Prices, SetupFile};
 use super::{Failure, Install};
@@ -12,6 +13,7 @@ const PRESETS: &str = include_str!("../../../scripts/onboard/presets.json");
 const DEMO_URL: &str = "http://127.0.0.1:18876/v1";
 const TIMEOUT: Duration = Duration::from_secs(90);
 const MAX_WAIT: Duration = Duration::from_secs(90);
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(600);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Preset {
@@ -413,19 +415,21 @@ fn send(
                 "Start it with `tokevo up`, or pass --url",
             )
         })?;
-        let pause = Duration::from_secs(
-            response
-                .headers
-                .get("retry-after")
-                .and_then(|v| v.trim().parse().ok())
-                .unwrap_or(1),
-        );
+        let pause = retry_after(&response);
         if response.status != 429 || path == "/v1/chat/completions" || waited + pause > MAX_WAIT {
             return Ok(response);
         }
         std::thread::sleep(pause);
         waited += pause;
     }
+}
+
+fn retry_after(response: &HttpResponse) -> Duration {
+    let seconds = response
+        .headers
+        .get("retry-after")
+        .and_then(|v| v.trim().parse().ok());
+    Duration::from_secs(seconds.unwrap_or(1))
 }
 
 fn refused(what: &str, response: &HttpResponse) -> Failure {
@@ -451,6 +455,14 @@ fn require_private(base: &str, secret: &str) -> Result<(), Failure> {
 }
 
 impl Client {
+    #[cfg(test)]
+    pub(super) fn at(url: &str) -> Self {
+        Self {
+            base: url.to_string(),
+            token: "t".into(),
+        }
+    }
+
     fn sign_in(base: &str, email: &str, password: &str) -> Result<Self, Failure> {
         require_private(base, "password")?;
         let body = json!({"email": email, "password": password});
@@ -498,7 +510,39 @@ impl Client {
         send(&self.base, method, path, Some(&self.token), body)
     }
 
-    fn call(
+    pub(super) fn infer(&self, tag: &str, body: &Value) -> Result<HttpResponse, Failure> {
+        let headers = vec![
+            ("Accept".to_string(), "application/json".to_string()),
+            (
+                "Authorization".to_string(),
+                format!("Bearer {}", self.token),
+            ),
+            ("Content-Type".to_string(), "application/json".to_string()),
+            ("Origin".to_string(), self.base.clone()),
+            ("X-Tokevo-Tag".to_string(), tag.to_string()),
+        ];
+        let url = format!("{}/v1/chat/completions", self.base);
+        let body = body.to_string();
+        let mut waited = Duration::ZERO;
+        loop {
+            let response = http_request(
+                "POST",
+                &url,
+                headers.clone(),
+                Some(&body),
+                Some(ANSWER_TIMEOUT),
+            )
+            .map_err(|err| Failure::new(err, ""))?;
+            let pause = retry_after(&response);
+            if response.status != 429 || waited + pause > MAX_WAIT {
+                return Ok(response);
+            }
+            std::thread::sleep(pause);
+            waited += pause;
+        }
+    }
+
+    pub(super) fn call(
         &self,
         what: &str,
         method: &str,
@@ -512,7 +556,7 @@ impl Client {
         Ok(response.json_or_empty())
     }
 
-    fn organization(&self, new_install: bool) -> Result<Value, Failure> {
+    pub(super) fn organization(&self, new_install: bool) -> Result<Value, Failure> {
         self.call(
             "create your account in core",
             "POST",
@@ -817,14 +861,12 @@ impl Client {
         Ok(result)
     }
 
-    fn set_routing(
+    pub(super) fn routing_policy(
         &self,
         organization: &Value,
         routing: &Routing,
-        dry_run: bool,
-    ) -> Result<&'static str, Failure> {
-        let base = "/v1/admin/models/router";
-        let stored = self.call("read the routing policy", "GET", base, None)?;
+        stored: &Value,
+    ) -> Result<Value, Failure> {
         let teams = match routing.names_teams() {
             true => {
                 let path = format!(
@@ -835,7 +877,18 @@ impl Client {
             }
             false => Vec::new(),
         };
-        let policy = routing.policy(&stored, &teams)?;
+        routing.policy(stored, &teams)
+    }
+
+    fn set_routing(
+        &self,
+        organization: &Value,
+        routing: &Routing,
+        dry_run: bool,
+    ) -> Result<&'static str, Failure> {
+        let base = "/v1/admin/models/router";
+        let stored = self.call("read the routing policy", "GET", base, None)?;
+        let policy = self.routing_policy(organization, routing, &stored)?;
         let change = match &stored["platform"] {
             Value::Null => "added",
             platform if routing::differs(&policy, platform) => "updated",
@@ -1238,7 +1291,7 @@ fn describe(id: &str, listed: &Value) -> String {
     }
 }
 
-fn plain(value: &Value) -> String {
+pub(super) fn plain(value: &Value) -> String {
     value
         .as_str()
         .map(str::to_string)
@@ -1347,6 +1400,7 @@ pub enum AdminCommand {
         dry_run: bool,
     },
     ModelList,
+    Eval(EvalOptions),
     KeyList,
     KeyCreate(String),
     Api {
@@ -1362,7 +1416,8 @@ pub fn run(url: Option<&str>, command: &AdminCommand) -> ! {
     match result {
         Ok(value) => {
             println!("{}", serde_json::to_string_pretty(&value).expect("json"));
-            std::process::exit(0);
+            let failed = matches!(command, AdminCommand::Eval(_)) && value["ok"] == false;
+            std::process::exit(i32::from(failed));
         }
         Err(err) => {
             println!(
@@ -1404,6 +1459,10 @@ fn execute(url: Option<&str>, install: &Install, command: &AdminCommand) -> Resu
         AdminCommand::Apply { file, .. } => Some(setup_file::read(file)?),
         _ => None,
     };
+    let evaluation = match command {
+        AdminCommand::Eval(options) => Some(eval::prepare(options)?),
+        _ => None,
+    };
     let client = Client::connect(url, install)?;
     match command {
         AdminCommand::ProviderList => {
@@ -1416,6 +1475,10 @@ fn execute(url: Option<&str>, install: &Install, command: &AdminCommand) -> Resu
             let file = file.expect("read before signing in");
             result.extend(client.apply(&file, &organization, *dry_run)?);
             Ok(Value::Object(result))
+        }
+        AdminCommand::Eval(options) => {
+            let ready = evaluation.expect("read before signing in");
+            eval::run(&client, options, ready, &|line| eprintln!("{line}"))
         }
         AdminCommand::ModelList => Ok(json!({"data": client.provider_rows()?})),
         AdminCommand::KeyList => client.call("list API keys", "GET", "/auth/api-keys", None),
@@ -1567,10 +1630,7 @@ mod tests {
     }
 
     fn client(url: &str) -> Client {
-        Client {
-            base: url.to_string(),
-            token: "t".into(),
-        }
+        Client::at(url)
     }
 
     #[test]

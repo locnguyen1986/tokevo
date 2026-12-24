@@ -48,6 +48,7 @@ For a setup you want to repeat, write the providers, models, prices, monthly lim
 ```bash
 tokevo admin apply tokevo.yaml --dry-run   # check it and print what would change
 tokevo admin apply tokevo.yaml
+tokevo admin eval evals.yaml --draft tokevo.yaml   # score its routing on a test set first
 tokevo up --file tokevo.yaml --json        # or at the first start
 ```
 

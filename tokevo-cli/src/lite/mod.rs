@@ -1,5 +1,8 @@
 pub mod admin;
 pub mod doctor;
+pub mod eval;
+mod eval_checks;
+mod eval_set;
 mod routing;
 mod setup_file;
 

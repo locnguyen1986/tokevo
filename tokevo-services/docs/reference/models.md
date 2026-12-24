@@ -994,6 +994,22 @@ The path list is in [api.md](./api.md). Behaviour worth knowing:
 | `PUT /v1/admin/models/router/platform` | Creates or replaces the platform default; 400 names the invalid field or missing model |
 | `PUT` / `DELETE /v1/admin/models/router/organizations/:organizationId` | One organization's policy; 404 for an unknown organization or a missing override |
 | `POST /v1/admin/models/router/preview` | `{prompt, earlier_prompts?, organization_id?, policy?, dialect?, previous_model?, context_tokens?}` returns the decision, classifier call included, without forwarding, caching or session memory. `policy` previews a draft |
+| `GET` / `POST /v1/admin/models/evals` | Newest saved [evaluations](#evaluations) without case results (`?name=`, `?limit=` up to 200), or save one |
+| `GET` / `DELETE /v1/admin/models/evals/:evalId` | One run with every case; 404 for an unknown run |
+
+## Evaluations
+
+`tokevo admin eval <file>` sends each case of a test set to each candidate through `POST /v1/chat/completions`, as the signed-in
+administrator, and checks the answers ([ADR-0019](../../../docs/adr/0019-evals-are-ordinary-requests.md)). Every request carries one tag,
+`eval:<run>`, so usage can be filtered to the run. The cost of each answer is read back from usage by execution id.
+
+`--save` posts the run to `/v1/admin/models/evals` with `admin.models.manage`. The server:
+
+- recounts `passed`, `failed`, `errors`, `unpriced`, `cost_usd` and `median_ms` of each candidate from the case results;
+- refuses more than 500 cases or 8 candidates, a case without one outcome per candidate, and a negative cost;
+- keeps case names, the classifier's tier and kind of work, outcomes and the name of the failed check, never prompts or answers.
+
+`set_digest` is the SHA-256 of the test set without its model list. Runs with the same digest can be compared.
 
 ## Byte-for-byte forwarding
 
