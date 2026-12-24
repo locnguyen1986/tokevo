@@ -35,6 +35,7 @@ import (
 	"tokevo/core/internal/domain/routing/claudepool"
 	"tokevo/core/internal/domain/routing/computer"
 	"tokevo/core/internal/domain/routing/modelrouter"
+	"tokevo/core/internal/domain/routing/routeadvice"
 	"tokevo/core/internal/domain/usage/tokenusage"
 	"tokevo/core/internal/domain/usage/usagetracking"
 	auth2 "tokevo/core/internal/gateway/auth"
@@ -285,8 +286,9 @@ func CreateApplication() (*Application, error) {
 	domainmappingService := domainmapping.NewService(domainmappingrepoPostgresRepository)
 	adminusersHandler := adminusers.NewHandler(domainmappingService)
 	claudepooladminHandler := claudepooladmin.NewHandler(claudepoolService, adminAuditLogger)
-	modelrouteradminHandler := modelrouteradmin.NewHandler(modelrouterService, router, organizationService)
 	evalrunrepoPostgresRepository := evalrunrepo.NewPostgresRepository(db)
+	routeadviceService := routeadvice.NewService(modelrouterService, routinginsightsService, evalrunrepoPostgresRepository)
+	modelrouteradminHandler := modelrouteradmin.NewHandler(modelrouterService, router, organizationService, routeadviceService)
 	evaladminHandler := evaladmin.NewHandler(evalrunrepoPostgresRepository)
 	computerrepoPostgresRepository := computerrepo.NewPostgresRepository(db)
 	computerService := computer.NewService(computerrepoPostgresRepository, relay)

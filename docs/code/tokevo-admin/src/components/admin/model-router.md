@@ -16,6 +16,8 @@ ModelRouter is the console page for `tokevo/auto`: the platform policy, per-orga
 
 After a save or a removal only the policies changed: re-read them and keep the organization and model pickers already loaded, rather than re-reading the whole organization list and every provider-model page.
 
+- `key` of the suggestions: a saved policy has a new version, which loads them again, because they depend on the stored policy.
+
 ## policy-editor.tsx
 
 ### `PolicyEditorProps.modelOptions`
@@ -90,6 +92,10 @@ PolicyRules edits the policy's rules. A new rule starts in shadow, so adding one
 ### `WordsField`
 
 The text is kept as typed, and the parsed list goes up. Writing the list back would eat the comma being typed.
+
+## policy-suggestions.tsx
+
+Lists what the server suggests. **Review** opens the policy editor with the suggested policy; only saving there changes anything.
 
 ## route-preview.tsx
 

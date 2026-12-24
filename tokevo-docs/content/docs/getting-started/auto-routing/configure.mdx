@@ -240,6 +240,18 @@ The console uses these endpoints on the gateway. They need a platform session wi
 
 The model names are examples; use IDs from your catalog. The `tasks` list is shortened here, and a real policy should use the ten defaults returned under `defaults.tasks`.
 
+## Let Tokevo suggest changes
+
+**Suggestions** on **Models › Auto router** lists changes that the numbers support, with the numbers beside each one:
+
+- another model should go first in a tier for a kind of work, because it does better on your [test sets](/getting-started/auto-routing/evals), or as well for less;
+- a kind of work could go one tier lower, tried as a rule in shadow first;
+- a rule in shadow would have saved enough to start a canary;
+- a canary fails more often than the requests beside it, and should go back to shadow;
+- people correct the first model of a tier clearly more often than another one.
+
+Choose **Review** to open the policy with that one change. Nothing changes until you save it there. With little traffic and no saved test sets the list stays empty: Tokevo suggests nothing it cannot back up. After you save a policy, traffic is counted anew.
+
 ## Tune with the report
 
 The [routing report](/getting-started/auto-routing/report) is how you find out whether the policy does what you meant. Common signals:

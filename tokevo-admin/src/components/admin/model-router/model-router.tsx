@@ -35,6 +35,7 @@ import { peopleService } from "@/services/people-service";
 import { fetchAllPages } from "@/lib/fetch-all-pages";
 import { PolicyEditor } from "./policy-editor";
 import { RuleSummary, type TeamChoice } from "./policy-rules";
+import { PolicySuggestions } from "./policy-suggestions";
 import { RoutePreview } from "./route-preview";
 import { RoutingQuality } from "./routing-quality";
 
@@ -133,7 +134,7 @@ export function ModelRouter() {
   const [options, setOptions] = useState<{ models: string[]; classifiers: string[] }>({ models: [], classifiers: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState<{ target: EditTarget; initial: ModelRouterPolicyInput } | null>(null);
+  const [editing, setEditing] = useState<{ target: EditTarget; initial: ModelRouterPolicyInput; suggested?: string } | null>(null);
   const [newOrg, setNewOrg] = useState<string>("");
   const [teams, setTeams] = useState<{ org: number; list: TeamChoice[] } | null>(null);
   const [removing, setRemoving] = useState<ModelRouterPolicy | null>(null);
@@ -258,6 +259,7 @@ export function ModelRouter() {
     );
   }
 
+  const organizationName = (id: number) => orgs.find((o) => o.id === id)?.name ?? `Organization ${id}`;
   const editorTitle =
     editing?.target.kind === "organization" ? `Routing policy — ${editing.target.name}` : "Platform routing policy";
 
@@ -373,6 +375,23 @@ export function ModelRouter() {
         )}
       </SectionCard>
 
+      {data.platform && (
+        <PolicySuggestions
+          key={[data.platform, ...data.organizations].map((p) => p.version).join("-")}
+          organizations={data.organizations.map((p) => ({ id: p.organization_id ?? 0, name: p.organization_name ?? "" }))}
+          onReview={(id, suggestion) =>
+            setEditing({
+              target:
+                id === undefined
+                  ? { kind: "platform" }
+                  : { kind: "organization", id, name: suggestion.policy.organization_name || organizationName(id) },
+              initial: policyInput(suggestion.policy),
+              suggested: suggestion.summary,
+            })
+          }
+        />
+      )}
+
       <RoutingQuality organizations={orgs.map((o) => ({ id: o.id, name: o.name }))} />
 
       <RoutePreview
@@ -384,7 +403,11 @@ export function ModelRouter() {
           key={editing.target.kind === "organization" ? `org-${editing.target.id}` : "platform"}
           open
           title={editorTitle}
-          description="Tiers are ordered cheapest first. Uncertain classifications escalate; an unavailable model yields to the next."
+          description={
+            editing.suggested
+              ? `Suggested change, already filled in: ${editing.suggested}. Save to accept it.`
+              : "Tiers are ordered cheapest first. Uncertain classifications escalate; an unavailable model yields to the next."
+          }
           initial={editing.initial}
           modelOptions={options.models}
           classifierOptions={options.classifiers}

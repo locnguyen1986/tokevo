@@ -157,11 +157,33 @@ export interface ModelRouterPreview {
   error?: string;
 }
 
+export interface ModelRouterSuggestion {
+  id: string;
+  kind: "strength" | "try_cheaper" | "start_canary" | "back_to_shadow" | "reorder";
+  summary: string;
+  evidence: string[];
+  caution?: string;
+  policy: ModelRouterPolicy;
+}
+
+export interface ModelRouterSuggestions {
+  policy_version: number;
+  since: string;
+  requests: number;
+  evaluations: number;
+  data: ModelRouterSuggestion[];
+}
+
 const BASE = () => `${TOKEVO_API_BASE_URL}v1/admin/models/router`;
 
 export const modelRouterService = {
   list: async (): Promise<ModelRouterPolicyList> =>
     fetchJsonWithAuth<ModelRouterPolicyList>(BASE()),
+
+  suggestions: async (organizationId?: number): Promise<ModelRouterSuggestions> =>
+    fetchJsonWithAuth<ModelRouterSuggestions>(
+      `${BASE()}/suggestions${organizationId === undefined ? "" : `?organization_id=${organizationId}`}`,
+    ),
 
   savePlatform: async (policy: ModelRouterPolicyInput): Promise<ModelRouterPolicy> =>
     fetchJsonWithAuth<ModelRouterPolicy>(`${BASE()}/platform`, {

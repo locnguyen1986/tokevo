@@ -15,6 +15,7 @@ import (
 	"tokevo/contract/utils/platformerrors"
 	"tokevo/core/internal/domain/people/organization"
 	"tokevo/core/internal/domain/routing/modelrouter"
+	"tokevo/core/internal/domain/routing/routeadvice"
 	"tokevo/core/internal/handlers/inference/usagemeta"
 	"tokevo/core/internal/responses"
 )
@@ -23,14 +24,22 @@ type OrganizationLookup interface {
 	GetOrganizationByID(ctx context.Context, id uint) (*organization.Organization, error)
 }
 
+type Adviser interface {
+	Advise(ctx context.Context, organizationID *uint) (*routeadvice.Advice, error)
+}
+
 type Handler struct {
+	adviser  Adviser
 	policies *modelrouter.Service
 	router   *modelrouter.Router
 	orgs     OrganizationLookup
 }
 
-func NewHandler(policies *modelrouter.Service, router *modelrouter.Router, orgs *organization.Service) *Handler {
+func NewHandler(policies *modelrouter.Service, router *modelrouter.Router, orgs *organization.Service, adviser *routeadvice.Service) *Handler {
 	h := &Handler{policies: policies, router: router}
+	if adviser != nil {
+		h.adviser = adviser
+	}
 	if orgs != nil {
 		h.orgs = orgs
 	}
@@ -44,6 +53,7 @@ func (h *Handler) RegisterRouter(reg *contract.Registrar, policy contract.RouteP
 	g.Register(http.MethodPut, "/organizations/:organizationId", policy, h.SaveOrganization, mw...)
 	g.Register(http.MethodDelete, "/organizations/:organizationId", policy, h.DeleteOrganization, mw...)
 	g.Register(http.MethodPost, "/preview", policy, h.Preview, mw...)
+	g.Register(http.MethodGet, "/suggestions", policy, h.Suggestions, mw...)
 }
 
 // TierDTO is one tier: what the classifier judges against, and its models.

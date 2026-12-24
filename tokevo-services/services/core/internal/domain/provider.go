@@ -26,6 +26,7 @@ import (
 	"tokevo/core/internal/domain/routing/claudepool"
 	"tokevo/core/internal/domain/routing/computer"
 	"tokevo/core/internal/domain/routing/modelrouter"
+	"tokevo/core/internal/domain/routing/routeadvice"
 	"tokevo/core/internal/domain/usage/tokenusage"
 	"tokevo/core/internal/domain/usage/usagetracking"
 )
@@ -56,6 +57,7 @@ var ServiceProvider = wire.NewSet(
 	tokenusage.NewService,
 	toolinsights.NewService,
 	routinginsights.NewService,
+	routeadvice.NewService,
 	clientsessions.NewService,
 
 	outcome.NewService,

@@ -4549,6 +4549,73 @@
       },
       "type": "object"
     },
+    "modelrouteradmin.SuggestionDTO": {
+      "properties": {
+        "caution": {
+          "description": "Caution is what the evidence does not show.",
+          "type": "string"
+        },
+        "evidence": {
+          "description": "Evidence says in words what was counted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "example": "strength:fast:coding:openai/gpt-5.4-mini",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "strength",
+            "try_cheaper",
+            "start_canary",
+            "back_to_shadow",
+            "reorder"
+          ],
+          "type": "string"
+        },
+        "policy": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/modelrouteradmin.PolicyResponse"
+            }
+          ],
+          "description": "Policy is the current policy with this one change, ready to review and save."
+        },
+        "summary": {
+          "example": "In tier fast, let openai/gpt-5.4-mini go first for work of the kind coding",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "modelrouteradmin.SuggestionsResponse": {
+      "properties": {
+        "data": {
+          "items": {
+            "$ref": "#/definitions/modelrouteradmin.SuggestionDTO"
+          },
+          "type": "array"
+        },
+        "evaluations": {
+          "type": "integer"
+        },
+        "policy_version": {
+          "type": "integer"
+        },
+        "requests": {
+          "description": "Requests are the routed requests read, and Evaluations the saved test-set runs.",
+          "type": "integer"
+        },
+        "since": {
+          "description": "Since is where the traffic starts: the policy's last change, at most 28 days ago.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "modelrouteradmin.TaskDTO": {
       "properties": {
         "description": {
@@ -15298,6 +15365,45 @@
           }
         ],
         "summary": "Preview an auto-routing decision",
+        "tags": [
+          "Admin Model API"
+        ]
+      }
+    },
+    "/v1/admin/models/router/suggestions": {
+      "get": {
+        "description": "Reads saved evaluations and the routed traffic since the policy last changed, and answers the changes they support, each with its evidence and the policy as it would be. It changes nothing: to accept one, review its policy and save it.",
+        "parameters": [
+          {
+            "description": "The organization whose own policy to look at; without it, the platform policy",
+            "in": "query",
+            "name": "organization_id",
+            "type": "integer"
+          }
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "responses": {
+          "200": {
+            "description": "Suggestions, possibly none",
+            "schema": {
+              "$ref": "#/definitions/modelrouteradmin.SuggestionsResponse"
+            }
+          },
+          "404": {
+            "description": "No such policy",
+            "schema": {
+              "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Suggest changes to a routing policy",
         "tags": [
           "Admin Model API"
         ]

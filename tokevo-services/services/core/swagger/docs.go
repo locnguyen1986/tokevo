@@ -5032,6 +5032,45 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/admin/models/router/suggestions": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Reads saved evaluations and the routed traffic since the policy last changed, and answers the changes they support, each with its evidence and the policy as it would be. It changes nothing: to accept one, review its policy and save it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Model API"
+                ],
+                "summary": "Suggest changes to a routing policy",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "The organization whose own policy to look at; without it, the platform policy",
+                        "name": "organization_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Suggestions, possibly none",
+                        "schema": {
+                            "$ref": "#/definitions/modelrouteradmin.SuggestionsResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such policy",
+                        "schema": {
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/admin/models/virtual": {
             "get": {
                 "security": [
@@ -14241,6 +14280,73 @@ const docTemplate = `{
                     "$ref": "#/definitions/modelrouter.Decision"
                 },
                 "error": {
+                    "type": "string"
+                }
+            }
+        },
+        "modelrouteradmin.SuggestionDTO": {
+            "type": "object",
+            "properties": {
+                "caution": {
+                    "description": "Caution is what the evidence does not show.",
+                    "type": "string"
+                },
+                "evidence": {
+                    "description": "Evidence says in words what was counted.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "id": {
+                    "type": "string",
+                    "example": "strength:fast:coding:openai/gpt-5.4-mini"
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": [
+                        "strength",
+                        "try_cheaper",
+                        "start_canary",
+                        "back_to_shadow",
+                        "reorder"
+                    ]
+                },
+                "policy": {
+                    "description": "Policy is the current policy with this one change, ready to review and save.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/modelrouteradmin.PolicyResponse"
+                        }
+                    ]
+                },
+                "summary": {
+                    "type": "string",
+                    "example": "In tier fast, let openai/gpt-5.4-mini go first for work of the kind coding"
+                }
+            }
+        },
+        "modelrouteradmin.SuggestionsResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/modelrouteradmin.SuggestionDTO"
+                    }
+                },
+                "evaluations": {
+                    "type": "integer"
+                },
+                "policy_version": {
+                    "type": "integer"
+                },
+                "requests": {
+                    "description": "Requests are the routed requests read, and Evaluations the saved test-set runs.",
+                    "type": "integer"
+                },
+                "since": {
+                    "description": "Since is where the traffic starts: the policy's last change, at most 28 days ago.",
                     "type": "string"
                 }
             }
