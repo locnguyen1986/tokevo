@@ -55,8 +55,7 @@ const (
 	unknownKeyInterval = time.Second
 )
 
-// jwksDocument matches the RFC 7517 JWKS shape served by
-// internal/gateway/delegation/jwks.go.
+// jwksDocument matches the RFC 7517 JWKS shape the gateway serves.
 type jwksDocument struct {
 	Keys []jwksKey `json:"keys"`
 }

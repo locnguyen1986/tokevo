@@ -12,7 +12,6 @@ import (
 	"tokevo/core/internal/domain/guardrail"
 	"tokevo/core/internal/domain/requestprompt"
 	"tokevo/core/internal/domain/trafficlimit"
-	internalkey "tokevo/core/internal/gateway/identity"
 	"tokevo/core/internal/handlers/audio"
 	"tokevo/core/internal/handlers/capturehook"
 	"tokevo/core/internal/handlers/chat"
@@ -78,7 +77,6 @@ type V1Route struct {
 	outcomes    *outcomes.Route
 	response    *response.ResponseRoute
 	media       *mediaroute.MediaRoute
-	internalKey *internalkey.InternalKeyRoute
 	otlpIngest  *otlpingestroute.OTLPIngestRoute
 	meBootstrap *mebootstrap.Route
 	rbacAdmin   *rbacadmin.Route
@@ -102,7 +100,6 @@ func NewV1Route(
 	outcomesRoute *outcomes.Route,
 	responseRoute *response.ResponseRoute,
 	mediaRoute *mediaroute.MediaRoute,
-	internalKeyRoute *internalkey.InternalKeyRoute,
 	otlpIngestRoute *otlpingestroute.OTLPIngestRoute,
 	meBootstrapRoute *mebootstrap.Route,
 	rbacAdminRoute *rbacadmin.Route,
@@ -140,7 +137,6 @@ func NewV1Route(
 		outcomes:    outcomesRoute,
 		response:    responseRoute,
 		media:       mediaRoute,
-		internalKey: internalKeyRoute,
 		otlpIngest:  otlpIngestRoute,
 		meBootstrap: meBootstrapRoute,
 		rbacAdmin:   rbacAdminRoute,
@@ -300,7 +296,6 @@ func (v1Route *V1Route) RegisterPublicRouter(router gin.IRouter) {
 	// Public connector routes (OAuth callbacks)
 
 	// Internal API key routes (Keycloak auth, handled in handler)
-	v1Route.internalKey.RegisterPublicRouter(v1Router)
 
 	// The anonymous status summary.
 	v1Route.adminRoute.RegisterPublicRouter(v1Router)

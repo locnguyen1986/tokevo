@@ -7,7 +7,6 @@ import (
 
 	"tokevo/core/internal/config"
 	"tokevo/core/internal/domain/adminconfig"
-	"tokevo/core/internal/domain/apikey"
 	"tokevo/core/internal/domain/claudepool"
 	"tokevo/core/internal/domain/clientsessions"
 	"tokevo/core/internal/domain/clienttelemetry"
@@ -27,7 +26,6 @@ import (
 	"tokevo/core/internal/domain/toolinsights"
 	"tokevo/core/internal/domain/usagelimits"
 	"tokevo/core/internal/domain/usagetracking"
-	"tokevo/core/internal/domain/user"
 	"tokevo/core/internal/domain/userbootstrap"
 )
 
@@ -62,8 +60,6 @@ var ServiceProvider = wire.NewSet(
 	team.NewService,
 
 	// API keys
-	ProvideAPIKeyConfig,
-	ProvideAPIKeyService,
 
 	// MCP tools
 
@@ -106,14 +102,6 @@ var ServiceProvider = wire.NewSet(
 	insightlink.NewService,
 )
 
-func ProvideAPIKeyConfig(cfg *config.Config) apikey.Config {
-	return apikey.Config{
-		DefaultTTL: cfg.APIKeyDefaultTTL,
-		MaxTTL:     cfg.APIKeyMaxTTL,
-		KeyPrefix:  cfg.APIKeyPrefix,
-	}
-}
-
 // ProvideInviteService creates the invite service with config.
 // OAUTH_FRONTEND_URL is hot-reloadable, so the service receives a runtime
 // snapshot read instead of a boot-time copy of the value.
@@ -124,18 +112,6 @@ func ProvideInviteService(repo invite.Repository, cfg *config.Config) *invite.Se
 		}
 		return cfg.OAuthFrontendURL
 	})
-}
-
-// ProvideAPIKeyService constructs the API-key service. The trust-plane
-// actor-scope hooks that used to hang off create/revoke went away with the
-// trust plane; the service is a plain constructor again.
-func ProvideAPIKeyService(
-	repo apikey.Repository,
-	userRepo user.Repository,
-	cfg apikey.Config,
-	logger zerolog.Logger,
-) *apikey.Service {
-	return apikey.NewService(repo, userRepo, cfg, logger)
 }
 
 // ProvideOTLPIngestService wires the telemetry ingest with the organization

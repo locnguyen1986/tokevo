@@ -11,13 +11,7 @@
 //   - Verification — that lives in contract/authz/delegation/ so external
 //     consumers (today core, connector MCPs, tomorrow other binaries)
 //     can import without crossing internal/.
-//   - Revocation. The package header used to advertise a "Redis-backed
-//     RevocationChecker (gateway-owned)"; no such type has ever existed in
-//     this module. The only implementations live in core
-//     (internal/gateway/delegation/revocation.go), and core's inbound
-//     verifier currently plugs a permissive checker. Moving the checker
-//     here is real work, not a doc fix, and the comment claiming it was
-//     already done is how it stayed unnoticed.
+//   - Revocation. Core does not check it, and billing reads its own table.
 //
 // A token lives 60 seconds by default and never longer than 300.
 package delegation

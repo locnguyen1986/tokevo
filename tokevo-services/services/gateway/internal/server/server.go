@@ -89,7 +89,6 @@ func Run() {
 	// Core verifies the gateway's own calls with the keys this listener serves,
 	// so they start once it accepts connections.
 	listening := func() {
-		startRefreshTokenReaper(ctx, cfg.CoreURL, minter)
 		startRuntimeConfigPoller(ctx, cfg, minter, plane)
 		startEnvironmentReporter(ctx, cfg, minter)
 	}

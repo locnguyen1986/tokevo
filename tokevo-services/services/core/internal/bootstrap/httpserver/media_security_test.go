@@ -73,7 +73,7 @@ func (mediaRevocationChecker) IsRevoked(string) (bool, error) { return false, ni
 
 // Exercise the real delegation verifier, principal plumbing and RequireAuth with
 // a nonnil user service. A fake gate setting AuthorizedRequest misses the bug:
-// RequireAuth also needs the domain principal created by AuthMiddleware.
+// RequireAuth also needs the domain principal created by RequireGatewayPrincipal.
 func TestMediaCompatibilityAliasUsesRealAuthChain(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
@@ -91,7 +91,7 @@ func TestMediaCompatibilityAliasUsesRealAuthChain(t *testing.T) {
 		Revocation:       mediaRevocationChecker{},
 	}, nil))
 	protected := engine.Group("/")
-	protected.Use(middlewares.AuthMiddleware(nil, nil, zerolog.Nop(), "tokevo"), middlewares.PopulateAuthorizedRequest())
+	protected.Use(middlewares.RequireGatewayPrincipal("tokevo"))
 	route.RegisterRouter(protected.Group("/v1"))
 
 	mint := func(id, org int64, kind delegation.PrincipalType, key ed25519.PrivateKey) string {
@@ -207,7 +207,7 @@ func TestMediaCompatibilityAliasUsesRealAuthChain(t *testing.T) {
 // test-only registration when the v1 aggregator or HTTP server changes.
 func TestMediaProductionMountRemainsProtected(t *testing.T) {
 	mount := mediaFunctionSource(t, "http_server.go", "mountRoutes")
-	for _, want := range []string{"protected.Use(", "middleware.AuthMiddleware(", "middleware.PopulateAuthorizedRequest()", "httpServer.v1Route.RegisterRouter(protected)"} {
+	for _, want := range []string{"protected.Use(", "middleware.RequireGatewayPrincipal(", "httpServer.v1Route.RegisterRouter(protected)"} {
 		if !strings.Contains(mount, want) {
 			t.Fatalf("production protected mount missing %s", want)
 		}

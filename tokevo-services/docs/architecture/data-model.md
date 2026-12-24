@@ -64,8 +64,7 @@ usage attribution is unchanged.
 | `users` | Core-side **profile**, keyed by the same id auth mints. Auth is the id authority; core self-heals a missing row via `user.Service.ProvisionByID`. |
 | `organizations`, `organization_members` | Tenancy. `organization_id` is the top-level tenant boundary — do not add a `tenant_id`. A roster row is only a seat while its user is live: every roster read joins `users.deleted_at IS NULL`, and no roster row points at a soft-deleted account (a recorded `organizations.owner_id` is left for the ownership-transfer path). |
 | `teams`, `team_members` | An organization's grouping of its own members (core). A team may have a `parent_team_id` (five levels at most, materialized `ancestor_ids`) and carries a `kind_id` into `team_kinds` (system Department / Sub-department / Team plus per-organization labels); names are unique among live siblings, `(organization_id, parent, slug)`; `owner_id` mirrors `organizations.owner_id`, and the RBAC owner floor for the matching `team` scope lives in tokevo-auth. See [rbac.md](./rbac.md#the-team-scope). |
-| `api_keys` | Pre-split keys. Auth owns `tokevo_auth.api_keys` and is canonical; core's table is the fallback for keys minted before the split. |
-| `refresh_tokens` | Session refresh tokens; swept by the gateway's reaper through `/v1/internal/sessions/sweep`. |
+| `api_keys`, `refresh_tokens` | Unused since auth took over identity. `auth-backfill` copies them on an install from before that. |
 | `invite_requests` | Legacy core-side invites. Auth owns the canonical `tokevo_auth.invite_requests`; when `AUTH_SERVICE_URL` + token are set, the internal/invited gate reads auth instead. |
 | `auth_sync_outbox` | Durable queue: core appends membership facts, `AuthSyncDispatcherJob` delivers them to auth. |
 | `domain_mappings` | Email-domain → organization auto-join rules. |

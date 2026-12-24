@@ -20,7 +20,6 @@ import (
 	"tokevo/core/internal/infra/billing"
 	"tokevo/core/internal/infra/database/repository/accesspolicyrepo"
 	"tokevo/core/internal/infra/database/repository/adminconfigrepo"
-	"tokevo/core/internal/infra/database/repository/apikeyrepo"
 	"tokevo/core/internal/infra/database/repository/authsyncoutboxrepo"
 	"tokevo/core/internal/infra/database/repository/billingattemptrepo"
 	"tokevo/core/internal/infra/database/repository/billinggenerationrepo"
@@ -65,7 +64,6 @@ var RepositoryProvider = wire.NewSet(
 	wire.Bind(new(domainmodel.DiscoveryRepository), new(*modelrepo.DiscoveryRepository)),
 	userrepo.NewUserGormRepository,
 	persondirectoryrepo.New,
-	apikeyrepo.NewAPIKeyRepository,
 	tokenusagerepo.NewTokenUsageGormRepository,
 	tokenusagerepo.NewToolInsightsRepository,
 	tokenusagerepo.NewRoutingInsightsRepository,

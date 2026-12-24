@@ -86,12 +86,6 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("TOKEVO_CORE_DB_SCHEMA %q is not a valid Postgres identifier", cfg.DBSchema)
 	}
 
-	if cfg.APIKeyDefaultTTL <= 0 {
-		return nil, errors.New("API_KEY_DEFAULT_TTL must be > 0")
-	}
-	if cfg.APIKeyMaxTTL < cfg.APIKeyDefaultTTL {
-		return nil, errors.New("API_KEY_MAX_TTL must be >= API_KEY_DEFAULT_TTL")
-	}
 	cfg.APIKeyPrefix = strings.TrimSpace(cfg.APIKeyPrefix)
 	if cfg.APIKeyPrefix == "" {
 		cfg.APIKeyPrefix = "sk_live"
@@ -101,24 +95,14 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 
-	if cfg.AuthClockSkew < 0 {
-		cfg.AuthClockSkew = -cfg.AuthClockSkew
-	}
 	cfg.AuthServiceURL = strings.TrimRight(strings.TrimSpace(cfg.AuthServiceURL), "/")
 	cfg.AuthServiceToken = strings.TrimSpace(cfg.AuthServiceToken)
 
-	// Keycloak OIDC validation
 	if cfg.KeycloakEnabled {
 		cfg.KeycloakBaseURL = strings.TrimRight(strings.TrimSpace(cfg.KeycloakBaseURL), "/")
 		cfg.KeycloakRealm = strings.TrimSpace(cfg.KeycloakRealm)
 		if cfg.KeycloakBaseURL == "" || cfg.KeycloakRealm == "" {
 			return nil, errors.New("TOKEVO_OIDC_BASE_URL and TOKEVO_OIDC_REALM are required when KEYCLOAK_ENABLED=true")
-		}
-		if cfg.KeycloakJWKSURL == "" {
-			cfg.KeycloakJWKSURL = fmt.Sprintf("%s/realms/%s/protocol/openid-connect/certs", cfg.KeycloakBaseURL, cfg.KeycloakRealm)
-		}
-		if cfg.KeycloakIssuer == "" {
-			cfg.KeycloakIssuer = fmt.Sprintf("%s/realms/%s", cfg.KeycloakBaseURL, cfg.KeycloakRealm)
 		}
 		cfg.KeycloakClientID = strings.TrimSpace(cfg.KeycloakClientID)
 	}

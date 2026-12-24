@@ -78,9 +78,7 @@ Two details to know:
 
 `services/core/cmd/core/main.go` calls `runtime.Run`. Core's only inbound authentication is `AcceptGatewayJWT`, which verifies the token against the gateway's JWKS and puts a `contract.AuthorizedRequest` on the context. The rest of the chain is in [middleware.md](./middleware.md#core-chain).
 
-> If `TOKEVO_DELEGATION_JWKS_URL` is unset, core does not mount `AcceptGatewayJWT` and only logs a warning. Never deploy in that state.
-
-Core has two gin engines in one process (`bootstrap/httpserver/http_server.go`). `gw` is bound to the port and has every business route today. `core` is reachable only through `gw`'s `NoRoute` handler and refuses a request that has no `AuthorizedRequest`.
+Core does not start without `TOKEVO_DELEGATION_JWKS_URL`, the address of the gateway's keys. Its listener (`bootstrap/httpserver/http_server.go`) answers 401 to any request without a delegation token from the gateway, whatever its path. Core checks no session or API key itself, except the key a telemetry exporter sends, which it asks auth about.
 
 ### 4. Delegation token
 
@@ -183,14 +181,14 @@ Google Wire connects them (`bootstrap/runtime/wire.go`). Regenerate with `make -
 | Area | Jobs |
 |---|---|
 | Usage | `usage-batch-writer`, `usage-partition-maintainer`, `budget-alerts`, `usage-reports` |
-| Credentials and routing | `claude-pool-rekey`, `byok-maintenance`, `apikey-reaper`, `response-route-reaper` |
+| Credentials and routing | `claude-pool-rekey`, `byok-maintenance`, `response-route-reaper` |
 | Captured content | `capture-writer`, `capture-uploader`, `capture-retention`, `capture-manifest`, `capture-export`, `guardrail-events`, `insights-summary`, `insights-link` |
 | Identity and organizations | `auth-sync-dispatcher`, `service-principal-names`, `org-provisioning-driver`, `org-domain-recheck` |
 | Billing | `billing-admission-reaper`, `billing-lifecycle-dispatcher`, `billing-charge-dispatcher`, `billing-settlement-finalizer`, `billing-settlement-reconciler` ([settlement](./microservices.md#billing-settlement-core-owned)) |
 
 Provider sync, the settings poller and outcome reconciliation also run there. A job that a setting turns off is still started, so that it can log why it does nothing. Every job stops with the process context.
 
-The gateway runs a refresh-token reaper, which calls core's `/v1/internal/sessions/sweep`, and a poller for its [runtime settings](./gateway-runtime.md#runtime-settings).
+The gateway runs a poller for its [runtime settings](./gateway-runtime.md#runtime-settings).
 
 ### Import and route checks
 

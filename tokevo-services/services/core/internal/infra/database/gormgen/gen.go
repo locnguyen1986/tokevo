@@ -17,7 +17,6 @@ import (
 
 var (
 	Q                       = new(Query)
-	APIKey                  *aPIKey
 	AdminConfig             *adminConfig
 	AuthSyncOutbox          *authSyncOutbox
 	DomainMapping           *domainMapping
@@ -32,13 +31,11 @@ var (
 	Provider                *provider
 	ProviderDiscoveredModel *providerDiscoveredModel
 	ProviderModel           *providerModel
-	RefreshToken            *refreshToken
 	User                    *user
 )
 
 func SetDefault(db *gorm.DB, opts ...gen.DOOption) {
 	*Q = *Use(db, opts...)
-	APIKey = &Q.APIKey
 	AdminConfig = &Q.AdminConfig
 	AuthSyncOutbox = &Q.AuthSyncOutbox
 	DomainMapping = &Q.DomainMapping
@@ -53,14 +50,12 @@ func SetDefault(db *gorm.DB, opts ...gen.DOOption) {
 	Provider = &Q.Provider
 	ProviderDiscoveredModel = &Q.ProviderDiscoveredModel
 	ProviderModel = &Q.ProviderModel
-	RefreshToken = &Q.RefreshToken
 	User = &Q.User
 }
 
 func Use(db *gorm.DB, opts ...gen.DOOption) *Query {
 	return &Query{
 		db:                      db,
-		APIKey:                  newAPIKey(db, opts...),
 		AdminConfig:             newAdminConfig(db, opts...),
 		AuthSyncOutbox:          newAuthSyncOutbox(db, opts...),
 		DomainMapping:           newDomainMapping(db, opts...),
@@ -75,7 +70,6 @@ func Use(db *gorm.DB, opts ...gen.DOOption) *Query {
 		Provider:                newProvider(db, opts...),
 		ProviderDiscoveredModel: newProviderDiscoveredModel(db, opts...),
 		ProviderModel:           newProviderModel(db, opts...),
-		RefreshToken:            newRefreshToken(db, opts...),
 		User:                    newUser(db, opts...),
 	}
 }
@@ -83,7 +77,6 @@ func Use(db *gorm.DB, opts ...gen.DOOption) *Query {
 type Query struct {
 	db *gorm.DB
 
-	APIKey                  aPIKey
 	AdminConfig             adminConfig
 	AuthSyncOutbox          authSyncOutbox
 	DomainMapping           domainMapping
@@ -98,7 +91,6 @@ type Query struct {
 	Provider                provider
 	ProviderDiscoveredModel providerDiscoveredModel
 	ProviderModel           providerModel
-	RefreshToken            refreshToken
 	User                    user
 }
 
@@ -107,7 +99,6 @@ func (q *Query) Available() bool { return q.db != nil }
 func (q *Query) clone(db *gorm.DB) *Query {
 	return &Query{
 		db:                      db,
-		APIKey:                  q.APIKey.clone(db),
 		AdminConfig:             q.AdminConfig.clone(db),
 		AuthSyncOutbox:          q.AuthSyncOutbox.clone(db),
 		DomainMapping:           q.DomainMapping.clone(db),
@@ -122,7 +113,6 @@ func (q *Query) clone(db *gorm.DB) *Query {
 		Provider:                q.Provider.clone(db),
 		ProviderDiscoveredModel: q.ProviderDiscoveredModel.clone(db),
 		ProviderModel:           q.ProviderModel.clone(db),
-		RefreshToken:            q.RefreshToken.clone(db),
 		User:                    q.User.clone(db),
 	}
 }
@@ -138,7 +128,6 @@ func (q *Query) WriteDB() *Query {
 func (q *Query) ReplaceDB(db *gorm.DB) *Query {
 	return &Query{
 		db:                      db,
-		APIKey:                  q.APIKey.replaceDB(db),
 		AdminConfig:             q.AdminConfig.replaceDB(db),
 		AuthSyncOutbox:          q.AuthSyncOutbox.replaceDB(db),
 		DomainMapping:           q.DomainMapping.replaceDB(db),
@@ -153,13 +142,11 @@ func (q *Query) ReplaceDB(db *gorm.DB) *Query {
 		Provider:                q.Provider.replaceDB(db),
 		ProviderDiscoveredModel: q.ProviderDiscoveredModel.replaceDB(db),
 		ProviderModel:           q.ProviderModel.replaceDB(db),
-		RefreshToken:            q.RefreshToken.replaceDB(db),
 		User:                    q.User.replaceDB(db),
 	}
 }
 
 type queryCtx struct {
-	APIKey                  IAPIKeyDo
 	AdminConfig             IAdminConfigDo
 	AuthSyncOutbox          IAuthSyncOutboxDo
 	DomainMapping           IDomainMappingDo
@@ -174,13 +161,11 @@ type queryCtx struct {
 	Provider                IProviderDo
 	ProviderDiscoveredModel IProviderDiscoveredModelDo
 	ProviderModel           IProviderModelDo
-	RefreshToken            IRefreshTokenDo
 	User                    IUserDo
 }
 
 func (q *Query) WithContext(ctx context.Context) *queryCtx {
 	return &queryCtx{
-		APIKey:                  q.APIKey.WithContext(ctx),
 		AdminConfig:             q.AdminConfig.WithContext(ctx),
 		AuthSyncOutbox:          q.AuthSyncOutbox.WithContext(ctx),
 		DomainMapping:           q.DomainMapping.WithContext(ctx),
@@ -195,7 +180,6 @@ func (q *Query) WithContext(ctx context.Context) *queryCtx {
 		Provider:                q.Provider.WithContext(ctx),
 		ProviderDiscoveredModel: q.ProviderDiscoveredModel.WithContext(ctx),
 		ProviderModel:           q.ProviderModel.WithContext(ctx),
-		RefreshToken:            q.RefreshToken.WithContext(ctx),
 		User:                    q.User.WithContext(ctx),
 	}
 }

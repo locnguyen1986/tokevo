@@ -110,56 +110,15 @@ func prodCoreBase() map[string]string {
 	}
 }
 
-// The gate this replaces was unconditional: production core could not start at
-// all, whatever it was configured with, because the strict checker was not
-// wired. It is wired now, so a correctly configured
-// production core must resolve.
-func TestProductionCoreResolvesOnceRevocationIsStrict(t *testing.T) {
+func TestProductionCoreResolves(t *testing.T) {
 	if _, _, err := Resolve("core", prodCoreBase()); err != nil {
 		t.Fatalf("production core rejected with a strict checker wired: %v", err)
 	}
 }
 
-// The escape hatch is what production must still forbid. Without this, the new
-// gate would be strictly weaker than the blanket refusal it replaced: a core
-// running the permissive stub would carry a production label while holding a
-// checker that structurally cannot refuse anything.
-func TestProductionCoreRejectsPermissiveRevocation(t *testing.T) {
-	for _, v := range []string{"1", "true", "TRUE", "t"} {
-		env := prodCoreBase()
-		env["TOKEVO_DELEGATION_PERMISSIVE_REVOCATION"] = v
-		if _, _, err := Resolve("core", env); err == nil {
-			t.Fatalf("production core accepted permissive revocation %q", v)
-		}
-	}
-}
-
-// …and the values that mean "off" must not trip it, or an operator who writes
-// the flag out explicitly to document that it is disabled gets a refusal for
-// doing the clearer thing.
-func TestProductionCoreAcceptsExplicitlyDisabledPermissiveRevocation(t *testing.T) {
-	for _, v := range []string{"", "0", "false", "FALSE", "f"} {
-		env := prodCoreBase()
-		env["TOKEVO_DELEGATION_PERMISSIVE_REVOCATION"] = v
-		if _, _, err := Resolve("core", env); err != nil {
-			t.Fatalf("production core rejected permissive=%q, which means off: %v", v, err)
-		}
-	}
-}
-
-// A value that is neither must be REFUSED, not quietly read as off. The two
-// services disagreed about this before the policy override: billing's reader
-// made the generator infer `bool`, so "yes" was an invalid-bool error, while
-// core's os.Getenv made it infer `string`, so the same "yes" was normalized to
-// "0" and accepted. Same key, same meaning — an operator should not get a
-// different answer depending on which binary reads it.
-func TestAmbiguousPermissiveRevocationIsRefusedByBoth(t *testing.T) {
+// A value that is neither on nor off is refused, not quietly read as off.
+func TestAmbiguousPermissiveRevocationIsRefused(t *testing.T) {
 	for _, v := range []string{"yes", "on", "maybe"} {
-		core := prodCoreBase()
-		core["TOKEVO_DELEGATION_PERMISSIVE_REVOCATION"] = v
-		if _, _, err := Resolve("core", core); err == nil {
-			t.Fatalf("core accepted an unparseable permissive value %q", v)
-		}
 		billing := map[string]string{
 			"TOKEVO_ENVIRONMENT":                      "prod",
 			"TOKEVO_BILLING_DB_DSN":                   "postgres://u:p@db:5432/tokevo?sslmode=require",
@@ -171,9 +130,7 @@ func TestAmbiguousPermissiveRevocationIsRefusedByBoth(t *testing.T) {
 	}
 }
 
-// Billing had this rule already; it now shares the same predicate, so pin that
-// the shared helper did not narrow it. "TRUE" slipped through the old
-// three-way string comparison against "", "0" and "false".
+// "TRUE" once slipped through a comparison against "", "0" and "false".
 func TestProductionBillingRejectsPermissiveRevocation(t *testing.T) {
 	for _, v := range []string{"1", "true", "TRUE", "t"} {
 		env := map[string]string{

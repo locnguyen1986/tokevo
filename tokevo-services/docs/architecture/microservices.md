@@ -23,7 +23,7 @@ In the full version each service is its own container. In Tokevo Lite the launch
 
 | Service | Module | Responsibility |
 |---|---|---|
-| `tokevo-gateway` | `services/gateway` | The only public listener. CORS, health probes, JWKS, identity resolution, route authorization, delegation tokens, reverse proxy. Imports no core package and holds no database. Its one background loop is the refresh-token reaper, which calls core's `/v1/internal/sessions/sweep` |
+| `tokevo-gateway` | `services/gateway` | The only public listener. CORS, health probes, JWKS, identity resolution, route authorization, delegation tokens, reverse proxy. Imports no core package and holds no database. Its background loops read its runtime settings from core and report its environment |
 | `tokevo-auth` | `services/auth` | Identity, sessions, access and refresh tokens, CLI sign-in, API keys, service tokens, invitations, encrypted provider API keys, **the only RBAC store and permission engine**, and the RBAC audit log |
 | `tokevo-core` | `services/core` | Inference handlers, provider and model catalog, media, data capture, usage, prices, limits, analytics and background jobs. **No RBAC store or engine** |
 | `tokevo-billing` | `ee/services/billing` | Wallets, grants, credit authorizations, the ledger, debt, deposits, saved cards, auto top-up, refunds, disputes and wallet freezes |

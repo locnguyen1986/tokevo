@@ -22,7 +22,7 @@ const otlpAPIKeyIDKey = "otlp_api_key_id" //nolint:gosec // G101: header or cont
 // OTLPAPIKey authenticates the export and carries its credential's organization
 // and team into the trusted principal. Rejections are explicit 401 responses;
 // an unavailable validator returns 503. Raw credentials are removed on success.
-func OTLPAPIKey(svc *apikey.Service, logger zerolog.Logger) gin.HandlerFunc {
+func OTLPAPIKey(keys apikey.Validator, logger zerolog.Logger) gin.HandlerFunc {
 	scoped := logger.With().Str("component", "otlp-apikey-mw").Logger()
 	return func(c *gin.Context) {
 		key := extractOTLPAPIKey(c)
@@ -32,16 +32,22 @@ func OTLPAPIKey(svc *apikey.Service, logger zerolog.Logger) gin.HandlerFunc {
 			c.Abort()
 			return
 		}
-		if svc == nil {
-			scoped.Warn().Msg("apikey service unavailable")
+		if keys == nil {
+			scoped.Warn().Msg("API key validator not configured")
 			c.JSON(503, gin.H{"message": "Authentication unavailable"})
 			c.Abort()
 			return
 		}
 
-		info, err := svc.ValidateAPIKey(c.Request.Context(), key)
-		if err != nil || info == nil {
-			scoped.Warn().Err(err).Str("path", c.FullPath()).Str("client", OTLPClientLabel(c)).Msg("API key rejected")
+		info, ok, err := keys.ValidateAPIKey(c.Request.Context(), key)
+		if err != nil {
+			scoped.Error().Err(err).Str("path", c.FullPath()).Str("client", OTLPClientLabel(c)).Msg("API key could not be checked")
+			c.JSON(503, gin.H{"message": "Authentication unavailable"})
+			c.Abort()
+			return
+		}
+		if !ok || info == nil {
+			scoped.Warn().Str("path", c.FullPath()).Str("client", OTLPClientLabel(c)).Msg("API key rejected")
 			c.JSON(401, gin.H{"message": "Invalid or missing API key"})
 			c.Abort()
 			return

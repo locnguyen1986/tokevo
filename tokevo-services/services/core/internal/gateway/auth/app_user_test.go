@@ -118,56 +118,6 @@ func TestEnsureAppUser_SelfHealsDelegatedUserWithExternalSubject(t *testing.T) {
 	}
 }
 
-// A non-delegation token (Core's own minted JWT, no gateway_delegation marker)
-// for a missing user must NOT be self-healed — it 401s as before, so a real
-// lookup bug can't be masked by silently minting accounts.
-func TestEnsureAppUser_DoesNotSelfHealWithoutDelegationMarker(t *testing.T) {
-	repo := &fakeProvisionRepo{}
-	h := NewAuthHandler(user.NewService(repo), zerolog.Nop())
-
-	c, rec := newTestContext(t, coredomain.Principal{
-		ID:         "190793",
-		Subject:    "190793",
-		Issuer:     "tokevo",
-		Email:      "someone@example.com",
-		AuthMethod: coredomain.AuthMethodJWT,
-	})
-
-	h.ensureAppUser()(c)
-
-	if !c.IsAborted() || rec.Code != http.StatusUnauthorized {
-		t.Fatalf("expected 401 abort for non-delegation token with missing user, aborted=%v code=%d", c.IsAborted(), rec.Code)
-	}
-	if repo.provisionCalls != 0 {
-		t.Fatalf("must not provision for non-delegation token, calls=%d", repo.provisionCalls)
-	}
-}
-
-// With the legacy auth-compat surface gone, only tokevo /
-// tokevo-gateway issuers may reach core. An external-IdP token must be
-// rejected with 401 instead of minting a local user via EnsureUser.
-func TestEnsureAppUser_RejectsExternalIssuer(t *testing.T) {
-	repo := &fakeProvisionRepo{}
-	h := NewAuthHandler(user.NewService(repo), zerolog.Nop())
-
-	c, rec := newTestContext(t, coredomain.Principal{
-		ID:         "ext-user",
-		Subject:    "dac87ae1-8cc0-4339-ab29-7d61b80e9058",
-		Issuer:     "https://keycloak.example.com/realms/tokevo",
-		Email:      "someone@example.com",
-		AuthMethod: coredomain.AuthMethodJWT,
-	})
-
-	h.ensureAppUser()(c)
-
-	if !c.IsAborted() || rec.Code != http.StatusUnauthorized {
-		t.Fatalf("expected 401 abort for external issuer, aborted=%v code=%d", c.IsAborted(), rec.Code)
-	}
-	if repo.provisionCalls != 0 {
-		t.Fatalf("must not provision for external issuer, calls=%d", repo.provisionCalls)
-	}
-}
-
 // A delegation with no email (e.g. a service principal) must not be
 // provisioned — email is the meaningful field for a human account.
 func TestEnsureAppUser_DoesNotSelfHealWithoutEmail(t *testing.T) {

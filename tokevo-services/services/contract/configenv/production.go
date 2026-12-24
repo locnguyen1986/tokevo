@@ -55,19 +55,6 @@ func validateProduction(service string, env map[string]string) error {
 		if err := require("TOKEVO_DELEGATION_JWKS_URL", 1); err != nil {
 			return err
 		}
-		// Core now builds a strict revocation checker over its own
-		// delegation_revocations table (infrastructure.ProvideRevocationChecker),
-		// which fails closed when the set cannot be read. What production must
-		// still forbid is the escape hatch: the permissive stub is a dev/CI
-		// opt-in, and a production label may not imply strict revocation while
-		// the process is running the checker that cannot refuse anything.
-		//
-		// Same rule as billing below, deliberately spelled out rather than
-		// shared: these two cases diverge on everything else, and folding them
-		// together invites a later edit to relax one by touching the other.
-		if permissive(env["TOKEVO_DELEGATION_PERMISSIVE_REVOCATION"]) {
-			return fmt.Errorf("PROD_CORE_DELEGATION_PERMISSIVE_REVOCATION: permissive revocation is forbidden")
-		}
 	case "billing":
 		if permissive(env["TOKEVO_DELEGATION_PERMISSIVE_REVOCATION"]) {
 			return fmt.Errorf("PROD_BILLING_DELEGATION_PERMISSIVE_REVOCATION: permissive revocation is forbidden")

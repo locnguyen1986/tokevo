@@ -1,7 +1,6 @@
 package middlewares
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -9,87 +8,28 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"github.com/rs/zerolog"
 
 	"tokevo/contract"
 	"tokevo/core/internal/domain"
-	"tokevo/core/internal/domain/apikey"
-	authvalidator "tokevo/core/internal/infra/auth"
 	"tokevo/core/internal/responses"
 )
 
 const principalContextKey = "principal"
 
-// AuthMiddleware validates JWT bearer tokens and API keys (X-API-Key or Bearer sk_*).
-func AuthMiddleware(validator *authvalidator.CompositeValidator, apiKeyService *apikey.Service, logger zerolog.Logger, fallbackIssuer string) gin.HandlerFunc {
+// RequireGatewayPrincipal turns the caller AcceptGatewayJWT verified into the
+// domain principal handlers read, and refuses a request that has none. Core
+// checks no credential of its own: sessions, API keys and identity-provider
+// tokens stop at the gateway.
+func RequireGatewayPrincipal(issuer string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if ar, ok := contract.AuthorizedRequestFromContext(c); ok && isDelegatedBearer(c.GetHeader("Authorization")) {
-			setPrincipal(c, principalFromAuthorizedRequest(ar, fallbackIssuer))
-			c.Next()
-			return
-		}
-
-		// Check X-API-Key header (used by internal services)
-		xAPIKeyResult := principalFromXAPIKey(c, apiKeyService, fallbackIssuer, logger)
-
-		// Check if Bearer token contains an API key (sk_*)
-		bearerResult := principalFromBearerAPIKey(c, apiKeyService, fallbackIssuer, logger)
-
-		// Check JWT bearer token
-		jwtPrincipal, hasJWT, jwtErr := principalFromJWT(c, validator)
-
-		if jwtErr != nil && !errors.Is(jwtErr, http.ErrNoCookie) {
-			logger.Error().Err(jwtErr).Msg("jwt validation failed")
-			responses.HandleErrorWithStatus(c, http.StatusUnauthorized, jwtErr, "unauthorized")
-			return
-		}
-
-		switch {
-		case xAPIKeyResult.ok:
-			setPrincipal(c, xAPIKeyResult.principal)
-		case bearerResult.ok:
-			setPrincipal(c, bearerResult.principal)
-		case hasJWT:
-			setPrincipal(c, jwtPrincipal)
-		case xAPIKeyResult.attempted:
-			// X-API-Key was provided but validation failed — return the specific error
-			logger.Warn().
-				Err(xAPIKeyResult.err).
-				Str("path", c.FullPath()).
-				Str("method", c.Request.Method).
-				Msg("[auth] X-API-Key rejected")
-			responses.HandleErrorWithStatus(c, http.StatusUnauthorized, xAPIKeyResult.err, "invalid_api_key")
-			return
-		case bearerResult.attempted:
-			// API key was provided but validation failed — return the specific error
-			// so the client knows exactly why (expired, revoked, not found, etc.)
-			logger.Warn().
-				Err(bearerResult.err).
-				Str("path", c.FullPath()).
-				Str("method", c.Request.Method).
-				Msg("[auth] API key rejected")
-			responses.HandleErrorWithStatus(c, http.StatusUnauthorized, bearerResult.err, "invalid_api_key")
-			return
-		default:
-			logger.Warn().
-				Str("path", c.FullPath()).
-				Str("method", c.Request.Method).
-				Msg("unauthenticated request")
+		ar, ok := contract.AuthorizedRequestFromContext(c)
+		if !ok {
 			responses.HandleErrorWithStatus(c, http.StatusUnauthorized, errors.New("authentication required"), "unauthorized")
 			return
 		}
-
+		setPrincipal(c, principalFromAuthorizedRequest(ar, issuer))
 		c.Next()
 	}
-}
-
-func isDelegatedBearer(authHeader string) bool {
-	parts := strings.SplitN(strings.TrimSpace(authHeader), " ", 2)
-	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
-		return false
-	}
-	token := strings.TrimSpace(parts[1])
-	return strings.Count(token, ".") == 2
 }
 
 func principalFromAuthorizedRequest(ar contract.AuthorizedRequest, fallbackIssuer string) domain.Principal {
@@ -276,214 +216,6 @@ func int64Attribute(value any) (int64, bool) {
 	return 0, false
 }
 
-// principalFromBearerAPIKey checks if the Bearer token is an API key
-// and validates it using the API key service.
-// principalFromBearerAPIKeyResult holds the result of Bearer API key validation.
-// When an API key was detected but validation failed, err is set so the middleware
-// can return a specific error instead of falling through to the generic "authentication required".
-type principalFromBearerAPIKeyResult struct {
-	principal domain.Principal
-	ok        bool
-	attempted bool  // true if an API key was detected (even if validation failed)
-	err       error // non-nil when key was detected but validation failed
-}
-
-func principalFromBearerAPIKey(c *gin.Context, apiKeyService *apikey.Service, fallbackIssuer string, logger zerolog.Logger) principalFromBearerAPIKeyResult {
-	if apiKeyService == nil {
-		return principalFromBearerAPIKeyResult{}
-	}
-
-	authHeader := c.GetHeader("Authorization")
-	if authHeader == "" {
-		return principalFromBearerAPIKeyResult{}
-	}
-
-	parts := strings.SplitN(authHeader, " ", 2)
-	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
-		return principalFromBearerAPIKeyResult{}
-	}
-
-	token := strings.TrimSpace(parts[1])
-	if token == "" || !isLikelyAPIKeyToken(token) {
-		return principalFromBearerAPIKeyResult{}
-	}
-
-	tokenPrefix := token
-	if len(tokenPrefix) > 5 {
-		tokenPrefix = tokenPrefix[:5]
-	}
-	tokenSuffix := ""
-	if len(token) >= 4 {
-		tokenSuffix = token[len(token)-4:]
-	}
-
-	logger.Info().
-		Str("token_prefix", tokenPrefix+"...").
-		Msg("API key detected in Authorization header - validating directly")
-
-	userInfo, err := apiKeyService.ValidateAPIKey(context.Background(), token)
-	if err != nil {
-		logger.Error().
-			Err(err).
-			Str("token_prefix", tokenPrefix+"...").
-			Str("token_suffix", "..."+tokenSuffix).
-			Str("path", c.FullPath()).
-			Str("method", c.Request.Method).
-			Str("client_ip", c.ClientIP()).
-			Msg("[auth] Bearer API key validation failed")
-		return principalFromBearerAPIKeyResult{attempted: true, err: err}
-	}
-
-	logger.Info().
-		Str("user_id", userInfo.UserID).
-		Str("email", userInfo.Email).
-		Msg("API key validated successfully")
-
-	return principalFromBearerAPIKeyResult{
-		principal: domain.Principal{
-			ID:         userInfo.UserID,
-			AuthMethod: domain.AuthMethodAPIKey,
-			Subject:    userInfo.UserID,
-			Issuer:     fallbackIssuer,
-			Username:   userInfo.Username,
-			Email:      userInfo.Email,
-			Credentials: map[string]string{
-				"api_key_validation": "direct",
-				"user_id":            userInfo.UserID,
-				"external_subject":   userInfo.Subject,
-				"api_key_id":         userInfo.APIKeyID,
-				"api_key_source":     userInfo.APIKeySource,
-				"api_key_is_system":  boolString(userInfo.IsSystem),
-				"auth_method":        userInfo.AuthMethod,
-			},
-		},
-		ok:        true,
-		attempted: true,
-	}
-}
-
-// principalFromXAPIKeyResult holds the result of X-API-Key validation.
-type principalFromXAPIKeyResult struct {
-	principal domain.Principal
-	ok        bool
-	attempted bool  // true if an X-API-Key header was present (even if validation failed)
-	err       error // non-nil when key was present but validation failed
-}
-
-// principalFromXAPIKey checks if the X-API-Key header contains a valid API key
-// and validates it using the API key service.
-func principalFromXAPIKey(c *gin.Context, apiKeyService *apikey.Service, fallbackIssuer string, logger zerolog.Logger) principalFromXAPIKeyResult {
-	if apiKeyService == nil {
-		return principalFromXAPIKeyResult{}
-	}
-
-	apiKey := strings.TrimSpace(c.GetHeader("X-API-Key"))
-	if apiKey == "" {
-		return principalFromXAPIKeyResult{}
-	}
-
-	userInfo, err := apiKeyService.ValidateAPIKey(context.Background(), apiKey)
-	if err != nil {
-		logger.Error().
-			Err(err).
-			Str("path", c.FullPath()).
-			Str("method", c.Request.Method).
-			Str("client_ip", c.ClientIP()).
-			Msg("[auth] X-API-Key validation failed")
-		return principalFromXAPIKeyResult{attempted: true, err: err}
-	}
-
-	logger.Debug().
-		Str("user_id", userInfo.UserID).
-		Msg("X-API-Key validated successfully")
-
-	return principalFromXAPIKeyResult{
-		principal: domain.Principal{
-			ID:         userInfo.UserID,
-			AuthMethod: domain.AuthMethodAPIKey,
-			Subject:    userInfo.UserID,
-			Issuer:     fallbackIssuer,
-			Username:   userInfo.Username,
-			Email:      userInfo.Email,
-			Credentials: map[string]string{
-				"api_key_validation": "x-api-key",
-				"user_id":            userInfo.UserID,
-				"external_subject":   userInfo.Subject,
-				"api_key_id":         userInfo.APIKeyID,
-				"api_key_source":     userInfo.APIKeySource,
-				"api_key_is_system":  boolString(userInfo.IsSystem),
-				"auth_method":        userInfo.AuthMethod,
-			},
-		},
-		ok:        true,
-		attempted: true,
-	}
-}
-
-func principalFromJWT(c *gin.Context, validator *authvalidator.CompositeValidator) (domain.Principal, bool, error) {
-	if validator == nil {
-		return domain.Principal{}, false, http.ErrNoCookie
-	}
-
-	authHeader := c.GetHeader("Authorization")
-	if authHeader == "" {
-		return domain.Principal{}, false, http.ErrNoCookie
-	}
-	parts := strings.SplitN(authHeader, " ", 2)
-	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
-		return domain.Principal{}, false, http.ErrNoCookie
-	}
-	token := strings.TrimSpace(parts[1])
-	if token == "" {
-		return domain.Principal{}, false, http.ErrNoCookie
-	}
-
-	// API keys are handled by principalFromBearerAPIKey, skip here.
-	if isLikelyAPIKeyToken(token) {
-		return domain.Principal{}, false, http.ErrNoCookie
-	}
-
-	claims, err := validator.Validate(c.Request.Context(), token)
-	if err != nil {
-		return domain.Principal{}, false, err
-	}
-	credentials := map[string]string{
-		"token_id": claims.TokenID,
-	}
-	if claims.Issuer != "" {
-		credentials["issuer"] = claims.Issuer
-	}
-	if claims.Picture != "" {
-		credentials["picture"] = claims.Picture
-	}
-	if claims.AuthorizedParty != "" {
-		credentials["authorized_party"] = claims.AuthorizedParty
-	}
-
-	return domain.Principal{
-		ID:              claims.Subject,
-		AuthMethod:      domain.AuthMethodJWT,
-		Subject:         claims.Subject,
-		Issuer:          claims.Issuer,
-		AuthorizedParty: claims.AuthorizedParty,
-		Audience:        claims.Audience,
-		Username:        claims.PreferredUsername,
-		Email:           claims.Email,
-		Name:            claims.Name,
-		Roles:           claims.Roles,
-		Attributes:      claims.Attributes,
-		Scopes:          claims.Scopes,
-		Credentials:     credentials,
-	}, true, nil
-}
-
-func boolString(value bool) string {
-	if value {
-		return "true"
-	}
-	return "false"
-}
-
 // GetUserIDFromContext returns the authenticated user's ID as a string
 func GetUserIDFromContext(c *gin.Context) string {
 	principal, ok := PrincipalFromContext(c)
@@ -525,13 +257,4 @@ func PrincipalUUIDRef(principal domain.Principal) *string {
 		}
 	}
 	return nil
-}
-
-func isLikelyAPIKeyToken(token string) bool {
-	trimmed := strings.TrimSpace(strings.ToLower(token))
-	if trimmed == "" {
-		return false
-	}
-	// Support both legacy "sk_*" and common provider-style "sk-*" prefixes.
-	return strings.HasPrefix(trimmed, "sk_") || strings.HasPrefix(trimmed, "sk-")
 }

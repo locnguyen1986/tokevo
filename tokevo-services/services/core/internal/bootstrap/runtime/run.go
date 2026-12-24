@@ -159,55 +159,41 @@ func Run(mode Mode) {
 
 	log.Info().
 		Str("mode", string(mode)).
-		Str("dispatcher", "routing.InProcessProxy").
 		Msg("core dispatcher initialized")
 
-	// Core's only inbound auth is AcceptGatewayJWT verifying
-	// gateway-minted delegation tokens. The middleware mounts FIRST on
-	// the public engine so the upstream auth chain sees ar already
-	// populated when the token is valid. JWKS is fetched from the
-	// gateway's published /.well-known/tokevo-authz-jwks.json.
-	if mode == ModeCore {
-		jwksURL := os.Getenv("TOKEVO_DELEGATION_JWKS_URL")
-		audience := os.Getenv("TOKEVO_DELEGATION_AUDIENCE")
-		if audience == "" {
-			audience = "tokevo-core"
-		}
-		if jwksURL != "" {
-			client, jerr := coreauth.NewJWKSClient(jwksURL, 5*time.Minute, nil)
-			if jerr != nil {
-				log.Fatal().Err(jerr).Msg("core mode: build JWKS client")
-			}
-			// Eager refresh so the first inbound request doesn't pay the
-			// round-trip; failure here is non-fatal because the
-			// background refresh path retries.
-			if rerr := client.Refresh(ctx); rerr != nil {
-				log.Warn().Err(rerr).Str("url", jwksURL).Msg("core mode: initial JWKS refresh failed; will retry on demand")
-			}
-			// Surface the JWKS client to the metrics surface so
-			// tokevo_gateway_jwks_last_refresh_seconds_ago can be
-			// scraped.
-			setJWKSClient(client)
-			mw := coremw.AcceptGatewayJWT(coremw.AcceptGatewayJWTConfig{
-				AcceptedAudience: audience,
-				AllowedPurposes: []string{
-					contract.PurposeCoreAccess,
-					contract.PurposeResponsesToolCall,
-				},
-				PublicKeys: client,
-				// Core does not check for revoked tokens; see
-				// permissiveRevocation.
-				Revocation: permissiveRevocation{},
-			}, nil)
-			application.HTTPServer.MountGatewayInboundMiddleware(mw)
-			log.Info().
-				Str("audience", audience).
-				Str("jwks_url", jwksURL).
-				Msg("core mode: AcceptGatewayJWT mounted on inbound chain")
-		} else {
-			log.Warn().Msg("core mode: TOKEVO_DELEGATION_JWKS_URL unset; AcceptGatewayJWT NOT mounted")
-		}
+	// AcceptGatewayJWT is core's only sign-in check, so core does not start
+	// without the address of the gateway's public keys.
+	jwksURL := os.Getenv("TOKEVO_DELEGATION_JWKS_URL")
+	if jwksURL == "" {
+		log.Fatal().Msg("TOKEVO_DELEGATION_JWKS_URL is required: core accepts only requests the gateway signed. Set it to the gateway's /.well-known/tokevo-authz-jwks.json")
 	}
+	audience := os.Getenv("TOKEVO_DELEGATION_AUDIENCE")
+	if audience == "" {
+		audience = contract.AudienceCore
+	}
+	keys, err := coreauth.NewJWKSClient(jwksURL, 5*time.Minute, nil)
+	if err != nil {
+		log.Fatal().Err(err).Msg("build JWKS client")
+	}
+	// Eager refresh so the first inbound request doesn't pay the round-trip.
+	// Failure is non-fatal: the gateway may start later, and an unknown key is
+	// fetched on demand.
+	if err := keys.Refresh(ctx); err != nil {
+		log.Warn().Err(err).Str("url", jwksURL).Msg("initial JWKS refresh failed; will retry on demand")
+	}
+	// Lets tokevo_gateway_jwks_last_refresh_seconds_ago be scraped.
+	setJWKSClient(keys)
+	application.HTTPServer.MountGatewayInboundMiddleware(coremw.AcceptGatewayJWT(coremw.AcceptGatewayJWTConfig{
+		AcceptedAudience: audience,
+		AllowedPurposes: []string{
+			contract.PurposeCoreAccess,
+			contract.PurposeResponsesToolCall,
+		},
+		PublicKeys: keys,
+		// Core does not check for revoked tokens; see permissiveRevocation.
+		Revocation: permissiveRevocation{},
+	}, nil))
+	log.Info().Str("audience", audience).Str("jwks_url", jwksURL).Msg("gateway signature check mounted")
 
 	// Mount mode-specific health probes and start
 	// the dedicated metrics listener on cfg.MetricsPort. Liveness never
@@ -302,7 +288,7 @@ type startable interface {
 // jobIsAbsent reports whether j carries no job at all.
 //
 // A plain `j == nil` is NOT enough, and the difference is a boot panic. Every
-// caller passes a concrete pointer (*jobs.APIKeyReaperJob, …), so a provider
+// caller passes a concrete pointer (*jobs.UsagePartitionJob, …), so a provider
 // that declines to build its job hands over a NIL POINTER IN A NON-NIL
 // INTERFACE: the interface value holds a type, `j == nil` is false, and runJob
 // goes on to call Start on a nil receiver, which dereferences j.log and takes
@@ -456,7 +442,6 @@ func (application *Application) Start(parent context.Context, mode Mode) {
 	defer runJob(mode, ownerCore, "claude-pool-rekey", application.ClaudePoolRekeyJob)()
 	defer runJob(mode, ownerCore, "byok-maintenance", application.BYOKMaintenanceJob)()
 	defer runJob(mode, ownerCore, "service-principal-names", application.ServicePrincipalNamesJob)()
-	defer runJob(mode, ownerCore, "apikey-reaper", application.APIKeyReaperJob)()
 	defer runJob(mode, ownerCore, "response-route-reaper", application.ResponseRouteReaperJob)()
 	defer runJob(mode, ownerCore, "budget-alerts", application.BudgetAlertJob)()
 	defer runJob(mode, ownerCore, "capture-writer", application.CaptureService)()

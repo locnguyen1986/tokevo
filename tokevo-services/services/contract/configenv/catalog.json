@@ -2705,36 +2705,6 @@
     },
     {
       "service": "core",
-      "key": "API_KEY_DEFAULT_TTL",
-      "type": "duration",
-      "default": "2160h",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_API_KEY_DEFAULT_TTL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_API_KEY_DEFAULT_TTL"
-    },
-    {
-      "service": "core",
-      "key": "API_KEY_MAX_TTL",
-      "type": "duration",
-      "default": "2160h",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_API_KEY_MAX_TTL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_API_KEY_MAX_TTL"
-    },
-    {
-      "service": "core",
       "key": "API_KEY_PREFIX",
       "type": "string",
       "default": "sk_live",
@@ -2837,21 +2807,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_CORE_ARCHIVE_S3_USE_PATH_STYLE"
-    },
-    {
-      "service": "core",
-      "key": "AUTH_CLOCK_SKEW",
-      "type": "duration",
-      "default": "60s",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_AUTH_CLOCK_SKEW",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_AUTH_CLOCK_SKEW"
     },
     {
       "service": "core",
@@ -3986,21 +3941,6 @@
     },
     {
       "service": "core",
-      "key": "TOKEVO_DELEGATION_PERMISSIVE_REVOCATION",
-      "type": "bool",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/infra/revocation_provider.go"
-      ],
-      "runtime": "TOKEVO_CORE_DELEGATION_PERMISSIVE_REVOCATION",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_DELEGATION_PERMISSIVE_REVOCATION"
-    },
-    {
-      "service": "core",
       "key": "DISABLE_ADMIN_AUTH",
       "type": "string",
       "default": null,
@@ -4399,21 +4339,6 @@
     },
     {
       "service": "core",
-      "key": "JWT_REFRESH_TOKEN_TTL",
-      "type": "duration",
-      "default": "168h",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_JWT_REFRESH_TOKEN_TTL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_JWT_REFRESH_TOKEN_TTL"
-    },
-    {
-      "service": "core",
       "key": "KEYCLOAK_ENABLED",
       "type": "bool",
       "default": "false",
@@ -4426,36 +4351,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_CORE_KEYCLOAK_ENABLED"
-    },
-    {
-      "service": "core",
-      "key": "KEYCLOAK_ISSUER",
-      "type": "string",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_KEYCLOAK_ISSUER",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_KEYCLOAK_ISSUER"
-    },
-    {
-      "service": "core",
-      "key": "KEYCLOAK_JWKS_URL",
-      "type": "string",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_KEYCLOAK_JWKS_URL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_KEYCLOAK_JWKS_URL"
     },
     {
       "service": "core",
@@ -7017,21 +6912,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_GATEWAY_READ_HEADER_TIMEOUT"
-    },
-    {
-      "service": "gateway",
-      "key": "TOKEVO_REFRESH_REAPER_INTERVAL",
-      "type": "string",
-      "default": "",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/gateway/internal/server/refresh_token_reaper.go"
-      ],
-      "runtime": "TOKEVO_GATEWAY_REFRESH_REAPER_INTERVAL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_GATEWAY_REFRESH_REAPER_INTERVAL"
     },
     {
       "service": "gateway",

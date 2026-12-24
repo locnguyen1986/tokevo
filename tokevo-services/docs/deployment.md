@@ -53,7 +53,7 @@ The short names below are Compose inputs. A service run on its own reads `TOKEVO
 | `MODEL_PROVIDER_SECRET` | Encrypts stored provider credentials. Keep it stable, or rotate it with the previous key set |
 | `SYSTEM_ADMIN_EMAIL` | Comma-separated platform owners, granted when auth starts. The account's address must be verified |
 | `TOKEVO_CORE_URL`, `TOKEVO_AUTH_URL` | Service addresses |
-| `TOKEVO_DELEGATION_JWKS_URL` | The gateway's `/.well-known/tokevo-authz-jwks.json`. **If it is unset, core does not authenticate inbound requests**; it only logs a warning |
+| `TOKEVO_DELEGATION_JWKS_URL` | The gateway's `/.well-known/tokevo-authz-jwks.json`. Core does not start without it |
 
 ### Also needed in production
 
@@ -142,9 +142,9 @@ openssl genpkey -algorithm ED25519 -outform DER -out key.der
 # add the output to .env as AUTHZ_DELEGATION_PRIVATE_KEY=
 ```
 
-### Every request 401s, and core logged a warning at boot
+### Core stops at boot and names `TOKEVO_DELEGATION_JWKS_URL`
 
-Look for `core mode: TOKEVO_DELEGATION_JWKS_URL unset; AcceptGatewayJWT NOT mounted`. Set `TOKEVO_DELEGATION_JWKS_URL` and restart core.
+Set it to the gateway's `/.well-known/tokevo-authz-jwks.json` address and start core again.
 
 ### 403 "permission denied" on a route that should work
 

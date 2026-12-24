@@ -35,27 +35,18 @@ On the response, `stripUpstreamHeaders` removes the upstream's `Access-Control-*
 
 ## Core chain
 
-Built in `services/core/internal/bootstrap/httpserver/http_server.go`. Two gin engines: `gw` (bound to the port) and `core` (reached only through `gw`'s `NoRoute` fallback).
-
-**Both engines:**
+Built in `services/core/internal/bootstrap/httpserver/http_server.go`. One gin engine, in order:
 
 1. `middleware.ExtractTraceparent()` — mounted first, so every later span parents off the propagated remote trace.
 2. `otelgin.Middleware("tokevo-core")` — inbound server span.
-
-**`gw` engine, in order:**
-
 3. `middleware.InferenceAdmissionClock()`, which starts the clock for the admission-stage metrics.
 4. `middleware.RequestID()`
 5. The Insights MCP HTTP observer, then `middleware.LoggingMiddleware(logger)`
 6. `middleware.CORSMiddlewareWithConfig(cfg.CORSExtraOrigins)`
 7. `middleware.StripAuthzHeaders()`
-8. `AcceptGatewayJWT(...)`, added by the runtime at boot.
-9. On the `protected` group: `middleware.AuthMiddleware(...)` → `middleware.PopulateAuthorizedRequest()` → (when an invite checker is configured) `middleware.RequireInternalOrInvited(checker)`.
+8. `AcceptGatewayJWT(...)`, added by the runtime at boot. It also answers paths no route matches, so an unsigned request gets 401, never 404.
+9. On the `protected` group: `middleware.RequireGatewayPrincipal(issuer)` → (when an invite checker is configured) `middleware.RequireInternalOrInvited(checker)`.
 10. Per route: `RequireAdmin`, `Require*Permission`, `CaptureRawBody`, … as the route policy demands.
-
-**`core` engine:**
-
-3. `middleware.RequireAuthorizedRequest()` — 401 if the context has no `AuthorizedRequest`. Defense in depth against core being exposed directly.
 
 ---
 
@@ -67,25 +58,21 @@ Built in `services/core/internal/bootstrap/httpserver/http_server.go`. Two gin e
 
 Core's inbound authentication for everything except telemetry ingest. Verifies the gateway-minted Ed25519 delegation token: signature against the JWKS the gateway publishes, accepted audience (`TOKEVO_DELEGATION_AUDIENCE`, default `tokevo-core`), allowed purposes (`core-access`, `responses.tool-call`), and expiry. Verified claims are projected onto `contract.AuthorizedRequest`; the outcome is recorded on the span.
 
-Mounted by `runtime.Run` only when `TOKEVO_DELEGATION_JWKS_URL` is set. **If it is unset, the middleware is not mounted and core logs a warning** — never deploy in that state.
+Mounted by `runtime.Run`. Core does not start without `TOKEVO_DELEGATION_JWKS_URL`, the address of the gateway's public keys.
 
 Core does not check revocation; see [auth.md](./auth.md#verification).
 
-### AuthMiddleware
+### RequireGatewayPrincipal
 
 **File:** `middleware/auth.go`
 
-Resolves the principal. When the gateway's `AuthorizedRequest` is on the context, that is the principal. Otherwise, in priority order:
+Turns the verified `contract.AuthorizedRequest` into the `domain.Principal` handlers read, and answers 401 when there is none. Core checks no session, API key or identity-provider token: those stop at the gateway.
 
-| Method | Header | Validation |
-|--------|--------|------------|
-| API key | `X-API-Key` | `apikey.Service.ValidateAPIKey()` (auth service canonical, local table fallback) |
-| API key (Bearer) | `Authorization: Bearer sk_*` | Same |
-| JWT | `Authorization: Bearer <token>` | `authvalidator.CompositeValidator` (RS256 → Keycloak, HS256 → self-signed) |
+The one exception is telemetry ingest. `OTLPAPIKey` (`middleware/otlp_apikey.go`) asks the auth service about the exporter's key: a key auth refuses is 401, and a check auth cannot answer is a retryable 503.
 
-`AuthMiddleware(validator, apiKeyService, logger, fallbackIssuer)`. Accessors: `PrincipalFromContext(c)`, `IsAPIKeyPrincipal(c)`, `GetUserIDFromContext(c)`, `AuditUserRef(c)`.
+Accessors: `PrincipalFromContext(c)`, `IsAPIKeyPrincipal(c)`, `GetUserIDFromContext(c)`, `AuditUserRef(c)`.
 
-Gin context values set: `principal`, `user_id`, `user_email`, `realm_roles`, `organization_id`.
+Gin context values set: `principal`, `user_id`, `user_email`, `organization_id`.
 
 It also re-writes identity onto the *request* headers for downstream in-process consumers: `X-Tokevo-Authz-Organization-ID`, `X-Principal-Id`, `X-Auth-Method`, `X-User-ID`, `X-User-Subject`, `X-User-Username`, `X-User-Email`, `X-Scopes`. Note the ordering contract: `StripAuthzHeaders` runs **before** this middleware, so a client cannot supply these — only the auth chain can. Handlers must still read `contract.AuthorizedRequest` rather than these headers (R11; `forbiddenheaderlint` enforces).
 
@@ -93,19 +80,7 @@ It also re-writes identity onto the *request* headers for downstream in-process 
 
 **File:** `middleware/strip_authz_headers.go`
 
-Mounted early on the `gw` engine. Removes the entire `X-Tokevo-Authz-*` family, `X-Forwarded-{User,Email,Groups}`, and the legacy identity headers (`X-Auth-Method`, `X-Principal-*`, `X-User-*`, `X-Scopes`) on ingress so clients cannot spoof identity. Bare `X-Tokevo-*` application headers pass through untouched.
-
-### PopulateAuthorizedRequest
-
-**File:** `middleware/populate_authorized_request.go`
-
-Bridges `domain.Principal` → `contract.AuthorizedRequest` so handlers read `ar.Principal.Type` instead of legacy headers. Sets `Principal.ID` (parsed), `Principal.Type` (`PrincipalAPIKey` / `PrincipalUser`, unknown methods → `PrincipalUnknown`, which is distinct from the zero value "no principal context"), `Principal.Email`, `Principal.Subject`, `Principal.OrgID`, and `RequestID`.
-
-### RequireAuthorizedRequest
-
-**File:** `middleware/require_authorized_request.go`
-
-Mounted on the `core` gin engine. 401s any request whose context lacks an `AuthorizedRequest`.
+Mounted early. Removes the entire `X-Tokevo-Authz-*` family, `X-Forwarded-{User,Email,Groups}`, and the legacy identity headers (`X-Auth-Method`, `X-Principal-*`, `X-User-*`, `X-Scopes`) on ingress so clients cannot spoof identity. Bare `X-Tokevo-*` application headers pass through untouched.
 
 ### RBAC
 

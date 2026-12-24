@@ -44,7 +44,7 @@ type AppUser struct {
 //
 // Core handlers read user state through this
 // contract function (or through AuthorizedRequest, which carries the
-// numeric Principal.ID once PopulateAuthorizedRequest runs). Direct
+// numeric Principal.ID). Direct
 // access to gateway/auth's GetUserFromContext is forbidden by
 // depguard once the import-fence rules are enabled.
 func AppUserFromContext(c *gin.Context) (*AppUser, bool) {

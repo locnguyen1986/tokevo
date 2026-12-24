@@ -607,13 +607,8 @@ var definitions = []definition{
 			} else if present {
 				c.add(KindConfig, LevelOK, "Core verifies the gateway", "delegation JWKS configured")
 			} else {
-				level := LevelWarn
-				if c.strict() {
-					level = LevelFail
-				}
-				c.add(KindConfig, level, "Core verifies the gateway", "TOKEVO_DELEGATION_JWKS_URL is unset: core accepts calls without a delegation token")
+				c.add(KindConfig, LevelFail, "Core verifies the gateway", "TOKEVO_DELEGATION_JWKS_URL is unset: core does not start without it")
 			}
-			c.unsafe("core", "TOKEVO_CORE_DELEGATION_PERMISSIVE_REVOCATION", "Core revocation checks")
 			if c.view("billing") != nil {
 				c.unsafe("billing", "TOKEVO_BILLING_DELEGATION_PERMISSIVE_REVOCATION", "Billing revocation checks")
 			}

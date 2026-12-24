@@ -42,7 +42,6 @@ func (r *Route) RegisterRouter(router gin.IRouter) {
 	}
 	guard := RequireCoreAccessPurpose()
 
-	reg.Register(http.MethodPost, "/sessions/sweep", policy, r.handler.SessionsSweep, guard)
 	reg.Register(http.MethodGet, "/runtime-config/:service", policy, r.handler.RuntimeConfig, guard)
 	reg.Register(http.MethodPost, "/environment-report", policy, r.handler.EnvironmentReport, guard)
 }
