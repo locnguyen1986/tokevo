@@ -44,6 +44,14 @@
   Locks (R6): both tables are new, but the foreign key from local_credentials to the EXISTING users table takes a SHARE ROW EXCLUSIVE lock on users, which conflicts with user writes. Auth migrates at boot on every deployment, including Keycloak ones, so the wait is bounded: a busy users table makes this migration fail fast and the transaction roll back, and the next boot reruns it (every statement is idempotent).
 - `CREATE TABLE IF NOT EXISTS {{SCHEMA}}.local_install (`: local_install binds this database to the Tokevo Lite installation that first claimed it: the fingerprint of the launcher's keyring (the secrets it generated). At most one row, written once (INSERT ... ON CONFLICT DO NOTHING by auth-local-user claim-keyring); a launcher whose keyring does not match learns that the database belongs to another installation instead of treating it as fresh. Only a fingerprint is stored, never a secret.
 
+## 000005_api_key_allowed_ips.down.sql
+
+Drops the lists. Every key then accepts any address again.
+
+## 000005_api_key_allowed_ips.up.sql
+
+Adds `allowed_ips` to `api_keys`. A constant default does not rewrite the table, and the lock timeout makes a busy table fail the migration quickly instead of blocking every sign-in.
+
 ## migrations.go
 
 ### `FS`

@@ -70,6 +70,16 @@ AgentIdentityView is one agent identity that has EVER been assigned in an organi
 
 The audit rows are read by organization because this projection IS an organization view. An unbound key (legacy, or pending provisioning) has no organization, so its audit rows carry NULL and stay outside every organization's history; such keys cannot be classified through SetAgent (RequireBoundForMutation), and a pending key classified at mint surfaces through its own row once the intent activates and binds the organization. ListOrganizationAgentIdentities reads the assignment audit for every identity the organization has used, newest label first per identity.
 
+## apikey_allowed_ips.go
+
+### `allowedIPsValue`
+
+A nil slice would be written as NULL, which the column refuses.
+
+### `splitAllowedIPs`
+
+Reads go through `array_to_string`, because `database/sql` cannot scan a Postgres array. An address never contains a comma.
+
 ## apikey_attributed_team.go
 
 ### `attributedTeamSQL`

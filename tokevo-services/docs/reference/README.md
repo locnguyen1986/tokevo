@@ -37,6 +37,7 @@ What each part of the backend does and how to configure it. For the reasons behi
 | [usage-metering.md](usage-metering.md) | Token capture, limits, pricing, rollups and analytics |
 | [usage-partitioning.md](usage-partitioning.md) | Monthly partitions, retention and replay protection |
 | [usage-reports.md](usage-reports.md) | The monthly report an organization downloads |
+| [usage-metrics.md](usage-metrics.md) | An organization's usage for Prometheus and Grafana |
 | [budget-webhooks.md](budget-webhooks.md) | Budget alerts sent to a webhook |
 | [tags.md](tags.md) | Request tags |
 | [workload-class.md](workload-class.md) | The kind-of-work label |

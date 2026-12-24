@@ -35,6 +35,12 @@ A stale ExpectedRevision is ErrAgentRevisionStale; a row that vanished or was re
 
 - `current, err := s.findOwnedKey(ctx, user, key.ID)`: The row stopped matching between the read and the write: deleted, revoked, or its revision moved. Re-read rather than guess.
 
+## api_key_allowed_ips.go
+
+### `APIKeyService.SetAllowedIPs`
+
+A system key answers not found: Tokevo made it for itself, and a list on it would break the app for its owner.
+
 ## api_key_binding.go
 
 Mandatory principal → org binding, personal-org provisioning and the legacy migration window. Contract ee/docs/billing-subject-contract.md §2 (PP-\*) and §3 (PB-\*).

@@ -20,6 +20,15 @@ definitions:
         - opencode
         - custom
         type: string
+      allowed_ips:
+        description: |-
+          AllowedIPs lists the addresses and ranges the key accepts; absent when it
+          accepts any address.
+        example:
+        - 203.0.113.0/24
+        items:
+          type: string
+        type: array
       attributed_team_id:
         description: |-
           AttributedTeamID is the team this key's requests attribute to right now,
@@ -135,6 +144,11 @@ definitions:
     type: object
   httpapi.SwaggerAPIKeyList:
     properties:
+      caller_ip:
+        description: CallerIP is the address this request came from, as Tokevo sees
+          it.
+        example: 203.0.113.9
+        type: string
       items:
         items:
           $ref: '#/definitions/httpapi.SwaggerAPIKey'
@@ -381,6 +395,15 @@ definitions:
         - opencode
         - custom
         type: string
+      allowed_ips:
+        description: |-
+          AllowedIPs lists the addresses and ranges the key accepts; absent when it
+          accepts any address.
+        example:
+        - 203.0.113.0/24
+        items:
+          type: string
+        type: array
       attributed_team_id:
         description: |-
           AttributedTeamID is the team this key's requests attribute to right now,
@@ -514,6 +537,15 @@ definitions:
         - opencode
         - custom
         type: string
+      allowed_ips:
+        description: |-
+          AllowedIPs limits the key to these addresses and ranges. Omit it to
+          accept requests from any address.
+        example:
+        - 203.0.113.0/24
+        items:
+          type: string
+        type: array
       default_team_id:
         description: |-
           DefaultTeamID attributes the key's requests to one of the caller's teams
@@ -678,6 +710,18 @@ definitions:
         example: 0
         type: integer
     type: object
+  httpapi.SwaggerUpdateAPIKeyRequest:
+    properties:
+      allowed_ips:
+        description: |-
+          AllowedIPs replaces the addresses and ranges the key accepts, at most
+          20. An empty list accepts any address.
+        example:
+        - 203.0.113.0/24
+        items:
+          type: string
+        type: array
+    type: object
 host: localhost:8080
 info:
   contact:
@@ -805,6 +849,57 @@ paths:
       security:
       - BearerAuth: []
       summary: Get one of the caller's API keys
+      tags:
+      - auth
+    patch:
+      consumes:
+      - application/json
+      description: Owner only, with a signed-in session or a management key. Replaces
+        the list of addresses and CIDR ranges the key may be used from; a request
+        from anywhere else is refused with 403 ip_not_allowed. An empty list accepts
+        any address. The change applies to the next request.
+      parameters:
+      - description: api key id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: addresses
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/httpapi.SwaggerUpdateAPIKeyRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerAPIKey'
+        "400":
+          description: invalid_allowed_ips
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "403":
+          description: inference_key_cannot_change_allowed_ips
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+        "409":
+          description: key is revoked
+          schema:
+            $ref: '#/definitions/httpapi.SwaggerError'
+      security:
+      - BearerAuth: []
+      summary: Change the addresses an API key accepts
       tags:
       - auth
   /api/auth/api-keys/{id}/agent:

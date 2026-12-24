@@ -1151,6 +1151,10 @@ numberFitsFloat64 reports whether the decoder could have turned this number lite
 
 ## security.go
 
+### `forwardCallerIP`
+
+Tells auth the address that `resolveClientIP` worked out, for keys that are limited by address ([ADR-0024](../../../../../adr/0024-api-keys-limited-by-address.md)). The value comes from the request context, because the calls to auth have no gin context.
+
 ### `clientIPResolver`
 
 clientIPResolver derives the real caller address from the connection address plus X-Forwarded-For, honouring only proxies the operator has declared trustworthy.

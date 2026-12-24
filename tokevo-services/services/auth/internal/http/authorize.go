@@ -328,6 +328,9 @@ func writeProvisioningRefusal(c *gin.Context, err error) bool {
 	case errors.Is(err, sso.ErrDomainMismatch):
 		c.JSON(http.StatusForbidden, gin.H{"error": sso.ErrDomainMismatch.Error(), "code": "sso_domain_mismatch"})
 		return true
+	case errors.Is(err, apikey.ErrIPNotAllowed):
+		c.JSON(http.StatusForbidden, gin.H{"error": err.Error(), "code": "ip_not_allowed"})
+		return true
 	case errors.Is(err, apikey.ErrDefaultTeamUnavailable):
 		c.JSON(http.StatusForbidden, gin.H{"error": apikey.ErrDefaultTeamUnavailable.Error(), "code": "default_team_unavailable"})
 		return true
@@ -613,6 +616,9 @@ func bearerToken(header string) string {
 }
 
 func writeIdentityFailure(c *gin.Context, err error, message string) {
+	if writeProvisioningRefusal(c, err) {
+		return
+	}
 	if err == nil || credentialRejected(err) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": message})
 		return

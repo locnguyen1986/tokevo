@@ -67,7 +67,7 @@ type fakeKeys struct {
 	err      error
 }
 
-func (f fakeKeys) ValidateAPIKey(context.Context, string) (*apikey.Identity, bool, error) {
+func (f fakeKeys) ValidateAPIKey(context.Context, string, string) (*apikey.Identity, bool, error) {
 	return f.identity, f.ok, f.err
 }
 

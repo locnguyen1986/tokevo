@@ -253,6 +253,80 @@ const docTemplate = `{
                         }
                     }
                 }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Owner only, with a signed-in session or a management key. Replaces the list of addresses and CIDR ranges the key may be used from; a request from anywhere else is refused with 403 ip_not_allowed. An empty list accepts any address. The change applies to the next request.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Change the addresses an API key accepts",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "api key id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "addresses",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.SwaggerUpdateAPIKeyRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.SwaggerAPIKey"
+                        }
+                    },
+                    "400": {
+                        "description": "invalid_allowed_ips",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.SwaggerError"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.SwaggerError"
+                        }
+                    },
+                    "403": {
+                        "description": "inference_key_cannot_change_allowed_ips",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.SwaggerError"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.SwaggerError"
+                        }
+                    },
+                    "409": {
+                        "description": "key is revoked",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.SwaggerError"
+                        }
+                    }
+                }
             }
         },
         "/api/auth/api-keys/{id}/agent": {
@@ -1164,6 +1238,16 @@ const docTemplate = `{
                         "custom"
                     ]
                 },
+                "allowed_ips": {
+                    "description": "AllowedIPs lists the addresses and ranges the key accepts; absent when it\naccepts any address.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "203.0.113.0/24"
+                    ]
+                },
                 "attributed_team_id": {
                     "description": "AttributedTeamID is the team this key's requests attribute to right now,\ncomputed on every read: default_team_id when set, else the team derived\nfrom the owner's live membership for a key minted before the team\nquestion (before the attribution cutoff), else absent. Equal to default_team_id\nmeans fixed; present while default_team_id is absent means derived and\nfollowing membership changes.",
                     "type": "integer",
@@ -1285,6 +1369,11 @@ const docTemplate = `{
         "httpapi.SwaggerAPIKeyList": {
             "type": "object",
             "properties": {
+                "caller_ip": {
+                    "description": "CallerIP is the address this request came from, as Tokevo sees it.",
+                    "type": "string",
+                    "example": "203.0.113.9"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -1615,6 +1704,16 @@ const docTemplate = `{
                         "custom"
                     ]
                 },
+                "allowed_ips": {
+                    "description": "AllowedIPs lists the addresses and ranges the key accepts; absent when it\naccepts any address.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "203.0.113.0/24"
+                    ]
+                },
                 "attributed_team_id": {
                     "description": "AttributedTeamID is the team this key's requests attribute to right now,\ncomputed on every read: default_team_id when set, else the team derived\nfrom the owner's live membership for a key minted before the team\nquestion (before the attribution cutoff), else absent. Equal to default_team_id\nmeans fixed; present while default_team_id is absent means derived and\nfollowing membership changes.",
                     "type": "integer",
@@ -1753,6 +1852,16 @@ const docTemplate = `{
                         "codex",
                         "opencode",
                         "custom"
+                    ]
+                },
+                "allowed_ips": {
+                    "description": "AllowedIPs limits the key to these addresses and ranges. Omit it to\naccept requests from any address.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "203.0.113.0/24"
                     ]
                 },
                 "default_team_id": {
@@ -1947,6 +2056,21 @@ const docTemplate = `{
                     "description": "ExpectedRevision is the agent_revision the client read. Required; a\nvalue behind the current one is refused with 409 agent_revision_stale.",
                     "type": "integer",
                     "example": 0
+                }
+            }
+        },
+        "httpapi.SwaggerUpdateAPIKeyRequest": {
+            "type": "object",
+            "properties": {
+                "allowed_ips": {
+                    "description": "AllowedIPs replaces the addresses and ranges the key accepts, at most\n20. An empty list accepts any address.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "203.0.113.0/24"
+                    ]
                 }
             }
         }

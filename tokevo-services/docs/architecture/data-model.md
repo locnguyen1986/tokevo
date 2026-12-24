@@ -83,7 +83,7 @@ Full reference: [rbac.md](./rbac.md) and [auth-single-source-of-truth.md](./auth
 |---|---|
 | `users`, `organizations`, memberships | The id authority. Auth mints every principal id. |
 | `refresh_tokens` | Sign-in sessions. They belong to the account, not to an organization. `sessions` exists in the schema but nothing writes it. |
-| `api_keys` | Canonical API keys. |
+| `api_keys` | Canonical API keys. `allowed_ips` lists the addresses a key may be used from; empty means any. |
 | `service_tokens` | Service-to-service credentials for the `/api/auth/internal/*` surface. |
 | `invite_requests` | Canonical invites. |
 | `cli_login_sessions` | Browser-approval CLI login. |

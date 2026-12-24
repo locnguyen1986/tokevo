@@ -10,6 +10,7 @@
     "agents",
     "budgets-and-limits",
     "usage-and-spending",
+    "metrics",
     "tags",
     "prompts",
     "auto-routing",

@@ -87,6 +87,12 @@ export const apiKeyService = {
     }
   },
 
+  setAllowedIps: async (keyId: string, allowed: string[]): Promise<ApiKey> =>
+    fetchJsonWithAuth<ApiKey>(
+      `${TOKEVO_API_BASE_URL}auth/api-keys/${encodeURIComponent(keyId)}`,
+      { method: "PATCH", body: JSON.stringify({ allowed_ips: allowed }) },
+    ),
+
   setAgent: async (
     keyId: string,
     request: SetApiKeyAgentRequest,

@@ -29,6 +29,8 @@ import {
 } from "@/services/analytics-service";
 import { ApiSetup } from "./api-setup";
 import { AgentAssignmentDialog } from "./agent-assignment-dialog";
+import { AllowedIpsDialog } from "./allowed-ips-dialog";
+import { describeAllowedIps } from "./allowed-ips";
 import { agentAssignmentEditable, agentAssignmentLabel, agentClassificationSupported } from "./agent-labels";
 import { teamAttribution, teamNameOrganizations } from "./team-attribution";
 
@@ -65,6 +67,8 @@ function ScopedApiKeys() {
   const [action, setAction] = useState<Action | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [callerIp, setCallerIp] = useState<string>();
+  const [limitKey, setLimitKey] = useState<ApiKey | null>(null);
   const [agentKeyId, setAgentKeyId] = useState<string | null>(null);
   const agentHash = location.hash.startsWith("agent-") ? location.hash.slice("agent-".length) : null;
   const agentKey = keys.find((k) => k.id === (agentKeyId ?? agentHash)) ?? null;
@@ -85,6 +89,7 @@ function ScopedApiKeys() {
       .then((response) => {
         if (alive.current && id === request.current) {
           setKeys(response.items ?? []);
+          setCallerIp(response.caller_ip);
           setLoadError(null);
         }
       })
@@ -350,6 +355,20 @@ function ScopedApiKeys() {
                     ) : null}
                   </p>
                 )}
+                {!key.is_system && status !== "revoked" && (
+                  <p className="text-sm">
+                    Accepts requests from: <strong>{describeAllowedIps(key.allowed_ips)}</strong>{" "}
+                    <Button
+                      variant="link"
+                      size="sm"
+                      className="h-auto p-0"
+                      aria-label={`Change where key ${key.name} may be used`}
+                      onClick={() => setLimitKey(key)}
+                    >
+                      {key.allowed_ips?.length ? "Change addresses" : "Limit addresses"}
+                    </Button>
+                  </p>
+                )}
                 {(() => {
                   const attribution = teamAttribution(key, teams);
                   const usageLink = (
@@ -489,6 +508,20 @@ function ScopedApiKeys() {
           onClose={() => {
             setAgentKeyId(null);
             if (agentHash) void navigate({ to: "/account/api-keys", hash: "" });
+          }}
+        />
+      )}
+      {limitKey && (
+        <AllowedIpsDialog
+          key={limitKey.id}
+          keyName={limitKey.name}
+          allowed={limitKey.allowed_ips ?? []}
+          callerIp={callerIp}
+          onClose={() => setLimitKey(null)}
+          onSave={async (allowed) => {
+            await apiKeyService.setAllowedIps(limitKey.id, allowed);
+            setLimitKey(null);
+            await reload();
           }}
         />
       )}

@@ -33,6 +33,8 @@ import { resolveActiveOrganization, useOrganizationStore } from "@/stores/organi
 import { useUIPreferences } from "@/stores/ui-preferences-store";
 import { DetailModeToggle } from "@/components/workspace/detail-mode-toggle";
 import { AgentCaptureCard, AgentCapturePill, AgentCapturedData } from "./agent-capture";
+import { AllowedIpsDialog } from "@/components/profile/allowed-ips-dialog";
+import { describeAllowedIps } from "@/components/profile/allowed-ips";
 import { ConfirmDialog, CreateAgentKeyDialog } from "./agent-dialogs";
 import { agentUsageSource } from "./agent-usage";
 import { StatusPill } from "./managed-agents";
@@ -289,7 +291,9 @@ function Fact({ label, value, hint }: { label: string; value: string; hint?: str
 
 function Keys({ agent, onNewKey, onChanged }: { agent: ManagedAgent; onNewKey: () => void; onChanged: () => void }) {
   const keys = useLoaded(() => agentService.listKeys(agent.id), [agent.id], true);
+  const rows = keys.data?.keys ?? [];
   const [revoke, setRevoke] = useState<AgentKey | null>(null);
+  const [limit, setLimit] = useState<AgentKey | null>(null);
   const [now] = useState(() => Date.now());
   return (
     <div className="space-y-4">
@@ -312,13 +316,14 @@ function Keys({ agent, onNewKey, onChanged }: { agent: ManagedAgent; onNewKey: (
         <tbody>
           {keys.loading && !keys.data ? (
             <tr><td colSpan={6} className="p-6 text-center text-sm text-muted-foreground">Loading keys…</td></tr>
-          ) : (keys.data ?? []).length === 0 ? (
+          ) : rows.length === 0 ? (
             <tr><td colSpan={6} className="p-6 text-center text-sm text-muted-foreground">{agent.status === "disabled" ? "This agent is disabled. Enable it before creating a key." : "No keys yet. Create one to start sending requests."}</td></tr>
-          ) : (keys.data ?? []).map((k) => (
+          ) : rows.map((k) => (
             <tr key={k.id} className="border-b border-border last:border-b-0">
               <td className="p-3">
                 <div className="font-medium">{k.name}</div>
                 <code className="text-xs text-muted-foreground">{k.prefix}_…{k.suffix}</code>
+                {k.allowed_ips?.length ? <div className="mt-1 text-xs text-muted-foreground">Only from {describeAllowedIps(k.allowed_ips)}</div> : null}
               </td>
               <td className="p-3 text-sm">{new Date(k.created_at).toLocaleDateString()}</td>
               <td className="p-3 text-sm text-muted-foreground">{k.last_used_at ? formatRelative(k.last_used_at) : "Never"}</td>
@@ -328,13 +333,32 @@ function Keys({ agent, onNewKey, onChanged }: { agent: ManagedAgent; onNewKey: (
               </td>
               <td className="p-3 text-sm capitalize">{k.status}</td>
               <td className="p-3 text-right">
-                {k.status === "active" ? <Button size="sm" variant="outline" className="text-destructive" onClick={() => setRevoke(k)}>Revoke</Button> : null}
+                {k.status === "active" ? (
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <Button size="sm" variant="outline" aria-label={`Limit where key ${k.name} may be used`} onClick={() => setLimit(k)}>Limit addresses</Button>
+                    <Button size="sm" variant="outline" className="text-destructive" onClick={() => setRevoke(k)}>Revoke</Button>
+                  </div>
+                ) : null}
               </td>
             </tr>
           ))}
         </tbody>
       </TableShell>
       <p className="text-xs text-muted-foreground">To rotate a key, create the new key, switch the agent over, then revoke the old one. Both work in the meantime.</p>
+      {limit ? (
+        <AllowedIpsDialog
+          keyName={limit.name}
+          allowed={limit.allowed_ips ?? []}
+          callerIp={keys.data?.callerIp}
+          onClose={() => setLimit(null)}
+          onSave={async (allowed) => {
+            await agentService.setKeyAllowedIps(agent.id, limit.id, allowed);
+            toast.success(`Saved where ${limit.name} may be used`);
+            setLimit(null);
+            keys.reload();
+          }}
+        />
+      ) : null}
       {revoke ? (
         <ConfirmDialog
           open

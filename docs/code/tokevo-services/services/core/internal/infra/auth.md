@@ -130,6 +130,8 @@ NewAPIKeyValidator builds a validator pointed at the auth service. authBaseURL c
 
 ### `APIKeyValidator.ValidateAPIKey`
 
+The caller's address is part of the cache key: a key that is limited by address has a different answer for each caller.
+
 ValidateAPIKey resolves rawKey via POST /api/auth/validate-api-key. Returns (identity, true, nil) on a vouched key, (nil, false, nil) when auth rejects it, and an error only when auth cannot be consulted.
 
 ### `APIKeyValidator.storeVerdict`

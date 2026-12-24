@@ -21,7 +21,7 @@ func TestAPIKeyValidatorValidKeyAndCache(t *testing.T) {
 	defer srv.Close()
 
 	v := NewAPIKeyValidator(srv.URL)
-	info, ok, err := v.ValidateAPIKey(context.Background(), "sk_live_abc")
+	info, ok, err := v.ValidateAPIKey(context.Background(), "sk_live_abc", "203.0.113.9")
 	if err != nil || !ok {
 		t.Fatalf("ok=%v err=%v, want valid", ok, err)
 	}
@@ -29,7 +29,7 @@ func TestAPIKeyValidatorValidKeyAndCache(t *testing.T) {
 		t.Fatalf("identity not mapped: %+v", info)
 	}
 
-	if _, ok, err := v.ValidateAPIKey(context.Background(), "sk_live_abc"); err != nil || !ok {
+	if _, ok, err := v.ValidateAPIKey(context.Background(), "sk_live_abc", "203.0.113.9"); err != nil || !ok {
 		t.Fatalf("cached call: ok=%v err=%v", ok, err)
 	}
 	if hits.Load() != 1 {
@@ -46,11 +46,11 @@ func TestAPIKeyValidatorRejection(t *testing.T) {
 	defer srv.Close()
 
 	v := NewAPIKeyValidator(srv.URL)
-	info, ok, err := v.ValidateAPIKey(context.Background(), "sk_live_bad")
+	info, ok, err := v.ValidateAPIKey(context.Background(), "sk_live_bad", "203.0.113.9")
 	if err != nil || ok || info != nil {
 		t.Fatalf("want clean rejection, got info=%v ok=%v err=%v", info, ok, err)
 	}
-	if _, ok, err := v.ValidateAPIKey(context.Background(), "sk_live_bad"); err != nil || ok {
+	if _, ok, err := v.ValidateAPIKey(context.Background(), "sk_live_bad", "203.0.113.9"); err != nil || ok {
 		t.Fatalf("cached rejection: ok=%v err=%v", ok, err)
 	}
 	if hits.Load() != 1 {
@@ -65,7 +65,7 @@ func TestAPIKeyValidatorServerErrorIsTransport(t *testing.T) {
 	defer srv.Close()
 
 	v := NewAPIKeyValidator(srv.URL)
-	if _, _, err := v.ValidateAPIKey(context.Background(), "sk_live_x"); err == nil {
+	if _, _, err := v.ValidateAPIKey(context.Background(), "sk_live_x", "203.0.113.9"); err == nil {
 		t.Fatal("5xx must surface as an error so the caller answers a retryable 503")
 	}
 }
@@ -77,7 +77,28 @@ func TestAPIKeyValidatorMissingIDIsError(t *testing.T) {
 	defer srv.Close()
 
 	v := NewAPIKeyValidator(srv.URL)
-	if _, _, err := v.ValidateAPIKey(context.Background(), "sk_live_x"); err == nil {
+	if _, _, err := v.ValidateAPIKey(context.Background(), "sk_live_x", "203.0.113.9"); err == nil {
 		t.Fatal("identity without principal id must not validate")
+	}
+}
+
+func TestAPIKeyValidatorSendsTheCallerAndKeepsItsAnswersApart(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Forwarded-For") != "203.0.113.9" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		_, _ = w.Write([]byte(`{"id":"615","api_key_id":"key-1"}`))
+	}))
+	defer srv.Close()
+
+	v := NewAPIKeyValidator(srv.URL)
+	for _, step := range []struct {
+		ip   string
+		want bool
+	}{{"203.0.113.9", true}, {"198.51.100.4", false}, {"203.0.113.9", true}, {"", false}} {
+		if _, ok, err := v.ValidateAPIKey(context.Background(), "sk_live_abc", step.ip); err != nil || ok != step.want {
+			t.Fatalf("%q: ok=%v err=%v, want %v", step.ip, ok, err, step.want)
+		}
 	}
 }

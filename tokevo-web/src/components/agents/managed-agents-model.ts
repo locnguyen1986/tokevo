@@ -1,3 +1,4 @@
+import { describeAllowedIps } from "@/components/profile/allowed-ips";
 import type { BreakdownRow, ToolReport } from "@tokevo/analytics";
 import { clientLabel, parseNumber } from "@tokevo/analytics";
 import { ApiError } from "@tokevo/session/api-client";
@@ -233,6 +234,8 @@ export function describeAgentEvent(e: AgentEvent): string {
       return `${who} deleted the agent and revoked its keys.`;
     case "service_account.key_created":
       return `${who} created key ${keyName || "(unnamed)"}.`;
+    case "service_account.key_ips_changed":
+      return `${who} changed where key ${keyName || "(unnamed)"} may be used: ${describeAllowedIps(Array.isArray(d.allowed_ips) ? d.allowed_ips.map(String) : []).toLowerCase()}.`;
     case "service_account.key_revoked":
       return `${who} revoked key ${keyName || "(unnamed)"}.`;
     case "service_account.mcp_token_created":

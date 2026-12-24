@@ -23,6 +23,7 @@ const (
 	localCredentialsDown = "000002_local_credentials.down.sql"
 	baselineTables       = 39
 	flagsPermissionUp    = "000004_drop_feature_flags_permission.up.sql"
+	allowedIPsUp         = "000005_api_key_allowed_ips.up.sql"
 	googleLinksUp        = "000003_google_signin_links.up.sql"
 	googleLinksDown      = "000003_google_signin_links.down.sql"
 	allMigrationTables   = baselineTables + 4

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -104,9 +105,19 @@ func peerIP(req *http.Request) net.IP {
 
 const callerIPKey = "tokevo.caller_ip"
 
+type callerIPContextKey struct{}
+
+func forwardCallerIP(ctx context.Context, dst http.Header) {
+	if ip, ok := ctx.Value(callerIPContextKey{}).(string); ok && ip != "" {
+		dst.Set("X-Forwarded-For", ip)
+	}
+}
+
 func resolveClientIP(resolver *clientIPResolver) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		c.Set(callerIPKey, resolver.resolve(c.Request))
+		ip := resolver.resolve(c.Request)
+		c.Set(callerIPKey, ip)
+		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), callerIPContextKey{}, ip))
 		c.Next()
 	}
 }

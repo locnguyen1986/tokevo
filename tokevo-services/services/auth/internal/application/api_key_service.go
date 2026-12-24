@@ -101,6 +101,8 @@ type CreateAPIKeyInput struct {
 
 	AgentType  string
 	AgentLabel string
+
+	AllowedIPs []string
 }
 
 func (s *APIKeyService) IsDefaultTeamMember(ctx context.Context, userID, orgID, teamID int64) (bool, error) {
@@ -150,6 +152,10 @@ func (s *APIKeyService) Create(ctx context.Context, in CreateAPIKeyInput) (Creat
 	}
 	if agentType != "" && kind == apikey.KindManagement {
 		return CreatedAPIKey{}, apikey.ErrAgentNotApplicable
+	}
+	allowedIPs, err := apikey.NormalizeAllowedIPs(in.AllowedIPs)
+	if err != nil {
+		return CreatedAPIKey{}, err
 	}
 	if in.DefaultTeamID < 0 || (in.DefaultTeamID > 0 && (in.OrganizationID <= 0 || kind != apikey.KindInference)) {
 		return CreatedAPIKey{}, fmt.Errorf("%w: default_team_id requires an explicit organization and an inference key", apikey.ErrInvalidRequest)
@@ -205,6 +211,7 @@ func (s *APIKeyService) Create(ctx context.Context, in CreateAPIKeyInput) (Creat
 		AgentType:            agentType,
 		AgentLabel:           agentLabel,
 		AgentID:              agentKey,
+		AllowedIPs:           allowedIPs,
 	})
 	if err != nil {
 		return CreatedAPIKey{}, err

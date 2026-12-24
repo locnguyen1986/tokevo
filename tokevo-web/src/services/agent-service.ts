@@ -37,6 +37,7 @@ export interface AgentKey {
   expires_at: string;
   last_used_at?: string;
   revoked_at?: string;
+  allowed_ips?: string[];
 }
 
 export interface AgentEvent {
@@ -98,8 +99,14 @@ export const agentService = {
     await fetchJsonWithAuth<void>(one(id), { method: "DELETE" });
   },
 
-  listKeys: async (id: string): Promise<AgentKey[]> =>
-    (await fetchJsonWithAuth<{ keys: AgentKey[] }>(`${one(id)}/keys`)).keys ?? [],
+  listKeys: async (id: string): Promise<{ keys: AgentKey[]; callerIp?: string }> => {
+    const answer = await fetchJsonWithAuth<{ keys: AgentKey[]; caller_ip?: string }>(`${one(id)}/keys`);
+    return { keys: answer.keys ?? [], callerIp: answer.caller_ip };
+  },
+
+  setKeyAllowedIps: async (id: string, keyId: string, allowed: string[]): Promise<void> => {
+    await fetchJsonWithAuth<{ key: AgentKey }>(`${one(id)}/keys/${encodeURIComponent(keyId)}`, { method: "PATCH", body: JSON.stringify({ allowed_ips: allowed }) });
+  },
 
   createKey: (id: string, body: { name: string; expires_in_days: number }): Promise<{ key: AgentKey; secret: string }> =>
     fetchJsonWithAuth<{ key: AgentKey; secret: string }>(`${one(id)}/keys`, { method: "POST", body: JSON.stringify(body) }),

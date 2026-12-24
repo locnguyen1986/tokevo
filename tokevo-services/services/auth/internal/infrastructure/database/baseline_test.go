@@ -110,7 +110,7 @@ func TestFreshInstall(t *testing.T) {
 			t.Errorf("%s rows = %d, want %d", table, got, want)
 		}
 	}
-	wantVersions := []string{baselineUp, localCredentialsUp, googleLinksUp, flagsPermissionUp}
+	wantVersions := []string{baselineUp, localCredentialsUp, googleLinksUp, flagsPermissionUp, allowedIPsUp}
 	if got := mustStrings(t, db, q, `SELECT version FROM {{S}}.schema_migrations ORDER BY version`); !slices.Equal(got, wantVersions) {
 		t.Errorf("schema_migrations = %v, want %v", got, wantVersions)
 	}

@@ -1,5 +1,25 @@
 # tokevo-services/services/auth/internal/domain/apikey
 
+## allowed_ips.go
+
+The addresses a key may be used from ([ADR-0024](../../../../../../adr/0024-api-keys-limited-by-address.md)).
+
+### `NormalizeAllowedIPs`
+
+Clears host bits, so `10.1.2.3/8` is stored as the range it means, and writes a one-address range as the address. An IPv4 address in IPv6 form becomes IPv4, because that is how callers are compared.
+
+### `parseAllowedIP`
+
+- `prefix.Bits() == 0`: a range of every address looks like a limit and is none.
+
+### `CheckAllowedIP`
+
+An entry that cannot be read matches nobody, so a damaged list refuses instead of opening the key.
+
+### `WithCallerIP`
+
+The address travels in the context because every path that accepts a key ends in `Store.ValidateAPIKey`, and most of them have no request at hand.
+
 ## issuance.go
 
 ### `IssuanceLimits`

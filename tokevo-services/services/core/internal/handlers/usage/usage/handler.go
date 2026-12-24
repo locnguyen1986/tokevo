@@ -45,6 +45,7 @@ type UsageHandler struct {
 	summaryReader  SummaryReader
 	routingReader  RoutingReader
 	agentDirectory AgentDirectory
+	metrics        usageMetricsCache
 }
 
 func ProvideUsageHandler(usageService *tokenusage.Service, limitService *usagelimits.Service, userService *user.Service, orgDirectory OrgDirectory, teamService *team.Service, valueReader ValueReader, toolReader ToolReader, sessionReader SessionReader, summaryReader SummaryReader, routingReader RoutingReader, budgetAlerts *budgetalerts.Service, agentDirectory AgentDirectory) *UsageHandler {

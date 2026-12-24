@@ -87,6 +87,7 @@ interface ApiKey {
   agent_id?: string;
   agent_revision?: number;
   agent_assigned_at?: string;
+  allowed_ips?: string[];
 }
 
 type AgentType = "claude_code" | "codex" | "opencode" | "custom";
@@ -112,6 +113,7 @@ interface CreateApiKeyResponse extends ApiKey {
 
 interface ListApiKeysResponse {
   items: ApiKey[];
+  caller_ip?: string;
 }
 
 interface GenerationRow {

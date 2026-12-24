@@ -34,7 +34,7 @@ func OTLPAPIKey(keys apikey.Validator, logger zerolog.Logger) gin.HandlerFunc {
 			return
 		}
 
-		info, ok, err := keys.ValidateAPIKey(c.Request.Context(), key)
+		info, ok, err := keys.ValidateAPIKey(c.Request.Context(), key, c.ClientIP())
 		if err != nil {
 			scoped.Error().Err(err).Str("path", c.FullPath()).Str("client", OTLPClientLabel(c)).Msg("API key could not be checked")
 			c.JSON(503, gin.H{"message": "Authentication unavailable"})
