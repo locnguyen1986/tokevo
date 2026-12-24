@@ -259,3 +259,20 @@ func TestColdLoadFailureIsBackedOff(t *testing.T) {
 		t.Fatalf("cold load retried %d times in a row; want 1 per backoff", n)
 	}
 }
+
+func TestSandboxTriesToolCalls(t *testing.T) {
+	svc, _ := newSvc(t)
+	p := guardrail.Policy{Name: "agents", Rules: []guardrail.Rule{{ID: "rm", Type: guardrail.RuleToolCall, Action: guardrail.ActionBlock,
+		Enabled: true, Tools: []string{"Bash"}, Arguments: []guardrail.ToolArgument{{Name: "command", Pattern: "rm -rf"}}}}}
+	res, err := svc.Test(context.Background(), 1, p, "tool_call", `{"name":"Bash","arguments":{"command":"rm -rf /"}}`)
+	if err != nil || res.Action != guardrail.ActionBlock || !strings.Contains(res.Refusal, "guardrail_blocked") || res.Matches[0].Value != "rm -rf" {
+		t.Fatalf("%+v %v", res, err)
+	}
+	res, err = svc.Test(context.Background(), 1, p, "tool_call", `{"name":"Bash"}`)
+	if err != nil || res.Action != "none" {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if _, err = svc.Test(context.Background(), 1, p, "tool_call", `{"command":"x"}`); !errors.Is(err, guardrail.ErrInvalid) {
+		t.Fatalf("%v", err)
+	}
+}

@@ -34,7 +34,7 @@ export function GuardrailsPage(props: GuardrailsPageProps) {
       <PageHeader
         as="h1"
         title="Guardrails"
-        description="Screen what your members and keys send to models. Changes apply within 30 seconds, with no client changes."
+        description="Screen what your members and keys send to models, and what agents may run. Changes apply within 30 seconds, with no client changes."
       />
       <OrganizationSettingsTabs active="guardrails" />
       <GuardrailGate>{(access) => <Body access={access} {...props} />}</GuardrailGate>

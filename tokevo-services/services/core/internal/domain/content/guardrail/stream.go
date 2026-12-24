@@ -19,6 +19,7 @@ const (
 
 type OutputPlan struct {
 	compiled       *Compiled
+	tools          *Compiled
 	opt            EvalOptions
 	restorer       *Restorer
 	dialect        Dialect
@@ -48,6 +49,22 @@ func (p *OutputPlan) record(ms []Match) {
 	if p.onMatches != nil && len(ms) > 0 {
 		p.onMatches(ms)
 	}
+}
+
+func (p *OutputPlan) screenTool(call toolCall, record bool) *Match {
+	if p.tools == nil {
+		return nil
+	}
+	call.args = p.restorer.Apply(call.args)
+	ms := p.tools.evaluateTool(call, p.opt)
+	blocked := decisive(ms)
+	if n := len(ms); n > 0 && ms[n-1].Action == ActionAllow {
+		ms = ms[:n-1]
+	}
+	if record {
+		p.record(ms)
+	}
+	return blocked
 }
 
 func (p *OutputPlan) rewriteText(s string) (string, *Match) {
@@ -214,6 +231,17 @@ func (p *OutputPlan) Body(status int, body []byte) (int, []byte) {
 		}
 		return status, body
 	}
+	if p.tools != nil {
+		var blocked *Match
+		for _, call := range responseToolCalls(body, root) {
+			if m := p.screenTool(call, true); m != nil && blocked == nil {
+				blocked = m
+			}
+		}
+		if blocked != nil {
+			return RefusalBody(p.dialect, p.policy, blocked, StageOutput)
+		}
+	}
 	spans := extractResponse(root)
 	if len(spans) == 0 {
 		return status, body
@@ -244,6 +272,7 @@ func (p *OutputPlan) Body(status int, body []byte) (int, []byte) {
 
 func (p *OutputPlan) Stream(dst io.Writer) io.WriteCloser {
 	return &streamFilter{plan: p, dst: dst, text: map[string]*textChan{}, tools: map[string]*toolChan{},
+		calls: map[string]string{}, seen: map[string]bool{},
 		recorded: map[[sha256.Size]byte]bool{}}
 }
 
@@ -264,6 +293,8 @@ type textChan struct {
 func (ch *textChan) held() bool { return ch.raw != "" || ch.sent < len(ch.text) }
 
 type toolChan struct {
+	id    string
+	name  string
 	start []byte
 	json  string
 	meta  []byte
@@ -277,6 +308,8 @@ type streamFilter struct {
 	text     map[string]*textChan
 	order    []string
 	tools    map[string]*toolChan
+	calls    map[string]string
+	seen     map[string]bool
 	blocked  bool
 	err      error
 	chatHead []byte
@@ -371,6 +404,41 @@ func parseEvent(ev []byte) (name string, data []byte, ok bool) {
 	return name, data, count == 1
 }
 
+func (f *streamFilter) refuseTool(call toolCall) bool {
+	if call.name == "" {
+		return false
+	}
+	record := call.id == "" || !f.seen[call.id]
+	if call.id != "" {
+		f.seen[call.id] = true
+	}
+	if f.plan.screenTool(call, record) == nil {
+		return false
+	}
+	f.block()
+	return true
+}
+
+func (f *streamFilter) refuseItem(data []byte, item *node) bool {
+	call, ok := itemToolCall(data, item)
+	return ok && f.refuseTool(call)
+}
+
+func (tc *toolChan) call() toolCall {
+	return toolCall{id: tc.id, name: tc.name, args: tc.json, text: tc.field == "custom"}
+}
+
+func (f *streamFilter) openCalls(prefix string) []string {
+	var keys []string
+	for key := range f.tools {
+		if strings.HasPrefix(key, prefix) {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+	return keys
+}
+
 func (f *streamFilter) handle(full, ev []byte) {
 	name, data, ok := parseEvent(ev)
 	if !ok {
@@ -378,6 +446,11 @@ func (f *streamFilter) handle(full, ev []byte) {
 		return
 	}
 	if bytes.Equal(bytes.TrimSpace(data), []byte("[DONE]")) {
+		for _, key := range f.openCalls("") {
+			if f.refuseTool(f.tools[key].call()) {
+				return
+			}
+		}
 		f.flushAll()
 		if !f.blocked {
 			f.write(full)
@@ -662,6 +735,9 @@ func (f *streamFilter) messages(full []byte, name string, data []byte, root *nod
 	case "content_block_stop":
 		if tc := f.tools[idx]; tc != nil {
 			delete(f.tools, idx)
+			if f.refuseBlock(tc) {
+				return
+			}
 			if tc.json == "" {
 				sname, sdata, _ := parseEvent(bytes.TrimRight(tc.start, "\r\n"))
 				if sroot, err := parseJSON(sdata); err == nil {
@@ -690,6 +766,22 @@ func (f *streamFilter) messages(full []byte, name string, data []byte, root *nod
 		delete(f.text, idx)
 	}
 	f.write(full)
+}
+
+func (f *streamFilter) refuseBlock(tc *toolChan) bool {
+	if f.plan.tools == nil {
+		return false
+	}
+	_, data, _ := parseEvent(bytes.TrimRight(tc.start, "\r\n"))
+	root, err := parseJSON(data)
+	if err != nil {
+		return false
+	}
+	call, ok := itemToolCall(data, root.get("content_block"))
+	if tc.json != "" {
+		call.args = tc.json
+	}
+	return ok && f.refuseTool(call)
 }
 
 func (f *streamFilter) pushText(key, s string) {
@@ -764,16 +856,12 @@ func (f *streamFilter) chat(full, data []byte, root *node) {
 		}
 		if finishing {
 			var calls []string
-			var keys []string
-			for tkey := range f.tools {
-				if strings.HasPrefix(tkey, key+".") {
-					keys = append(keys, tkey)
-				}
-			}
-			sort.Strings(keys)
-			for _, tkey := range keys {
+			for _, tkey := range f.openCalls(key + ".") {
 				tc := f.tools[tkey]
 				delete(f.tools, tkey)
+				if f.refuseTool(tc.call()) {
+					return
+				}
 				if tc.json == "" {
 					continue
 				}
@@ -824,14 +912,24 @@ func startsText(delta *node) bool {
 }
 
 func (f *streamFilter) chatDelta(data []byte, delta *node, key, idx string, finishing bool) (edits []tokenEdit, blocked bool) {
-	hold := func(tkey, field string, meta []byte, n *node) {
-		if n == nil || n.kind != 's' {
+	hold := func(tkey, field string, meta []byte, id string, call *node, input string) {
+		if call == nil {
 			return
 		}
 		tc := f.tools[tkey]
 		if tc == nil {
 			tc = &toolChan{field: field, meta: meta}
 			f.tools[tkey] = tc
+		}
+		if id != "" {
+			tc.id = id
+		}
+		if name := call.strOf("name"); name != tc.name {
+			tc.name += name
+		}
+		n := call.get(input)
+		if n == nil || n.kind != 's' {
+			return
 		}
 		tc.json += n.str
 		edits = append(edits, tokenEdit{start: n.start, end: n.end, value: ""})
@@ -845,11 +943,11 @@ func (f *streamFilter) chatDelta(data []byte, delta *node, key, idx string, fini
 				if n == "" {
 					n = "0"
 				}
-				hold(key+".tool."+n, "function", []byte(n), call.get("function").get("arguments"))
-				hold(key+".custom."+n, "custom", []byte(n), call.get("custom").get("input"))
+				hold(key+".tool."+n, "function", []byte(n), call.strOf("id"), call.get("function"), "arguments")
+				hold(key+".custom."+n, "custom", []byte(n), call.strOf("id"), call.get("custom"), "input")
 			}
 		case k == "function_call" && v.kind == 'o':
-			hold(key+".function_call", "function", nil, v.get("arguments"))
+			hold(key+".function_call", "function", nil, "", v, "arguments")
 		case skipKeys[k]:
 		case v.kind == 's':
 			ch := f.channel(key + "." + k)
@@ -941,9 +1039,22 @@ func (f *streamFilter) responses(full []byte, name string, data []byte, root *no
 		f.rewriteSummary(name, data, full, root.get("part"))
 		return
 	case "response.output_item.added", "response.output_item.done":
+		item := root.get("item")
+		if t == "response.output_item.added" {
+			if call, ok := itemToolCall(data, item); ok && call.id != "" {
+				f.calls[call.id] = call.name
+			}
+		} else if f.refuseItem(data, item) {
+			return
+		}
 		f.rewriteSummary(name, data, full, root.get("item"))
 		return
 	case "response.completed", "response.incomplete", "response.failed":
+		for _, item := range root.get("response").get("output").list() {
+			if f.refuseItem(data, item) {
+				return
+			}
+		}
 		f.flushAll()
 		if !f.blocked {
 			f.rewriteSummary(name, data, full, root.get("response").get("output"))
@@ -965,6 +1076,10 @@ func (f *streamFilter) inputDone(full []byte, name string, data []byte, root *no
 		input = tc.json
 	default:
 		f.write(full)
+		return
+	}
+	id := root.strOf("item_id")
+	if f.refuseTool(toolCall{id: id, name: f.calls[id], args: input, text: field == "input"}) {
 		return
 	}
 	out, blk := f.rewriteField(field, input)

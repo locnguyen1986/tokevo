@@ -1250,3 +1250,41 @@ rewriteField screens the complete text of one field. A text whose matches were r
 rewriteSummary rewrites the texts under n in an event that carries complete content: a done or completed event, which repeats what the deltas carried, or content that has no deltas. It reads the fields a non-streaming answer is screened by.
 
 - `f.block()`: Text that only appears in a summary event (no deltas came first) can still match a block rule: end the stream rather than send the restored original.
+
+### `OutputPlan.tools`
+
+Set apart from the text rules: a policy with tool-call rules only must not hold text back.
+
+### `OutputPlan.screenTool`
+
+An allow match is not recorded. It is only the reason the rules below it were skipped.
+
+### `streamFilter.refuseTool`
+
+The Responses API repeats a call in several events. Each is screened, because the last one is what a client may act on, but a call is recorded once by its id.
+
+### `streamFilter.calls`
+
+The name of each Responses item. The event with the finished arguments does not have to repeat it.
+
+### `streamFilter.openCalls`
+
+Also read at `[DONE]`: a provider may end a stream without a finish reason, and a call without arguments has then already been announced.
+
+## toolcall.go
+
+### `Compiled.evaluateTool`
+
+Flag goes on, allow and block stop. With FlagOnly a block still stops, so what is recorded is what would have happened.
+
+### `compiledArgument.find`
+
+strict is for allow rules: every value must match, and a repeated key counts each time, because clients disagree on which one wins. For the others one match is enough.
+
+### `leaves`
+
+A list of words is also joined, so `["rm","-rf"]` is found by a pattern for `rm -rf`. Not for allow, where each word must match by itself.
+
+### `itemToolCall`
+
+One reader for Messages blocks and Responses items. A built-in Responses tool has no name, so its type stands in for it.

@@ -69,6 +69,7 @@ type compiledRule struct {
 type Compiled struct {
 	Policy       *Policy
 	rules        []*compiledRule
+	tools        []*toolRule
 	secrets      *secretEngine
 	trackers     []outputTracker
 	secretOutput []*compiledRule
@@ -81,6 +82,14 @@ func Compile(p *Policy) (*Compiled, error) {
 	for i := range p.Rules {
 		r := &p.Rules[i]
 		if !r.Enabled {
+			continue
+		}
+		if r.Type == RuleToolCall {
+			tr, err := compileToolRule(r)
+			if err != nil {
+				return nil, err
+			}
+			c.tools = append(c.tools, tr)
 			continue
 		}
 		cr := &compiledRule{Rule: r, entities: map[string]bool{}, exclude: map[string]bool{}}

@@ -134,6 +134,9 @@ outbox tables, never through each other's tables.
 **Evidence.** Captured content, request tags, guardrail events and client telemetry never grant access and never set a price
 ([ADR-0013](adr/0013-labels-are-not-evidence.md)).
 
+**Agent tools.** A client runs the tools a model asks for; Tokevo never does. An organization's guardrail policy can record or stop
+such a call in the answer ([ADR-0018](adr/0018-tool-call-rules.md)).
+
 **Errors.** Backend errors carry a unique id made where they happen, so a report leads to one line of code. A credit refusal is `402`;
 an outage is `503`. They are never swapped.
 
@@ -167,6 +170,7 @@ The [decision records](adr/README.md) say what was decided, why, and what was re
 | A routing rule can send work to a model that does it badly | Worse answers, or a higher cost | Rules start in shadow, then a canary with a control group; they only choose among the policy's models ([ADR-0016](adr/0016-routing-rules.md)) |
 | A turn whose tools keep failing moves to a dearer model | Higher cost | Capped by turns per conversation and by share of spend; a usage limit still applies ([ADR-0017](adr/0017-escalate-on-tool-failures.md)) |
 | Fallback happens only before an answer starts | A failure inside a started stream reaches the client | [ADR-0015](adr/0015-fallback-for-any-request.md) |
+| Tool-call rules match patterns | A command written another way passes | Allow a short list and block the rest; keep the agent's own machine locked down ([ADR-0018](adr/0018-tool-call-rules.md)) |
 | Lite runs on one machine | No failover | Back up the database and data volume; use the multi-container stack to scale |
 | Suggested prices come from a public list | They can differ from a contract price | An administrator confirms every price |
 

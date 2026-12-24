@@ -16,7 +16,7 @@ Tokevo forwards the original bytes in the format the client used: Chat Completio
 ## Invariants
 
 1. Every other byte of an inference request body MUST reach the provider unchanged.
-2. Tokevo MUST NOT run a tool that a model asks for. `/v1/web_search` and `/v1/web_fetch` are separate calls that a client makes itself.
+2. Tokevo MUST NOT run a tool that a model asks for. `/v1/web_search` and `/v1/web_fetch` are separate calls that a client makes itself. A guardrail rule may stop an answer that asks for a tool ([ADR-0018](0018-tool-call-rules.md)); it never runs or edits the call.
 3. Path, authentication, body shape and event names of a frozen route MUST NOT change.
 4. A provider's error inside a supported response MUST reach the client in its own format.
 

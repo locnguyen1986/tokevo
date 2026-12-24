@@ -132,3 +132,25 @@ describe("policy input", () => {
     expect(policyInput({ ...base, allow_unscreened_voice: true }).allow_unscreened_voice).toBe(true);
   });
 });
+
+describe("tool call rules", () => {
+  const rule = { ...newRule("tool_call", []), tools: ["Bash", "mcp__github__*"], arguments: [{ name: " command ", pattern: "rm -rf" }, { name: "", pattern: "" }] };
+
+  it("screens answers, and drops empty conditions", () => {
+    expect(cleanRule(rule)).toEqual({ id: "tool-call", type: "tool_call", stage: "output", action: "flag", enabled: true, tools: ["Bash", "mcp__github__*"], arguments: [{ name: "command", pattern: "rm -rf" }] });
+    expect(cleanRule({ ...rule, arguments: [] })).not.toHaveProperty("arguments");
+  });
+
+  it("names the tools on a policy card", () => {
+    expect(ruleChips([rule, { ...rule, id: "all", tools: ["*"], action: "block" }]).map((c) => c.label)).toEqual(["Bash +1 · flag", "Every tool · block"]);
+  });
+
+  it("describes and checks a rule as the server does", () => {
+    expect(ruleDetail({ ...rule, arguments: [{ name: "command", pattern: "x" }, { pattern: "y" }] })).toBe("Bash, mcp__github__* when command and any argument matches");
+    expect(ruleDetail({ ...rule, tools: ["*"], arguments: [] })).toBe("Every tool");
+    expect(validateRule(rule, [])).toBeNull();
+    expect(validateRule({ ...rule, tools: [] }, [])).toMatch(/tool name/);
+    expect(validateRule({ ...rule, action: "allow", arguments: [{ pattern: "x" }] }, [])).toMatch(/allow rule/);
+    expect(validateRule({ ...rule, arguments: [{ name: "command", pattern: " " }] }, [])).toMatch(/pattern/);
+  });
+});

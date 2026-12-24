@@ -51,6 +51,7 @@ bound organization, never a header.
 | `regex` | up to 100 RE2 patterns (no lookaround/backreferences; refused on save) | flag · mask · block |
 | `max_chars` | total scanned characters over a limit | block |
 | `prompt_injection` | instruction-override phrases, role-tag spoofing, hidden Unicode tags, zero-width runs — in tool output and the newest user turn only | flag · block |
+| `tool_call` | tools a model asks for in its answer, by name and arguments: [tool calls](#tool-calls) | allow · flag · block |
 
 - **mask** replaces the match with a tag (`[EMAIL]`, `[AWS_ACCESS_TOKEN]`, or `mask_with`).
 - **cloak** replaces it with a format-valid stand-in (`u…@example.com`,
@@ -73,6 +74,32 @@ bound organization, never a header.
 - Scores follow Presidio's model (context words add 0.35); `threshold`
   defaults to 0.5, so a bare 9- or 12-digit run needs a context word.
   The service reads 0 as "not set"; the editor accepts 0.05 to 1.
+
+## Tool calls
+
+A `tool_call` rule reads the calls a model makes in its answer (`toolcall.go`,
+[ADR-0018](../../../docs/adr/0018-tool-call-rules.md)). It never runs or changes one.
+
+```json
+{"id": "no-force-push", "type": "tool_call", "action": "block", "enabled": true,
+ "tools": ["Bash", "mcp__github__*"], "arguments": [{"name": "command", "pattern": "push .*--force"}]}
+```
+
+- **`tools`** (1 to 100): names, any case, where `*` is any text and `?` one character. A tool of an MCP server the provider calls
+  is `mcp__<server>__<tool>`. A built-in Responses tool is its item type without `_call`, such as `local_shell`.
+- **`arguments`** (up to 10, all must match): an RE2 pattern searched for in the argument `name`, or in any argument when there is no
+  name. Values inside objects and lists count, and a list of words is also read as one line. Arguments that are not a JSON object are
+  read as one text.
+- **Order:** `flag` records and goes on; the first `allow` or `block` that matches decides. No decision means allowed.
+- **`allow`** is strict: each pattern names its argument, every value of it must match, and unreadable arguments never do. Anchor the
+  pattern (`^git status$`), because `git status; rm -rf /` also contains `git status`.
+- **`block`** ends the answer like any output block (below). `stage` is always `output`.
+- The event holds the tool's name as `entity`. With **Log matched content**, its sample is what the first pattern matched. An
+  allowed call is not recorded.
+- The sandbox takes `format: "tool_call"` and `{"name": …, "arguments": …}`.
+- The `agent_firewall` preset flags destructive commands and credential files in any tool.
+
+This checks what a model asks for; it is not a sandbox. A tool the provider runs itself has already run when its call arrives.
 
 ## What is scanned
 
@@ -145,7 +172,7 @@ rewrite, capacity reservation and admission:
 
 ## On the way back
 
-Only when the policy has output rules or the request was cloaked; otherwise the
+Only when the policy has output or tool-call rules, or the request was cloaked; otherwise the
 answer stays byte-for-byte. The forward then asks the provider for an unencoded
 answer (`Accept-Encoding: identity`); a provider that encodes anyway (gzip,
 br, deflate) is decoded and the client gets the plain answer.
@@ -182,6 +209,8 @@ br, deflate) is decoded and the client gets the plain answer.
     Responses function, MCP and custom tool calls) is held until it closes and
     released whole. Its arguments are screened as JSON text and then value by
     value.
+  - With tool-call rules only, text is passed on as it comes; a call still waits
+    until it is complete.
   - Summary events (`*.done`, `response.completed`) are rewritten to match. Text
     that first appears in one and matches a block rule ends the stream.
   - Nested values that a provider adds to a Chat delta, such as

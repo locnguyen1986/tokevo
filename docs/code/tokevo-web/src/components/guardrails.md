@@ -26,7 +26,7 @@ Pure helpers the guardrail pages share: labels, the rule chips, the default shap
 
 ### `ACTION_CLASS`
 
-One hue per action: block red, mask amber, cloak teal, flag blue.
+One hue per action: block red, mask amber, cloak teal, flag blue. Allow is green; it exists only on tool-call rules and never appears among recorded matches.
 
 ### `actionsFor`
 

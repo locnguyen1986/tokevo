@@ -1,6 +1,6 @@
 ---
 title: Guardrails
-description: Screen what your organization sends to models. Find secrets, personal data and denylisted content in prompts, tool results and answers, and flag, mask, cloak or block it, with no client changes.
+description: Screen what your organization sends to models and what agents may run. Find secrets, personal data and denylisted content in prompts, tool results and answers, and flag, mask, cloak or block it, with no client changes.
 ---
 
 **Guardrails** are content policies your organization applies to its own inference traffic. A policy holds rules that find secrets (API keys, tokens, passwords, private keys), personal data (emails, phone numbers, cards, bank and ID numbers) and words or patterns you choose. Each match is **flagged**, **masked**, **cloaked** or **blocked** before the request reaches a model, and optionally on the way back too.
@@ -31,6 +31,7 @@ Start from a preset or **New guardrail**. A policy is a list of rules that run i
 | **Regex** | up to 100 RE2 patterns | flag · mask · block |
 | **Size cap** | requests longer than a number of characters | block |
 | **Prompt injection** | instruction overrides, role-tag spoofing and hidden Unicode in tool output and the newest user turn | flag · block |
+| **Tool calls** | tools the model asks your agent to run, by name and arguments ([below](#control-what-agents-may-run)) | allow · flag · block |
 
 Click a rule to edit it. For PII each entity can have its own action, so cards can block while emails cloak.
 
@@ -57,9 +58,27 @@ Cloaked stand-ins are derived from a secret, your organization and a key version
 
 **Start in Flag.** Run a new rule in flag for a few days, check **Matches** for false positives, then switch it to mask, cloak or block.
 
+### Control what agents may run
+
+An agent runs a tool only after the model asks for it, and that request passes through Tokevo. A **Tool calls** rule reads it in the answer:
+
+1. **Tools**: the names, one per line. `*` stands for any text. A tool on an MCP server is `mcp__server__tool`, so `mcp__github__delete_*` covers every delete tool of a GitHub server.
+2. **Only when** (optional): patterns the call's arguments must match, for example `command` matches `push .*--force`.
+3. **Action**: **Allow**, **Flag** or **Block**.
+
+Rules are tried from top to bottom. A flag records the call and goes on; the first allow or block that matches decides. A call that no rule decides is allowed. To let agents use a short list only, add Allow rules and end with a Block on `*`.
+
+Your client never receives a blocked call it could run: the answer ends as described under [Answers](#answers). On a stream it may have seen the tool's name, never the arguments. Tokevo never runs or edits a tool call.
+
+Start with the **Agent firewall** preset. It flags destructive commands (`rm -rf`, a forced push, `DROP TABLE`, a download piped to a shell) and credential files in any tool. Look at **Matches** for a few days, then switch a rule to **Block**.
+
+<Callout type="warn" title="Not a sandbox">
+A pattern cannot foresee every way to write a command, and a client can run tools that never pass through Tokevo. Keep the permissions of the agent's own machine tight. A tool that the provider runs itself has already run when its call arrives.
+</Callout>
+
 ## 3. Test before you save
 
-**Test** runs a saved policy against text or a request body in any of the three API formats. Nothing is sent to a provider, recorded or charged.
+**Test** runs a saved policy against text, a tool call, or a request body in any of the three API formats. Nothing is sent to a provider, recorded or charged.
 
 ## 4. Give a key its own policy
 
@@ -89,7 +108,7 @@ Turn on **Allow unscreened voice** in the policy (under **Policy**, beside **Ena
 
 ## Answers
 
-When a policy has rules that apply to responses, or the request was cloaked, Tokevo also screens the answer:
+When a policy has rules that apply to responses or tool calls, or the request was cloaked, Tokevo also screens the answer:
 
 - A non-streaming answer is checked whole, then sent.
 - A streamed answer is checked as it streams. A short stretch of text (about 300 characters) is held back, so a match split across chunks is caught before any of it leaves. A value that is still growing, such as a long token or a private key, is held until it ends. A tool call is released when it is complete.

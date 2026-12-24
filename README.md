@@ -113,7 +113,7 @@ has the whole procedure.
 | **Authorize** | API keys and sign-in, with roles at platform, organization and team level. |
 | **Meter** | Tokens and cost for each call, by team, member, key, agent, tag and model. |
 | **Limit** | Budgets for organizations, teams, members and agents that stop requests when they run out. |
-| **Protect** | Optional guardrails for secrets and personal data, and optional request capture into your own storage. |
+| **Protect** | Optional guardrails for secrets, personal data and the tools agents call, and optional request capture into your own storage. |
 
 ## Ways to run it
 

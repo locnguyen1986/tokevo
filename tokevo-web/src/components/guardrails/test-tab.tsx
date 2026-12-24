@@ -24,7 +24,7 @@ import { guardrailService, type GuardrailPolicySummary, type GuardrailTestFormat
 import { ACTIONS, ACTION_PAST, DECISION_LABEL, FORMAT_LABEL, countByAction, prettyJson, sampleInput } from "./guardrail-model";
 import { ActionBadge, Callout } from "./guardrail-ui";
 
-const FORMATS: GuardrailTestFormat[] = ["text", "chat", "messages", "responses"];
+const FORMATS: GuardrailTestFormat[] = ["text", "chat", "messages", "responses", "tool_call"];
 
 export function TestTab({ orgId, policies, initialPolicy }: { orgId: number; policies: GuardrailPolicySummary[]; initialPolicy?: string }) {
   const fallback = policies.find((p) => p.is_default) ?? policies[0];
@@ -117,7 +117,7 @@ function Decision({ result }: { result: GuardrailTestResult }) {
         description={`${result.matches.length} ${result.matches.length === 1 ? "match" : "matches"} · ${result.elapsed_us.toLocaleString("en-US")} µs${result.truncated ? " · input over the scan budget, partly scanned" : ""}`}
         actions={
           <span className="flex flex-wrap gap-1.5">
-            {ACTIONS.filter((a) => counts[a]).map((a) => <ActionBadge key={a} action={a}>{counts[a]} {ACTION_PAST[a]}</ActionBadge>)}
+            {(["allow", ...ACTIONS] as const).filter((a) => counts[a]).map((a) => <ActionBadge key={a} action={a}>{counts[a]} {ACTION_PAST[a]}</ActionBadge>)}
           </span>
         }
         bodyClassName="p-0"
@@ -149,16 +149,16 @@ function Decision({ result }: { result: GuardrailTestResult }) {
             </TableBody>
           </Table>
         ) : (
-          <p className="px-4 py-6 text-center text-sm text-muted-foreground">No rule matched. The request would be forwarded unchanged.</p>
+          <p className="px-4 py-6 text-center text-sm text-muted-foreground">No rule matched. It would be forwarded unchanged.</p>
         )}
       </Panel>
       {result.refusal ? (
         <section className="space-y-2">
           <h3 className="text-sm font-semibold">What the caller would receive</h3>
           <pre className="max-h-72 overflow-auto rounded-lg border border-destructive/30 bg-destructive/5 p-4 font-mono text-xs leading-relaxed">{prettyJson(result.refusal)}</pre>
-          <p className="text-xs text-muted-foreground">The request is refused before a provider sees it, and it is not charged.</p>
+          <p className="text-xs text-muted-foreground">{result.matches.some((m) => m.stage === "output") ? "The client never receives the call. The tokens the provider already produced are charged." : "The request is refused before a provider sees it, and it is not charged."}</p>
         </section>
-      ) : (
+      ) : result.output ? (
         <section className="space-y-2">
           <h3 className="text-sm font-semibold">What the provider would receive</h3>
           <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-border bg-muted/50 p-4 font-mono text-xs leading-relaxed">{result.output}</pre>
@@ -166,7 +166,7 @@ function Decision({ result }: { result: GuardrailTestResult }) {
             <p className="text-xs text-muted-foreground">The same value gets the same stand-in every time, so the model sees one person and prompt caching keeps working.</p>
           ) : null}
         </section>
-      )}
+      ) : null}
     </>
   );
 }

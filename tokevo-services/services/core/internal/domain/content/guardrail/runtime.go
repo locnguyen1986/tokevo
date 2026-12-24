@@ -135,14 +135,18 @@ func (rt *Runtime) outputPlan(dialect Dialect, restore map[string]string, meta E
 			break
 		}
 	}
+	hasTools := len(rt.Policy.tools) > 0
 	restorer := NewRestorer(restore)
-	if !hasOutput && restorer == nil {
+	if !hasOutput && !hasTools && restorer == nil {
 		return nil
 	}
 	p := &OutputPlan{restorer: restorer, dialect: dialect, policy: rt.Policy.Policy.Name,
 		opt: EvalOptions{Stage: StageOutput, FlagOnly: rt.FlagOnly}, failClosed: rt.Settings.FailMode == FailClosed}
 	if hasOutput {
 		p.compiled = rt.Policy
+	}
+	if hasTools {
+		p.tools = rt.Policy
 	}
 	p.onMatches = func(ms []Match) { rt.emit(ms, StageOutput, meta, false) }
 	p.onUnscreenable = func() { rt.emitUnscreened(entityUnscreenable, StageOutput, meta) }

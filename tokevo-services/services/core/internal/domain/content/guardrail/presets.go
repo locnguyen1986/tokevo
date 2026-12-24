@@ -35,6 +35,12 @@ func Presets() []Preset {
 	size := rule("size-cap", RuleMaxChars, StageInput, ActionBlock)
 	size.Limit = 2_000_000
 	blockSecrets := rule("secrets", RuleSecrets, StageBoth, ActionBlock)
+	danger := rule("dangerous-commands", RuleToolCall, StageOutput, ActionFlag)
+	danger.Tools = []string{"*"}
+	danger.Arguments = []ToolArgument{{Pattern: `(?i)\brm\s+-[a-z]*(rf|fr)|\bgit\s+push\b.*(--force|\s-f\b)|\bdrop\s+(table|database|schema)\b|\bmkfs\b|\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(ba|z)?sh\b`}}
+	keyFiles := rule("credential-files", RuleToolCall, StageOutput, ActionFlag)
+	keyFiles.Tools = []string{"*"}
+	keyFiles.Arguments = []ToolArgument{{Pattern: `(?i)(^|[/\\\s"'])(\.env(\.[a-z]+)?|\.netrc|id_(rsa|ed25519)|\.aws/credentials|\.kube/config)($|[\s"';|&])`}}
 	return []Preset{
 		{Key: "coding_agent_secrets", Name: "Coding-agent secrets",
 			Description: "Masks API keys, tokens and passwords in prompts, tool results and answers.",
@@ -63,6 +69,9 @@ func Presets() []Preset {
 		{Key: "prompt_injection", Name: "Prompt injection (flag)",
 			Description: "Flags instructions planted in tool output and hidden Unicode in the newest turn.",
 			Policy:      Policy{Name: "prompt-injection", Enabled: true, Rules: []Rule{inj}}},
+		{Key: "agent_firewall", Name: "Agent firewall (flag)",
+			Description: "Flags agent tool calls that run destructive commands or open credential files. Review the matches, then switch a rule to Block.",
+			Policy:      Policy{Name: "agent-firewall", Enabled: true, Rules: []Rule{danger, keyFiles}}},
 		{Key: "size_cap", Name: "Size cap",
 			Description: "Blocks requests over 2,000,000 characters of text.",
 			Policy:      Policy{Name: "size-cap", Enabled: true, Rules: []Rule{size}}},
@@ -96,6 +105,7 @@ func (s *Service) Catalog() Meta {
 			{Type: RuleKeyword, Label: "Keywords", Actions: all, Stages: both},
 			{Type: RuleRegex, Label: "Custom pattern", Actions: all, Stages: both},
 			{Type: RulePromptInjection, Label: "Prompt injection", Actions: []Action{ActionFlag, ActionBlock}, Stages: []Stage{StageInput}},
+			{Type: RuleToolCall, Label: "Tool calls", Actions: []Action{ActionAllow, ActionFlag, ActionBlock}, Stages: []Stage{StageOutput}},
 			{Type: RuleMaxChars, Label: "Size cap", Actions: []Action{ActionBlock}, Stages: []Stage{StageInput}},
 		},
 		Entities:       EntityCatalog(),
@@ -104,6 +114,7 @@ func (s *Service) Catalog() Meta {
 		RulesetVersion: RulesetVersion,
 		CloakAvailable: s.CloakAvailable(),
 		Limits: map[string]int{"rules": MaxRules, "custom_entities": MaxCustomEntities, "patterns": MaxPatterns,
-			"pattern_bytes": MaxPatternBytes, "keywords": MaxKeywords},
+			"pattern_bytes": MaxPatternBytes, "keywords": MaxKeywords,
+			"tools": MaxTools, "tool_arguments": MaxToolArguments},
 	}
 }
