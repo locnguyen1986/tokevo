@@ -3,7 +3,7 @@ name = "tokevo-cli"
 # Baseline version for dev builds. Release builds override it via the
 # TOKEVO_CLI_VERSION env var read by build.rs (stamped from the git tag by
 # the release workflows), the successor to inject-build-info.ts.
-version = "3.0.0"
+version = "3.1.0"
 edition = "2021"
 description = "Tokevo CLI — auth, usage, and agent launchers for the Tokevo AI API router"
 license = "MIT"
