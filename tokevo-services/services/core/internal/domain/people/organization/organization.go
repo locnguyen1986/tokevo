@@ -385,7 +385,13 @@ func (s *Service) withinTx(ctx context.Context, fn func(ctx context.Context) err
 	if s == nil || s.uow == nil {
 		return fn(ctx)
 	}
-	return s.uow.Within(ctx, fn)
+	if err := s.uow.Within(ctx, fn); err != nil {
+		return err
+	}
+	if d, ok := s.billingEmitter.(interface{ RequestDispatch() }); ok {
+		d.RequestDispatch()
+	}
+	return nil
 }
 
 // emitBillingLifecycle runs fn against the emitter, or does nothing when billing

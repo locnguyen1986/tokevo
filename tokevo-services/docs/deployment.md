@@ -1,6 +1,6 @@
 # Backend deployment reference
 
-Ports, settings and operations for the backend services of the **full version**. The procedures for Tokevo Lite, the full version and Kubernetes are in the [deployment guide](../../docs/deployment.md). Compose files, profiles, ports, images and dashboards are described in [infra.md](reference/infra.md), and every variable in [env.md](reference/env.md) and the [generated catalog](reference/generated-environment.md).
+Ports, settings and operations for the backend services of the **multi-container stack**. The procedures for Tokevo Lite, the multi-container stack and Kubernetes are in the [deployment guide](../../docs/deployment.md). Compose files, profiles, ports, images and dashboards are described in [infra.md](reference/infra.md), and every variable in [env.md](reference/env.md) and the [generated catalog](reference/generated-environment.md).
 
 For `INFERENCE_TRAFFIC_POLICY`, see [organization credentials and capacity](architecture/cli-credentials-and-capacity.md#infrastructure-rollout-and-local-verification).
 

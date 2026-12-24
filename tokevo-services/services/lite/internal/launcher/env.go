@@ -8,13 +8,14 @@ import (
 	"strings"
 )
 
-// Service names the three children. Billing is deliberately absent.
+// Service names a child. Billing runs only when Config.Billing is set.
 type Service string
 
 const (
 	Gateway Service = "gateway"
 	Core    Service = "core"
 	Auth    Service = "auth"
+	Billing Service = "billing"
 )
 
 // prefix is the configuration contract's runtime prefix for a service.
@@ -33,8 +34,9 @@ var passthrough = []string{
 // token, the first administrator) and the user command write to the auth
 // schema, so the running auth service must read the same one.
 const (
-	authSchema = "tokevo_auth"
-	coreSchema = "llm_api"
+	authSchema    = "tokevo_auth"
+	coreSchema    = "llm_api"
+	billingSchema = "tokevo_billing"
 )
 
 // owned are settings Lite must control: for the processes to find each
@@ -60,6 +62,8 @@ func init() {
 		"TOKEVO_CORE_DELEGATION_AUDIENCE",
 		"TOKEVO_CORE_BILLING_URL",
 		"TOKEVO_CORE_BILLING_MODE",
+		"TOKEVO_CORE_BILLING_SERVICE_TOKEN",
+		"TOKEVO_CORE_BILLING_OPS_TOKEN",
 		"TOKEVO_CORE_DB_DSN",
 		"TOKEVO_CORE_DB_SCHEMA",
 		"TOKEVO_CORE_AUTH_SERVICE_TOKEN",
@@ -75,6 +79,14 @@ func init() {
 		"TOKEVO_AUTH_JWT_SIGNING_SECRET",
 		"TOKEVO_AUTH_PASSWORD_DIRECTORY",
 		"TOKEVO_AUTH_KEYCLOAK_ENABLED",
+		"TOKEVO_BILLING_HTTP_PORT",
+		"TOKEVO_BILLING_DB_DSN",
+		"TOKEVO_BILLING_DB_SCHEMA",
+		"TOKEVO_BILLING_DELEGATION_JWKS_URL",
+		"TOKEVO_BILLING_DELEGATION_AUDIENCE",
+		"TOKEVO_BILLING_INTERNAL_TOKENS",
+		"TOKEVO_BILLING_OPS_TOKENS",
+		"TOKEVO_BILLING_DEPOSIT_BINDING_SECRETS",
 	} {
 		owned[k] = true
 	}
@@ -82,12 +94,18 @@ func init() {
 
 func local(port int) string { return fmt.Sprintf("http://127.0.0.1:%d", port) }
 
+func jwksURL() string { return local(GatewayPort) + "/.well-known/tokevo-authz-jwks.json" }
+
 // Defaults returns Lite's configuration for one service, before operator
 // overrides. Every key is a runtime name from the configuration catalog
 // (contract/configenv/catalog.json); a test holds them to it.
 func Defaults(svc Service, cfg Config, sec Secrets) map[string]string {
 	origins := cfg.PublicURL + "," + cfg.AdminPublicURL
 	secure := fmt.Sprint(cfg.HTTPS())
+	billingURL := ""
+	if cfg.Billing {
+		billingURL = local(BillingPort)
+	}
 	switch svc {
 	case Gateway:
 		return map[string]string{
@@ -96,7 +114,7 @@ func Defaults(svc Service, cfg Config, sec Secrets) map[string]string {
 			"TOKEVO_GATEWAY_METRICS_PORT":                 fmt.Sprint(GatewayMetricsPort),
 			"TOKEVO_GATEWAY_CORE_URL":                     local(CorePort),
 			"TOKEVO_GATEWAY_AUTH_URL":                     local(AuthPort),
-			"TOKEVO_GATEWAY_BILLING_URL":                  "",
+			"TOKEVO_GATEWAY_BILLING_URL":                  billingURL,
 			"TOKEVO_GATEWAY_AUTHZ_DELEGATION_PRIVATE_KEY": sec.DelegationPrivateKey,
 			"TOKEVO_GATEWAY_AUTHZ_DELEGATION_KEY_ID":      "lite-1",
 			"TOKEVO_GATEWAY_REQUIRE_PERSISTENT_KEY":       "true",
@@ -112,7 +130,7 @@ func Defaults(svc Service, cfg Config, sec Secrets) map[string]string {
 		if sec.VersionedPrices {
 			priceSource, syncMode = "offerings", "inbox"
 		}
-		return map[string]string{
+		env := map[string]string{
 			"TOKEVO_CORE_PRICE_SOURCE":                        priceSource,
 			"TOKEVO_CORE_CATALOG_SYNC_MODE":                   syncMode,
 			"TOKEVO_CORE_HTTP_HOST":                           "127.0.0.1",
@@ -123,7 +141,7 @@ func Defaults(svc Service, cfg Config, sec Secrets) map[string]string {
 			"TOKEVO_CORE_AUTO_MIGRATE":                        "true",
 			"TOKEVO_CORE_AUTH_URL":                            local(AuthPort),
 			"TOKEVO_CORE_AUTH_SERVICE_TOKEN":                  sec.ServiceToken,
-			"TOKEVO_CORE_DELEGATION_JWKS_URL":                 local(GatewayPort) + "/.well-known/tokevo-authz-jwks.json",
+			"TOKEVO_CORE_DELEGATION_JWKS_URL":                 jwksURL(),
 			"TOKEVO_CORE_DELEGATION_AUDIENCE":                 "tokevo-core",
 			"TOKEVO_CORE_MODEL_PROVIDER_SECRET":               sec.ModelProviderSecret,
 			"TOKEVO_CORE_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY":    sec.PoolEncryptionKey,
@@ -131,7 +149,7 @@ func Defaults(svc Service, cfg Config, sec Secrets) map[string]string {
 			"TOKEVO_CORE_GUARDRAILS_CLOAK_SECRET":             sec.GuardrailsCloak,
 			// No billing service: nothing is authorized or debited, usage is
 			// still metered, and the apps hide wallets and deposits.
-			"TOKEVO_CORE_BILLING_URL":         "",
+			"TOKEVO_CORE_BILLING_URL":         billingURL,
 			"TOKEVO_CORE_BILLING_MODE":        "DISABLED",
 			"TOKEVO_CORE_BILLING_UI_DISABLED": "true",
 			// Personal organizations are provisioned at first sign-in, as in
@@ -152,6 +170,33 @@ func Defaults(svc Service, cfg Config, sec Secrets) map[string]string {
 			"TOKEVO_CORE_USAGE_JOURNAL_DIR":          filepath.Join(cfg.DataDir, "usage-journal"),
 			"TOKEVO_CORE_REMOTE_LLM_ENABLED":         "false",
 			"TOKEVO_CORE_MODEL_SYNC_ENABLED":         "false",
+		}
+		if cfg.Billing {
+			// AUTHORITY is a ceiling: an organization is charged only once an
+			// administrator enforces billing for it.
+			env["TOKEVO_CORE_BILLING_MODE"] = "AUTHORITY"
+			env["TOKEVO_CORE_BILLING_UI_DISABLED"] = "false"
+			env["TOKEVO_CORE_BILLING_RECONCILE_ENABLED"] = "true"
+			env["TOKEVO_CORE_BILLING_SERVICE_TOKEN"] = sec.BillingServiceToken
+			env["TOKEVO_CORE_BILLING_OPS_TOKEN"] = sec.BillingOpsToken
+		}
+		return env
+	case Billing:
+		// No payment provider: there are wallets but no way to buy credit until
+		// the operator sets TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER and its keys.
+		return map[string]string{
+			"TOKEVO_BILLING_HTTP_HOST":                "127.0.0.1",
+			"TOKEVO_BILLING_HTTP_PORT":                fmt.Sprint(BillingPort),
+			"TOKEVO_BILLING_METRICS_PORT":             fmt.Sprint(BillingMetricsPort),
+			"TOKEVO_BILLING_DB_DSN":                   cfg.BillingDatabaseURL,
+			"TOKEVO_BILLING_DB_SCHEMA":                billingSchema,
+			"TOKEVO_BILLING_DELEGATION_JWKS_URL":      jwksURL(),
+			"TOKEVO_BILLING_DELEGATION_AUDIENCE":      "tokevo-billing",
+			"TOKEVO_BILLING_INTERNAL_TOKENS":          sec.BillingServiceToken,
+			"TOKEVO_BILLING_OPS_TOKENS":               sec.BillingOpsToken,
+			"TOKEVO_BILLING_DEPOSIT_BINDING_SECRETS":  sec.BillingDepositSecret,
+			"TOKEVO_BILLING_CHECKOUT_RETURN_BASE_URL": cfg.PublicURL,
+			"TOKEVO_BILLING_CHECKOUT_APP_RETURN_URL":  cfg.PublicURL + "/settings/billing",
 		}
 	case Auth:
 		// TOKEVO_LITE_ADMIN_EMAIL is deliberately not passed on as

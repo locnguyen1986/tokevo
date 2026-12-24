@@ -123,7 +123,7 @@ Auth-issued access JWTs stay lightweight. They do **not** carry ACL lists, org/r
 
 ## Obtaining a user session
 
-**Tokevo Lite** uses the local password directory (`PasswordDirectory` = `local`): auth stores an argon2id hash and issues its own HS256 sessions, optionally with Google sign-in. Setup is in the [deployment guide](../../../docs/deployment.md#tokevo-lite). The rest of this section describes the **full version**, where Keycloak holds the accounts.
+**Tokevo Lite** uses the local password directory (`PasswordDirectory` = `local`): auth stores an argon2id hash and issues its own HS256 sessions, optionally with Google sign-in. Setup is in the [deployment guide](../../../docs/deployment.md#tokevo-lite). The rest of this section describes the **multi-container stack**, where Keycloak holds the accounts.
 
 Interactive user sessions there are Keycloak RS256 token pairs, except two kinds tokevo-auth issues itself as HS256 pairs: preview stacks, and the emailed one-time code (Keycloak has no passwordless sign-in). Clients pick the refresh endpoint from the token's own `alg` — `/auth/refresh-token` for HS256, core's `/v1/auth/oidc/token` for RS256 — because one deployment holds both kinds. The clients render the sign-in options core advertises on `GET /v1/auth-config` as `login_methods`, in order; a backend without the field means Google only.
 

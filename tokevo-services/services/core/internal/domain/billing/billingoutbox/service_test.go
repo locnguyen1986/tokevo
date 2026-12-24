@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -18,6 +19,16 @@ import (
 type fakeRepo struct {
 	appended  []billingoutbox.Event
 	appendErr error
+	missing   []billingoutbox.UnreportedOrganization
+}
+
+// UnreportedOrganizations hands out the missing ones once, as a repository
+// whose outbox now holds their facts would.
+func (r *fakeRepo) UnreportedOrganizations(_ context.Context, limit int) ([]billingoutbox.UnreportedOrganization, error) {
+	n := min(limit, len(r.missing))
+	out := r.missing[:n]
+	r.missing = r.missing[n:]
+	return out, nil
 }
 
 func (r *fakeRepo) Append(_ context.Context, e *billingoutbox.Event) error {
@@ -297,4 +308,33 @@ func TestAllEventKinds_CoversTheBS16Table(t *testing.T) {
 	require.False(t, billingoutbox.EventKind("scope.purge").Valid(),
 		"BS-18: scope.purge is an RBAC-cleanup instruction with no ordering guarantee relative "+
 			"to the org row, so it is not a lifecycle fact a financial consumer may act on")
+}
+
+// Organizations that existed before billing was switched on get the facts
+// they would have had, and nothing else.
+func TestReportMissingRecordsTheFactsBillingNeverSaw(t *testing.T) {
+	svc, repo := newService(&fakeVersions{next: map[string]uint64{}})
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	repo.missing = []billingoutbox.UnreportedOrganization{
+		{PublicID: "org_00000000000000a1", Name: "New", Slug: "new", CreatedAt: at},
+		{PublicID: "org_00000000000000a2", Name: "Gone", Slug: "gone", CreatedAt: at, ArchivedAt: &at},
+		{PublicID: "org_00000000000000a3", ArchivedAt: &at, Known: true},
+		{PublicID: "org_00000000000000a4", Known: true},
+	}
+	for i := range 200 {
+		repo.missing = append(repo.missing, billingoutbox.UnreportedOrganization{PublicID: fmt.Sprintf("org_%016x", i+4096), CreatedAt: at})
+	}
+	n, err := svc.ReportMissing(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, 204, n)
+
+	kinds := map[string][]billingoutbox.EventKind{}
+	for _, e := range repo.appended {
+		kinds[e.BillingSubjectID] = append(kinds[e.BillingSubjectID], e.Kind)
+	}
+	require.Len(t, kinds, 204)
+	require.Equal(t, []billingoutbox.EventKind{billingoutbox.KindOrgCreated}, kinds["org_00000000000000a1"])
+	require.Equal(t, []billingoutbox.EventKind{billingoutbox.KindOrgCreated, billingoutbox.KindOrgArchived}, kinds["org_00000000000000a2"])
+	require.Equal(t, []billingoutbox.EventKind{billingoutbox.KindOrgArchived}, kinds["org_00000000000000a3"])
+	require.Equal(t, []billingoutbox.EventKind{billingoutbox.KindOrgUnarchived}, kinds["org_00000000000000a4"])
 }

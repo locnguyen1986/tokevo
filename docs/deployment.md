@@ -5,16 +5,16 @@ variables, Compose fragments) is [tokevo-services/docs/deployment.md](../tokevo-
 the configuration contract is
 [tokevo-services/docs/reference/configuration-contract.md](../tokevo-services/docs/reference/configuration-contract.md).
 
-Tokevo comes in two editions. [Tokevo Lite](#tokevo-lite) is the default: one image, built from
-`infra/docker/lite.Dockerfile`, plus PostgreSQL. The [full version](#full-version) runs each service
-on its own and adds billing.
+[Tokevo Lite](#tokevo-lite) is the way to run Tokevo: one program plus PostgreSQL, with
+[billing](#billing) as a switch. The [multi-container stack](#multi-container-stack) runs each service on its
+own, for installs that outgrow one machine.
 
 ## Tokevo Lite
 
 Tokevo Lite is one application container plus PostgreSQL, for self-hosting, evaluation and
-usage tracking. It runs gateway, core and auth as child processes of the `tokevo-lite`
-launcher, serves the customer app (with the docs) and the platform console, and needs no
-billing service, Keycloak, SMTP, Redis, S3 or monitoring stack.
+usage tracking. It runs gateway, core, auth and, when switched on, billing as child processes of the
+`tokevo-lite` launcher, serves the customer app (with the docs) and the platform console, and needs
+no Keycloak, SMTP, Redis, S3 or monitoring stack.
 
 ```bash
 make setup ADMIN_EMAIL=you@example.com   # writes .env (mode 0600) with generated passwords
@@ -72,7 +72,7 @@ The local initializer also grants `SET` on the two custom usage parameters. Mana
 can provision Lite's two schema-owning roles without those grants. The usage functions restore the
 caller's settings after each call, and the billing activation check still requires PostgreSQL to
 permit the maintenance declaration on the merge function. Lite never receives the superuser
-password and does not enable billing.
+password.
 
 The script runs only on an empty volume. A volume created by an earlier Compose file keeps the roles
 it was created with until you move the data to a newly initialized volume.
@@ -173,11 +173,47 @@ does, then `tokevo up --bundle dist/tokevo-lite-linux-x64.tar.gz`. An archive re
 unpacked directory a running Lite is left as it is and the command says that a restart is needed
 (`restart_needed` with `--json`): run `tokevo down` first.
 
-### What differs from the full stack
+### Billing
+
+Billing adds prepaid credit: a wallet for each organization, a ledger, and purchases through Stripe or
+Airwallex. It is off by default and can be switched on for an install that is already in use:
+
+```bash
+tokevo up --billing     # without Docker; stays on until --billing=off
+make billing            # with Docker; settings are added to .env
+```
+
+Tokevo restarts with one more process and gives each organization a wallet. **Nobody is charged and no
+request is refused yet.** Two steps remain, in this order:
+
+1. **Let people buy credit.** Set a payment provider in the environment of `tokevo up`, or of the
+   `tokevo-lite` service in a Compose override: `TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER`, the provider's
+   credential and webhook secret, and `TOKEVO_BILLING_DEPLOYMENT_BAND` (`test` or `live`). Webhooks arrive at
+   `<public URL>/v1/billing/webhooks/stripe` or `/airwallex`. The settings are listed in
+   [the billing reference](../ee/docs/billing.md).
+2. **Enforce it for an organization**, from the wallet's page in the console. From then on a request without
+   credit is refused with `402`. Without a payment provider that organization has no way to pay, so do the first
+   step first. The [activation runbook](../ee/docs/billing-activation-runbook.md) has the careful
+   procedure for an install with real customers.
+
+An install first created before prices were versioned (its core runs with `TOKEVO_CORE_PRICE_SOURCE=legacy`)
+needs a price on every published model first: with billing on, core unpublishes models without one, and refuses to
+start if none is left.
+
+Billing connects to PostgreSQL as its own role, `lite_billing`, which owns only the `tokevo_billing`
+schema. `tokevo up` and `make billing` create it. With a PostgreSQL of your own, create the role as
+[`lite-db-billing.sh`](../infra/docker/lite-db-billing.sh) does, set `TOKEVO_LITE_BILLING=true` and give the login in
+`TOKEVO_LITE_DB_BILLING_USER` / `_BILLING_PASSWORD` or `TOKEVO_LITE_BILLING_DATABASE_URL`. A shared login is used when
+those are unset. The database must allow the `btree_gist` extension.
+
+Switching billing off keeps the wallets and the ledger. Back up `lite.env` as before; it now also holds billing's
+service tokens.
+
+### What differs from the multi-container stack
 
 | Area | Lite behaviour |
 |---|---|
-| Billing | Not shipped. Core runs with `TOKEVO_BILLING_MODE=DISABLED`, the gateway does not mount `/v1/billing/*`, and `GET /v1/auth-config` reports `billing_enabled: false` so both apps hide wallets, deposits and credit messaging. Usage is still metered and costed on `token_usage`. |
+| Billing | [Off until you switch it on](#billing). While it is off, core runs with `TOKEVO_BILLING_MODE=DISABLED`, the gateway does not mount `/v1/billing/*`, and `GET /v1/auth-config` reports `billing_enabled: false` so both apps hide wallets, deposits and credit messaging. Usage is still metered and costed on `token_usage`. |
 | Sign-in | Auth checks passwords locally (`TOKEVO_AUTH_PASSWORD_DIRECTORY=local`) with Argon2id and a 10-failure / 15-minute lockout. Direct Google Workspace sign-in is optional. Both methods issue Tokevo sessions. Lite does not offer password self-sign-up, emailed codes or password reset email. |
 | Accounts | The first administrator is created once, from `TOKEVO_LITE_ADMIN_EMAIL` / `TOKEVO_LITE_ADMIN_PASSWORD`, and granted platform Owner (`auth local-user bootstrap-admin`, which records its completion in the auth database). Later boots never recreate it, even if accounts are deleted, so credentials left in the environment cannot bring back a retired owner. Password resets use `tokevo-lite user set-password --email a@b.c`; new accounts add `--create`. A new local account gets the platform Member role, the baseline every account has, in the same step. An additional platform Owner, for example a replacement for the first administrator, also needs `--platform-owner`, which additionally grants the platform Owner role to that one account. See the commands below. The command needs a container that has started once (it never generates the install's secrets) and does not read the bootstrap variables. Setting a password records an approved invite for the address (the operator's approval), clears any lockout and ends the account's sessions. Approved people get a personal organization at first sign-in; anyone signed in can create a shared organization from the web app, and the administrator turns on its features (data capture, guardrails, insights) in the console. |
 | Data capture | Bodies are stored on the container's `/data` volume (`TOKEVO_CORE_CAPTURE_LOCAL_STORAGE_PATH`) instead of S3; exports and raw records download through the API with the caller's session. One core instance only. |
@@ -382,7 +418,7 @@ With `http://` public URLs Lite runs the `dev` configuration profile, which perm
 non-secure refresh cookie a plain-HTTP origin needs. For anything reachable by others, put a
 TLS-terminating proxy in front, set both public URLs to its `https://` addresses, and Lite switches
 to the `prod` profile. Gateway, core and auth listen on internal ports (18080, 18090, 18092)
-that Compose does not publish; like the full stack, they are reachable from other containers on
+that Compose does not publish; like the multi-container stack, they are reachable from other containers on
 the same Docker network, so keep Lite on its own network.
 
 ### Single-workspace access
@@ -400,7 +436,7 @@ configured for the organization. Existing Personal workspace records are
 retained. Keys bound to other organizations and legacy unbound keys are
 refused, so affected CLI installations must authorize a new workspace key.
 
-## Full version
+## Multi-container stack
 
 Build these images with the Dockerfiles in [`ee/infra/docker`](../ee/infra/docker); the Compose files do
 it for you. This repository does not publish container images.

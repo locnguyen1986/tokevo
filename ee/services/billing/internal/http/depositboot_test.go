@@ -7,7 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gin-gonic/gin"
 	"tokevo/billing/internal/domain/billing"
+	"tokevo/billing/internal/infrastructure/ledger"
 	"tokevo/billing/internal/infrastructure/stripegw"
 )
 
@@ -503,3 +505,28 @@ type namedStub struct {
 func (n namedStub) Name() billing.ProviderName { return n.name }
 
 func stubNamed(name billing.ProviderName) billing.PaymentProvider { return namedStub{name: name} }
+
+// Without a payment provider an operator still reads the wallets and changes
+// their activation; nothing that acts on a payment exists.
+func TestOpsSurfaceWithoutPayments(t *testing.T) {
+	cfg := baseValidConfig()
+	cfg.OpsServiceTokens = "ops-api-token-00000000000000000000000000"
+	router := gin.New()
+	if err := mountOpsAPI(router, cfg, &ledger.Store{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	routes := map[string]bool{}
+	for _, r := range router.Routes() {
+		routes[r.Method+" "+strings.TrimPrefix(r.Path, "/internal/v1/ops")] = true
+	}
+	for _, want := range []string{"GET /report", "GET /wallets", "GET /deposits", "GET /disputes", "POST /wallets/:billingSubjectId/activation"} {
+		if !routes[want] {
+			t.Errorf("%s is not mounted", want)
+		}
+	}
+	for _, not := range []string{"POST /deposits/:depositId/refund", "POST /deposits/:depositId/reconcile", "POST /inbox/:providerEventId/replay", "POST /disputes/:disputeId/close"} {
+		if routes[not] {
+			t.Errorf("%s is mounted with no payment provider", not)
+		}
+	}
+}

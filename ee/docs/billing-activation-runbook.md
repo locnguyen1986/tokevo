@@ -252,7 +252,7 @@ Verify:
 
 ## 5. Per-org SHADOW, from a declared cutoff
 
-Take the organization snapshot of §11 first.
+Check first that core has reported its organizations (§11).
 
 ```
 TOKEVO_BILLING_MODE=SHADOW          # the CEILING. An org billing calls
@@ -425,42 +425,17 @@ Do **not** roll back by setting `TOKEVO_BILLING_MODE=DISABLED` globally as a fir
 
 ## 11. Organization changes made while billing was off
 
-**A genuine pre-activation step.** Core sends org lifecycle facts (created, renamed, archived, unarchived) to billing on its own outbox. While `TOKEVO_BILLING_JOBS_ENABLED` is `false`, its default under `TOKEVO_BILLING_MODE=DISABLED`, those facts are **not produced**, and turning the flag on does not reconstruct them. The gap is silent: a wallet is created on the first balance read, so you would get wallets with no lifecycle record, and an archived org that still bills.
+Core tells billing when an organization is created, renamed, archived or unarchived. While billing is off nothing is sent. When it is switched on, core compares its organizations with what it last reported, at start and every five minutes, and reports each one that is new, archived or unarchived. Billing creates the missing wallets, `DISABLED`. An organization renamed in the meantime keeps its old display name in billing until it is renamed again.
 
-### 11.1 The pre-activation snapshot
-
-There is no verb for this. Run it **after** the flags-off deploy (§3) and **before** any org moves to SHADOW (§5).
-
-**Step 1: what core has.**
+The log line `reported organizations that changed while billing was off` gives the number. Before any organization moves to SHADOW, check that nothing is left:
 
 ```sql
--- Against the CORE database.
-SELECT public_id, id, name, archived_at, created_at, updated_at
-  FROM llm_api.organizations
- ORDER BY public_id;
+-- One database with both schemas. No row means every organization has a wallet.
+SELECT o.public_id FROM llm_api.organizations o
+ WHERE NOT EXISTS (SELECT 1 FROM tokevo_billing.wallets w WHERE w.org_public_id = o.public_id);
 ```
 
-**Step 2: what billing has.**
-
-```sql
--- Against the BILLING database.
-SELECT org_public_id, activation_state, created_at
-  FROM tokevo_billing.wallets
- ORDER BY org_public_id;
-```
-
-**Step 3: resolve the difference.**
-
-- **In core, not in billing**: billing never heard of the org. Provision a wallet for it before enrolment.
-- **In billing, not in core (or `archived_at` set in core)**: the org was archived or removed during the OFF period. **Do not delete the wallet.** Keep it `DISABLED` or `PAUSED_CLOSED` with a reason naming this reconciliation, and resolve each one by hand. A balance that belongs to an archived org is a finance question.
-
-**Step 4: record** the orgs in each direction and what was done with each.
-
-**Step 5: fail closed.** If the snapshot has not been taken, do not proceed to §5.
-
-### 11.2 After activation
-
-Above `DISABLED` the lifecycle outbox produces normally. Any later OFF period reopens the gap, so after a rollback to `DISABLED` (§10) repeat this step before you re-activate.
+A wallet whose organization is archived in core stays. Keep it `DISABLED` or `PAUSED_CLOSED` with a reason: a balance that belongs to an archived organization is a finance question.
 
 ## 12. Staged enrollment
 
@@ -579,5 +554,5 @@ None of these can be shipped from this repository.
       (§13)
 - [ ] **Ops:** the restore/replay drill, rehearsed, with its written record (§9)
 - [ ] **Ops:** the ENFORCED canary, all four case groups (§7)
-- [ ] **Ops:** the OFF-period lifecycle snapshot (§11)
+- [ ] **Ops:** every organization has a wallet (§11)
 - [ ] **Ops:** ≥1 week of green reconciliation with an advancing watermark (§6)

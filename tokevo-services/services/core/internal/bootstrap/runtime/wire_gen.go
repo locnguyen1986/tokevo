@@ -376,7 +376,7 @@ func CreateApplication() (*Application, error) {
 	billingAdmissionReaperJob := infrastructure.ProvideBillingAdmissionReaperJob(reaper, authorizationClient, billingattemptrepoPostgresRepository, config, logger)
 	lifecycleSender := infrastructure.ProvideBillingLifecycleSender(clientConfig, logger)
 	billingoutboxDispatcher := infrastructure.ProvideBillingOutboxDispatcher(billingoutboxrepoPostgresRepository, lifecycleSender, cachedActivationSource, systemClock, logger)
-	billingLifecycleDispatcherJob := infrastructure.ProvideBillingLifecycleDispatcherJob(billingoutboxDispatcher, billingoutboxrepoPostgresRepository, config, logger)
+	billingLifecycleDispatcherJob := infrastructure.ProvideBillingLifecycleDispatcherJob(billingoutboxDispatcher, billingoutboxService, billingoutboxrepoPostgresRepository, config, logger)
 	dispatcherConfig := infrastructure.ProvideChargeDispatcherConfig(config)
 	billingchargeDispatcher := infrastructure.ProvideChargeDispatcher(billingchargerepoPostgresRepository, authorizationClient, authorizationClient, systemClock, dispatcherConfig, logger)
 	settlementMetrics := ProvideBillingSettlementMetrics()

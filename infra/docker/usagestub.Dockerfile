@@ -1,7 +1,7 @@
 # Dev-only image for tests/cmd/usagestub — a deterministic OpenAI-shaped
 # upstream (fixed token usage, one always-failing model) so a local stack can
 # run PRICED inference through the credit gate without a real provider key.
-# Built by the `demo` profile of compose.yml (Lite), and in the full version by
+# Built by the `demo` profile of compose.yml (Lite), and in the multi-container stack by
 # ee/infra/docker; never published.
 # Builder pinned by tag and multi-arch index digest to a supported, patched Go
 # release. Keep it equal to the `toolchain` line of the module go.mod files and

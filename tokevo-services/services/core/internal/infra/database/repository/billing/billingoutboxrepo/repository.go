@@ -260,6 +260,37 @@ func (r *PostgresRepository) WithDispatchLock(ctx context.Context, fn func(ctx c
 	return acquired, nil
 }
 
+// UnreportedOrganizations compares each organization with the last fact
+// recorded about its existence or archival. Public ids of another shape cannot
+// be billing subjects and are left out.
+func (r *PostgresRepository) UnreportedOrganizations(ctx context.Context, limit int) ([]billingoutbox.UnreportedOrganization, error) {
+	var out []billingoutbox.UnreportedOrganization
+	err := r.conn(ctx).Raw(`
+		SELECT o.public_id, o.name, o.slug, o.is_personal, o.created_at, o.archived_at,
+		       last.kind IS NOT NULL AS known
+		FROM organizations o
+		LEFT JOIN LATERAL (
+			SELECT b.kind FROM billing_outbox b
+			WHERE b.billing_subject_id = o.public_id
+			  AND b.kind IN ('org.created', 'org.archived', 'org.unarchived')
+			ORDER BY b.subject_version DESC
+			LIMIT 1
+		) last ON true
+		WHERE o.public_id ~ '^org_[0-9a-f]{16}$'
+		  AND (last.kind IS NULL OR (o.archived_at IS NOT NULL) <> (last.kind = 'org.archived'))
+		ORDER BY o.id
+		LIMIT ?`, limit).Scan(&out).Error
+	if err != nil {
+		return nil, platformerrors.NewError(ctx,
+			platformerrors.LayerRepository,
+			platformerrors.ErrorTypeInternal,
+			"failed to list organizations billing has no record of",
+			err,
+			"b0e3d6f4-51c7-4a29-9d84-27f6a1c05e93")
+	}
+	return out, nil
+}
+
 const maxLastErrorBytes = 2000
 
 func truncate(s string) string {

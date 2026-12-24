@@ -6,7 +6,7 @@ The detail behind the root [contributing guide](../../CONTRIBUTING.md) for chang
 
 ```bash
 make start            # from the repository root: Tokevo Lite
-make ee-start         # or the full version, when you work on billing or the multi-service stack
+make ee-start         # or the multi-container stack, when you work on billing or the multi-service stack
 ```
 
 Go 1.26 is required; the exact toolchain is in each `go.mod`.

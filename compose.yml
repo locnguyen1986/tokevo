@@ -22,7 +22,9 @@
 # even if accounts are deleted. Generated
 # secrets and capture bodies live in the lite-data volume: back it up with the
 # database. It shares nothing with the full
-# version in ee/infra/docker and starts no billing, Keycloak, Redis, S3 or monitoring.
+# version in ee/infra/docker and starts no Keycloak, Redis, S3 or monitoring.
+#
+# `make billing` switches on the billing service in the same container.
 name: tokevo-lite
 
 services:
@@ -48,6 +50,9 @@ services:
       LITE_AUTH_DB_PASSWORD: ${LITE_POSTGRES_AUTH_PASSWORD:?set LITE_POSTGRES_AUTH_PASSWORD to a strong password for the auth database role}
       LITE_CORE_DB_USER: ${LITE_POSTGRES_CORE_USER:-lite_core}
       LITE_CORE_DB_PASSWORD: ${LITE_POSTGRES_CORE_PASSWORD:?set LITE_POSTGRES_CORE_PASSWORD to a strong password for the core database role}
+      # Used by lite-db-billing.sh, which `make billing` runs.
+      LITE_BILLING_DB_USER: ${LITE_POSTGRES_BILLING_USER:-lite_billing}
+      LITE_BILLING_DB_PASSWORD: ${LITE_POSTGRES_BILLING_PASSWORD:-}
       LITE_APP_DB: ${LITE_POSTGRES_DB:-tokevo}
     volumes:
       - lite-db:/var/lib/postgresql
@@ -85,6 +90,10 @@ services:
       TOKEVO_LITE_DB_AUTH_PASSWORD: ${LITE_POSTGRES_AUTH_PASSWORD:?set LITE_POSTGRES_AUTH_PASSWORD to a strong password for the auth database role}
       TOKEVO_LITE_DB_CORE_USER: ${LITE_POSTGRES_CORE_USER:-lite_core}
       TOKEVO_LITE_DB_CORE_PASSWORD: ${LITE_POSTGRES_CORE_PASSWORD:?set LITE_POSTGRES_CORE_PASSWORD to a strong password for the core database role}
+      # Billing is off unless `make billing` switched it on.
+      TOKEVO_LITE_BILLING: ${TOKEVO_LITE_BILLING:-false}
+      TOKEVO_LITE_DB_BILLING_USER: ${LITE_POSTGRES_BILLING_USER:-lite_billing}
+      TOKEVO_LITE_DB_BILLING_PASSWORD: ${LITE_POSTGRES_BILLING_PASSWORD:-}
       TOKEVO_LITE_DB_SSLMODE: disable
       TOKEVO_LITE_PUBLIC_URL: ${TOKEVO_LITE_PUBLIC_URL:-http://localhost:${TOKEVO_LITE_WEB_HOST_PORT:-8080}}
       TOKEVO_LITE_ADMIN_PUBLIC_URL: ${TOKEVO_LITE_ADMIN_PUBLIC_URL:-http://localhost:${TOKEVO_LITE_ADMIN_HOST_PORT:-8081}}

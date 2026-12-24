@@ -11,7 +11,9 @@ Every command prints JSON with `--json` (or always, for `tokevo admin`), needs n
 
 1. `tokevo` is installed, or a release exists: `tokevo up --json`. No Docker, about a second after the first download. Linux and macOS.
 2. A checkout with Docker: `make -s start ARGS="--preset demo --json"`. The first build takes minutes. Use it to run your own changes.
-3. The full version with billing: `make ee-start`; see `ee/README.md`.
+3. Every service in its own container, only for large installs: `make ee-start`; see `ee/README.md`.
+
+Prepaid credit is a switch on the first two: `tokevo up --billing --json`, or `make billing`. It charges nobody until billing is enforced for an organization.
 
 To install the command without its browser sign-in:
 

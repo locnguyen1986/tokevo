@@ -198,8 +198,8 @@ type Config struct {
 	// deployment opts in to acting on those states without asserting them.
 	BillingMode string `env:"TOKEVO_BILLING_MODE" envDefault:"DISABLED"`
 
-	// BillingUIDisabled tells the apps that this deployment ships no billing
-	// service (Tokevo Lite), through GET /v1/auth-config's billing_enabled.
+	// BillingUIDisabled tells the apps that this deployment runs no billing
+	// service (the Lite default), through GET /v1/auth-config's billing_enabled.
 	// It is presentation only: the gateway mounts /v1/billing/* from
 	// TOKEVO_BILLING_URL alone, and usage is metered either way.
 	BillingUIDisabled bool `env:"BILLING_UI_DISABLED" envDefault:"false"`

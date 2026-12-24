@@ -2,7 +2,7 @@
 
 How the backend services handle a request, where each rule lives in the code, and which document has the detail. For the whole system, including the apps and the CLI, start with the [architecture document](../../../docs/architecture.md). The rules for new code are in [AGENTS.md](../../AGENTS.md).
 
-Paths written as `services/...` are relative to `tokevo-services/`. Billing is in `ee/services/billing`, and the full version's Compose files are in `ee/infra/docker`.
+Paths written as `services/...` are relative to `tokevo-services/`. Billing is in `ee/services/billing`, and the multi-container stack's Compose files are in `ee/infra/docker`.
 
 ## What Tokevo is
 
@@ -12,7 +12,7 @@ Tokevo is an AI API router. It sits between clients (coding agents, SDKs, the we
 2. **Authenticates and authorizes** every call, with roles at platform, organization and team scope.
 3. **Routes** each request to a provider and model from a database catalog, with provider credentials encrypted at rest.
 4. **Meters** every call: tokens, cost, analytics and usage limits.
-5. **Charges** for it in the full version: prepaid credit, credit authorizations, a ledger, deposits, saved cards, auto top-up, receipts, refunds and disputes. The process mode and each organization's activation decide whether it is enforced.
+5. **Charges** for it when billing is switched on: prepaid credit, credit authorizations, a ledger, deposits, saved cards, auto top-up, receipts, refunds and disputes. The process mode and each organization's activation decide whether it is enforced.
 6. **Keeps little request state**: which provider produced a Responses id, media, and, when enabled, captured bodies.
 
 It is not a project-management or agent-orchestration platform, and it never runs a tool that a model asks for. A client that wants Tokevo to search the web calls `POST /v1/web_search` or `/v1/web_fetch` itself ([web search](../reference/web-search.md)).
@@ -24,12 +24,12 @@ It is not a project-management or agent-orchestration platform, and it never run
 | `tokevo-gateway` | `services/gateway` | The only public API. Resolves identity, checks route permissions, signs delegation tokens, proxies | None |
 | `tokevo-core` | `services/core` | Models, forwarding, usage, limits, background jobs | `llm_api` |
 | `tokevo-auth` | `services/auth` | Identity, sessions, API keys, invitations, the only role store | `tokevo_auth` |
-| `tokevo-billing` | `ee/services/billing` | Wallets, ledger, credit authorizations, payment providers. Full version only | `tokevo_billing` |
-| `tokevo-lite` | `services/lite` | A launcher that runs gateway, core and auth as child processes and serves the web apps | None of its own |
+| `tokevo-billing` | `ee/services/billing` | Wallets, ledger, credit authorizations, payment providers. Runs when switched on | `tokevo_billing` |
+| `tokevo-lite` | `services/lite` | A launcher that runs gateway, core, auth and optionally billing as child processes and serves the web apps | None of its own |
 
 `services/contract` holds the types and helpers the services share, and `services/tools` holds build-time checks. Neither runs.
 
-The full version runs one container per service. Tokevo Lite runs the same gateway, core and auth programs in one container, or without Docker through `tokevo up`, and does not include billing. `make build` compiles gateway, core, auth and billing; the Lite image is built from `infra/docker/lite.Dockerfile`.
+Tokevo Lite runs these programs together, in one container or without Docker through `tokevo up`; billing is a switch (`--billing`). The multi-container stack runs one container per service, for installs that outgrow one machine. `make build` compiles gateway, core, auth and billing; the Lite image is built from `infra/docker/lite.Dockerfile`.
 
 What each service owns, who may call whom, and the billing protocol are in [microservices.md](./microservices.md). Why the services are separate is in [ADR-0008](../../../docs/adr/0008-separate-services-by-trust.md).
 

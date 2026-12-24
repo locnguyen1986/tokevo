@@ -57,7 +57,7 @@ A launch reconciles the installed Claude Code with the version in the release ma
 
 ## Against a local stack
 
-This works for Tokevo Lite and for the full version. You need Claude Code on `PATH`, the `tokevo` CLI, and a running stack with a priced model. [Onboarding](../../ee/docs/onboarding.md) saves the gateway origin and a key in `.tokevo-onboard/credentials.env`.
+This works for Tokevo Lite and for the multi-container stack. You need Claude Code on `PATH`, the `tokevo` CLI, and a running stack with a priced model. [Onboarding](../../ee/docs/onboarding.md) saves the gateway origin and a key in `.tokevo-onboard/credentials.env`.
 
 ```bash
 set -a; . .tokevo-onboard/credentials.env; set +a     # TOKEVO_BASE_URL + TOKEVO_API_KEY

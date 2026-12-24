@@ -321,6 +321,9 @@ impl Install {
     }
 
     fn start(&mut self, bundle: &Path) -> Result<(), Failure> {
+        if self.billing() {
+            can_bill(bundle)?;
+        }
         let web = self.port("TOKEVO_LITE_WEB_PORT", "web_port", 8080);
         let console = self.port("TOKEVO_LITE_ADMIN_PORT", "admin_port", 8081);
         self.state.insert("web_port".into(), json!(web));
@@ -350,6 +353,7 @@ impl Install {
             .env("TOKEVO_LITE_ADMIN_PASSWORD", &password)
             .env("TOKEVO_LITE_WEB_PORT", web.to_string())
             .env("TOKEVO_LITE_ADMIN_PORT", console.to_string())
+            .env("TOKEVO_LITE_BILLING", self.billing().to_string())
             .stdin(std::process::Stdio::null())
             .stdout(log.try_clone().map_err(|err| err.to_string())?)
             .stderr(log);
@@ -398,6 +402,10 @@ impl Install {
             }
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    fn billing(&self) -> bool {
+        self.state.get("billing").and_then(Value::as_bool) == Some(true)
     }
 
     /// Whether the running server was started from a bundle other than this.
@@ -477,6 +485,16 @@ fn untar(mut archive: impl Read, dir: &Path) -> Result<(String, Result<(), Strin
     Ok((sha256, unpacked))
 }
 
+fn can_bill(bundle: &Path) -> Result<(), Failure> {
+    if bundle.join("app").join("billing").is_file() {
+        return Ok(());
+    }
+    Err(Failure::new(
+        "this Tokevo Lite bundle is too old to run billing",
+        "Run: tokevo up --billing --upgrade",
+    ))
+}
+
 fn launcher(bundle: &Path) -> PathBuf {
     bundle.join("app").join("tokevo-lite")
 }
@@ -542,6 +560,8 @@ pub struct UpOptions {
     pub bundle: Option<String>,
     pub upgrade: bool,
     pub json: bool,
+    /// Switch billing on or off; None keeps what the install has.
+    pub billing: Option<bool>,
     /// A setup file to apply once it runs (setup_file.rs).
     pub file: Option<PathBuf>,
     pub provider: admin::ProviderOptions,
@@ -606,6 +626,19 @@ fn up(options: &UpOptions, say: &dyn Fn(&str)) -> Result<Value, Failure> {
         .or_else(|| std::env::var(BUNDLE_ENV).ok())
         .filter(|v| !v.trim().is_empty());
 
+    if let Some(billing) = options.billing.filter(|on| *on != install.billing()) {
+        if billing && !options.upgrade && options.bundle.is_none() {
+            // Said before anything stops.
+            if let Some(bundle) = install.text("started_from") {
+                can_bill(Path::new(bundle))?;
+            }
+        }
+        install.state.insert("billing".into(), json!(billing));
+        // Billing is a program beside the others, so it needs a restart.
+        if install.stop()? {
+            say("Restarting Tokevo Lite to change billing");
+        }
+    }
     let already = install.running_pid().is_some();
     let mut started = false;
     let mut restart_needed = false;
@@ -641,6 +674,7 @@ fn up(options: &UpOptions, say: &dyn Fn(&str)) -> Result<Value, Failure> {
         "state_file": install.home.join("state.json"),
         "credentials_file": install.credentials_file(),
         "log_file": install.log_file(),
+        "billing": install.billing(),
         "ready_ms": ready_ms,
     });
     let onboarded = admin::onboard(&install, &plan, file.as_ref(), say).map_err(|err| {
@@ -757,6 +791,19 @@ mod tests {
         let log = "{\"level\":\"info\"}\ntokevo-lite: 2026/01/01 00:00:00 fatal: port 8080 is already in use\n{\"x\":1}\n";
         assert_eq!(fatal_line(log), "port 8080 is already in use");
         assert_eq!(fatal_line(""), "no output");
+    }
+
+    #[test]
+    fn billing_needs_a_bundle_that_has_it() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(can_bill(dir.path()).unwrap_err().hint.contains("--upgrade"));
+        std::fs::create_dir_all(dir.path().join("app")).unwrap();
+        std::fs::write(dir.path().join("app/billing"), "").unwrap();
+        assert!(can_bill(dir.path()).is_ok());
+        let mut install = Install::open(dir.path().to_path_buf()).unwrap();
+        assert!(!install.billing());
+        install.state.insert("billing".into(), json!(true));
+        assert!(install.billing());
     }
 
     #[test]

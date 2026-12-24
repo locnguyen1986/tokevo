@@ -4,7 +4,7 @@ Rules for the whole `locnguyen1986/tokevo` repository. This is the only agent gu
 
 ## Overview
 
-Tokevo is a self-hosted AI model router: one API in front of many providers, with accounts, prices, usage, limits and optional prepaid billing. The root is Tokevo Lite; `ee/` adds billing and the multi-service stack.
+Tokevo is a self-hosted AI model router: one API in front of many providers, with accounts, prices, usage, limits and optional prepaid billing. One launcher, Tokevo Lite, runs it all; billing is a switch on it, and its code and the multi-container stack are in `ee/`.
 
 | Path | What it is |
 |---|---|
@@ -13,7 +13,7 @@ Tokevo is a self-hosted AI model router: one API in front of many providers, wit
 | `packages/ui/`, `packages/analytics/`, `packages/session/` | Shared components and tokens; shared analytics views; sign-in, session and API client |
 | `tokevo-cli/` | The `tokevo` command, in Rust |
 | `tokevo-docs/`, `site/` | Customer documentation; the front page |
-| `ee/` | Billing service, full stack, payment stand-ins |
+| `ee/` | Billing service, multi-container stack, payment stand-ins |
 | `qa/`, `scripts/`, `infra/` | Browser tests; setup, release and security scripts; the Lite image |
 
 Read [the architecture document](docs/architecture.md) and the [decision records](docs/adr/README.md) before changing a boundary.
@@ -67,7 +67,7 @@ The [setup skill](.agents/skills/tokevo-setup/SKILL.md) has the whole procedure.
 | Architecture and decisions | [docs/architecture.md](docs/architecture.md), [docs/adr/](docs/adr/README.md) |
 | Running and deploying | [docs/](docs/README.md) |
 | Backend reference | [tokevo-services/docs/](tokevo-services/docs/README.md) |
-| Billing and the full version | [ee/docs/](ee/README.md) |
+| Billing and the multi-container stack | [ee/docs/](ee/README.md) |
 | One project's setup | that project's `README.md` |
 | Customer guides | `tokevo-docs/content/docs/` |
 

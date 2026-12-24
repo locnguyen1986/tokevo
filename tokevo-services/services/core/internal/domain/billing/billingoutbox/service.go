@@ -48,6 +48,23 @@ type Repository interface {
 	// applies idempotently (BS-17) — but two replicas racing the same batch
 	// doubles the consumer's work for nothing.
 	WithDispatchLock(ctx context.Context, fn func(ctx context.Context) error) (bool, error)
+
+	// UnreportedOrganizations lists up to limit organizations whose last
+	// recorded fact does not say what the organization is now: never reported,
+	// or archived or restored while nothing recorded it.
+	UnreportedOrganizations(ctx context.Context, limit int) ([]UnreportedOrganization, error)
+}
+
+// UnreportedOrganization is an organization billing holds no true record of.
+type UnreportedOrganization struct {
+	PublicID   string
+	Name       string
+	Slug       string
+	IsPersonal bool
+	CreatedAt  time.Time
+	ArchivedAt *time.Time
+	// Known is false when no fact was ever recorded.
+	Known bool
 }
 
 // VersionAllocator hands out the monotone per-subject version of BS-11a.
@@ -80,11 +97,12 @@ type Service struct {
 	versions VersionAllocator
 	clock    Clock
 	ids      IDSource
+	wake     chan struct{}
 }
 
 // NewService wires the emitter.
 func NewService(repo Repository, versions VersionAllocator, clock Clock, ids IDSource) *Service {
-	return &Service{repo: repo, versions: versions, clock: clock, ids: ids}
+	return &Service{repo: repo, versions: versions, clock: clock, ids: ids, wake: make(chan struct{}, 1)}
 }
 
 // Emit appends one lifecycle fact.
@@ -145,4 +163,69 @@ func (s *Service) Emit(ctx context.Context, req EmitRequest) (*Event, error) {
 		return nil, fmt.Errorf("billingoutbox: append %s for %s: %w", req.Kind, req.BillingSubjectID, err)
 	}
 	return event, nil
+}
+
+// RequestDispatch asks this process's dispatcher to deliver now rather than at
+// its next tick, so a new organization has its wallet before its first request.
+// Call it after the transaction that recorded the fact. It never blocks.
+func (s *Service) RequestDispatch() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+// DispatchRequests is the channel RequestDispatch signals.
+func (s *Service) DispatchRequests() <-chan struct{} { return s.wake }
+
+const (
+	reportBatch = 200
+	reportActor = "system"
+)
+
+// ReportMissing records the facts billing missed while emission was off, and
+// returns how many organizations it covered. Without it, switching billing on
+// would refuse every request of an organization that existed before.
+func (s *Service) ReportMissing(ctx context.Context) (int, error) {
+	total := 0
+	for {
+		n := 0
+		_, err := s.repo.WithDispatchLock(ctx, func(txCtx context.Context) error {
+			orgs, err := s.repo.UnreportedOrganizations(txCtx, reportBatch)
+			if err != nil {
+				return err
+			}
+			for _, org := range orgs {
+				if err := s.reportOrganization(txCtx, org); err != nil {
+					return err
+				}
+			}
+			n = len(orgs)
+			return nil
+		})
+		if err != nil {
+			return total, fmt.Errorf("billingoutbox: report organizations: %w", err)
+		}
+		total += n
+		if n < reportBatch {
+			return total, nil
+		}
+	}
+}
+
+func (s *Service) reportOrganization(ctx context.Context, org UnreportedOrganization) error {
+	if !org.Known {
+		if _, err := s.Emit(ctx, OrgCreated(org.PublicID, org.Name, org.Slug, org.CreatedAt, reportActor, org.IsPersonal)); err != nil {
+			return err
+		}
+	}
+	switch {
+	case org.ArchivedAt != nil:
+		_, err := s.Emit(ctx, OrgArchived(org.PublicID, *org.ArchivedAt, reportActor))
+		return err
+	case org.Known:
+		_, err := s.Emit(ctx, OrgUnarchived(org.PublicID, reportActor))
+		return err
+	}
+	return nil
 }

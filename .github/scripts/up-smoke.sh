@@ -81,4 +81,24 @@ YAML
 "$cli" admin apply "$work/tokevo.yaml" | jq -e '.ok and .changed and .limits[0].change == "added"' >/dev/null
 "$cli" admin apply "$work/tokevo.yaml" | jq -e '.ok and (.changed | not)' >/dev/null
 echo "setup file:   applied twice, changed once"
+
+# Billing is a switch on this same install. The organization that existed
+# before it keeps working, now with a wallet, and is not charged.
+ask() {
+  curl -fsS -H "Authorization: Bearer $key" -H 'Content-Type: application/json' "$base/v1/chat/completions" \
+    -d "{\"model\": \"$model\", \"messages\": [{\"role\": \"user\", \"content\": \"hello\"}]}" | jq -e '.choices | length > 0' >/dev/null
+}
+key=$(sed -n 's/^TOKEVO_API_KEY=//p' "$TOKEVO_LITE_HOME/credentials.env")
+model=$(jq -r .model "$work/first.json")
+billing_shown() { curl -fsS "$base/v1/auth-config" | jq -r .billing_enabled; }
+[ "$(billing_shown)" = false ]
+"$cli" up --billing --json >"$work/billing.json"
+jq -e '.ok and .billing and .started' "$work/billing.json" >/dev/null
+[ "$(billing_shown)" = true ]
+ask
+"$cli" up --json | jq -e '.billing and (.started | not)' >/dev/null
+"$cli" up --billing=off --json | jq -e '(.billing | not) and .started' >/dev/null
+[ "$(billing_shown)" = false ]
+ask
+echo "billing:      on after $(jq -r .total_ms "$work/billing.json") ms, and off again"
 echo "tokevo up works."

@@ -31,7 +31,7 @@ the SPA uses, with the session the seed establishes (or none, for 11).
 
 ## Run locally
 
-Bring the full version up with preview auth,
+Bring the multi-container stack up with preview auth,
 with the web image built against the local gateway:
 
 ```sh

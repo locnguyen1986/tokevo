@@ -1,8 +1,8 @@
 # ADR-0007 — Two editions, one codebase
 
-> **Status:** IMPLEMENTED
+> **Status:** SUPERSEDED
 > **Date:** 2026-12-23 (recorded from the code and documentation; the decision is older)
-> **Supersedes / Superseded by:** —
+> **Supersedes / Superseded by:** Superseded by [ADR-0014](0014-billing-is-a-switch.md)
 > **Related:** [Architecture](../architecture.md#6-deployment) · [ee/README.md](../../ee/README.md)
 
 ## Context

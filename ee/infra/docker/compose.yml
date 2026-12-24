@@ -1,4 +1,4 @@
-# The full version: every service, started by profile (infra, api, demo, web, admin,
+# The multi-container stack: every service, started by profile (infra, api, demo, web, admin,
 # docs, monitoring, full). `make ee-start` runs it; compose.dev.yml adds local
 # stand-ins for payment, provider and mail services.
 volumes:

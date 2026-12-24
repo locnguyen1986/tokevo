@@ -408,10 +408,29 @@ type BillingLifecycleDispatcherJob struct {
 
 	enabled bool
 	pending PendingWorkCounter
+	source  LifecycleSource
+	// reported is when source last recorded what billing had missed.
+	reported time.Time
 
 	// ctx is cancelled by Stop; every drain derives its timeout from it.
 	ctx       context.Context
 	cancelCtx context.CancelFunc
+}
+
+// LifecycleSource records the facts this job delivers.
+type LifecycleSource interface {
+	// ReportMissing records facts about organizations that changed while
+	// emission was off, and returns how many.
+	ReportMissing(ctx context.Context) (int, error)
+	// DispatchRequests fires when a fact should be delivered at once.
+	DispatchRequests() <-chan struct{}
+}
+
+// WithSource makes the job catch up on organizations billing never heard of,
+// at start and every disabledProbeInterval, and deliver new facts at once.
+func (j *BillingLifecycleDispatcherJob) WithSource(source LifecycleSource) *BillingLifecycleDispatcherJob {
+	j.source = source
+	return j
 }
 
 // NewBillingLifecycleDispatcherJob constructs the job. interval <= 0 falls back
@@ -489,11 +508,17 @@ func (j *BillingLifecycleDispatcherJob) run() {
 	// waiting a full interval.
 	j.dispatch()
 
+	var wake <-chan struct{}
+	if j.source != nil {
+		wake = j.source.DispatchRequests()
+	}
 	ticker := time.NewTicker(j.interval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ticker.C:
+			j.dispatch()
+		case <-wake:
 			j.dispatch()
 		case <-j.stop:
 			return
@@ -538,6 +563,7 @@ func (j *BillingLifecycleDispatcherJob) dispatch() {
 	ctx, cancel := context.WithTimeout(j.jobContext(), 60*time.Second)
 	defer cancel()
 
+	j.reportMissing(ctx)
 	res, err := j.dispatcher.DispatchPending(ctx)
 	if err != nil {
 		j.log.Warn().Err(err).Msg("billing lifecycle dispatch cycle failed")
@@ -556,5 +582,22 @@ func (j *BillingLifecycleDispatcherJob) dispatch() {
 	if res.Deferred > 0 {
 		j.log.Warn().Int("deferred", res.Deferred).Int64("pending", res.Pending).
 			Msg("billing lifecycle events deferred — inspect billing_outbox.last_error")
+	}
+}
+
+// reportMissing runs only while billing is on: with it off, the facts it would
+// record are recorded when it is switched on.
+func (j *BillingLifecycleDispatcherJob) reportMissing(ctx context.Context) {
+	if !j.enabled || j.source == nil || time.Since(j.reported) < disabledProbeInterval {
+		return
+	}
+	n, err := j.source.ReportMissing(ctx)
+	if err != nil {
+		j.log.Warn().Err(err).Msg("could not report organizations to billing; trying again at the next tick")
+		return
+	}
+	j.reported = time.Now()
+	if n > 0 {
+		j.log.Info().Int("organizations", n).Msg("reported organizations that changed while billing was off")
 	}
 }

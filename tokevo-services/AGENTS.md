@@ -101,7 +101,7 @@ Reference: [URL rules](docs/architecture/url-pattern.md).
 | gateway | 8080 public, 9092 metrics | Credentials at the edge, route permissions, signed tokens. No database |
 | core | 8090 private, 9091 metrics | Models, forwarding, usage, limits, jobs |
 | auth | 8092 private, 9093 metrics | People, sessions, API keys, roles |
-| billing | 8093 private, 9094 metrics | Money. Full version only |
+| billing | 8093 private, 9094 metrics | Money. Runs when switched on |
 
 - Services meet only through `services/contract` types and HTTP. Core calls billing's `/internal/v1/*` with a service token; customers reach billing through the gateway.
 - `services/tools/depguard/main.go` is the list of forbidden imports. Among them: core handlers may not import gateway code, `infra/auth` or the token verifier; the domain may not import infrastructure; only `stripegw` may import the Stripe SDK.

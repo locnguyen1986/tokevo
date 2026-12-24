@@ -726,7 +726,7 @@ func NewRouterWithDeposits(ctx context.Context, cfg Config, store billing.Store,
 	if err := mountInternalAPI(router, cfg, api); err != nil {
 		return nil, err
 	}
-	if err := mountOpsAPI(router, cfg, dep); err != nil {
+	if err := mountOpsAPI(router, cfg, store, dep); err != nil {
 		return nil, err
 	}
 
@@ -872,8 +872,17 @@ func providerClientConfig(cfg Config) func(billing.PaymentProvider) map[string]a
 // here because these verbs list what is broken, re-trigger an effect and declare
 // a payment closed — a different blast radius from the admission API, and one an
 // attacker would want more.
-func mountOpsAPI(router *gin.Engine, cfg Config, dep *depositWiring) error {
-	if dep == nil {
+//
+// Without a payment provider the verbs that move or re-read a payment have
+// nothing to act on, so only the reads and the activation verb are mounted: an
+// operator can still see the wallets and switch one to shadow.
+func mountOpsAPI(router *gin.Engine, cfg Config, store billing.Store, dep *depositWiring) error {
+	var api *OpsAPI
+	if dep != nil {
+		api = dep.ops
+	} else if db, ok := store.(*ledger.Store); ok && db != nil {
+		api = &OpsAPI{Store: db, Disputes: db, RefundReader: db, Activation: db, Report: db, Now: db.Now}
+	} else {
 		return nil
 	}
 	tokens, err := ParseServiceTokens(cfg.OpsServiceTokens)
@@ -885,42 +894,46 @@ func mountOpsAPI(router *gin.Engine, cfg Config, dep *depositWiring) error {
 		return nil
 	}
 	ops := router.Group("/internal/v1/ops", ServiceTokenAuth(tokens, "tokevo-billing-ops"))
-	ops.GET("/inbox", dep.ops.GetInbox)
-	ops.POST("/inbox/:providerEventId/replay", dep.ops.PostInboxReplay)
-	ops.GET("/deposits", dep.ops.GetDeposits)
-	ops.POST("/deposits/:depositId/close", dep.ops.PostDepositClose)
-	// The recovery verb. A close ends a deposit; this one tries to SAVE it, and
-	// it is the only operator path to a payment that settled past its grace
-	// window or to a deposit the machine parked.
-	ops.POST("/deposits/:depositId/reconcile", dep.ops.PostDepositReconcile)
-	ops.POST("/deposits/:depositId/refund", dep.ops.PostDepositRefund)
-	ops.GET("/refund-orders", dep.ops.GetRefundOrders)
+	ops.GET("/inbox", api.GetInbox)
+	ops.GET("/deposits", api.GetDeposits)
+	ops.GET("/refund-orders", api.GetRefundOrders)
+	if dep != nil {
+		ops.POST("/inbox/:providerEventId/replay", api.PostInboxReplay)
+		ops.POST("/deposits/:depositId/close", api.PostDepositClose)
+		// The recovery verb. A close ends a deposit; this one tries to SAVE it, and
+		// it is the only operator path to a payment that settled past its grace
+		// window or to a deposit the machine parked.
+		ops.POST("/deposits/:depositId/reconcile", api.PostDepositReconcile)
+		ops.POST("/deposits/:depositId/refund", api.PostDepositRefund)
+	}
 	// The read surface. Presence-gated like everything else here; the ledger
 	// store implements it, a stand-in store need not.
-	if dep.ops.Report != nil {
-		ops.GET("/report", dep.ops.GetReport)
-		ops.GET("/wallets", dep.ops.GetWallets)
-		ops.GET("/wallets/:billingSubjectId", dep.ops.GetWallet)
-		ops.GET("/fee-schedules", dep.ops.GetFeeSchedules)
+	if api.Report != nil {
+		ops.GET("/report", api.GetReport)
+		ops.GET("/wallets", api.GetWallets)
+		ops.GET("/wallets/:billingSubjectId", api.GetWallet)
+		ops.GET("/fee-schedules", api.GetFeeSchedules)
 	}
 	// P2: the activation verb, gated on the activation port's presence.
-	if dep.ops.Activation != nil {
-		ops.POST("/wallets/:billingSubjectId/activation", dep.ops.PostWalletActivation)
+	if api.Activation != nil {
+		ops.POST("/wallets/:billingSubjectId/activation", api.PostWalletActivation)
 	}
 	// The operator's answer to a PARKED provider customer binding.
-	if dep.ops.Customers != nil {
-		ops.POST("/wallets/:billingSubjectId/provider-customers/:provider", dep.ops.PostProviderCustomerBind)
+	if api.Customers != nil {
+		ops.POST("/wallets/:billingSubjectId/provider-customers/:provider", api.PostProviderCustomerBind)
 	}
 	// B4a's surface. Gated on the dispute port's presence, on the same
 	// presence-gates-mounting rule the rest of the service follows: a dispute
 	// queue served over a store that cannot answer it would return 500s where a
 	// 404 is the truth.
-	if dep.ops.Disputes != nil {
-		ops.GET("/disputes", dep.ops.GetDisputes)
-		ops.POST("/disputes/:disputeId/close", dep.ops.PostDisputeClose)
-		ops.POST("/disputes/:disputeId/write-off", dep.ops.PostDisputeWriteOff)
-		ops.GET("/wallets/:billingSubjectId/freeze-holds", dep.ops.GetFreezeHolds)
-		ops.POST("/wallets/:billingSubjectId/freeze-override", dep.ops.PostFreezeOverride)
+	if api.Disputes != nil {
+		ops.GET("/disputes", api.GetDisputes)
+		if dep != nil {
+			ops.POST("/disputes/:disputeId/close", api.PostDisputeClose)
+			ops.POST("/disputes/:disputeId/write-off", api.PostDisputeWriteOff)
+		}
+		ops.GET("/wallets/:billingSubjectId/freeze-holds", api.GetFreezeHolds)
+		ops.POST("/wallets/:billingSubjectId/freeze-override", api.PostFreezeOverride)
 	} else {
 		log.Warn().Msg("the billing store does not implement the dispute port; " +
 			"/internal/v1/ops/disputes NOT registered")

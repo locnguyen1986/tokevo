@@ -37,7 +37,7 @@ flowchart LR
   tokevo --> db[(PostgreSQL)]
   tokevo -. optional .-> idp[Google or an OIDC/SAML identity provider]
   tokevo -. optional .-> store[S3 storage, Redis, mail, webhooks]
-  pay[Payment providers] <-. full version .-> tokevo
+  pay[Payment providers] <-. with billing .-> tokevo
 ```
 
 ## 4. Building blocks
@@ -55,7 +55,7 @@ flowchart TB
   core --> providers[Model providers]
   auth --- adb[(tokevo_auth)]
   core --- cdb[(llm_api)]
-  billing[billing<br/>full version only] --- bdb[(tokevo_billing)]
+  billing[billing<br/>when switched on] --- bdb[(tokevo_billing)]
 ```
 
 | Block | Technology | Owns | Does not do |
@@ -98,22 +98,24 @@ Three details that surprise people:
 
 - A client that disconnects does not cancel the accounting. The provider already did the work.
 - With `stream: true`, core starts the answer itself if the provider is silent for 30 seconds, so proxies keep the connection open.
-- Credit holds happen only in the full version, and only for organizations where billing is active. Lite skips that step.
+- Credit holds happen only when billing is switched on, and only for organizations where it is enforced.
 
 Other flows: [sign-in and tokens](../tokevo-services/docs/architecture/auth.md), [membership changes](../tokevo-services/docs/architecture/auth-single-source-of-truth.md),
 [credit authorization](../ee/docs/adr/0001-credit-authorization-protocol.md), [settlement](../ee/docs/adr/0002-attempt-admission-settlement.md).
 
 ## 6. Deployment
 
-| | Tokevo Lite | Full version |
+| | Tokevo Lite | Multi-container stack |
 |---|---|---|
 | Start | `tokevo up`, or `make start` with Docker | `make ee-start` |
-| Processes | One launcher with gateway, auth and core as child processes | One container per service and app |
+| Processes | One launcher with gateway, auth, core and optionally billing as child processes | One container per service and app |
 | Database | PostgreSQL, bundled by `tokevo up` | PostgreSQL |
-| Also runs | Nothing else | Billing, Redis; optional Keycloak and observability |
+| Billing | `tokevo up --billing` or `make billing` | Always runs |
+| Also runs | Nothing else | Redis; optional Keycloak and observability |
 | Public ports | 8080 app and API, 8081 console | 8080 API, 3001 app, 3003 console, 3000 docs |
 
-Both editions run the same gateway, auth and core programs. See the [deployment guide](deployment.md).
+Both run the same programs. Start with Lite; the stack is for installs that outgrow one machine
+([ADR-0014](adr/0014-billing-is-a-switch.md)). See the [deployment guide](deployment.md).
 
 ## 7. Rules that hold everywhere
 
@@ -163,7 +165,7 @@ The [decision records](adr/README.md) say what was decided, why, and what was re
 | Two price sources exist (`legacy` and `offerings`) | Two code paths until the move is complete | `shadow` compares them before switching ([ADR-0011](adr/0011-prices-are-confirmed-and-versioned.md)) |
 | Realtime voice reads legacy prices only | It does not follow a switch to `offerings` | Documented in [voice](../tokevo-services/docs/reference/voice.md) |
 | Fallback inside a request covers only the Messages API | Other APIs use the first available model of a virtual model | [ADR-0005](adr/0005-virtual-models-fallback.md) |
-| Lite runs on one machine | No failover | Back up the database and data volume; use the full version to scale |
+| Lite runs on one machine | No failover | Back up the database and data volume; use the multi-container stack to scale |
 | Suggested prices come from a public list | They can differ from a contract price | An administrator confirms every price |
 
 ## 11. Words used in this repository
@@ -175,6 +177,6 @@ The [decision records](adr/README.md) say what was decided, why, and what was re
 | Model id | The name a client sends |
 | Virtual model | A name that stands for an ordered list of models |
 | Usage limit | A budget that stops requests |
-| Wallet | An organization's prepaid credit, full version only |
+| Wallet | An organization's prepaid credit, when billing is on |
 | Delegation token | The gateway's signed, 60-second statement of who is asking and what is allowed |
 | Bring your own key | An organization's own provider key: metered, never charged |

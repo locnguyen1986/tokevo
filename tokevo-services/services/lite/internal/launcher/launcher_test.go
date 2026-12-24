@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -179,6 +180,7 @@ func TestEnvironmentsDoNotLeakAcrossServices(t *testing.T) {
 			t.Errorf("%s: process basics missing", svc)
 		}
 		switch svc {
+		case Billing:
 		case Core:
 			if got["TOKEVO_CORE_INSIGHTS_SUMMARY_MODEL"] != "gpt-x" {
 				t.Error("operator settings for core reach core")
@@ -334,6 +336,64 @@ func TestOpenAPIDocumentComesFromTheGateway(t *testing.T) {
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Body.String() != want {
 			t.Errorf("%s: got %q", path, rec.Body.String())
+		}
+	}
+}
+
+// Billing gets its own login and secrets, core and the gateway find it, and an
+// install that adds it later keeps the keys and the keyring it had.
+func TestBillingIsAddedToAnExistingInstall(t *testing.T) {
+	before := testConfig(t, nil)
+	first := testSecrets(t, before)
+
+	on := map[string]string{
+		"TOKEVO_LITE_DATA_DIR": before.DataDir, "TOKEVO_LITE_DATABASE_URL": "", "TOKEVO_LITE_BILLING": "true",
+		"TOKEVO_LITE_DB_HOST": "db", "TOKEVO_LITE_DB_NAME": "tokevo", "TOKEVO_LITE_DB_USER": "u",
+		"TOKEVO_LITE_DB_BILLING_USER": "lite_billing", "TOKEVO_LITE_DB_BILLING_PASSWORD": "bp",
+	}
+	cfg := testConfig(t, on)
+	load := func() Secrets {
+		s, err := loadSecretsFresh(cfg.SecretsPath(), env(on))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	sec := load()
+	if sec.BillingServiceToken == "" || sec.BillingOpsToken == "" || sec.BillingDepositSecret == "" || sec.BillingServiceToken == sec.BillingOpsToken {
+		t.Fatalf("billing secrets were not generated: %+v", sec)
+	}
+	if sec.Fingerprint() != first.Fingerprint() || sec.ModelProviderSecret != first.ModelProviderSecret {
+		t.Error("adding billing changed the install's keys")
+	}
+	if load() != sec {
+		t.Error("billing's secrets changed on the next start")
+	}
+
+	core, gateway, billing := Defaults(Core, cfg, sec), Defaults(Gateway, cfg, sec), Defaults(Billing, cfg, sec)
+	if core["TOKEVO_CORE_BILLING_MODE"] != "AUTHORITY" || core["TOKEVO_CORE_BILLING_UI_DISABLED"] != "false" ||
+		core["TOKEVO_CORE_BILLING_URL"] != local(BillingPort) || gateway["TOKEVO_GATEWAY_BILLING_URL"] != local(BillingPort) {
+		t.Error("core or the gateway does not use billing")
+	}
+	if core["TOKEVO_CORE_BILLING_SERVICE_TOKEN"] != billing["TOKEVO_BILLING_INTERNAL_TOKENS"] || core["TOKEVO_CORE_BILLING_OPS_TOKEN"] != billing["TOKEVO_BILLING_OPS_TOKENS"] {
+		t.Error("core and billing disagree about the tokens")
+	}
+	if !strings.HasPrefix(billing["TOKEVO_BILLING_DB_DSN"], "postgres://lite_billing:bp@db") {
+		t.Errorf("billing's login: %s", billing["TOKEVO_BILLING_DB_DSN"])
+	}
+	known, _ := catalog(t)
+	for svc, vars := range map[Service]map[string]string{Core: core, Billing: billing} {
+		for k := range vars {
+			if !known[string(svc)][k] {
+				t.Errorf("%s: %s is not in the configuration catalog", svc, k)
+			}
+		}
+	}
+	for name, bad := range map[string]string{"TOKEVO_LITE_BILLING": "maybe", "TOKEVO_LITE_WEB_PORT": "18093"} {
+		m := maps.Clone(on)
+		m[name] = bad
+		if _, err := LoadConfig(env(m)); err == nil {
+			t.Errorf("%s=%s was accepted", name, bad)
 		}
 	}
 }

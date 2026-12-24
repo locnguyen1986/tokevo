@@ -7,5 +7,5 @@
 | Run it on a server | [Deployment](deployment.md) |
 | Use it as a customer | [Customer guides](../tokevo-docs/content/docs), the source of the documentation site |
 | Change the backend | [Backend documentation](../tokevo-services/docs/README.md) |
-| Run or change billing | [Full version](../ee/README.md) |
+| Run or change billing | [Switch it on](deployment.md#billing), [the service](../ee/README.md) |
 | Use or change the command line | [CLI](../tokevo-cli/README.md) |

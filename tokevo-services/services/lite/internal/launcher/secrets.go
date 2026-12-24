@@ -32,6 +32,11 @@ type Secrets struct {
 	PoolEncryptionKey    string // core: Claude Pool / capture destinations
 	GuardrailsCloak      string // core: guardrail cloak keys
 
+	// Set only when billing is on (billingSpecs).
+	BillingServiceToken  string // core -> billing
+	BillingOpsToken      string // core -> billing's operator routes
+	BillingDepositSecret string // billing: signs deposits handed to a payment provider
+
 	// VersionedPrices reports that this install charges and routes from the
 	// versioned offering prices. It is no secret, but it is decided with them
 	// (see versionedPricesKey).
@@ -60,6 +65,15 @@ var secretSpecs = []secretSpec{
 	{"TOKEVO_LITE_DELEGATION_PRIVATE_KEY", ed25519Key, func(s *Secrets) *string { return &s.DelegationPrivateKey }},
 	{"TOKEVO_LITE_POOL_ENCRYPTION_KEY", randomHex, func(s *Secrets) *string { return &s.PoolEncryptionKey }},
 	{"TOKEVO_LITE_GUARDRAILS_CLOAK_SECRET", randomHex, func(s *Secrets) *string { return &s.GuardrailsCloak }},
+}
+
+// billingSpecs are generated when billing is first switched on, which may be
+// long after the install began. Nothing is encrypted with them, so they are no
+// part of the keyring's Fingerprint and a lost one is simply replaced.
+var billingSpecs = []secretSpec{
+	{"TOKEVO_LITE_BILLING_SERVICE_TOKEN", serviceToken, func(s *Secrets) *string { return &s.BillingServiceToken }},
+	{"TOKEVO_LITE_BILLING_OPS_TOKEN", serviceToken, func(s *Secrets) *string { return &s.BillingOpsToken }},
+	{"TOKEVO_LITE_BILLING_DEPOSIT_SECRET", randomHex, func(s *Secrets) *string { return &s.BillingDepositSecret }},
 }
 
 func randomHex() (string, error) {
@@ -239,9 +253,15 @@ func loadSecrets(path string, getenv func(string) string, generate bool, freshDa
 		}
 		stored[versionedPricesKey] = "true"
 	}
+	specs := secretSpecs
+	if billing, err := billingEnabled(getenv); err != nil {
+		return Secrets{}, false, err
+	} else if billing && generate {
+		specs = append(append([]secretSpec{}, secretSpecs...), billingSpecs...)
+	}
 	var s Secrets
 	changed := false
-	for _, spec := range secretSpecs {
+	for _, spec := range specs {
 		field := spec.get(&s)
 		switch {
 		case getenv(spec.name) != "":
@@ -260,7 +280,7 @@ func loadSecrets(path string, getenv func(string) string, generate bool, freshDa
 			changed = true
 		}
 	}
-	if err := s.validate(); err != nil {
+	if err := s.validate(specs); err != nil {
 		return Secrets{}, false, err
 	}
 	s.VersionedPrices = stored[versionedPricesKey] == "true"
@@ -337,8 +357,8 @@ const maxSecretLength = 512
 // the database. Every secret is 32 to 512 printable ASCII characters with
 // no whitespace (the env file, the services' env loaders and, for the
 // service token, an HTTP Authorization header all need that).
-func (s Secrets) validate() error {
-	for _, spec := range secretSpecs {
+func (s Secrets) validate(specs []secretSpec) error {
+	for _, spec := range specs {
 		v := *spec.get(&s)
 		if len(v) < 32 || len(v) > maxSecretLength {
 			return fmt.Errorf("%s must be 32 to %d characters", spec.name, maxSecretLength)
@@ -356,6 +376,14 @@ func (s Secrets) validate() error {
 	// grammar is RFC 6750 token68.
 	if !bearerToken68.MatchString(s.ServiceToken) {
 		return errors.New("TOKEVO_LITE_SERVICE_TOKEN must be a Bearer token: letters, digits and - . _ ~ + /, optionally ending in =")
+	}
+	for _, token := range []string{s.BillingServiceToken, s.BillingOpsToken} {
+		if token != "" && !bearerToken68.MatchString(token) {
+			return errors.New("TOKEVO_LITE_BILLING_SERVICE_TOKEN and TOKEVO_LITE_BILLING_OPS_TOKEN must be Bearer tokens: letters, digits and - . _ ~ + /, optionally ending in =")
+		}
+	}
+	if s.BillingServiceToken != "" && s.BillingServiceToken == s.BillingOpsToken {
+		return errors.New("TOKEVO_LITE_BILLING_SERVICE_TOKEN and TOKEVO_LITE_BILLING_OPS_TOKEN must differ")
 	}
 	key, err := base64.StdEncoding.DecodeString(s.DelegationPrivateKey)
 	// The key is seed || public key: rebuild it from the seed and require

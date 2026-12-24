@@ -1,7 +1,8 @@
-# Tokevo full version
+# Billing and the multi-container stack
 
-The repository root is **Tokevo Lite**: one application container plus PostgreSQL, with billing off.
-This directory adds what turns it into the full, multi-service version.
+Tokevo normally runs as one program, [Tokevo Lite](../docs/deployment.md#tokevo-lite). This directory holds two things
+beside it: the billing service, which Lite starts when you switch it on (`tokevo up --billing` or `make billing`), and
+a Compose stack that runs every service in its own container, for installs that outgrow one machine.
 
 | Path | What it is |
 |---|---|
@@ -10,14 +11,14 @@ This directory adds what turns it into the full, multi-service version.
 | [`devtools/`](devtools) | Local stand-ins for the payment providers, and a script that walks the payment flows |
 | [`docs/`](docs/README.md) | Onboarding, billing reference, runbooks and decision records |
 
-The full version runs the same gateway, core, auth and frontends as Lite; they live outside `ee/`.
+The stack runs the same gateway, core, auth and frontends as Lite; they live outside `ee/`.
 The apps ask the deployment whether billing exists and hide it when it does not. Nothing outside
 `ee/` imports the billing service: core and the gateway reach it over HTTP, through types in
 `tokevo-services/services/contract`.
 
 Everything here is MIT licensed, like the rest of the repository.
 
-## Run it
+## Run the multi-container stack
 
 Needs Docker Engine 24+ with Compose, `make`, Python 3.10+ and about 8 GB of memory.
 

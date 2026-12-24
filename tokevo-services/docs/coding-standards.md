@@ -135,5 +135,5 @@ export function Default() { return <MyThing />; }
 
 ## Docker
 
-- Lite's image is `infra/docker/lite.Dockerfile`. The full version's Compose files and Dockerfiles are in `ee/infra/docker/`.
+- Lite's image is `infra/docker/lite.Dockerfile`. The multi-container stack's Compose files and Dockerfiles are in `ee/infra/docker/`.
 - Keep the `COPY packages/ui/src` line in the app Dockerfiles. `inject-workspace-packages=true` needs the workspace source on disk before `pnpm install`.

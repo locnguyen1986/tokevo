@@ -479,13 +479,11 @@ func ProvideOrgLifecycleWiring(
 	// what is already recorded: the dispatcher watches for a non-empty outbox and
 	// drains it regardless, because another pod may still be producing.
 	//
-	// C1 ACTIVATION PREREQUISITE. Org changes made while this is off leave no
-	// durable fact, so turning it back on resumes future events and cannot replay
-	// the missed ones. Activation must snapshot current org state or fail closed
-	// before billing-side lifecycle state can be trusted.
+	// Changes made while this is off leave no fact. When it is on again,
+	// billingoutbox.Service.ReportMissing records what billing missed.
 	if cfg == nil || !cfg.BillingJobsEnabled {
 		log.Info().Msg("billing lifecycle emission is off (TOKEVO_BILLING_JOBS_ENABLED=false); " +
-			"org changes made now will need an activation-time snapshot, not a replay")
+			"organizations are reported to billing when it is switched on")
 		return billing.OrgLifecycleWiring{}
 	}
 	// SetBillingLifecycle installs the emitter and the unit of work together, or
@@ -506,6 +504,7 @@ func ProvideOrgLifecycleWiring(
 // on — have to be delivered, and nothing else delivers them.
 func ProvideBillingLifecycleDispatcherJob(
 	dispatcher *billingoutbox.Dispatcher,
+	source *billingoutbox.Service,
 	outbox billingoutbox.Repository,
 	cfg *config.Config,
 	log zerolog.Logger,
@@ -516,5 +515,5 @@ func ProvideBillingLifecycleDispatcherJob(
 		interval = cfg.BillingOutboxDispatchInterval
 	}
 	return jobs.NewBillingLifecycleDispatcherJob(
-		dispatcher, interval, enabled, pendingOutbox{outbox}, log)
+		dispatcher, interval, enabled, pendingOutbox{outbox}, log).WithSource(source)
 }

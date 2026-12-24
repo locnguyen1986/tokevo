@@ -3,9 +3,9 @@ title: Tokevo Lite
 description: One process or container plus PostgreSQL, for self-hosting, evaluation and usage tracking
 ---
 
-Tokevo Lite runs the gateway, core and auth services, the web app and the platform console together, in one container or directly on your machine. Its only dependency is PostgreSQL. It has routing, usage tracking, analytics, insights, data capture, guardrails, API keys and roles, but no billing: nothing is charged, and usage costs are still recorded and shown.
+Tokevo Lite runs the gateway, core and auth services, the web app and the platform console together, in one container or directly on your machine. Its only dependency is PostgreSQL. It has routing, usage tracking, analytics, insights, data capture, guardrails, API keys and roles. Usage costs are recorded and shown, and nothing is charged unless you [switch on billing](#sell-prepaid-credit).
 
-Use the full deployment instead when you need prepaid credit, single sign-on through an identity provider, or more than one core instance.
+Use the [multi-container stack](/self-hosting/installation) instead when you need single sign-on through an identity provider, or more than one core instance.
 
 ## Start it without Docker
 
@@ -113,13 +113,25 @@ Setting a password ends that person's existing sessions. After 10 wrong password
 | `LITE_POSTGRES_AUTH_USER` / `LITE_POSTGRES_AUTH_PASSWORD` | `lite_auth` / none, required | Compose only: the role the auth service connects as; it owns only auth's schema |
 | `LITE_POSTGRES_CORE_USER` / `LITE_POSTGRES_CORE_PASSWORD` | `lite_core` / none, required | Compose only: the role the core service connects as; it owns only core's schema |
 | `TOKEVO_LITE_DB_HOST`, `_PORT`, `_NAME`, `_SSLMODE`, `_AUTH_USER`, `_AUTH_PASSWORD`, `_CORE_USER`, `_CORE_PASSWORD` | set by the Compose file; port `5432`, sslmode `disable` | The database as separate parts, with one login for the auth service and one for core, so a password may contain any character. A shared `TOKEVO_LITE_DB_USER` / `_PASSWORD` is used for a service whose own login is unset. |
-| `TOKEVO_LITE_DATABASE_URL`, `TOKEVO_LITE_AUTH_DATABASE_URL`, `TOKEVO_LITE_CORE_DATABASE_URL` | none | The database as one `postgres://` URL instead (parts URL-encoded): shared, or per service. These take precedence over the parts. |
+| `TOKEVO_LITE_DATABASE_URL`, `TOKEVO_LITE_AUTH_DATABASE_URL`, `TOKEVO_LITE_CORE_DATABASE_URL`, `TOKEVO_LITE_BILLING_DATABASE_URL` | none | The database as one `postgres://` URL instead (parts URL-encoded): shared, or per service. These take precedence over the parts. |
+| `TOKEVO_LITE_BILLING` | `false` | Runs the billing service too. `tokevo up --billing` and `make billing` set it, and create the `lite_billing` role it connects as (`TOKEVO_LITE_DB_BILLING_USER` / `_PASSWORD`). |
 | `TOKEVO_LITE_PUBLIC_URL` | `http://localhost:` plus the web port (Compose: the published host port) | Origin people and tools use for the web app and API: scheme, host and optional port, with no path, query or credentials. Write an internationalized domain name in its punycode (`xn--`) form. |
 | `TOKEVO_LITE_ADMIN_PUBLIC_URL` | `http://localhost:` plus the console port (Compose: the published host port) | Origin of the platform console. Must be a different origin from the public URL. |
 | `TOKEVO_LITE_TRUSTED_PROXIES` | none | Comma-separated addresses or CIDRs of a reverse proxy in front of Lite whose `X-Forwarded-*` headers are trusted. Headers from anyone else are replaced. |
 | `TOKEVO_LITE_ADMIN_EMAIL` / `TOKEVO_LITE_ADMIN_PASSWORD` | none | The first administrator, created once on the first start. Both are needed for that start; afterwards you can remove the password. A password without an email stops Lite from starting until the first administrator exists, and is ignored after that. |
 
 Other service settings, such as `TOKEVO_CORE_INSIGHTS_SUMMARY_MODEL`, pass straight through to the service they name. Settings that Lite must keep consistent between its services (ports, database schemas, signing and encryption secrets) are ignored with a warning.
+
+## Sell prepaid credit
+
+Billing gives each organization a wallet that people fill through Stripe or Airwallex. It is off by default, and you can switch it on for an install you already use:
+
+```bash
+tokevo up --billing     # without Docker; stays on until --billing=off
+make billing            # with Docker
+```
+
+Nobody is charged yet. Next, set up a payment provider so people can buy credit, then enforce billing for an organization on its wallet's page in the console. From then on, a request from an organization without credit is refused with `402`. The [deployment guide](https://github.com/locnguyen1986/tokevo/blob/main/docs/deployment.md#billing) has both steps.
 
 ## Going beyond your own machine
 

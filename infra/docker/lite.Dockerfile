@@ -1,8 +1,9 @@
 # syntax=docker/dockerfile:1.7-labs
 #
-# Tokevo Lite: one image with the gateway, core and auth services, the
-# customer app, the platform console and the docs, run by the tokevo-lite
-# launcher. It needs only a PostgreSQL database. Billing is not included.
+# Tokevo Lite: one image with the gateway, core, auth and billing services,
+# the customer app, the platform console and the docs, run by the tokevo-lite
+# launcher. It needs only a PostgreSQL database. Billing runs only when
+# TOKEVO_LITE_BILLING is true.
 #
 #   docker build -f infra/docker/lite.Dockerfile -t tokevo-lite .
 #
@@ -10,26 +11,28 @@
 
 ARG VERSION_TAG=dev
 
-# ─── Go: the three services, the local-user command and the launcher ──────────
+# ─── Go: the services, the local-user command and the launcher ──────────
 # Builder pinned like the per-service images; keep it equal to the toolchain
 # line of the module go.mod files.
 FROM golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0 AS go
 ARG VERSION_TAG
 ENV GOWORK=off CGO_ENABLED=0 GOOS=linux
-WORKDIR /src/services
+WORKDIR /src/tokevo-services/services
 COPY tokevo-services/services/contract ./contract
 COPY tokevo-services/services/tools ./tools
 COPY tokevo-services/services/gateway ./gateway
 COPY tokevo-services/services/core ./core
 COPY tokevo-services/services/auth ./auth
 COPY tokevo-services/services/lite ./lite
+COPY ee/services/billing /src/ee/services/billing
 RUN --mount=type=cache,target=/root/go/pkg/mod \
-    cd gateway && go mod download && cd ../core && go mod download && cd ../auth && go mod download
+    cd gateway && go mod download && cd ../core && go mod download && cd ../auth && go mod download && cd /src/ee/services/billing && go mod download
 RUN --mount=type=cache,target=/root/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     mkdir -p /out && \
     (cd gateway && go build -o /out/gateway ./cmd/gateway) && \
     (cd core && go build -ldflags="-X tokevo/core/internal/config.Version=${VERSION_TAG}" -o /out/core ./cmd/core) && \
     (cd auth && go build -o /out/auth ./cmd/auth) && \
+    (cd /src/ee/services/billing && go build -o /out/billing ./cmd/billing) && \
     (cd lite && go build -o /out/tokevo-lite ./cmd/tokevo-lite)
 
 # ─── Node: dependencies for the customer app, the console and the docs ───────
@@ -82,8 +85,8 @@ RUN useradd --system --home /app --no-create-home --uid 10001 appuser && \
 WORKDIR /app
 COPY --from=go /out/ /app/
 # Core reads its migrations and API description relative to /app.
-COPY --from=go /src/services/core/migrations /app/migrations
-COPY --from=go /src/services/core/swagger /app/docs/swagger
+COPY --from=go /src/tokevo-services/services/core/migrations /app/migrations
+COPY --from=go /src/tokevo-services/services/core/swagger /app/docs/swagger
 COPY --from=web /repo/tokevo-web/dist /app/web
 COPY --from=admin /repo/tokevo-admin/dist /app/admin
 COPY --from=docs /out /app/public-docs
