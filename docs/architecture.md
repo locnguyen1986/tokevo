@@ -140,6 +140,9 @@ such a call in the answer ([ADR-0018](adr/0018-tool-call-rules.md)).
 **Evaluations.** `tokevo admin eval` scores models and unsaved routing policies on a test set. It is a client: its requests are metered,
 limited and charged like any other, and a saved score never changes a policy ([ADR-0019](adr/0019-evals-are-ordinary-requests.md)).
 
+**Routing suggestions.** Core reads saved evaluations and routed traffic and proposes single changes to a routing policy, with the numbers
+behind each. It never applies one: an administrator reviews it and saves the policy ([ADR-0021](adr/0021-routing-suggestions.md)).
+
 **Connected computers.** `tokevo connect` shares a model that runs on a computer Tokevo cannot reach. The computer calls out and waits
 for work; core relays requests to it as to any provider, once an administrator adds it ([ADR-0020](adr/0020-connected-computers.md)).
 
@@ -176,6 +179,7 @@ The [decision records](adr/README.md) say what was decided, why, and what was re
 | A routing rule can send work to a model that does it badly | Worse answers, or a higher cost | Rules start in shadow, then a canary with a control group; they only choose among the policy's models ([ADR-0016](adr/0016-routing-rules.md)) |
 | A turn whose tools keep failing moves to a dearer model | Higher cost | Capped by turns per conversation and by share of spend; a usage limit still applies ([ADR-0017](adr/0017-escalate-on-tool-failures.md)) |
 | A test set covers only what someone thought of | A better score can still be worse for people | Scores advise and a person decides; start a rule in shadow, then a canary ([ADR-0019](adr/0019-evals-are-ordinary-requests.md)) |
+| A routing suggestion rests on few cases, or on models that answered different questions | A change that does not help | Strict tests, the numbers beside each suggestion, and a person who decides ([ADR-0021](adr/0021-routing-suggestions.md)) |
 | Fallback happens only before an answer starts | A failure inside a started stream reaches the client | [ADR-0015](adr/0015-fallback-for-any-request.md) |
 | A connected computer is reached through one core process, and its owner can read the prompts it serves | No sharing across several core processes; a trust decision | Only an administrator adds one, and both the command and the console say what it means ([ADR-0020](adr/0020-connected-computers.md)) |
 | Tool-call rules match patterns | A command written another way passes | Allow a short list and block the rest; keep the agent's own machine locked down ([ADR-0018](adr/0018-tool-call-rules.md)) |

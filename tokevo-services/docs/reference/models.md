@@ -877,7 +877,24 @@ with windows up to 92 days and `granularity=hour|day` (`tokenusagerepo/routing_i
 
 Savings are a list-price estimate for the same tokens. The customer app shows the report as
 **Analytics › Auto routing** (Advanced); the console shows it on **Models › Auto router** and in **Usage
-analytics**. There is no learned or cost-model selection and no USD ceiling per policy.
+analytics**. There is no learned model and no USD ceiling per policy.
+
+### Suggestions
+
+`GET /v1/admin/models/router/suggestions` (`domain/routing/routeadvice`, [ADR-0021](../../../docs/adr/0021-routing-suggestions.md))
+answers the changes to a policy that the evidence supports. It reads the routing report since the policy last changed, at most 28
+days back, and the newest saved [evaluation](#evaluations) of each test set, at most 20 and 90 days old.
+
+| `kind` | Change | Needs |
+|---|---|---|
+| `strength` | A candidate goes first in its tier for a kind of work | It wins the paired test cases (at least 10; exact sign test, 1%), or passes as many of at least 20 for 20% less |
+| `try_cheaper` | A shadow rule that sends a kind of work one tier lower | The lower tier's first model passes as many of at least 20 cases of that tier and kind, for 20% less. Platform policy only: evaluations are classified by it |
+| `start_canary` | A shadow rule becomes a 10% canary | At least 100 priced requests that would have cost 20% less |
+| `back_to_shadow` | A canary goes back to shadow | At least 50 requests on each side, and an error rate whose 95% interval lies above the control's |
+| `reorder` | Another candidate comes first in its tier | At least 50 follow-ups after each, and a correction rate whose 95% interval lies above the other's |
+
+Each entry carries `evidence`, an optional `caution` and `policy`, the whole policy with that one change. To accept it, send that
+policy to the `PUT` below, or use **Review** on **Models › Auto router**. Nothing is stored or applied by the request.
 
 ## Virtual models
 
@@ -994,6 +1011,7 @@ The path list is in [api.md](./api.md). Behaviour worth knowing:
 | `PUT /v1/admin/models/router/platform` | Creates or replaces the platform default; 400 names the invalid field or missing model |
 | `PUT` / `DELETE /v1/admin/models/router/organizations/:organizationId` | One organization's policy; 404 for an unknown organization or a missing override |
 | `POST /v1/admin/models/router/preview` | `{prompt, earlier_prompts?, organization_id?, policy?, dialect?, previous_model?, context_tokens?}` returns the decision, classifier call included, without forwarding, caching or session memory. `policy` previews a draft |
+| `GET /v1/admin/models/router/suggestions` | The [changes the evidence supports](#suggestions) for the platform policy, or for `?organization_id=`; 404 without such a policy |
 | `GET` / `POST /v1/admin/models/evals` | Newest saved [evaluations](#evaluations) without case results (`?name=`, `?limit=` up to 200), or save one |
 | `GET` / `DELETE /v1/admin/models/evals/:evalId` | One run with every case; 404 for an unknown run |
 | `GET /v1/admin/models/computers`, `DELETE /v1/admin/models/computers/:computerId` | The [connected computers](connected-computers.md), or disconnect one |

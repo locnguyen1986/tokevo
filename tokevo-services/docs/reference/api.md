@@ -382,7 +382,7 @@ checks the permission on the `router` routes.
 
 | Method | Path |
 |---|---|
-| GET | `/catalogs`, `/provider-models`, `/aliases`, `/router`, `/evals`, `/evals/:evalId`, `/computers` |
+| GET | `/catalogs`, `/provider-models`, `/aliases`, `/router`, `/router/suggestions`, `/evals`, `/evals/:evalId`, `/computers` |
 | POST | `/evals` |
 | DELETE | `/evals/:evalId`, `/computers/:computerId` |
 | GET / PATCH | `/catalogs/*modelPublicId`, `/provider-models/:providerModelPublicId` |
