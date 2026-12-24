@@ -35,6 +35,16 @@ Budget alerts are recorded without any configuration. To email them, set `TOKEVO
 
 Do not downgrade by replacing an image and assuming the schema follows. Some down migrations deliberately refuse destructive loss of live bindings or governance. Preserve billing evidence and restore from a backup instead.
 
+## From 3.0 to 3.1
+
+**Tokevo Lite:** run `tokevo update`, then `tokevo up --upgrade`. Keys, providers, prices and usage stay. Back up the home directory first, while Tokevo is stopped.
+
+- **There is no quick way back.** The first start changes the database (core 000007 to 000012, auth 000005). To return, restore the backup.
+- **Several containers:** deploy auth, core, the gateway and both web apps from the same revision.
+- **`tokevo/auto`** now tries up to two more candidates when the routed model fails before its answer starts. A failed attempt is not charged.
+- **A virtual model with nothing to serve it** answers `503` on Chat Completions and Responses, as it already did on Messages. It was `404`.
+- **Behind a proxy:** set `TOKEVO_LITE_TRUSTED_PROXIES` before you limit an API key to addresses. Without it, every request seems to come from the proxy.
+
 ## From 2.7 to 3.0
 
 **Tokevo Lite:** run `tokevo update`, then `tokevo up --upgrade`. Keys, providers, prices and usage stay. Back up the home directory first, while Tokevo is stopped. The settings people change are now in `settings.env` there.
