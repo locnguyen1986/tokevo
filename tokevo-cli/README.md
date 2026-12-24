@@ -114,6 +114,6 @@ The binary names, manifest keys and `config.json` layout are contracts with ever
 
 ### Release
 
-Bump `version` in `Cargo.toml`, merge, then push a tag `v<version>`. `.github/workflows/release.yml` builds the five binaries and the four Lite bundles, runs `tokevo up` from each bundle, and publishes a GitHub Release with `manifest.json` (`scripts/release/make-manifest.py`) and `SHA256SUMS`. A tag with a suffix (`v2.7.0-rc.1`) is a prerelease, which `releases/latest` never serves.
+Change `version` in `Cargo.toml` and merge: **merging a new version to `main` publishes it**. `.github/workflows/release.yml` builds the five binaries and the four Lite bundles, runs `tokevo up` from each bundle, and publishes a GitHub Release with `manifest.json` (`scripts/release/make-manifest.py`) and `SHA256SUMS`. It creates the tag `v<version>` last, so a failed build leaves nothing behind and can be run again. A version that already has a tag is not released again. You can also push the tag yourself, for example to sign it: do that before the version reaches `main`. A version with a suffix (`3.1.0-rc.1`) is a prerelease, which `releases/latest` never serves.
 
 MIT licensed; see [LICENSE](../LICENSE) and [NOTICE](../NOTICE).
