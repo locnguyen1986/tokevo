@@ -20,7 +20,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"net"
 	"net/http"
 	"os/signal"
@@ -274,8 +273,8 @@ func LoadConfig() Config {
 
 		InternalServiceTokens: serviceruntime.Env("TOKEVO_BILLING_INTERNAL_TOKENS", ""),
 		OpsServiceTokens:      serviceruntime.Env("TOKEVO_BILLING_OPS_TOKENS", ""),
-		Retention:             loadRetention(),
-		Status:                loadStatusPolicy(),
+		Retention:             billing.DefaultRetentionPolicy(),
+		Status:                billing.DefaultStatusPolicy(),
 		CreditExpiryWriteOff:  serviceruntime.BoolEnv("TOKEVO_BILLING_CREDIT_EXPIRY_WRITEOFF"),
 		Stripe:                loadStripeConfig(),
 		Airwallex:             loadAirwallexConfig(),
@@ -301,9 +300,6 @@ func loadStripeConfig() stripeConfig {
 	hours := func(name string, def int) time.Duration {
 		return time.Duration(serviceruntime.IntEnv(name, def)) * time.Hour
 	}
-	seconds := func(name string, def int) time.Duration {
-		return time.Duration(serviceruntime.IntEnv(name, def)) * time.Second
-	}
 	return stripeConfig{
 		SecretKey:     serviceruntime.Env("TOKEVO_BILLING_STRIPE_SECRET_KEY", ""),
 		WebhookSecret: serviceruntime.Env("TOKEVO_BILLING_STRIPE_WEBHOOK_SECRET", ""),
@@ -320,8 +316,8 @@ func loadStripeConfig() stripeConfig {
 		// OpenRouter parity numbers of LG-22 R1.
 		CreditLifetime:     hours("TOKEVO_BILLING_CREDIT_LIFETIME_HOURS", 365*24),
 		RefundWindow:       hours("TOKEVO_BILLING_REFUND_WINDOW_HOURS", 24),
-		CallbackTokenTTL:   hours("TOKEVO_BILLING_CHECKOUT_CALLBACK_TTL_HOURS", 48),
-		CheckoutSessionTTL: seconds("TOKEVO_BILLING_CHECKOUT_SESSION_TTL_SECONDS", 3600),
+		CallbackTokenTTL:   48 * time.Hour,
+		CheckoutSessionTTL: 3600 * time.Second,
 		Currency:           serviceruntime.Env("TOKEVO_BILLING_CURRENCY", "USD"),
 		// The late-settlement window. Read in hours so a NEGATIVE value is
 		// expressible: it disables the revisit, which zero must not mean, because
@@ -331,19 +327,19 @@ func loadStripeConfig() stripeConfig {
 		BindingSecrets: csvEnv("TOKEVO_BILLING_DEPOSIT_BINDING_SECRETS"),
 		// The provider's own retention, not a tuning knob. It is configurable only
 		// so a Stripe policy change does not need a release.
-		ProviderIdempotencyWindow: hours("TOKEVO_BILLING_PROVIDER_IDEMPOTENCY_WINDOW_HOURS", 24),
+		ProviderIdempotencyWindow: 24 * time.Hour,
 
 		Worker: deposits.WorkerConfig{
-			DrainInterval:     seconds("TOKEVO_BILLING_INBOX_DRAIN_SECONDS", 10),
-			DrainLease:        seconds("TOKEVO_BILLING_INBOX_LEASE_SECONDS", 120),
-			DrainLimit:        serviceruntime.IntEnv("TOKEVO_BILLING_INBOX_DRAIN_LIMIT", 50),
-			ShortScanInterval: seconds("TOKEVO_BILLING_SCAN_SHORT_SECONDS", 60),
-			ShortScanWindow:   hours("TOKEVO_BILLING_SCAN_SHORT_WINDOW_HOURS", 2),
-			ShortScanLimit:    serviceruntime.IntEnv("TOKEVO_BILLING_SCAN_SHORT_LIMIT", 100),
-			FullSweepInterval: seconds("TOKEVO_BILLING_SWEEP_FULL_SECONDS", 900),
-			FullSweepLimit:    serviceruntime.IntEnv("TOKEVO_BILLING_SWEEP_FULL_LIMIT", 500),
-			StuckAfter:        hours("TOKEVO_BILLING_STUCK_ALERT_HOURS", 6),
-			AutoTopupInterval: seconds("TOKEVO_BILLING_AUTOTOPUP_INTERVAL_SECONDS", 30),
+			DrainInterval:     10 * time.Second,
+			DrainLease:        120 * time.Second,
+			DrainLimit:        50,
+			ShortScanInterval: 60 * time.Second,
+			ShortScanWindow:   2 * time.Hour,
+			ShortScanLimit:    100,
+			FullSweepInterval: 900 * time.Second,
+			FullSweepLimit:    500,
+			StuckAfter:        6 * time.Hour,
+			AutoTopupInterval: 30 * time.Second,
 		},
 		SelfServe: loadSelfServeConfig(),
 	}
@@ -361,76 +357,6 @@ func csvEnv(name string) []string {
 		}
 	}
 	return out
-}
-
-// loadStatusPolicy reads the two authority-issued bounds of the status surface.
-//
-// The DEFAULTS are chosen against core's own defaults and the relation between
-// them is load-bearing, so it is written down here as well as on
-// billing.StatusPolicy:
-//
-//	activation TTL (90s) − core's TOKEVO_BILLING_CLOCK_SKEW (60s) == lease TTL (30s)
-//
-// Core refuses an activation entry whose valid_until is already inside its skew
-// allowance, which puts a FLOOR under the activation TTL; core also refuses a
-// lease longer than its TOKEVO_BILLING_ACTIVATION_LEASE_TTL (30s), which puts a
-// CEILING on the lease. And because core serves the lease out of the same cache
-// entry, a lease that expires before the entry leaves free traffic refused for
-// the remainder of the entry's life. The three constraints have exactly one
-// comfortable solution and these are it.
-func loadStatusPolicy() billing.StatusPolicy {
-	return billing.StatusPolicy{
-		ActivationTTL: secondsEnv("TOKEVO_BILLING_ACTIVATION_TTL_SECONDS", billing.DefaultActivationTTL),
-		LeaseTTL:      secondsEnv("TOKEVO_BILLING_STATUS_LEASE_TTL_SECONDS", billing.DefaultLeaseTTL),
-		// The CONSUMER's three knobs, mirrored so the boot check can compare against
-		// them. They describe what core will accept rather than anything this
-		// service does, and they are configurable because a deployment may tune
-		// core's own values — a hard-coded mirror would refuse to boot a correct
-		// deployment. Defaults are core's defaults.
-		PeerClockSkew:         secondsEnv("TOKEVO_BILLING_PEER_CLOCK_SKEW_SECONDS", billing.DefaultPeerClockSkew),
-		PeerLeaseCeiling:      secondsEnv("TOKEVO_BILLING_PEER_LEASE_CEILING_SECONDS", billing.DefaultPeerLeaseCeiling),
-		PeerDeliveryAllowance: secondsEnv("TOKEVO_BILLING_PEER_DELIVERY_ALLOWANCE_SECONDS", billing.DefaultPeerDeliveryAllowance),
-	}
-}
-
-// maxWholeSeconds is the largest second count representable as a time.Duration.
-const maxWholeSeconds = int64(math.MaxInt64) / int64(time.Second)
-
-// secondsEnv reads a whole-second duration, RANGE-CHECKED before the multiply.
-//
-// `time.Duration(n) * time.Second` wraps silently, and the wrap is worse than a
-// large value would have been: 18446744134 seconds becomes about 60.29s, which
-// then satisfies every inequality StatusPolicy.Validate checks while publishing
-// an entry with a couple of hundred milliseconds of headroom past the consumer's
-// skew — and fractional timestamps on a wire that carries whole seconds. A
-// configuration error that produces a plausible-looking working deployment is
-// the one shape a boot check cannot catch afterwards, so the check is here,
-// before the arithmetic that destroys the evidence.
-//
-// The out-of-range answer is a POISON VALUE rather than a fallback to the
-// default. Falling back would boot the deployment on a number nobody configured;
-// the poison is refused by Validate with the reason attached, which is the
-// fail-closed direction every other unknown in this service takes.
-func secondsEnv(name string, def time.Duration) time.Duration {
-	raw := int64(serviceruntime.IntEnv(name, int(def/time.Second)))
-	if raw > maxWholeSeconds || raw < -maxWholeSeconds {
-		return billing.OutOfRangeTTL
-	}
-	return time.Duration(raw) * time.Second
-}
-
-// loadRetention reads AZ-11's windows. The recommended values are config, not
-// contract; the INEQUALITIES between them are contract and are enforced by
-// billing.RetentionPolicy.Validate at boot.
-func loadRetention() billing.RetentionPolicy {
-	p := billing.DefaultRetentionPolicy()
-	p.ReplayHorizon = time.Duration(serviceruntime.IntEnv("TOKEVO_BILLING_REPLAY_HORIZON_HOURS",
-		int(p.ReplayHorizon/time.Hour))) * time.Hour
-	p.TombstoneRetention = time.Duration(serviceruntime.IntEnv("TOKEVO_BILLING_TOMBSTONE_RETENTION_HOURS",
-		int(p.TombstoneRetention/time.Hour))) * time.Hour
-	p.ClockSkew = time.Duration(serviceruntime.IntEnv("TOKEVO_BILLING_CLOCK_SKEW_SECONDS",
-		int(p.ClockSkew/time.Second))) * time.Second
-	return p
 }
 
 // validate rejects a configuration billing must not boot on.

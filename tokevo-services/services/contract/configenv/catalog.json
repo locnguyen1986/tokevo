@@ -38,36 +38,6 @@
     },
     {
       "service": "auth",
-      "key": "API_KEY_LAST_USED_INTERVAL",
-      "type": "duration",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/auth/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_AUTH_API_KEY_LAST_USED_INTERVAL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_AUTH_API_KEY_LAST_USED_INTERVAL"
-    },
-    {
-      "service": "auth",
-      "key": "API_KEY_MAX_ACTIVE_CLI",
-      "type": "int",
-      "default": "20",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/auth/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_AUTH_API_KEY_MAX_ACTIVE_CLI",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_AUTH_API_KEY_MAX_ACTIVE_CLI"
-    },
-    {
-      "service": "auth",
       "key": "API_KEY_MAX_ACTIVE_MANUAL",
       "type": "int",
       "default": "50",
@@ -80,21 +50,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_AUTH_API_KEY_MAX_ACTIVE_MANUAL"
-    },
-    {
-      "service": "auth",
-      "key": "API_KEY_MAX_CREATES_PER_MINUTE",
-      "type": "int",
-      "default": "30",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/auth/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_AUTH_API_KEY_MAX_CREATES_PER_MINUTE",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_AUTH_API_KEY_MAX_CREATES_PER_MINUTE"
     },
     {
       "service": "auth",
@@ -155,21 +110,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_AUTH_APPLICATIONS"
-    },
-    {
-      "service": "auth",
-      "key": "TOKEVO_AUTH_APP_ELIGIBILITY_TTL",
-      "type": "duration",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/auth/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_AUTH_APP_ELIGIBILITY_TTL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_AUTH_APP_ELIGIBILITY_TTL"
     },
     {
       "service": "auth",
@@ -400,21 +340,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_AUTH_IDENTITY_EVENT_RETENTION"
-    },
-    {
-      "service": "auth",
-      "key": "IDP_SYNC_BATCH_SIZE",
-      "type": "int",
-      "default": "100",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/auth/internal/http/idp_sync.go"
-      ],
-      "runtime": "TOKEVO_AUTH_IDP_SYNC_BATCH_SIZE",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_AUTH_IDP_SYNC_BATCH_SIZE"
     },
     {
       "service": "auth",
@@ -739,21 +664,6 @@
     },
     {
       "service": "auth",
-      "key": "KEYCLOAK_CLOCK_SKEW",
-      "type": "duration",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/auth/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_AUTH_KEYCLOAK_CLOCK_SKEW",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_AUTH_KEYCLOAK_CLOCK_SKEW"
-    },
-    {
-      "service": "auth",
       "key": "KEYCLOAK_ENABLED",
       "type": "bool",
       "default": null,
@@ -914,21 +824,6 @@
     },
     {
       "service": "auth",
-      "key": "ORG_PROVISIONING_DEADLINE",
-      "type": "duration",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/auth/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_AUTH_ORG_PROVISIONING_DEADLINE",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_AUTH_ORG_PROVISIONING_DEADLINE"
-    },
-    {
-      "service": "auth",
       "key": "ORG_PROVISIONING_ENABLED",
       "type": "bool",
       "default": null,
@@ -956,21 +851,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_AUTH_OTEL_ENABLED"
-    },
-    {
-      "service": "auth",
-      "key": "OTEL_ENVIRONMENT",
-      "type": "string",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/contract/serviceruntime/tracing.go"
-      ],
-      "runtime": "TOKEVO_AUTH_OTEL_ENVIRONMENT",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_AUTH_OTEL_ENVIRONMENT"
     },
     {
       "service": "auth",
@@ -1124,21 +1004,6 @@
     },
     {
       "service": "auth",
-      "key": "PREVIEW_AUTH_ISSUER",
-      "type": "string",
-      "default": "preview_local",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/auth/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_AUTH_PREVIEW_AUTH_ISSUER",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_AUTH_PREVIEW_AUTH_ISSUER"
-    },
-    {
-      "service": "auth",
       "key": "PREVIEW_AUTH_MODE",
       "type": "string",
       "default": "oauth",
@@ -1151,36 +1016,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_AUTH_PREVIEW_AUTH_MODE"
-    },
-    {
-      "service": "auth",
-      "key": "PREVIEW_AUTH_NAME",
-      "type": "string",
-      "default": "Sandbox Preview",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/auth/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_AUTH_PREVIEW_AUTH_NAME",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_AUTH_PREVIEW_AUTH_NAME"
-    },
-    {
-      "service": "auth",
-      "key": "PREVIEW_AUTH_SUBJECT",
-      "type": "string",
-      "default": "sandbox-preview-user",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/auth/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_AUTH_PREVIEW_AUTH_SUBJECT",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_AUTH_PREVIEW_AUTH_SUBJECT"
     },
     {
       "service": "auth",
@@ -1214,36 +1049,6 @@
     },
     {
       "service": "auth",
-      "key": "PYROSCOPE_BLOCK_PROFILE_RATE",
-      "type": "int",
-      "default": "0",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/contract/serviceruntime/observability.go"
-      ],
-      "runtime": "TOKEVO_AUTH_PYROSCOPE_BLOCK_PROFILE_RATE",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_AUTH_PYROSCOPE_BLOCK_PROFILE_RATE"
-    },
-    {
-      "service": "auth",
-      "key": "PYROSCOPE_DEBUG",
-      "type": "bool",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/contract/serviceruntime/observability.go"
-      ],
-      "runtime": "TOKEVO_AUTH_PYROSCOPE_DEBUG",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_AUTH_PYROSCOPE_DEBUG"
-    },
-    {
-      "service": "auth",
       "key": "PYROSCOPE_ENABLED",
       "type": "bool",
       "default": null,
@@ -1256,51 +1061,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_AUTH_PYROSCOPE_ENABLED"
-    },
-    {
-      "service": "auth",
-      "key": "PYROSCOPE_ENVIRONMENT",
-      "type": "string",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/contract/serviceruntime/observability.go"
-      ],
-      "runtime": "TOKEVO_AUTH_PYROSCOPE_ENVIRONMENT",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_AUTH_PYROSCOPE_ENVIRONMENT"
-    },
-    {
-      "service": "auth",
-      "key": "PYROSCOPE_MUTEX_PROFILE_FRACTION",
-      "type": "int",
-      "default": "0",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/contract/serviceruntime/observability.go"
-      ],
-      "runtime": "TOKEVO_AUTH_PYROSCOPE_MUTEX_PROFILE_FRACTION",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_AUTH_PYROSCOPE_MUTEX_PROFILE_FRACTION"
-    },
-    {
-      "service": "auth",
-      "key": "PYROSCOPE_PROFILE_TYPES",
-      "type": "string",
-      "default": "",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/contract/serviceruntime/observability.go"
-      ],
-      "runtime": "TOKEVO_AUTH_PYROSCOPE_PROFILE_TYPES",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_AUTH_PYROSCOPE_PROFILE_TYPES"
     },
     {
       "service": "auth",
@@ -1410,21 +1170,6 @@
     },
     {
       "service": "auth",
-      "key": "TOKEVO_AUTH_UPSTREAM_URL",
-      "type": "string",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/auth/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_AUTH_UPSTREAM_URL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_AUTH_UPSTREAM_URL"
-    },
-    {
-      "service": "auth",
       "key": "VERSION_TAG",
       "type": "string",
       "default": "dev",
@@ -1469,21 +1214,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_ENVIRONMENT"
-    },
-    {
-      "service": "billing",
-      "key": "TOKEVO_BILLING_ACTIVATION_TTL_SECONDS",
-      "type": "string",
-      "default": null,
-      "required": false,
-      "sources": [
-        "ee/services/billing/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_BILLING_ACTIVATION_TTL_SECONDS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_BILLING_ACTIVATION_TTL_SECONDS"
     },
     {
       "service": "billing",
@@ -1587,21 +1317,6 @@
     },
     {
       "service": "billing",
-      "key": "TOKEVO_BILLING_AUTOTOPUP_INTERVAL_SECONDS",
-      "type": "int",
-      "default": "30",
-      "required": false,
-      "sources": [
-        "ee/services/billing/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_BILLING_AUTOTOPUP_INTERVAL_SECONDS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_BILLING_AUTOTOPUP_INTERVAL_SECONDS"
-    },
-    {
-      "service": "billing",
       "key": "TOKEVO_BILLING_AUTOTOPUP_MAX_FAILURES",
       "type": "int",
       "default": "2",
@@ -1647,21 +1362,6 @@
     },
     {
       "service": "billing",
-      "key": "TOKEVO_BILLING_CHECKOUT_CALLBACK_TTL_HOURS",
-      "type": "int",
-      "default": "48",
-      "required": false,
-      "sources": [
-        "ee/services/billing/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_BILLING_CHECKOUT_CALLBACK_TTL_HOURS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_BILLING_CHECKOUT_CALLBACK_TTL_HOURS"
-    },
-    {
-      "service": "billing",
       "key": "TOKEVO_BILLING_CHECKOUT_RETURN_BASE_URL",
       "type": "string",
       "default": "",
@@ -1674,36 +1374,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_BILLING_CHECKOUT_RETURN_BASE_URL"
-    },
-    {
-      "service": "billing",
-      "key": "TOKEVO_BILLING_CHECKOUT_SESSION_TTL_SECONDS",
-      "type": "int",
-      "default": "3600",
-      "required": false,
-      "sources": [
-        "ee/services/billing/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_BILLING_CHECKOUT_SESSION_TTL_SECONDS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_BILLING_CHECKOUT_SESSION_TTL_SECONDS"
-    },
-    {
-      "service": "billing",
-      "key": "TOKEVO_BILLING_CLOCK_SKEW_SECONDS",
-      "type": "int",
-      "default": null,
-      "required": false,
-      "sources": [
-        "ee/services/billing/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_BILLING_CLOCK_SKEW_SECONDS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_BILLING_CLOCK_SKEW_SECONDS"
     },
     {
       "service": "billing",
@@ -1963,51 +1633,6 @@
     },
     {
       "service": "billing",
-      "key": "TOKEVO_BILLING_INBOX_DRAIN_LIMIT",
-      "type": "int",
-      "default": "50",
-      "required": false,
-      "sources": [
-        "ee/services/billing/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_BILLING_INBOX_DRAIN_LIMIT",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_BILLING_INBOX_DRAIN_LIMIT"
-    },
-    {
-      "service": "billing",
-      "key": "TOKEVO_BILLING_INBOX_DRAIN_SECONDS",
-      "type": "int",
-      "default": "10",
-      "required": false,
-      "sources": [
-        "ee/services/billing/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_BILLING_INBOX_DRAIN_SECONDS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_BILLING_INBOX_DRAIN_SECONDS"
-    },
-    {
-      "service": "billing",
-      "key": "TOKEVO_BILLING_INBOX_LEASE_SECONDS",
-      "type": "int",
-      "default": "120",
-      "required": false,
-      "sources": [
-        "ee/services/billing/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_BILLING_INBOX_LEASE_SECONDS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_BILLING_INBOX_LEASE_SECONDS"
-    },
-    {
-      "service": "billing",
       "key": "TOKEVO_BILLING_INTERNAL_TOKENS",
       "type": "string",
       "default": null,
@@ -2065,21 +1690,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_BILLING_OTEL_ENABLED"
-    },
-    {
-      "service": "billing",
-      "key": "OTEL_ENVIRONMENT",
-      "type": "string",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/contract/serviceruntime/tracing.go"
-      ],
-      "runtime": "TOKEVO_BILLING_OTEL_ENVIRONMENT",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_BILLING_OTEL_ENVIRONMENT"
     },
     {
       "service": "billing",
@@ -2188,66 +1798,6 @@
     },
     {
       "service": "billing",
-      "key": "TOKEVO_BILLING_PEER_CLOCK_SKEW_SECONDS",
-      "type": "string",
-      "default": null,
-      "required": false,
-      "sources": [
-        "ee/services/billing/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_BILLING_PEER_CLOCK_SKEW_SECONDS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_BILLING_PEER_CLOCK_SKEW_SECONDS"
-    },
-    {
-      "service": "billing",
-      "key": "TOKEVO_BILLING_PEER_DELIVERY_ALLOWANCE_SECONDS",
-      "type": "string",
-      "default": null,
-      "required": false,
-      "sources": [
-        "ee/services/billing/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_BILLING_PEER_DELIVERY_ALLOWANCE_SECONDS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_BILLING_PEER_DELIVERY_ALLOWANCE_SECONDS"
-    },
-    {
-      "service": "billing",
-      "key": "TOKEVO_BILLING_PEER_LEASE_CEILING_SECONDS",
-      "type": "string",
-      "default": null,
-      "required": false,
-      "sources": [
-        "ee/services/billing/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_BILLING_PEER_LEASE_CEILING_SECONDS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_BILLING_PEER_LEASE_CEILING_SECONDS"
-    },
-    {
-      "service": "billing",
-      "key": "TOKEVO_BILLING_PROVIDER_IDEMPOTENCY_WINDOW_HOURS",
-      "type": "int",
-      "default": "24",
-      "required": false,
-      "sources": [
-        "ee/services/billing/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_BILLING_PROVIDER_IDEMPOTENCY_WINDOW_HOURS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_BILLING_PROVIDER_IDEMPOTENCY_WINDOW_HOURS"
-    },
-    {
-      "service": "billing",
       "key": "PYROSCOPE_BASIC_AUTH_PASSWORD",
       "type": "string",
       "default": null,
@@ -2278,36 +1828,6 @@
     },
     {
       "service": "billing",
-      "key": "PYROSCOPE_BLOCK_PROFILE_RATE",
-      "type": "int",
-      "default": "0",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/contract/serviceruntime/observability.go"
-      ],
-      "runtime": "TOKEVO_BILLING_PYROSCOPE_BLOCK_PROFILE_RATE",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_BILLING_PYROSCOPE_BLOCK_PROFILE_RATE"
-    },
-    {
-      "service": "billing",
-      "key": "PYROSCOPE_DEBUG",
-      "type": "bool",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/contract/serviceruntime/observability.go"
-      ],
-      "runtime": "TOKEVO_BILLING_PYROSCOPE_DEBUG",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_BILLING_PYROSCOPE_DEBUG"
-    },
-    {
-      "service": "billing",
       "key": "PYROSCOPE_ENABLED",
       "type": "bool",
       "default": null,
@@ -2320,51 +1840,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_BILLING_PYROSCOPE_ENABLED"
-    },
-    {
-      "service": "billing",
-      "key": "PYROSCOPE_ENVIRONMENT",
-      "type": "string",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/contract/serviceruntime/observability.go"
-      ],
-      "runtime": "TOKEVO_BILLING_PYROSCOPE_ENVIRONMENT",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_BILLING_PYROSCOPE_ENVIRONMENT"
-    },
-    {
-      "service": "billing",
-      "key": "PYROSCOPE_MUTEX_PROFILE_FRACTION",
-      "type": "int",
-      "default": "0",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/contract/serviceruntime/observability.go"
-      ],
-      "runtime": "TOKEVO_BILLING_PYROSCOPE_MUTEX_PROFILE_FRACTION",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_BILLING_PYROSCOPE_MUTEX_PROFILE_FRACTION"
-    },
-    {
-      "service": "billing",
-      "key": "PYROSCOPE_PROFILE_TYPES",
-      "type": "string",
-      "default": "",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/contract/serviceruntime/observability.go"
-      ],
-      "runtime": "TOKEVO_BILLING_PYROSCOPE_PROFILE_TYPES",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_BILLING_PYROSCOPE_PROFILE_TYPES"
     },
     {
       "service": "billing",
@@ -2425,81 +1900,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_BILLING_REFUND_WINDOW_HOURS"
-    },
-    {
-      "service": "billing",
-      "key": "TOKEVO_BILLING_REPLAY_HORIZON_HOURS",
-      "type": "int",
-      "default": null,
-      "required": false,
-      "sources": [
-        "ee/services/billing/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_BILLING_REPLAY_HORIZON_HOURS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_BILLING_REPLAY_HORIZON_HOURS"
-    },
-    {
-      "service": "billing",
-      "key": "TOKEVO_BILLING_SCAN_SHORT_LIMIT",
-      "type": "int",
-      "default": "100",
-      "required": false,
-      "sources": [
-        "ee/services/billing/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_BILLING_SCAN_SHORT_LIMIT",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_BILLING_SCAN_SHORT_LIMIT"
-    },
-    {
-      "service": "billing",
-      "key": "TOKEVO_BILLING_SCAN_SHORT_SECONDS",
-      "type": "int",
-      "default": "60",
-      "required": false,
-      "sources": [
-        "ee/services/billing/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_BILLING_SCAN_SHORT_SECONDS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_BILLING_SCAN_SHORT_SECONDS"
-    },
-    {
-      "service": "billing",
-      "key": "TOKEVO_BILLING_SCAN_SHORT_WINDOW_HOURS",
-      "type": "int",
-      "default": "2",
-      "required": false,
-      "sources": [
-        "ee/services/billing/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_BILLING_SCAN_SHORT_WINDOW_HOURS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_BILLING_SCAN_SHORT_WINDOW_HOURS"
-    },
-    {
-      "service": "billing",
-      "key": "TOKEVO_BILLING_STATUS_LEASE_TTL_SECONDS",
-      "type": "string",
-      "default": null,
-      "required": false,
-      "sources": [
-        "ee/services/billing/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_BILLING_STATUS_LEASE_TTL_SECONDS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_BILLING_STATUS_LEASE_TTL_SECONDS"
     },
     {
       "service": "billing",
@@ -2568,51 +1968,6 @@
     },
     {
       "service": "billing",
-      "key": "TOKEVO_BILLING_STUCK_ALERT_HOURS",
-      "type": "int",
-      "default": "6",
-      "required": false,
-      "sources": [
-        "ee/services/billing/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_BILLING_STUCK_ALERT_HOURS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_BILLING_STUCK_ALERT_HOURS"
-    },
-    {
-      "service": "billing",
-      "key": "TOKEVO_BILLING_SWEEP_FULL_LIMIT",
-      "type": "int",
-      "default": "500",
-      "required": false,
-      "sources": [
-        "ee/services/billing/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_BILLING_SWEEP_FULL_LIMIT",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_BILLING_SWEEP_FULL_LIMIT"
-    },
-    {
-      "service": "billing",
-      "key": "TOKEVO_BILLING_SWEEP_FULL_SECONDS",
-      "type": "int",
-      "default": "900",
-      "required": false,
-      "sources": [
-        "ee/services/billing/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_BILLING_SWEEP_FULL_SECONDS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_BILLING_SWEEP_FULL_SECONDS"
-    },
-    {
-      "service": "billing",
       "key": "TOKEVO_BILLING_TERMINAL_GRACE_HOURS",
       "type": "int",
       "default": null,
@@ -2625,21 +1980,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_BILLING_TERMINAL_GRACE_HOURS"
-    },
-    {
-      "service": "billing",
-      "key": "TOKEVO_BILLING_TOMBSTONE_RETENTION_HOURS",
-      "type": "int",
-      "default": null,
-      "required": false,
-      "sources": [
-        "ee/services/billing/internal/http/server.go"
-      ],
-      "runtime": "TOKEVO_BILLING_TOMBSTONE_RETENTION_HOURS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_BILLING_TOMBSTONE_RETENTION_HOURS"
     },
     {
       "service": "billing",
@@ -2855,231 +2195,6 @@
     },
     {
       "service": "core",
-      "key": "TOKEVO_BILLING_ACTIVATION_LEASE_TTL",
-      "type": "duration",
-      "default": "30s",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_BILLING_ACTIVATION_LEASE_TTL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_BILLING_ACTIVATION_LEASE_TTL"
-    },
-    {
-      "service": "core",
-      "key": "TOKEVO_BILLING_CEILING_INPUT_SAFETY_BPS",
-      "type": "int",
-      "default": "2500",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_BILLING_CEILING_INPUT_SAFETY_BPS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_BILLING_CEILING_INPUT_SAFETY_BPS"
-    },
-    {
-      "service": "core",
-      "key": "TOKEVO_CORE_BILLING_CEILING_OPAQUE_INPUT_ENVELOPE_TOKENS",
-      "type": "int",
-      "default": "1024",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_BILLING_CEILING_OPAQUE_INPUT_ENVELOPE_TOKENS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_BILLING_CEILING_OPAQUE_INPUT_ENVELOPE_TOKENS"
-    },
-    {
-      "service": "core",
-      "key": "TOKEVO_BILLING_CHARGE_BACKOFF_BASE",
-      "type": "duration",
-      "default": "5s",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_BILLING_CHARGE_BACKOFF_BASE",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_BILLING_CHARGE_BACKOFF_BASE"
-    },
-    {
-      "service": "core",
-      "key": "TOKEVO_BILLING_CHARGE_BACKOFF_MAX",
-      "type": "duration",
-      "default": "10m",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_BILLING_CHARGE_BACKOFF_MAX",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_BILLING_CHARGE_BACKOFF_MAX"
-    },
-    {
-      "service": "core",
-      "key": "TOKEVO_BILLING_CHARGE_CLAIM_LEASE",
-      "type": "duration",
-      "default": "2m",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_BILLING_CHARGE_CLAIM_LEASE",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_BILLING_CHARGE_CLAIM_LEASE"
-    },
-    {
-      "service": "core",
-      "key": "TOKEVO_BILLING_CHARGE_DISPATCH_BATCH",
-      "type": "int",
-      "default": "50",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_BILLING_CHARGE_DISPATCH_BATCH",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_BILLING_CHARGE_DISPATCH_BATCH"
-    },
-    {
-      "service": "core",
-      "key": "TOKEVO_BILLING_CHARGE_DISPATCH_INTERVAL",
-      "type": "duration",
-      "default": "5s",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_BILLING_CHARGE_DISPATCH_INTERVAL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_BILLING_CHARGE_DISPATCH_INTERVAL"
-    },
-    {
-      "service": "core",
-      "key": "TOKEVO_BILLING_CHARGE_MAX_ATTEMPTS",
-      "type": "int",
-      "default": "12",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_BILLING_CHARGE_MAX_ATTEMPTS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_BILLING_CHARGE_MAX_ATTEMPTS"
-    },
-    {
-      "service": "core",
-      "key": "TOKEVO_BILLING_CLOCK_SKEW",
-      "type": "duration",
-      "default": "1m",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_BILLING_CLOCK_SKEW",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_BILLING_CLOCK_SKEW"
-    },
-    {
-      "service": "core",
-      "key": "TOKEVO_BILLING_EVIDENCE_WINDOW",
-      "type": "duration",
-      "default": "24h",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_BILLING_EVIDENCE_WINDOW",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_BILLING_EVIDENCE_WINDOW"
-    },
-    {
-      "service": "core",
-      "key": "TOKEVO_BILLING_FINALIZER_BATCH",
-      "type": "int",
-      "default": "50",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_BILLING_FINALIZER_BATCH",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_BILLING_FINALIZER_BATCH"
-    },
-    {
-      "service": "core",
-      "key": "TOKEVO_BILLING_FINALIZER_INTERVAL",
-      "type": "duration",
-      "default": "30s",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_BILLING_FINALIZER_INTERVAL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_BILLING_FINALIZER_INTERVAL"
-    },
-    {
-      "service": "core",
-      "key": "TOKEVO_BILLING_FINALIZER_LEASE",
-      "type": "duration",
-      "default": "2m",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_BILLING_FINALIZER_LEASE",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_BILLING_FINALIZER_LEASE"
-    },
-    {
-      "service": "core",
-      "key": "TOKEVO_BILLING_HTTP_TIMEOUT",
-      "type": "duration",
-      "default": "3s",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_BILLING_HTTP_TIMEOUT",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_BILLING_HTTP_TIMEOUT"
-    },
-    {
-      "service": "core",
       "key": "TOKEVO_BILLING_JOBS_ENABLED",
       "type": "bool",
       "default": "false",
@@ -3215,51 +2330,6 @@
     },
     {
       "service": "core",
-      "key": "TOKEVO_BILLING_OUTBOX_DISPATCH_INTERVAL",
-      "type": "duration",
-      "default": "5s",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_BILLING_OUTBOX_DISPATCH_INTERVAL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_BILLING_OUTBOX_DISPATCH_INTERVAL"
-    },
-    {
-      "service": "core",
-      "key": "TOKEVO_BILLING_REAPER_INTERVAL",
-      "type": "duration",
-      "default": "30s",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_BILLING_REAPER_INTERVAL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_BILLING_REAPER_INTERVAL"
-    },
-    {
-      "service": "core",
-      "key": "TOKEVO_BILLING_RECONCILE_BATCH",
-      "type": "int",
-      "default": "500",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_BILLING_RECONCILE_BATCH",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_BILLING_RECONCILE_BATCH"
-    },
-    {
-      "service": "core",
       "key": "TOKEVO_BILLING_RECONCILE_ENABLED",
       "type": "bool",
       "default": "false",
@@ -3275,21 +2345,6 @@
     },
     {
       "service": "core",
-      "key": "TOKEVO_BILLING_RECONCILE_INTERVAL",
-      "type": "duration",
-      "default": "1m",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_BILLING_RECONCILE_INTERVAL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_BILLING_RECONCILE_INTERVAL"
-    },
-    {
-      "service": "core",
       "key": "TOKEVO_BILLING_SERVICE_TOKEN",
       "type": "string",
       "default": null,
@@ -3302,36 +2357,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_CORE_BILLING_SERVICE_TOKEN"
-    },
-    {
-      "service": "core",
-      "key": "TOKEVO_BILLING_SERVICE_TOKEN_SCOPE",
-      "type": "string",
-      "default": "billing:internal",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_BILLING_SERVICE_TOKEN_SCOPE",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_BILLING_SERVICE_TOKEN_SCOPE"
-    },
-    {
-      "service": "core",
-      "key": "TOKEVO_BILLING_SETTLE_PERSIST_TIMEOUT",
-      "type": "duration",
-      "default": "30s",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_BILLING_SETTLE_PERSIST_TIMEOUT",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_BILLING_SETTLE_PERSIST_TIMEOUT"
     },
     {
       "service": "core",
@@ -3395,21 +2420,6 @@
     },
     {
       "service": "core",
-      "key": "CAPTURE_BATCH_ROWS",
-      "type": "int",
-      "default": "50",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_CAPTURE_BATCH_ROWS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_CAPTURE_BATCH_ROWS"
-    },
-    {
-      "service": "core",
       "key": "CAPTURE_DB_DSN",
       "type": "string",
       "default": null,
@@ -3422,21 +2432,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_CORE_CAPTURE_DB_DSN"
-    },
-    {
-      "service": "core",
-      "key": "CAPTURE_DB_MAX_OPEN",
-      "type": "int",
-      "default": "4",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_CAPTURE_DB_MAX_OPEN",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_CAPTURE_DB_MAX_OPEN"
     },
     {
       "service": "core",
@@ -3470,21 +2465,6 @@
     },
     {
       "service": "core",
-      "key": "CAPTURE_FLUSH_INTERVAL",
-      "type": "duration",
-      "default": "250ms",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_CAPTURE_FLUSH_INTERVAL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_CAPTURE_FLUSH_INTERVAL"
-    },
-    {
-      "service": "core",
       "key": "CAPTURE_LOCAL_STORAGE_PATH",
       "type": "string",
       "default": null,
@@ -3500,21 +2480,6 @@
     },
     {
       "service": "core",
-      "key": "CAPTURE_MAX_ATTEMPTS",
-      "type": "int",
-      "default": "50",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_CAPTURE_MAX_ATTEMPTS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_CAPTURE_MAX_ATTEMPTS"
-    },
-    {
-      "service": "core",
       "key": "CAPTURE_MAX_RESPONSE_BYTES",
       "type": "int",
       "default": "8388608",
@@ -3527,21 +2492,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_CORE_CAPTURE_MAX_RESPONSE_BYTES"
-    },
-    {
-      "service": "core",
-      "key": "CAPTURE_MEMORY_BUDGET_BYTES",
-      "type": "int",
-      "default": "268435456",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_CAPTURE_MEMORY_BUDGET_BYTES",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_CAPTURE_MEMORY_BUDGET_BYTES"
     },
     {
       "service": "core",
@@ -3575,66 +2525,6 @@
     },
     {
       "service": "core",
-      "key": "CAPTURE_POLICY_TTL",
-      "type": "duration",
-      "default": "30s",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_CAPTURE_POLICY_TTL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_CAPTURE_POLICY_TTL"
-    },
-    {
-      "service": "core",
-      "key": "CAPTURE_PRESIGN_TTL",
-      "type": "duration",
-      "default": "15m",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_CAPTURE_PRESIGN_TTL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_CAPTURE_PRESIGN_TTL"
-    },
-    {
-      "service": "core",
-      "key": "CAPTURE_QUEUE_SIZE",
-      "type": "int",
-      "default": "2048",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_CAPTURE_QUEUE_SIZE",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_CAPTURE_QUEUE_SIZE"
-    },
-    {
-      "service": "core",
-      "key": "CAPTURE_RETENTION_INTERVAL",
-      "type": "duration",
-      "default": "10m",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_CAPTURE_RETENTION_INTERVAL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_CAPTURE_RETENTION_INTERVAL"
-    },
-    {
-      "service": "core",
       "key": "CAPTURE_S3_KEY_PREFIX",
       "type": "string",
       "default": "captures",
@@ -3650,36 +2540,6 @@
     },
     {
       "service": "core",
-      "key": "CAPTURE_UPLOAD_INTERVAL",
-      "type": "duration",
-      "default": "2s",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_CAPTURE_UPLOAD_INTERVAL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_CAPTURE_UPLOAD_INTERVAL"
-    },
-    {
-      "service": "core",
-      "key": "CAPTURE_UPLOAD_WORKERS",
-      "type": "int",
-      "default": "4",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_CAPTURE_UPLOAD_WORKERS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_CAPTURE_UPLOAD_WORKERS"
-    },
-    {
-      "service": "core",
       "key": "CATALOG_SYNC_MODE",
       "type": "string",
       "default": "legacy",
@@ -3692,21 +2552,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_CORE_CATALOG_SYNC_MODE"
-    },
-    {
-      "service": "core",
-      "key": "TOKEVO_CLAUDE_POOL_AFFINITY_TTL",
-      "type": "duration",
-      "default": "60s",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_CLAUDE_POOL_AFFINITY_TTL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_CLAUDE_POOL_AFFINITY_TTL"
     },
     {
       "service": "core",
@@ -3737,21 +2582,6 @@
       "lifecycle": "explicit-policy",
       "required_when": [],
       "diagnostic": "{ENV}_CORE_CLAUDE_POOL_ENABLED"
-    },
-    {
-      "service": "core",
-      "key": "TOKEVO_CLAUDE_POOL_MAX_RETRIES",
-      "type": "int",
-      "default": "2",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_CLAUDE_POOL_MAX_RETRIES",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_CLAUDE_POOL_MAX_RETRIES"
     },
     {
       "service": "core",
@@ -3832,21 +2662,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_CORE_CLAUDE_POOL_UTILIZATION_CEILING"
-    },
-    {
-      "service": "core",
-      "key": "TOKEVO_CLAUDE_POOL_VALIDATION_BASE_URL",
-      "type": "string",
-      "default": "https://api.anthropic.com/v1",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_CLAUDE_POOL_VALIDATION_BASE_URL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_CLAUDE_POOL_VALIDATION_BASE_URL"
     },
     {
       "service": "core",
@@ -4036,8 +2851,6 @@
       "default": null,
       "required": false,
       "sources": [
-        "tokevo-services/services/core/internal/bootstrap/runtime/otel.go",
-        "tokevo-services/services/core/internal/bootstrap/runtime/profiling.go",
         "tokevo-services/services/contract/serviceruntime/observability.go",
         "tokevo-services/services/contract/serviceruntime/tracing.go"
       ],
@@ -4159,51 +2972,6 @@
     },
     {
       "service": "core",
-      "key": "TOKEVO_INSIGHTS_API_SESSION_GAP",
-      "type": "duration",
-      "default": "30m",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_INSIGHTS_API_SESSION_GAP",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_INSIGHTS_API_SESSION_GAP"
-    },
-    {
-      "service": "core",
-      "key": "TOKEVO_INSIGHTS_LINK_INTERVAL",
-      "type": "duration",
-      "default": "2m",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_INSIGHTS_LINK_INTERVAL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_INSIGHTS_LINK_INTERVAL"
-    },
-    {
-      "service": "core",
-      "key": "TOKEVO_INSIGHTS_LINK_LOOKBACK",
-      "type": "duration",
-      "default": "48h",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_INSIGHTS_LINK_LOOKBACK",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_INSIGHTS_LINK_LOOKBACK"
-    },
-    {
-      "service": "core",
       "key": "TOKEVO_INSIGHTS_SUMMARY_API_KEY",
       "type": "string",
       "default": null,
@@ -4249,21 +3017,6 @@
     },
     {
       "service": "core",
-      "key": "TOKEVO_INSIGHTS_SUMMARY_INTERVAL",
-      "type": "duration",
-      "default": "2m",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_INSIGHTS_SUMMARY_INTERVAL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_INSIGHTS_SUMMARY_INTERVAL"
-    },
-    {
-      "service": "core",
       "key": "TOKEVO_INSIGHTS_SUMMARY_MODEL",
       "type": "string",
       "default": null,
@@ -4276,21 +3029,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_CORE_INSIGHTS_SUMMARY_MODEL"
-    },
-    {
-      "service": "core",
-      "key": "TOKEVO_INSIGHTS_SUMMARY_TIMEOUT",
-      "type": "duration",
-      "default": "90s",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_INSIGHTS_SUMMARY_TIMEOUT",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_INSIGHTS_SUMMARY_TIMEOUT"
     },
     {
       "service": "core",
@@ -4351,36 +3089,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_CORE_KEYCLOAK_ENABLED"
-    },
-    {
-      "service": "core",
-      "key": "LLM_API_LOG_FORMAT",
-      "type": "string",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/load.go"
-      ],
-      "runtime": "TOKEVO_CORE_LLM_API_LOG_FORMAT",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_LLM_API_LOG_FORMAT"
-    },
-    {
-      "service": "core",
-      "key": "LLM_API_LOG_LEVEL",
-      "type": "string",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/load.go"
-      ],
-      "runtime": "TOKEVO_CORE_LLM_API_LOG_LEVEL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_LLM_API_LOG_LEVEL"
     },
     {
       "service": "core",
@@ -4516,21 +3224,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_CORE_MEDIA_PUBLIC_URL"
-    },
-    {
-      "service": "core",
-      "key": "MEDIA_REMOTE_FETCH_TIMEOUT",
-      "type": "duration",
-      "default": "15s",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_MEDIA_REMOTE_FETCH_TIMEOUT",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_MEDIA_REMOTE_FETCH_TIMEOUT"
     },
     {
       "service": "core",
@@ -4774,21 +3467,6 @@
     },
     {
       "service": "core",
-      "key": "TOKEVO_NOTIFICATION_DISPATCH_INTERVAL",
-      "type": "duration",
-      "default": "30s",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_NOTIFICATION_DISPATCH_INTERVAL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_NOTIFICATION_DISPATCH_INTERVAL"
-    },
-    {
-      "service": "core",
       "key": "TOKEVO_NOTIFICATION_SMTP_FROM",
       "type": "string",
       "default": null,
@@ -4999,66 +3677,6 @@
     },
     {
       "service": "core",
-      "key": "ORG_DOMAIN_RECHECK_BATCH_SIZE",
-      "type": "int",
-      "default": "50",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_ORG_DOMAIN_RECHECK_BATCH_SIZE",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_ORG_DOMAIN_RECHECK_BATCH_SIZE"
-    },
-    {
-      "service": "core",
-      "key": "ORG_DOMAIN_RECHECK_GRACE",
-      "type": "duration",
-      "default": "72h",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_ORG_DOMAIN_RECHECK_GRACE",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_ORG_DOMAIN_RECHECK_GRACE"
-    },
-    {
-      "service": "core",
-      "key": "ORG_DOMAIN_RECHECK_INTERVAL",
-      "type": "duration",
-      "default": "24h",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_ORG_DOMAIN_RECHECK_INTERVAL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_ORG_DOMAIN_RECHECK_INTERVAL"
-    },
-    {
-      "service": "core",
-      "key": "ORG_PROVISIONING_BATCH_SIZE",
-      "type": "int",
-      "default": "25",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_ORG_PROVISIONING_BATCH_SIZE",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_ORG_PROVISIONING_BATCH_SIZE"
-    },
-    {
-      "service": "core",
       "key": "ORG_PROVISIONING_ENABLED",
       "type": "bool",
       "default": "false",
@@ -5074,27 +3692,11 @@
     },
     {
       "service": "core",
-      "key": "ORG_PROVISIONING_INTERVAL",
-      "type": "duration",
-      "default": "15s",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_ORG_PROVISIONING_INTERVAL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_ORG_PROVISIONING_INTERVAL"
-    },
-    {
-      "service": "core",
       "key": "OTEL_ENABLED",
       "type": "bool",
       "default": null,
       "required": false,
       "sources": [
-        "tokevo-services/services/core/internal/bootstrap/runtime/otel.go",
         "tokevo-services/services/core/internal/infra/database/database.go",
         "tokevo-services/services/core/internal/infra/redis/client.go",
         "tokevo-services/services/contract/serviceruntime/tracing.go"
@@ -5107,28 +3709,11 @@
     },
     {
       "service": "core",
-      "key": "OTEL_ENVIRONMENT",
-      "type": "string",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/bootstrap/runtime/otel.go",
-        "tokevo-services/services/contract/serviceruntime/tracing.go"
-      ],
-      "runtime": "TOKEVO_CORE_OTEL_ENVIRONMENT",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_OTEL_ENVIRONMENT"
-    },
-    {
-      "service": "core",
       "key": "OTEL_EXPORTER_OTLP_ENDPOINT",
       "type": "string",
       "default": "http://otel-collector:4318",
       "required": false,
       "sources": [
-        "tokevo-services/services/core/internal/bootstrap/runtime/otel.go",
         "tokevo-services/services/contract/serviceruntime/tracing.go"
       ],
       "runtime": "TOKEVO_CORE_OTEL_EXPORTER_OTLP_ENDPOINT",
@@ -5204,7 +3789,7 @@
       "default": "",
       "required": false,
       "sources": [
-        "tokevo-services/services/core/internal/bootstrap/runtime/otel.go",
+        "tokevo-services/services/core/internal/bootstrap/runtime/run.go",
         "tokevo-services/services/contract/serviceruntime/observability.go"
       ],
       "runtime": "TOKEVO_CORE_OTEL_SERVICE_NAME",
@@ -5220,7 +3805,6 @@
       "default": "",
       "required": false,
       "sources": [
-        "tokevo-services/services/core/internal/bootstrap/runtime/otel.go",
         "tokevo-services/services/contract/serviceruntime/tracing.go"
       ],
       "runtime": "TOKEVO_CORE_OTEL_TRACES_SAMPLER_ARG",
@@ -5296,7 +3880,6 @@
       "default": null,
       "required": false,
       "sources": [
-        "tokevo-services/services/core/internal/bootstrap/runtime/profiling.go",
         "tokevo-services/services/contract/serviceruntime/observability.go"
       ],
       "runtime": "TOKEVO_CORE_PYROSCOPE_BASIC_AUTH_PASSWORD",
@@ -5312,7 +3895,6 @@
       "default": "",
       "required": false,
       "sources": [
-        "tokevo-services/services/core/internal/bootstrap/runtime/profiling.go",
         "tokevo-services/services/contract/serviceruntime/observability.go"
       ],
       "runtime": "TOKEVO_CORE_PYROSCOPE_BASIC_AUTH_USER",
@@ -5323,59 +3905,11 @@
     },
     {
       "service": "core",
-      "key": "PYROSCOPE_BLOCK_PROFILE_RATE",
-      "type": "int",
-      "default": "0",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/bootstrap/runtime/profiling.go",
-        "tokevo-services/services/contract/serviceruntime/observability.go"
-      ],
-      "runtime": "TOKEVO_CORE_PYROSCOPE_BLOCK_PROFILE_RATE",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_PYROSCOPE_BLOCK_PROFILE_RATE"
-    },
-    {
-      "service": "core",
-      "key": "PYROSCOPE_DEBUG",
-      "type": "bool",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/bootstrap/runtime/profiling.go",
-        "tokevo-services/services/contract/serviceruntime/observability.go"
-      ],
-      "runtime": "TOKEVO_CORE_PYROSCOPE_DEBUG",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_PYROSCOPE_DEBUG"
-    },
-    {
-      "service": "core",
-      "key": "PYROSCOPE_DISABLE_GC_RUNS",
-      "type": "bool",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/bootstrap/runtime/profiling.go"
-      ],
-      "runtime": "TOKEVO_CORE_PYROSCOPE_DISABLE_GC_RUNS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_PYROSCOPE_DISABLE_GC_RUNS"
-    },
-    {
-      "service": "core",
       "key": "PYROSCOPE_ENABLED",
       "type": "bool",
       "default": null,
       "required": false,
       "sources": [
-        "tokevo-services/services/core/internal/bootstrap/runtime/profiling.go",
         "tokevo-services/services/contract/serviceruntime/observability.go"
       ],
       "runtime": "TOKEVO_CORE_PYROSCOPE_ENABLED",
@@ -5386,60 +3920,11 @@
     },
     {
       "service": "core",
-      "key": "PYROSCOPE_ENVIRONMENT",
-      "type": "string",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/bootstrap/runtime/profiling.go",
-        "tokevo-services/services/contract/serviceruntime/observability.go"
-      ],
-      "runtime": "TOKEVO_CORE_PYROSCOPE_ENVIRONMENT",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_PYROSCOPE_ENVIRONMENT"
-    },
-    {
-      "service": "core",
-      "key": "PYROSCOPE_MUTEX_PROFILE_FRACTION",
-      "type": "int",
-      "default": "0",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/bootstrap/runtime/profiling.go",
-        "tokevo-services/services/contract/serviceruntime/observability.go"
-      ],
-      "runtime": "TOKEVO_CORE_PYROSCOPE_MUTEX_PROFILE_FRACTION",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_PYROSCOPE_MUTEX_PROFILE_FRACTION"
-    },
-    {
-      "service": "core",
-      "key": "PYROSCOPE_PROFILE_TYPES",
-      "type": "string",
-      "default": "",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/bootstrap/runtime/profiling.go",
-        "tokevo-services/services/contract/serviceruntime/observability.go"
-      ],
-      "runtime": "TOKEVO_CORE_PYROSCOPE_PROFILE_TYPES",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_PYROSCOPE_PROFILE_TYPES"
-    },
-    {
-      "service": "core",
       "key": "PYROSCOPE_SERVER_ADDRESS",
       "type": "string",
       "default": "http://pyroscope:4040",
       "required": false,
       "sources": [
-        "tokevo-services/services/core/internal/bootstrap/runtime/profiling.go",
         "tokevo-services/services/contract/serviceruntime/observability.go"
       ],
       "runtime": "TOKEVO_CORE_PYROSCOPE_SERVER_ADDRESS",
@@ -5455,7 +3940,6 @@
       "default": "",
       "required": false,
       "sources": [
-        "tokevo-services/services/core/internal/bootstrap/runtime/profiling.go",
         "tokevo-services/services/contract/serviceruntime/observability.go"
       ],
       "runtime": "TOKEVO_CORE_PYROSCOPE_TENANT_ID",
@@ -5571,21 +4055,6 @@
     },
     {
       "service": "core",
-      "key": "REDIS_MIN_IDLE_CONNS",
-      "type": "int",
-      "default": "2",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_REDIS_MIN_IDLE_CONNS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_REDIS_MIN_IDLE_CONNS"
-    },
-    {
-      "service": "core",
       "key": "REDIS_MODE",
       "type": "string",
       "default": "single",
@@ -5613,21 +4082,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_CORE_REDIS_PASSWORD"
-    },
-    {
-      "service": "core",
-      "key": "REDIS_POOL_SIZE",
-      "type": "int",
-      "default": "10",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_REDIS_POOL_SIZE",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_REDIS_POOL_SIZE"
     },
     {
       "service": "core",
@@ -5736,36 +4190,6 @@
     },
     {
       "service": "core",
-      "key": "RESPONSE_ROUTE_RETENTION_DAYS",
-      "type": "int",
-      "default": "30",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_RESPONSE_ROUTE_RETENTION_DAYS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_RESPONSE_ROUTE_RETENTION_DAYS"
-    },
-    {
-      "service": "core",
-      "key": "TOKEVO_ROUTING_EXPECTED_OUTPUT_TOKENS",
-      "type": "int",
-      "default": "1000",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/domain/catalog/routingcost/decision.go"
-      ],
-      "runtime": "TOKEVO_CORE_ROUTING_EXPECTED_OUTPUT_TOKENS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_ROUTING_EXPECTED_OUTPUT_TOKENS"
-    },
-    {
-      "service": "core",
       "key": "TOKEVO_RUN_MODE",
       "type": "string",
       "default": null,
@@ -5778,21 +4202,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_CORE_RUN_MODE"
-    },
-    {
-      "service": "core",
-      "key": "SERVICE_NAME",
-      "type": "string",
-      "default": "llm-api",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_SERVICE_NAME",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_SERVICE_NAME"
     },
     {
       "service": "core",
@@ -5976,21 +4385,6 @@
     },
     {
       "service": "core",
-      "key": "UNKNOWN_MODEL_REJECT_TTL",
-      "type": "duration",
-      "default": "30s",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_UNKNOWN_MODEL_REJECT_TTL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_UNKNOWN_MODEL_REJECT_TTL"
-    },
-    {
-      "service": "core",
       "key": "USAGE_JOURNAL_DIR",
       "type": "string",
       "default": null,
@@ -6036,58 +4430,12 @@
     },
     {
       "service": "core",
-      "key": "USAGE_WRITER_BATCH",
-      "type": "int",
-      "default": "200",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_USAGE_WRITER_BATCH",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_USAGE_WRITER_BATCH"
-    },
-    {
-      "service": "core",
-      "key": "USAGE_WRITER_BUFFER",
-      "type": "int",
-      "default": "2048",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_USAGE_WRITER_BUFFER",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_USAGE_WRITER_BUFFER"
-    },
-    {
-      "service": "core",
-      "key": "USAGE_WRITER_FLUSH_MS",
-      "type": "int",
-      "default": "500",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/core/internal/config/config.go"
-      ],
-      "runtime": "TOKEVO_CORE_USAGE_WRITER_FLUSH_MS",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_CORE_USAGE_WRITER_FLUSH_MS"
-    },
-    {
-      "service": "core",
       "key": "VERSION_TAG",
       "type": "string",
       "default": "dev",
       "required": false,
       "sources": [
-        "tokevo-services/services/core/internal/bootstrap/runtime/otel.go",
-        "tokevo-services/services/core/internal/bootstrap/runtime/profiling.go",
+        "tokevo-services/services/core/internal/bootstrap/runtime/run.go",
         "tokevo-services/services/contract/serviceruntime/observability.go",
         "tokevo-services/services/contract/serviceruntime/tracing.go"
       ],
@@ -6119,8 +4467,6 @@
       "default": "dev",
       "required": false,
       "sources": [
-        "tokevo-services/services/core/internal/bootstrap/runtime/otel.go",
-        "tokevo-services/services/core/internal/bootstrap/runtime/profiling.go",
         "tokevo-services/services/core/internal/config/config.go",
         "tokevo-services/services/contract/serviceruntime/observability.go",
         "tokevo-services/services/contract/serviceruntime/tracing.go"
@@ -6209,21 +4555,6 @@
     },
     {
       "service": "gateway",
-      "key": "GATEWAY_AUTH_TIMEOUT",
-      "type": "duration",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/gateway/internal/server/config.go"
-      ],
-      "runtime": "TOKEVO_GATEWAY_AUTH_TIMEOUT",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_GATEWAY_AUTH_TIMEOUT"
-    },
-    {
-      "service": "gateway",
       "key": "TOKEVO_AUTH_URL",
       "type": "string",
       "default": "http://tokevo-auth:8092",
@@ -6251,36 +4582,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_GATEWAY_BILLING_URL"
-    },
-    {
-      "service": "gateway",
-      "key": "GATEWAY_BREAKER_ENABLED",
-      "type": "bool",
-      "default": "true",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/gateway/internal/server/config.go"
-      ],
-      "runtime": "TOKEVO_GATEWAY_BREAKER_ENABLED",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_GATEWAY_BREAKER_ENABLED"
-    },
-    {
-      "service": "gateway",
-      "key": "GATEWAY_BREAKER_ERROR_RATIO",
-      "type": "string",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/gateway/internal/server/config.go"
-      ],
-      "runtime": "TOKEVO_GATEWAY_BREAKER_ERROR_RATIO",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_GATEWAY_BREAKER_ERROR_RATIO"
     },
     {
       "service": "gateway",
@@ -6420,21 +4721,6 @@
     },
     {
       "service": "gateway",
-      "key": "GATEWAY_MAX_BODY_DEFAULT",
-      "type": "string",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/gateway/internal/server/config.go"
-      ],
-      "runtime": "TOKEVO_GATEWAY_MAX_BODY_DEFAULT",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_GATEWAY_MAX_BODY_DEFAULT"
-    },
-    {
-      "service": "gateway",
       "key": "GATEWAY_MAX_BODY_INFERENCE",
       "type": "string",
       "default": null,
@@ -6447,21 +4733,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_GATEWAY_MAX_BODY_INFERENCE"
-    },
-    {
-      "service": "gateway",
-      "key": "GATEWAY_MAX_BODY_INGEST",
-      "type": "string",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/gateway/internal/server/config.go"
-      ],
-      "runtime": "TOKEVO_GATEWAY_MAX_BODY_INGEST",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_GATEWAY_MAX_BODY_INGEST"
     },
     {
       "service": "gateway",
@@ -6567,21 +4838,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_GATEWAY_OTEL_ENABLED"
-    },
-    {
-      "service": "gateway",
-      "key": "OTEL_ENVIRONMENT",
-      "type": "string",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/contract/serviceruntime/tracing.go"
-      ],
-      "runtime": "TOKEVO_GATEWAY_OTEL_ENVIRONMENT",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_GATEWAY_OTEL_ENVIRONMENT"
     },
     {
       "service": "gateway",
@@ -6735,36 +4991,6 @@
     },
     {
       "service": "gateway",
-      "key": "PYROSCOPE_BLOCK_PROFILE_RATE",
-      "type": "int",
-      "default": "0",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/contract/serviceruntime/observability.go"
-      ],
-      "runtime": "TOKEVO_GATEWAY_PYROSCOPE_BLOCK_PROFILE_RATE",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_GATEWAY_PYROSCOPE_BLOCK_PROFILE_RATE"
-    },
-    {
-      "service": "gateway",
-      "key": "PYROSCOPE_DEBUG",
-      "type": "bool",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/contract/serviceruntime/observability.go"
-      ],
-      "runtime": "TOKEVO_GATEWAY_PYROSCOPE_DEBUG",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_GATEWAY_PYROSCOPE_DEBUG"
-    },
-    {
-      "service": "gateway",
       "key": "PYROSCOPE_ENABLED",
       "type": "bool",
       "default": null,
@@ -6777,51 +5003,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_GATEWAY_PYROSCOPE_ENABLED"
-    },
-    {
-      "service": "gateway",
-      "key": "PYROSCOPE_ENVIRONMENT",
-      "type": "string",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/contract/serviceruntime/observability.go"
-      ],
-      "runtime": "TOKEVO_GATEWAY_PYROSCOPE_ENVIRONMENT",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_GATEWAY_PYROSCOPE_ENVIRONMENT"
-    },
-    {
-      "service": "gateway",
-      "key": "PYROSCOPE_MUTEX_PROFILE_FRACTION",
-      "type": "int",
-      "default": "0",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/contract/serviceruntime/observability.go"
-      ],
-      "runtime": "TOKEVO_GATEWAY_PYROSCOPE_MUTEX_PROFILE_FRACTION",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_GATEWAY_PYROSCOPE_MUTEX_PROFILE_FRACTION"
-    },
-    {
-      "service": "gateway",
-      "key": "PYROSCOPE_PROFILE_TYPES",
-      "type": "string",
-      "default": "",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/contract/serviceruntime/observability.go"
-      ],
-      "runtime": "TOKEVO_GATEWAY_PYROSCOPE_PROFILE_TYPES",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_GATEWAY_PYROSCOPE_PROFILE_TYPES"
     },
     {
       "service": "gateway",
@@ -6900,21 +5081,6 @@
     },
     {
       "service": "gateway",
-      "key": "GATEWAY_READ_HEADER_TIMEOUT",
-      "type": "duration",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/gateway/internal/server/config.go"
-      ],
-      "runtime": "TOKEVO_GATEWAY_READ_HEADER_TIMEOUT",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_GATEWAY_READ_HEADER_TIMEOUT"
-    },
-    {
-      "service": "gateway",
       "key": "GATEWAY_REQUIRE_PERSISTENT_KEY",
       "type": "bool",
       "default": null,
@@ -6942,21 +5108,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_GATEWAY_RESPONSE_HEADER_TIMEOUT"
-    },
-    {
-      "service": "gateway",
-      "key": "GATEWAY_RETRY_MAX",
-      "type": "int",
-      "default": "2",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/gateway/internal/server/config.go"
-      ],
-      "runtime": "TOKEVO_GATEWAY_RETRY_MAX",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_GATEWAY_RETRY_MAX"
     },
     {
       "service": "gateway",
@@ -7110,36 +5261,6 @@
     },
     {
       "service": "gateway",
-      "key": "GATEWAY_RUNTIME_CONFIG_ENABLED",
-      "type": "bool",
-      "default": "true",
-      "required": false,
-      "sources": [
-        "tokevo-services/services/gateway/internal/server/config.go"
-      ],
-      "runtime": "TOKEVO_GATEWAY_RUNTIME_CONFIG_ENABLED",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_GATEWAY_RUNTIME_CONFIG_ENABLED"
-    },
-    {
-      "service": "gateway",
-      "key": "GATEWAY_RUNTIME_CONFIG_POLL_INTERVAL",
-      "type": "duration",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/gateway/internal/server/config.go"
-      ],
-      "runtime": "TOKEVO_GATEWAY_RUNTIME_CONFIG_POLL_INTERVAL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_GATEWAY_RUNTIME_CONFIG_POLL_INTERVAL"
-    },
-    {
-      "service": "gateway",
       "key": "GATEWAY_SECURITY_HEADERS",
       "type": "bool",
       "default": "true",
@@ -7167,21 +5288,6 @@
       "lifecycle": "startup",
       "required_when": [],
       "diagnostic": "{ENV}_GATEWAY_SHUTDOWN_GRACE"
-    },
-    {
-      "service": "gateway",
-      "key": "GATEWAY_TIMEOUT_CONTROL",
-      "type": "duration",
-      "default": null,
-      "required": false,
-      "sources": [
-        "tokevo-services/services/gateway/internal/server/config.go"
-      ],
-      "runtime": "TOKEVO_GATEWAY_TIMEOUT_CONTROL",
-      "sensitive": false,
-      "lifecycle": "startup",
-      "required_when": [],
-      "diagnostic": "{ENV}_GATEWAY_TIMEOUT_CONTROL"
     },
     {
       "service": "gateway",

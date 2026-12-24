@@ -14,7 +14,7 @@ own, for installs that outgrow one machine.
 Tokevo Lite is one application container plus PostgreSQL, for self-hosting, evaluation and
 usage tracking. It runs gateway, core, auth and, when switched on, billing as child processes of the
 `tokevo-lite` launcher, serves the customer app (with the docs) and the platform console, and needs
-no Keycloak, SMTP, Redis, S3 or monitoring stack.
+no Keycloak, mail server, Redis, S3 or monitoring stack.
 
 ```bash
 make setup ADMIN_EMAIL=you@example.com   # writes .env (mode 0600) with generated passwords
@@ -114,6 +114,7 @@ SHA-256 and starts it in the background:
 | Home | `~/.tokevo/lite`; `/var/lib/tokevo` for root; `TOKEVO_LITE_HOME` moves it |
 | Services and apps | `bundles/<version>/app`, run by the same launcher as the container |
 | PostgreSQL | `bundles/<version>/postgres`, data in `pg/data`, port 18432 on loopback, with the same two unprivileged roles as Compose; as root it runs as the `postgres` or `nobody` user |
+| [Settings](#settings) | `settings.env` (0600) |
 | Administrator sign-in | `state.json` (0600) |
 | Database passwords, install keyring | `local.env` (0600), `data/` |
 | First API key | `credentials.env` (0600), and the CLI's own configuration when it had none |
@@ -173,6 +174,33 @@ does, then `tokevo up --bundle dist/tokevo-lite-linux-x64.tar.gz`. An archive re
 unpacked directory a running Lite is left as it is and the command says that a restart is needed
 (`restart_needed` with `--json`): run `tokevo down` first.
 
+### Settings
+
+An install works without changing any setting. The ones people do change are listed, commented out, in one
+file, the same for both ways to run Lite:
+
+| | File | Apply a change with |
+|---|---|---|
+| `tokevo up` | `~/.tokevo/lite/settings.env`, written on the first start | `tokevo up` |
+| Docker | `.env`, written by `make setup` | `docker compose up -d` |
+
+| Setting | What it does |
+|---|---|
+| `TOKEVO_LITE_PUBLIC_URL`, `TOKEVO_LITE_ADMIN_PUBLIC_URL` | The addresses people open for the app and the console |
+| `TOKEVO_LITE_TRUSTED_PROXIES` | The TLS proxy in front of Lite, as addresses or CIDRs |
+| `TOKEVO_LITE_SMTP_URL`, `TOKEVO_LITE_SMTP_FROM` | Email for invitations and budget alerts: `smtp://user:password@host:587`, STARTTLS only |
+| `TOKEVO_AUTH_GOOGLE_CLIENT_ID`, `_CLIENT_SECRET`, `_WORKSPACE_DOMAIN` | [Google sign-in](#direct-google-workspace-sign-in) |
+| `TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER`, `_DEPLOYMENT_BAND`, `_STRIPE_*` | [Payments](#billing) |
+| `TOKEVO_CORE_LOG_LEVEL` | `debug`, `info`, `warn` or `error` |
+
+The file has comments for each. `settings.env` also takes any other `TOKEVO_*` setting of a service, and a
+variable in the environment of `tokevo up` wins over it. With Docker, pass other settings in a Compose override. An
+`.env` from an earlier version has no comments; the names above work there too.
+
+Limits, routing, retention and the rest of daily administration are in the platform console, not
+in a file. Batch sizes, intervals and timeouts inside the services are not settings: a name an earlier
+version read and this one does not is ignored, and the log lists it as not used.
+
 ### Billing
 
 Billing adds prepaid credit: a wallet for each organization, a ledger, and purchases through Stripe or
@@ -186,11 +214,11 @@ make billing            # with Docker; settings are added to .env
 Tokevo restarts with one more process and gives each organization a wallet. **Nobody is charged and no
 request is refused yet.** Two steps remain, in this order:
 
-1. **Let people buy credit.** Set a payment provider in the environment of `tokevo up`, or of the
-   `tokevo-lite` service in a Compose override: `TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER`, the provider's
+1. **Let people buy credit.** Set a payment provider in the [settings file](#settings):
+   `TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER`, the provider's
    credential and webhook secret, and `TOKEVO_BILLING_DEPLOYMENT_BAND` (`test` or `live`). Webhooks arrive at
-   `<public URL>/v1/billing/webhooks/stripe` or `/airwallex`. The settings are listed in
-   [the billing reference](../ee/docs/billing.md).
+   `<public URL>/v1/billing/webhooks/stripe` or `/airwallex`. Airwallex and the
+   other settings are in [the billing reference](../ee/docs/billing.md).
 2. **Enforce it for an organization**, from the wallet's page in the console. From then on a request without
    credit is refused with `402`. Without a payment provider that organization has no way to pay, so do the first
    step first. The [activation runbook](../ee/docs/billing-activation-runbook.md) has the careful
@@ -261,10 +289,9 @@ the original administrator.
    public origins with `/auth/callback` appended as **Authorized redirect URIs**
    (for example `https://tokevo.example.com/auth/callback` and
    `https://admin.example.com/auth/callback`).
-3. Pass `TOKEVO_AUTH_GOOGLE_CLIENT_ID`, `TOKEVO_AUTH_GOOGLE_CLIENT_SECRET`
-   and `TOKEVO_AUTH_GOOGLE_WORKSPACE_DOMAIN=example.com` to the Lite
-   container and restart it. Supply the client secret through the deployment's
-   secret store. Omit all three settings for password-only sign-in.
+3. Set `TOKEVO_AUTH_GOOGLE_CLIENT_ID`, `TOKEVO_AUTH_GOOGLE_CLIENT_SECRET`
+   and `TOKEVO_AUTH_GOOGLE_WORKSPACE_DOMAIN=example.com` in the
+   [settings file](#settings) and apply it. Omit all three settings for password-only sign-in.
 4. Choose **Continue with Google** on either app. An existing Tokevo account
    requires its current Tokevo password on first use to link the Google
    identity to the same user ID. This preserves the account's password,
@@ -297,6 +324,8 @@ and optionally `TOKEVO_INSTALLER_BAND` and `TOKEVO_INSTALLER_API_URL`. For Lite,
 the staged installers and `/cli/` release assets onto the deployed image.
 
 #### Launcher configuration
+
+The [settings file](#settings) covers most installs. This is everything the launcher reads.
 
 Configuration is `TOKEVO_LITE_*` for the launcher, plus any service runtime name
 (`TOKEVO_CORE_*`, `TOKEVO_AUTH_*`, `TOKEVO_GATEWAY_*`) passed through to that service alone.

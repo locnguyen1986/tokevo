@@ -106,7 +106,7 @@ Before core admits a billable request it reads `GET /internal/v1/subjects/{billi
 - **Core never computes the activation expiry.** `valid_until` is issued by billing, and an answer without it is refused.
 - **The status lease is optional on the wire.** Without one, a free model is refused with `503` (AT-5), and the rest of the read still works.
 - **Every non-2xx answer means "billing unavailable", including a `404`.** Reading "no wallet" as "not enrolled, continue unbilled" would stop charging an enforced organization during a routing mistake.
-- **`status.not_after` never exceeds `activation.valid_until`** (AZ-35). Billing's lifetimes (`TOKEVO_BILLING_ACTIVATION_TTL_SECONDS`, `TOKEVO_BILLING_STATUS_LEASE_TTL_SECONDS`) and copies of core's limits (`TOKEVO_BILLING_PEER_CLOCK_SKEW_SECONDS`, `TOKEVO_BILLING_PEER_LEASE_CEILING_SECONDS`) are compared at boot. See [env.md](../reference/env.md).
+- **`status.not_after` never exceeds `activation.valid_until`** (AZ-35). Billing compares its lifetimes with copies of core's limits at boot; all of them are [fixed values](../../../ee/docs/billing.md#29-fixed-values).
 - **Both expiries come from one anchor**, normalized to the second and sampled before the read, so they cannot differ by a fraction of a second.
 - **`freeze_epoch` goes up on every freeze, unfreeze and debt crossing** (AZ-34). That invalidates outstanding leases without billing having to reach the replicas that hold them.
 - **Every grant in an authorization answer carries `currency`**, including a replayed one. Core fails closed without it.
@@ -139,7 +139,7 @@ nobody can reconstruct or a hold nobody releases.
 The settle context is derived with `context.WithoutCancel`, so a **client that
 disconnects mid-stream cancels the response and not the settlement** (AT-21). The
 tokens were generated and they are not free. It is bounded by
-`TOKEVO_BILLING_SETTLE_PERSIST_TIMEOUT`.
+30 seconds.
 
 ### Three loops behind it
 
@@ -150,7 +150,7 @@ nothing settles.
 
 | Job | What it does | Inert because |
 |---|---|---|
-| `billing-charge-dispatcher` | Claims due envelopes (`FOR UPDATE SKIP LOCKED` + an expiring, fenced claim) and `POST`s them to billing's `/internal/v1/authorizations/{id}/resolve`. Delivered **only** on a 2xx; exponential backoff; dead-letter queue after `TOKEVO_BILLING_CHARGE_MAX_ATTEMPTS` | no billing peer is configured, or nothing is pending. **Not** the activation ceiling: a resolution releases a hold billing is already holding, so a rollback to `DISABLED` must not strand it |
+| `billing-charge-dispatcher` | Claims due envelopes (`FOR UPDATE SKIP LOCKED` + an expiring, fenced claim) and `POST`s them to billing's `/internal/v1/authorizations/{id}/resolve`. Delivered **only** on a 2xx; exponential backoff; dead-letter queue after 12 attempts | no billing peer is configured, or nothing is pending. **Not** the activation ceiling: a resolution releases a hold billing is already holding, so a rollback to `DISABLED` must not strand it |
 | `billing-settlement-finalizer` | Claims the settlement fence with a strictly higher token and resolves ABANDONED attempts — past `stale_after`, or UNCERTAIN. Prefers authoritative provider evidence, falls back to the child record committed before the outbound call, and at the evidence window's expiry releases at `EXPOSURE_ONLY` with a page (AT-36) | no attempt is past its `stale_after` and none is UNCERTAIN |
 | `billing-settlement-reconciler` | Row-level check of every settled attempt against its resolution, envelope, observation and usage row, forward from a watermark | behind `TOKEVO_BILLING_RECONCILE_ENABLED` |
 

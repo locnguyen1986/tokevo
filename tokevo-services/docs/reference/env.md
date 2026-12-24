@@ -1,5 +1,7 @@
 # Environment variables
 
+For Tokevo Lite, start with [its settings file](../../../docs/deployment.md#settings): about ten names.
+
 Use the [configuration contract](configuration-contract.md)
 for service ownership, aliases, deployment mapping, admin settings, encryption
 rotation and production prerequisites.

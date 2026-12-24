@@ -289,14 +289,14 @@ side arrives, and returns to `otel` when the last link disappears.
 
 ## The reconciler (`insights-link` job, `domain/insights/insightlink`)
 
-Runs every `TOKEVO_INSIGHTS_LINK_INTERVAL` on every core replica. A tick takes `pg_try_advisory_lock`
+Runs every 2 minutes on every core replica. A tick takes `pg_try_advisory_lock`
 (`insightlinkrepo.Exclusive`) and is skipped when another replica holds it. A panic is returned as the tick's error. One
 tick, in order:
 
 1. **New rows.** Up to `MaxPasses` = 20 passes of `Batch` = 5000 `token_usage` rows, oldest first: created in the last 93
    days, not linked, with an organization that has the `insights` feature on, a numeric `user_id` and
    `source IN ('proxy','passthrough','image')`.
-2. **Re-evaluation.** Up to 5000 links younger than `TOKEVO_INSIGHTS_LINK_LOOKBACK`, not decided within the last interval,
+2. **Re-evaluation.** Up to 5000 links younger than 48 hours, not decided within the last interval,
    whose tier is `none` or `window` or whose session is `source = 'api'`. Both the old and new targets are rolled up. An
    organization that switches Insights off keeps its links until the sweep.
 3. **Sweep.** Links older than 93 days are deleted and the sessions they pointed at are rolled up again.
@@ -327,7 +327,7 @@ scan.
 | `none` | Everything else: a link row with no target, so the row is not read again |
 
 **Gap sessions** (`Sessionize`): requests of one organization, user and key in time order. A request within
-`TOKEVO_INSIGHTS_API_SESSION_GAP` of an existing gap session continues it; otherwise a new one starts. The id is
+30 minutes of an existing gap session continues it; otherwise a new one starts. The id is
 `"api:" + first 24 hex of sha256("<org>|<user>|<key>|<first request unix seconds>")`.
 
 Request-derived rows carry `client_name`, `api_key_id`, `team_id`, `launch_id`, the union of models and a window that only
@@ -399,15 +399,15 @@ The migrations hold types and indexes. What the columns mean:
 
 The last three are granted to the roles that write `token_usage`, never to PUBLIC.
 
-## Configuration
+## Fixed values
 
-| Setting (core) | Compose passthrough | Default | Effect |
-|---|---|---|---|
-| `TOKEVO_INSIGHTS_LINK_INTERVAL` | `TOKEVO_CORE_INSIGHTS_LINK_INTERVAL` | `2m` (values under 30 s fall back to 2 m) | Tick cadence; metered figures lag by at most one tick. A tick may run for 5 × interval |
-| `TOKEVO_INSIGHTS_LINK_LOOKBACK` | `TOKEVO_CORE_INSIGHTS_LINK_LOOKBACK` | `48h` | How long late telemetry can still upgrade a weak link |
-| `TOKEVO_INSIGHTS_API_SESSION_GAP` | `TOKEVO_CORE_INSIGHTS_API_SESSION_GAP` | `30m` | The silence that ends a request-derived session |
+| Value | Effect |
+|---|---|
+| Tick: 2 minutes | Metered figures lag by at most one tick. A tick may run for 10 minutes |
+| Lookback: 48 hours | How long late telemetry can still upgrade a weak link |
+| Session gap: 30 minutes | The silence that ends a request-derived session |
 
-All three are `editable-restart`. The first tick backfills up to 100 000 rows; a million rows take about a dozen ticks.
+The first tick backfills up to 100 000 rows; a million rows take about a dozen ticks.
 
 ## Launcher matrix (`tokevo-cli`)
 

@@ -22,7 +22,7 @@ import (
 //     recently, so most validations skip the round trip entirely.
 //
 // last_used_at therefore reads "used within the last APIKeyLastUsedInterval"
-// (API_KEY_LAST_USED_INTERVAL, default 5m). An interval of zero restores the
+// (5m). An interval of zero restores the
 // unconditional write on every validation.
 //
 // Only an ACCEPTED credential is stamped: the call sits after every refusal in

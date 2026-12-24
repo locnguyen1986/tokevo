@@ -25,6 +25,7 @@ import (
 //	<bundle>/postgres/   PostgreSQL (bin, lib, share)
 //	<home>/data/         the launcher's data directory (secrets, media, capture)
 //	<home>/pg/data/      the database cluster
+//	<home>/settings.env  the operator's settings (settings.go)
 //	<home>/local.env     the database role passwords (0600)
 //	<home>/lite.lock     held while running; its content is the launcher's pid
 //	<home>/children.pid  the programs it started; removed by a clean stop
@@ -80,6 +81,14 @@ func OpenLocal(home string, logger *log.Logger, out io.Writer) (*Local, error) {
 	if _, err := os.Stat(l.pgBin("postgres")); err != nil {
 		return nil, fmt.Errorf("no bundled PostgreSQL at %s: `local` runs from a release bundle: %w", l.pgBin(""), err)
 	}
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return nil, err
+	}
+	// Before the lock: `tokevo up` takes a settings file newer than the lock
+	// as changed since the start.
+	if err := l.loadSettings(); err != nil {
+		return nil, err
+	}
 	if raw := strings.TrimSpace(os.Getenv("TOKEVO_LITE_DB_PORT")); raw != "" {
 		if l.dbPort, err = port(raw); err != nil {
 			return nil, fmt.Errorf("TOKEVO_LITE_DB_PORT: %w", err)
@@ -88,7 +97,7 @@ func OpenLocal(home string, logger *log.Logger, out io.Writer) (*Local, error) {
 	if l.account, err = postgresAccount(); err != nil {
 		return nil, err
 	}
-	for _, dir := range []string{home, filepath.Join(home, "data"), filepath.Join(home, "pg")} {
+	for _, dir := range []string{filepath.Join(home, "data"), filepath.Join(home, "pg")} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, err
 		}

@@ -12,15 +12,9 @@ class CatalogTest(unittest.TestCase):
                     "TOKEN_NEXT", "INTERNAL_TOKEN", "INTERNAL_TOKENS"):
             with self.subTest(key=key):
                 self.assertTrue(catalog.is_sensitive(key))
-        for key in ("TOKEN_LIMIT", "TOKEN_TTL_SECONDS", "MAX_TOKENS_PER_REQUEST", "TOKEVO_ROUTING_EXPECTED_OUTPUT_TOKENS"):
+        for key in ("TOKEN_LIMIT", "TOKEN_TTL_SECONDS", "MAX_TOKENS_PER_REQUEST"):
             with self.subTest(key=key):
                 self.assertFalse(catalog.is_sensitive(key))
-
-    def test_routing_budget_is_a_public_integer(self):
-        entry = next(e for e in catalog.build()["entries"]
-                     if e["key"] == "TOKEVO_ROUTING_EXPECTED_OUTPUT_TOKENS")
-        self.assertEqual("int", entry["type"])
-        self.assertFalse(entry["sensitive"])
 
     def test_compose_passes_every_billing_setting_through(self):
         compose = (catalog.ROOT / "ee/infra/docker/compose.yml").read_text(encoding="utf-8")

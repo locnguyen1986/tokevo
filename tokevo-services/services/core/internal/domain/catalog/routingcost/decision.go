@@ -3,8 +3,6 @@ package routingcost
 import (
 	"context"
 	"encoding/json"
-	"os"
-	"strconv"
 	"tokevo/core/internal/domain/catalog/model"
 )
 
@@ -49,11 +47,8 @@ func WithApprovedModels(ctx context.Context, models []string) context.Context {
 // WithRequest captures an explicitly assumed profile, never a token usage claim.
 // Tokenizer-independent input length is a conservative proxy for comparison.
 func WithRequest(ctx context.Context, raw []byte) context.Context {
-	output := int64(1000)
-	if n, err := strconv.ParseInt(os.Getenv("TOKEVO_ROUTING_EXPECTED_OUTPUT_TOKENS"), 10, 64); err == nil && n > 0 && n <= 1000000 {
-		output = n
-	}
-	d := &Decision{Policy: "request-quote-v1", Assumptions: "input JSON bytes / 4; configured expected output (default 1000); no cache assumed", Units: Units{model.Per1KPromptTokens: int64((len(raw) + 3) / 4), model.Per1KCompletionTokens: output}}
+	const output = int64(1000)
+	d := &Decision{Policy: "request-quote-v1", Assumptions: "input JSON bytes / 4; expected output 1000 tokens; no cache assumed", Units: Units{model.Per1KPromptTokens: int64((len(raw) + 3) / 4), model.Per1KCompletionTokens: output}}
 	return context.WithValue(ctx, decisionKey{}, d)
 }
 func FromContext(ctx context.Context) *Decision {

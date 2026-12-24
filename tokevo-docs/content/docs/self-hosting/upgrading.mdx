@@ -35,6 +35,10 @@ Budget alerts are recorded without any configuration. To email them, set `TOKEVO
 
 Do not downgrade by replacing an image and assuming the schema follows. Some down migrations deliberately refuse destructive loss of live bindings or governance. Preserve billing evidence and restore from a backup instead.
 
+## Settings that no longer exist
+
+Batch sizes, intervals, leases and timeouts inside the services are now fixed. A name an earlier version read, such as `TOKEVO_BILLING_FINALIZER_INTERVAL` or `CAPTURE_QUEUE_SIZE`, is ignored and the service logs it as not used, so you can delete it. If you had shortened `TOKEVO_BILLING_CLOCK_SKEW` or `TOKEVO_BILLING_EVIDENCE_WINDOW`, note that they are 1 minute and 24 hours again.
+
 ## Troubleshooting upgrades
 
 | Problem | Investigation |

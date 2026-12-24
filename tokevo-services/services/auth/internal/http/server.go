@@ -52,7 +52,7 @@ type Config struct {
 	APIKeyTTL           time.Duration
 	APIKeyMaxTTL        time.Duration
 	APIKeyPrefix        string
-	// APIKeyLastUsedInterval (API_KEY_LAST_USED_INTERVAL, default 5m) is how
+	// APIKeyLastUsedInterval (5m) is how
 	// often an accepted key's last_used_at is written: at most once per key
 	// per interval, so the column means "used within the interval". 0 writes
 	// on every validation (the earlier behaviour).
@@ -178,7 +178,7 @@ func LoadConfig() Config {
 		},
 		HTTPPort:             serviceruntime.IntEnv("HTTP_PORT", 8092),
 		MetricsPort:          serviceruntime.IntEnv("METRICS_PORT", 9093),
-		CoreURL:              serviceruntime.Env("TOKEVO_AUTH_UPSTREAM_URL", serviceruntime.Env("TOKEVO_CORE_URL", "http://tokevo-core:8090")),
+		CoreURL:              serviceruntime.Env("TOKEVO_CORE_URL", "http://tokevo-core:8090"),
 		CoreCompat:           serviceruntime.BoolEnv("TOKEVO_AUTH_ENABLE_CORE_COMPAT"),
 		DBDSN:                serviceruntime.Env("TOKEVO_AUTH_DB_DSN", serviceruntime.Env("DB_POSTGRESQL_WRITE_DSN", "")),
 		DBSchema:             serviceruntime.Env("TOKEVO_AUTH_DB_SCHEMA", "tokevo_auth"),
@@ -188,28 +188,28 @@ func LoadConfig() Config {
 		AccessTTL:            durationEnv("JWT_ACCESS_TOKEN_TTL", time.Hour),
 		RefreshTTL:           durationEnv("JWT_REFRESH_TOKEN_TTL", 7*24*time.Hour),
 		AdminEmails:          splitCSV(serviceruntime.Env("SYSTEM_ADMIN_EMAIL", "")),
-		APIKeyIssuanceLimits: apikey.IssuanceLimits{CLI: serviceruntime.IntEnv("API_KEY_MAX_ACTIVE_CLI", 20), Manual: serviceruntime.IntEnv("API_KEY_MAX_ACTIVE_MANUAL", 50), PerMinute: serviceruntime.IntEnv("API_KEY_MAX_CREATES_PER_MINUTE", 30)},
+		APIKeyIssuanceLimits: apikey.IssuanceLimits{CLI: 20, Manual: serviceruntime.IntEnv("API_KEY_MAX_ACTIVE_MANUAL", 50), PerMinute: 30},
 		APIKeyTTL:            durationEnv("API_KEY_DEFAULT_TTL", 90*24*time.Hour),
 		APIKeyMaxTTL:         durationEnv("API_KEY_MAX_TTL", 90*24*time.Hour),
 		APIKeyPrefix:         serviceruntime.Env("API_KEY_PREFIX", "sk_live"),
 
-		APIKeyLastUsedInterval: nonNegativeDurationEnv("API_KEY_LAST_USED_INTERVAL", 5*time.Minute),
+		APIKeyLastUsedInterval: 5 * time.Minute,
 
 		APIKeyBindingDeadline:   timeEnv("API_KEY_BINDING_DEADLINE"),
-		OrgProvisioningDeadline: durationEnv("ORG_PROVISIONING_DEADLINE", billingcontract.DefaultProvisioningDeadlineSeconds*time.Second),
+		OrgProvisioningDeadline: billingcontract.DefaultProvisioningDeadlineSeconds * time.Second,
 		OrgProvisioningEnabled:  serviceruntime.BoolEnv("ORG_PROVISIONING_ENABLED"),
 
 		PreviewAuthMode:    serviceruntime.Env("PREVIEW_AUTH_MODE", "oauth"),
-		PreviewAuthIssuer:  serviceruntime.Env("PREVIEW_AUTH_ISSUER", "preview_local"),
-		PreviewAuthSubject: serviceruntime.Env("PREVIEW_AUTH_SUBJECT", "sandbox-preview-user"),
+		PreviewAuthIssuer:  "preview_local",
+		PreviewAuthSubject: "sandbox-preview-user",
 		PreviewAuthEmail:   serviceruntime.Env("PREVIEW_AUTH_EMAIL", "preview@tokevo.local"),
-		PreviewAuthName:    serviceruntime.Env("PREVIEW_AUTH_NAME", "Sandbox Preview"),
+		PreviewAuthName:    "Sandbox Preview",
 
 		KeycloakEnabled:   serviceruntime.BoolEnv("KEYCLOAK_ENABLED"),
 		KeycloakJWKSURL:   serviceruntime.Env("KEYCLOAK_JWKS_URL", ""),
 		KeycloakIssuer:    serviceruntime.Env("KEYCLOAK_ISSUER", ""),
 		KeycloakClientID:  serviceruntime.Env("KEYCLOAK_CLIENT_ID", ""),
-		KeycloakClockSkew: durationEnv("KEYCLOAK_CLOCK_SKEW", 60*time.Second),
+		KeycloakClockSkew: 60 * time.Second,
 
 		PasswordLoginEnabled:        serviceruntime.BoolEnv("PASSWORD_LOGIN_ENABLED"),
 		SelfSignupEnabled:           serviceruntime.BoolEnv("SELF_SIGNUP_ENABLED"),
@@ -229,7 +229,7 @@ func LoadConfig() Config {
 		IdPSync: loadIdPSyncConfig(),
 
 		Applications:           serviceruntime.Env("TOKEVO_AUTH_APPLICATIONS", ""),
-		AppEligibilityTTL:      durationEnv("TOKEVO_AUTH_APP_ELIGIBILITY_TTL", 5*time.Minute),
+		AppEligibilityTTL:      5 * time.Minute,
 		IdentityEventRetention: durationEnv("TOKEVO_AUTH_IDENTITY_EVENT_RETENTION", 30*24*time.Hour),
 		RebindFromIssuers:      splitCSV(serviceruntime.Env("TOKEVO_AUTH_REBIND_FROM_ISSUERS", authpostgres.DefaultRebindIssuers)),
 	}
@@ -722,15 +722,6 @@ func durationEnv(key string, fallback time.Duration) time.Duration {
 		return fallback
 	}
 	return value
-}
-
-// nonNegativeDurationEnv is durationEnv that also refuses a negative value,
-// falling back to the default as an unparseable one does.
-func nonNegativeDurationEnv(key string, fallback time.Duration) time.Duration {
-	if value := durationEnv(key, fallback); value >= 0 {
-		return value
-	}
-	return fallback
 }
 
 func splitCSV(raw string) []string {

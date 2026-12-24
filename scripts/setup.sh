@@ -30,6 +30,8 @@ umask 077
   echo "TOKEVO_LITE_ADMIN_EMAIL=$email"
   echo "# Used once, on the first start. Remove this line and run 'make up' again afterwards."
   echo "TOKEVO_LITE_ADMIN_PASSWORD=$admin_password"
+  echo
+  cat tokevo-services/services/lite/internal/launcher/settings.env.example
 } > .env
 
 echo "Wrote .env. Sign in as $email with password: $admin_password"

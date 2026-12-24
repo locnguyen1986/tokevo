@@ -7,6 +7,7 @@
 // (admin.rs).
 //
 //   <home>/bundles/<version>/   unpacked bundles
+//   <home>/settings.env         the operator's settings; an edit is applied by `tokevo up`
 //   <home>/state.json           ports, bundle and the administrator sign-in (0600)
 //   <home>/credentials.env      TOKEVO_API_KEY and TOKEVO_BASE_URL (0600)
 //   <home>/lite.lock            held by the running launcher; holds its pid
@@ -404,6 +405,22 @@ impl Install {
         }
     }
 
+    pub fn settings_file(&self) -> PathBuf {
+        self.home.join("settings.env")
+    }
+
+    /// Whether settings.env was edited after the launcher took its lock.
+    fn settings_changed(&self) -> bool {
+        let modified = |path: PathBuf| std::fs::metadata(path).and_then(|m| m.modified()).ok();
+        match (
+            modified(self.settings_file()),
+            modified(self.home.join("lite.lock")),
+        ) {
+            (Some(settings), Some(started)) => settings > started,
+            _ => false,
+        }
+    }
+
     fn billing(&self) -> bool {
         self.state.get("billing").and_then(Value::as_bool) == Some(true)
     }
@@ -639,6 +656,9 @@ fn up(options: &UpOptions, say: &dyn Fn(&str)) -> Result<Value, Failure> {
             say("Restarting Tokevo Lite to change billing");
         }
     }
+    if install.settings_changed() && install.stop()? {
+        say("Restarting Tokevo Lite to apply settings.env");
+    }
     let already = install.running_pid().is_some();
     let mut started = false;
     let mut restart_needed = false;
@@ -671,6 +691,7 @@ fn up(options: &UpOptions, say: &dyn Fn(&str)) -> Result<Value, Failure> {
         "openapi_url": format!("{}/openapi.json", install.web_url()),
         "admin_email": install.text("admin_email"),
         "home": install.home,
+        "settings_file": install.settings_file(),
         "state_file": install.home.join("state.json"),
         "credentials_file": install.credentials_file(),
         "log_file": install.log_file(),
@@ -791,6 +812,24 @@ mod tests {
         let log = "{\"level\":\"info\"}\ntokevo-lite: 2026/01/01 00:00:00 fatal: port 8080 is already in use\n{\"x\":1}\n";
         assert_eq!(fatal_line(log), "port 8080 is already in use");
         assert_eq!(fatal_line(""), "no output");
+    }
+
+    #[test]
+    fn an_edited_settings_file_needs_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let install = Install::open(dir.path().to_path_buf()).unwrap();
+        assert!(!install.settings_changed(), "nothing started yet");
+        std::fs::write(install.settings_file(), "").unwrap();
+        std::fs::write(dir.path().join("lite.lock"), "1").unwrap();
+        assert!(!install.settings_changed());
+        let edited = std::time::SystemTime::now() + Duration::from_secs(5);
+        std::fs::File::options()
+            .write(true)
+            .open(install.settings_file())
+            .unwrap()
+            .set_modified(edited)
+            .unwrap();
+        assert!(install.settings_changed());
     }
 
     #[test]

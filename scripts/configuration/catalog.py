@@ -18,9 +18,6 @@ TAG = re.compile(r'^\s*\w+\s+(\S+)\s+`env:"([A-Z][A-Z0-9_]+)([^"]*)"([^`]*)`')
 
 
 def is_sensitive(key):
-    # TOKENS below detects credentials; this key is a numeric inference budget.
-    if key == "TOKEVO_ROUTING_EXPECTED_OUTPUT_TOKENS":
-        return False
     # PASSWORD below detects credentials; this key is an on/off switch for
     # the email-and-password sign-in form.
     if key == "PASSWORD_LOGIN_ENABLED":

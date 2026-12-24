@@ -197,38 +197,6 @@ func TestConfigValidateRejectsAnOverlongStatusLease(t *testing.T) {
 	}
 }
 
-// TestStatusSecondsRefuseAnUnrepresentableValue pins the range check that has to
-// happen BEFORE the multiply.
-//
-// `time.Duration(n) * time.Second` wraps silently, and the wrap is worse than a
-// large value would have been: 18446744134 seconds becomes about 60.29s, which
-// then satisfies every inequality Validate checks while publishing an entry with
-// a couple of hundred milliseconds of headroom past the consumer's skew, and
-// fractional timestamps on a wire that carries whole seconds. A configuration
-// error that produces a plausible-looking working deployment is the one shape a
-// boot check cannot catch afterwards.
-func TestStatusSecondsRefuseAnUnrepresentableValue(t *testing.T) {
-	const wrapsToAboutAMinute = "18446744134"
-	t.Setenv("TOKEVO_BILLING_ACTIVATION_TTL_SECONDS", wrapsToAboutAMinute)
-
-	cfg := LoadConfig()
-	if cfg.Status.ActivationTTL != billing.OutOfRangeTTL {
-		t.Fatalf("activation TTL = %s; an unrepresentable value must be poisoned, not wrapped "+
-			"(it wraps to ~60.29s, which passes every inequality)", cfg.Status.ActivationTTL)
-	}
-	err := (Config{
-		DBDSN:     "postgres://u:p@h:5432/db",
-		Retention: billing.DefaultRetentionPolicy(),
-		Status:    cfg.Status,
-	}).validate()
-	if err == nil {
-		t.Fatal("an unrepresentable TTL must be refused at boot")
-	}
-	if !strings.Contains(err.Error(), "whole-second duration") {
-		t.Fatalf("error %q should say the value is not representable, not that it is negative", err)
-	}
-}
-
 // TestLoadConfigStatusDefaults pins that an unconfigured process publishes the
 // pair that fits core's own defaults, so the check above is never reached by
 // accident.

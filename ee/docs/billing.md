@@ -26,9 +26,6 @@ Defaults are the ones the binaries apply. [env.md](../../tokevo-services/docs/re
 | `TOKEVO_BILLING_URL` | *(none)* | The billing peer. Core refuses to boot above `DISABLED` without it. |
 | `TOKEVO_BILLING_SERVICE_TOKEN` | *(none)* | Core's credential for billing's `/internal/v1/*`. Same rule. |
 | `TOKEVO_BILLING_OPS_TOKEN` | *(none)* | Core's credential for billing's operator surface, relayed to the admin console under `/v1/admin/billing/ops`. Must be a different secret from the service token. |
-| `TOKEVO_BILLING_SERVICE_TOKEN_SCOPE` | `billing:internal` | Logged only; billing verifies the token. |
-| `TOKEVO_BILLING_HTTP_TIMEOUT` | `3s` | One admission call, and the most latency admission can add before the provider is contacted. |
-| `TOKEVO_BILLING_ACTIVATION_LEASE_TTL` | `30s` | The activation cache's bound. A status lease may not outlive it (AZ-35). |
 
 **Unpriced models at boot.** Under `SHADOW` or `AUTHORITY`, core checks every servable provider-model row for a catalog price, by the units admission requires of its dialect (`AdmissionBillable`; the rules for which rows count and how they are judged are in [models.md](../../tokevo-services/docs/reference/models.md#model-visibility)).
 
@@ -41,18 +38,12 @@ Defaults are the ones the binaries apply. [env.md](../../tokevo-services/docs/re
 
 | Variable | Default | What it decides |
 |---|---|---|
-| `TOKEVO_BILLING_MAX_REQUEST_DURATION` | `1h` | With the skew below, derives `stale_after` (AT-9) and the reaper's minimum age, so an abandoned hold is recovered after at least 61 minutes. Boot refuses a value shorter than `STREAM_TIMEOUT` above `DISABLED`. For faster recovery lower both bounds together; do not shorten the reaper alone. |
-| `TOKEVO_BILLING_CLOCK_SKEW` | `1m` | The skew allowance in `stale_after` and in activation expiry. |
-| `TOKEVO_BILLING_EVIDENCE_WINDOW` | `24h` | How long an UNCERTAIN attempt waits for evidence (AT-34). At expiry the finalizer releases at `EXPOSURE_ONLY` and pages. |
-| `TOKEVO_BILLING_REAPER_INTERVAL` | `30s` | Compensation sweep cadence. |
-| `TOKEVO_BILLING_SETTLE_PERSIST_TIMEOUT` | `30s` | Bounds the synchronous settlement tail. A client disconnect does **not** cancel it (AT-21). |
+| `TOKEVO_BILLING_MAX_REQUEST_DURATION` | `1h` | With the 1m clock skew, derives `stale_after` (AT-9) and the reaper's minimum age, so an abandoned hold is recovered after at least 61 minutes. Boot refuses a value shorter than `STREAM_TIMEOUT` above `DISABLED`. |
 
 ### 2.3 Core — ceilings and per-subject caps
 
 | Variable | Default | What it decides |
 |---|---|---|
-| `TOKEVO_BILLING_CEILING_INPUT_SAFETY_BPS` | `2500` (+25%) | Margin on the prompt estimate before it is priced into the ceiling. An under-estimate lets the settlement exceed its ceiling and trips the AZ-29 breaker. `0` uses the default; a **negative** value means no margin. |
-| `TOKEVO_CORE_BILLING_CEILING_OPAQUE_INPUT_ENVELOPE_TOKENS` | `1024` | Deployment name of the allowance for provider-side framing and injected instructions. Zero uses the default; a negative value fails startup. |
 | `TOKEVO_BILLING_MAX_IN_FLIGHT_PER_SUBJECT` | `64` | Cap on unsettled authorizations per subject. `0` disables. |
 | `TOKEVO_BILLING_MAX_EXPOSURE_PER_SUBJECT` | `"250"` | Cap on the SUM of ceilings per subject, as a decimal **string**. Empty or `0` disables. |
 | `TOKEVO_BILLING_MAX_IMAGES_PER_REQUEST` | `10` | The most images one `/v1/images/*` request may ask for. The body is forwarded unchanged, so a larger `n` cannot be clamped: it is unboundable → 422 for an org that is charged, and served unchanged otherwise. `0` does **not** disable it. |
@@ -95,19 +86,7 @@ The charge dispatcher, the finalizer and the reconciler loop start in **every** 
 | Variable | Default | What it decides |
 |---|---|---|
 | `TOKEVO_BILLING_JOBS_ENABLED` | `false` | Lifecycle emission, the lifecycle dispatcher and the admission reaper. **Any mode above `DISABLED` forces it on.** Organization changes made while it is off leave no durable fact for billing ([runbook §11](billing-activation-runbook.md#11-organization-changes-made-while-billing-was-off)). Setting it `true` with mode `DISABLED` rehearses the emit and drain round trip. |
-| `TOKEVO_BILLING_CHARGE_DISPATCH_INTERVAL` | `5s` | Charge-outbox drain cadence. |
-| `TOKEVO_BILLING_CHARGE_DISPATCH_BATCH` | `50` | Rows per pass. |
-| `TOKEVO_BILLING_CHARGE_CLAIM_LEASE` | `2m` | Dispatch claim exclusivity. **Must exceed `TOKEVO_BILLING_HTTP_TIMEOUT`** (boot-checked). |
-| `TOKEVO_BILLING_CHARGE_BACKOFF_BASE` | `5s` | Doubles per delivery failure. |
-| `TOKEVO_BILLING_CHARGE_BACKOFF_MAX` | `10m` | Backoff cap. |
-| `TOKEVO_BILLING_CHARGE_MAX_ATTEMPTS` | `12` | Attempts before dead-letter. A dead-lettered row is money owed and needs a human. |
-| `TOKEVO_BILLING_FINALIZER_INTERVAL` | `30s` | Abandoned-attempt sweep cadence. |
-| `TOKEVO_BILLING_FINALIZER_BATCH` | `50` | Attempts per pass. |
-| `TOKEVO_BILLING_FINALIZER_LEASE` | `2m` | Fence-claim exclusivity. Must exceed `TOKEVO_BILLING_HTTP_TIMEOUT` (boot-checked). |
 | `TOKEVO_BILLING_RECONCILE_ENABLED` | `false` | Row-level reconciliation. **Off by default; turning it on is an [activation gate](billing-activation-runbook.md#6-1-week-of-green-reconciliation-at-the-watermark).** |
-| `TOKEVO_BILLING_RECONCILE_INTERVAL` | `1m` | Pass cadence, forward from the watermark. |
-| `TOKEVO_BILLING_RECONCILE_BATCH` | `500` | Settled attempts per pass. |
-| `TOKEVO_BILLING_OUTBOX_DISPATCH_INTERVAL` | `5s` | The **lifecycle** outbox (org facts to billing), not the charge outbox. |
 
 ### 2.5 Billing service — boot and identity
 
@@ -123,26 +102,11 @@ The charge dispatcher, the finalizer and the reconciler loop start in **every** 
 | `TOKEVO_BILLING_INTERNAL_TOKENS` | *(empty, csv)* | Core-facing `/internal/v1/*` money API. ≥32 chars each. Unset ⇒ routes absent. |
 | `TOKEVO_BILLING_OPS_TOKENS` | *(empty, csv)* | `/internal/v1/ops/*`: the operator verbs (stuck inbox, replay, provider re-read, manual close, refund, activation, freeze override) and reads (`/report`, `/wallets`, `/wallets/{subject}`, `/fee-schedules`). ≥32 chars each. |
 
-### 2.5a Billing service — the status surface
-
-These bound the [internal status read](billing-internal-status-contract.md). The `PEER` variables mirror what core accepts, so billing can refuse to boot with bounds core would reject.
-
-| Variable | Default | What it decides |
-|---|---|---|
-| `TOKEVO_BILLING_ACTIVATION_TTL_SECONDS` | `90` | Lifetime of an activation entry. |
-| `TOKEVO_BILLING_STATUS_LEASE_TTL_SECONDS` | `30` | Lifetime of a status lease. |
-| `TOKEVO_BILLING_PEER_CLOCK_SKEW_SECONDS` | `60` | Core's `TOKEVO_BILLING_CLOCK_SKEW`. |
-| `TOKEVO_BILLING_PEER_LEASE_CEILING_SECONDS` | `30` | Core's `TOKEVO_BILLING_ACTIVATION_LEASE_TTL`. |
-| `TOKEVO_BILLING_PEER_DELIVERY_ALLOWANCE_SECONDS` | `5` | Time allowed for the answer to reach core. |
-
 ### 2.6 Billing service — money and the replay horizon
 
 | Variable | Default | What it decides |
 |---|---|---|
 | `TOKEVO_BILLING_CURRENCY` | `USD` | The one currency this deployment sells credit in. **Published on `GET /v1/billing/credits`**, so a client never has to assume it. |
-| `TOKEVO_BILLING_REPLAY_HORIZON_HOURS` | `720` (30d) | State-creating operations older than this are refused `410 outside_replay_horizon`. |
-| `TOKEVO_BILLING_TOMBSTONE_RETENTION_HOURS` | `9600` (400d) | **Must be ≥ the replay horizon or billing refuses to boot** (AZ-I10): a tombstone that expires inside the replay window turns a replayed cancel into a new authorization. |
-| `TOKEVO_BILLING_CLOCK_SKEW_SECONDS` | `120` | Future-epoch allowance (AZ-20). |
 | `TOKEVO_BILLING_CREDIT_LIFETIME_HOURS` | `8760` (365d) | Purchased-lot lifetime. `0` = never expires. |
 | `TOKEVO_BILLING_CREDIT_EXPIRY_WRITEOFF` | *(off)* | Writes lapsed credit off the ledger; see below. |
 | `TOKEVO_BILLING_REFUND_WINDOW_HOURS` | `24` | LG-22 R1's unused-refund window. |
@@ -171,9 +135,6 @@ The deposit flow uses one port with two adapters, Stripe and Airwallex ([ADR-000
 | `TOKEVO_BILLING_DEPOSIT_BINDING_SECRETS` | *(empty, csv)* | HMAC secrets that bind a deposit to the metadata of its provider object. The first mints and all verify, which is how they are rotated. ≥32 chars. |
 | `TOKEVO_BILLING_CHECKOUT_RETURN_BASE_URL` | *(required with a key)* | Absolute base for checkout redirects. **Never client-supplied**: it would be an open redirect that leaks the capability token. |
 | `TOKEVO_BILLING_CHECKOUT_APP_RETURN_URL` | *(empty)* | Where the browser goes after the callback. Empty ⇒ a JSON response. |
-| `TOKEVO_BILLING_CHECKOUT_SESSION_TTL_SECONDS` | `3600` | Must be inside Stripe's [30m, 24h], or boot fails. |
-| `TOKEVO_BILLING_CHECKOUT_CALLBACK_TTL_HOURS` | `48` | **Must exceed the session TTL**, or boot is refused. |
-| `TOKEVO_BILLING_PROVIDER_IDEMPOTENCY_WINDOW_HOURS` | `24` | Bounds automatic checkout re-drive. Negative disables it. |
 | `TOKEVO_BILLING_STRIPE_PUBLISHABLE_KEY` | *(empty)* | `pk_test_`/`pk_live_`, for Stripe.js; band-checked at boot. **Empty is allowed**: an `elements` purchase is then refused `503 card_entry_unavailable`, and `checkout` mode still works. |
 | `TOKEVO_BILLING_CARD_ENTRY` | `elements` | The **default** card-entry surface: `elements` (in-page form) or `checkout` (hosted session). A purchase may name either in its `mode`. An unknown value is a boot failure. |
 | `TOKEVO_BILLING_RECEIPT_MODE` | `both` | Which receipt links a deposit publishes: `stripe` (`receipt_url`), `tokevo` (`tokevo_receipt_url` → `GET /v1/billing/deposits/{id}/receipt`, SUCCEEDED only) or `both`. |
@@ -212,17 +173,7 @@ Saved-card listing reconciles each bound provider independently and returns an e
 
 | Variable | Default | What it decides |
 |---|---|---|
-| `TOKEVO_BILLING_INBOX_DRAIN_SECONDS` | `10` | Inbox drain interval. |
-| `TOKEVO_BILLING_INBOX_LEASE_SECONDS` | `120` | Inbox claim lease. |
-| `TOKEVO_BILLING_INBOX_DRAIN_LIMIT` | `50` | Events per pass. |
-| `TOKEVO_BILLING_SCAN_SHORT_SECONDS` | `60` | The responsive pass. |
-| `TOKEVO_BILLING_SCAN_SHORT_WINDOW_HOURS` | `2` | Its recency window. |
-| `TOKEVO_BILLING_SCAN_SHORT_LIMIT` | `100` | Rows per short scan. |
-| `TOKEVO_BILLING_SWEEP_FULL_SECONDS` | `900` | The correctness pass: every nonterminal deposit. |
-| `TOKEVO_BILLING_SWEEP_FULL_LIMIT` | `500` | Rows per full sweep. |
 | `TOKEVO_BILLING_TERMINAL_GRACE_HOURS` | `72` | How long FAILED/CANCELLED deposits that were never credited are read again, because a declined card can be retried and an expired session can settle late. Negative disables; `0` takes the default. |
-| `TOKEVO_BILLING_STUCK_ALERT_HOURS` | `6` | The age at which a nonterminal deposit error-logs and moves the stuck gauges. |
-| `TOKEVO_BILLING_AUTOTOPUP_INTERVAL_SECONDS` | `30` | The auto top-up cadence, under its own ShedLock lease. It also sizes the idempotency **bucket** (`autotopup:<wallet>:<bucket>`), so a crash or a second replica replays instead of charging twice. A second auto top-up is also refused while one for the wallet is in flight. The job runs only when the store implements the saved-card and auto top-up ports. |
 | `TOKEVO_BILLING_AUTOTOPUP_MAX_FAILURES` | `2` | Consecutive **declines** after which the wallet's policy is switched off, with the decline code as `disabled_reason` (`card_declined`, `authentication_required`, …). A provider outage does not count, and re-enabling resets the count. When a tightened fee schedule makes the stored amount unsellable, the first pass switches the policy off with `amount_not_purchasable`; the remedy is a new amount. |
 
 **The dispute discovery pass** has no variable of its own. It rides the full sweep's lease and runs for every provider that declares `DisputeListingByTime` (Airwallex). It is defence in depth behind the webhook, not a guarantee (ADR-0006 Q11).
@@ -231,7 +182,7 @@ Saved-card listing reconciles each bound provider independently and returns an e
 - A pass that spends its page budget or 60 s halves the window (floor 1 h) and does not advance. A complete pass advances the watermark and doubles the window back toward 7 days. A 1 h window that still exceeds the budget is an incident.
 - An item that cannot be read or settled leaves the watermark unmoved while the others settle. A dispute with no deposit becomes a failed, replayable inbox event (`<provider>:discovery:<id>:<ms>`, reason `dispute_unattributable`).
 - The watermark's first value is the adapter's boot time.
-- Signals: `tokevo_billing_dispute_discovery_truncated_total{provider,reason}`, `tokevo_billing_dispute_discovery_watermark_age_seconds{provider}` (alert above `2 × TOKEVO_BILLING_SWEEP_FULL_SECONDS + 7 days`) and the `dispute-discovery` job stamp.
+- Signals: `tokevo_billing_dispute_discovery_truncated_total{provider,reason}`, `tokevo_billing_dispute_discovery_watermark_age_seconds{provider}` (alert above 7 days and 30 minutes) and the `dispute-discovery` job stamp.
 
 ### 2.9 Gateway
 
@@ -264,6 +215,34 @@ Each entry is `origin` or `provider=origin`. A prefixed entry applies to that pr
 
 The web app reads the currency and the purchase bounds from `GET /v1/billing/credits` at run time.
 
+### 2.9 Fixed values
+
+These are constants in the code, not settings. They depend on each other, and a wrong pair stops one admission path.
+
+| Value | Where | Why it matters |
+|---|---|---|
+| Admission call timeout: 3s | core | The most latency admission can add before the provider is contacted. |
+| Activation cache bound: 30s | core | A status lease may not outlive it (AZ-35). |
+| Clock skew: 1m | core | Part of `stale_after` and of activation expiry. |
+| Evidence window: 24h | core | How long an UNCERTAIN attempt waits for evidence (AT-34). At expiry the finalizer releases at `EXPOSURE_ONLY` and pages. |
+| Settlement tail: 30s | core | A client disconnect does **not** cancel it (AT-21). |
+| Ceiling margin: +25%, and 1024 tokens for opaque input | core | An under-estimate lets the settlement exceed its ceiling and trips the AZ-29 breaker. |
+| Charge outbox: every 5s, 50 rows, 2m claim, backoff 5s doubling to 10m, dead letter after 12 attempts | core | A dead-lettered row is money owed and needs a human. |
+| Lifecycle outbox: every 5s | core | Organization facts to billing; not the charge outbox. |
+| Admission reaper: every 30s | core | Compensation sweep. |
+| Finalizer: every 30s, 50 attempts, 2m claim | core | Closes abandoned attempts. |
+| Reconciler: every 1m, 500 attempts | core | Moves forward from the watermark. |
+| Activation entry: 90s; status lease: 30s | billing | Sized against core's skew, cache bound and 5s for delivery; see the [status contract](billing-internal-status-contract.md). |
+| Replay horizon: 30 days; tombstones: 400 days | billing | Older state-creating operations answer `410 outside_replay_horizon`. Tombstones must outlive the horizon (AZ-I10), or a replayed cancel becomes a new authorization. |
+| Future-epoch allowance: 120s | billing | AZ-20. |
+| Checkout session: 1h; callback capability: 48h | billing | The capability must outlive the session. |
+| Stripe idempotency window: 24h | billing | Bounds automatic checkout re-drive; past it the deposit is parked. |
+| Inbox drain: every 10s, 50 events, 2m claim | billing | |
+| Short scan: every 60s, last 2h, 100 rows | billing | The responsive pass. |
+| Full sweep: every 15m, 500 rows | billing | The correctness pass: every nonterminal deposit. |
+| Stuck alert: 6h | billing | A nonterminal deposit this old logs an error and moves the stuck gauges. |
+| Auto top-up: every 30s | billing | Runs under its own ShedLock lease. The interval is also the idempotency **bucket** (`autotopup:<wallet>:<bucket>`), so a crash or a second replica replays instead of charging twice. |
+
 ## 3. Signals, and what each one means
 
 Core's metrics are on `tokevo-core:9091`, billing's on `tokevo-billing:9094`, so an alert has to name which. Alert expressions, the `-1` convention and the remedies are in [signals and alerts](billing-settlement-observability.md).
@@ -284,7 +263,7 @@ Core's metrics are on `tokevo-core:9091`, billing's on `tokevo-billing:9094`, so
 
 | Metric | Service | Page when |
 |---|---|---|
-| `tokevo_billing_inbox_stuck_events` | billing | Any event older than `TOKEVO_BILLING_STUCK_ALERT_HOURS` is unprocessed. |
+| `tokevo_billing_inbox_stuck_events` | billing | Any event older than 6 hours is unprocessed. |
 | `tokevo_billing_deposits_nonterminal` · `tokevo_billing_deposits_oldest_nonterminal_age_seconds` | billing | Payments still waiting for the provider's last word, without parked ones. Page on the age. |
 | `tokevo_billing_deposits_parked` · `tokevo_billing_deposits_oldest_parked_age_seconds` | billing | Payments handed to an operator that nobody has closed. See [parked deposits](billing-settlement-observability.md#7-parked-deposits). |
 | `tokevo_billing_inbox_events_total{outcome}` | billing | Traffic shape: applied, deduped or refused. |

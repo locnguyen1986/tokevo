@@ -79,16 +79,6 @@ func TestStatusPolicyRefusesAnUnusablePair(t *testing.T) {
 			p.PeerDeliveryAllowance = -time.Second
 			return p
 		}(), "it would credit the entry with time it never had"},
-		{"an unrepresentable activation TTL", func() StatusPolicy {
-			p := DefaultStatusPolicy()
-			p.ActivationTTL = OutOfRangeTTL
-			return p
-		}(), "a wrapped duration passes every inequality while sizing nothing"},
-		{"an unrepresentable lease TTL", func() StatusPolicy {
-			p := DefaultStatusPolicy()
-			p.LeaseTTL = OutOfRangeTTL
-			return p
-		}(), "same, on the other bound"},
 		{"peer bounds whose SUM overflows", StatusPolicy{
 			// Each field passes its own range check; `skew + allowance` wraps
 			// NEGATIVE, and an activation TTL compared against a negative floor
@@ -118,7 +108,7 @@ func TestStatusPolicyRefusesAnUnusablePair(t *testing.T) {
 //
 // Core refuses an entry whose valid_until is inside its clock-skew allowance
 // (1m), which floors the activation TTL; core refuses a lease longer than its
-// TOKEVO_BILLING_ACTIVATION_LEASE_TTL (30s), which caps the lease; and core
+// activation cache bound (30s), which caps the lease; and core
 // serves the lease out of the SAME cache entry, so a lease that expires before
 // the entry leaves free traffic refused until the entry does.
 func TestDefaultPolicyFitsCoreDefaults(t *testing.T) {

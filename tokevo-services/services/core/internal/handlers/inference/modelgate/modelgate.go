@@ -152,7 +152,7 @@ func New(resolver Resolver, keys OrgKeys, dialects ...Dialect) *Gate {
 }
 
 // WithRejectTTL sets the unknown-model replay's record lifetime
-// (UNKNOWN_MODEL_REJECT_TTL); zero or negative turns the replay off. Call it
+// (config.UnknownModelRejectTTL); zero or negative turns the replay off. Call it
 // before the gate serves traffic.
 func (g *Gate) WithRejectTTL(ttl time.Duration) *Gate {
 	if g == nil {

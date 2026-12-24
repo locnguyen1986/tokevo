@@ -69,6 +69,7 @@ type Config struct {
 	// forwarding metadata from anyone else is replaced by what the
 	// connection itself shows.
 	TrustedProxies []netip.Prefix
+	SMTP           *SMTP
 }
 
 // LoadConfig reads the environment. getenv is os.Getenv outside tests.
@@ -146,6 +147,9 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	}
 	if cfg.TrustedProxies, err = parsePrefixes(get("TOKEVO_LITE_TRUSTED_PROXIES", "")); err != nil {
 		return Config{}, fmt.Errorf("TOKEVO_LITE_TRUSTED_PROXIES: %w", err)
+	}
+	if cfg.SMTP, err = parseSMTP(get("TOKEVO_LITE_SMTP_URL", ""), get("TOKEVO_LITE_SMTP_FROM", ""), cfg.PublicURL); err != nil {
+		return Config{}, err
 	}
 	if cfg.StartTimeout, err = time.ParseDuration(get("TOKEVO_LITE_START_TIMEOUT", "180s")); err != nil || cfg.StartTimeout <= 0 {
 		return Config{}, errors.New("TOKEVO_LITE_START_TIMEOUT must be a positive duration")

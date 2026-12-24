@@ -37,7 +37,6 @@ The gateway is the public backend listener; frontends have separate origins or p
 | `METRICS_PORT` | `9093` | Prometheus metrics port |
 | `TOKEVO_AUTH_DB_DSN` | falls back to `DB_POSTGRESQL_WRITE_DSN` | PostgreSQL connection string |
 | `TOKEVO_AUTH_DB_SCHEMA` | `tokevo_auth` | Schema the auth service owns |
-| `TOKEVO_AUTH_UPSTREAM_URL` | falls back to `TOKEVO_CORE_URL`, then `http://tokevo-core:8090` | Upstream core service |
 | `TOKEVO_AUTH_ENCRYPTION_SECRET` | — | Encryption secret for stored credentials |
 | `JWT_SIGNING_SECRET` | — | HS256 signing key (minimum 32 characters) |
 | `JWT_ISSUER` | `tokevo-auth` | Token issuer claim |
@@ -60,7 +59,6 @@ The base Compose stack does not start Keycloak: point these at an existing insta
 | `KEYCLOAK_CLIENT_ID` | — | Client ID |
 | `KEYCLOAK_JWKS_URL` | derived from base URL and realm | JWKS endpoint |
 | `KEYCLOAK_ISSUER` | derived from base URL and realm | Expected issuer |
-| `KEYCLOAK_CLOCK_SKEW` | `60s` | Clock skew tolerance |
 | `TOKEVO_AUTH_PASSWORD_LOGIN_ENABLED` | `false` | Default for Tokevo's email and password sign-in; a platform admin can override it in the console. Needs the Keycloak settings and the service client. |
 | `TOKEVO_AUTH_EMAIL_CODE_LOGIN_ENABLED` | `false` | Default for sign-in by emailed one-time code; overridable in the console. Also needs `KEYCLOAK_ISSUER`, `JWT_SIGNING_SECRET` and SMTP. |
 | `TOKEVO_AUTH_SELF_SIGNUP_ENABLED` | `false` | Default for self-service sign-up; overridable in the console. Needs SMTP. |
@@ -78,7 +76,6 @@ See [Connected applications](/admin/connected-applications).
 | Variable | Default | Description |
 | --- | --- | --- |
 | `TOKEVO_AUTH_APPLICATIONS` | — | Registered applications, `id=realm_client[=Display name]`, comma-separated. Each needs its own confidential realm client with an audience mapper. |
-| `TOKEVO_AUTH_APP_ELIGIBILITY_TTL` | `5m` | Longest an eligibility answer stays valid |
 | `TOKEVO_AUTH_IDENTITY_EVENT_RETENTION` | `720h` | How long the change feed keeps events; an older cursor answers `410 cursor_expired` |
 | `TOKEVO_AUTH_REBIND_FROM_ISSUERS` | `https://github.com,pending://*` | Issuers an account may be moved away from by verified email; a trailing `*` is a prefix. Any other issuer never takes over an account by email. |
 
@@ -88,9 +85,6 @@ See [Connected applications](/admin/connected-applications).
 |----------|---------|-------------|
 | `TOKEVO_AUTH_SSO_ALLOWED_PRIVATE_HOSTS` | — | Comma-separated host names whose identity-provider metadata and back-channel URLs may be private or plain http. Everything else must be https to a public address |
 | `TOKEVO_CORE_ORG_DOMAIN_DNS_SERVER` | system resolver | `host:port` of one DNS server for every domain verification lookup (split-horizon networks, test zones) |
-| `TOKEVO_CORE_ORG_DOMAIN_RECHECK_INTERVAL` | `24h` | How often a DNS-verified domain is checked again; `0` turns re-checks off |
-| `TOKEVO_CORE_ORG_DOMAIN_RECHECK_GRACE` | `72h` | How long a record may stay missing before the domain returns to pending and stops auto-join |
-| `TOKEVO_CORE_ORG_DOMAIN_RECHECK_BATCH_SIZE` | `50` | Domains per re-check pass |
 
 The Keycloak service client also needs `manage-identity-providers`, `view-identity-providers`, `view-clients` and `query-clients`. See [Single sign-on (platform)](/admin/single-sign-on).
 
@@ -100,7 +94,6 @@ The Keycloak service client also needs `manage-identity-providers`, `view-identi
 |----------|---------|-------------|
 | `TOKEVO_AUTH_IDP_SYNC_ENABLED` | `false` | Suspend Tokevo access when the Keycloak account is disabled or deleted, and restore it when re-enabled |
 | `TOKEVO_AUTH_IDP_SYNC_INTERVAL` | `5m` | Time between runs; minimum `30s` |
-| `TOKEVO_AUTH_IDP_SYNC_BATCH_SIZE` | `100` | Accounts read per page |
 | `TOKEVO_AUTH_IDP_SYNC_REQUESTS_PER_SECOND` | `20` | Keycloak read rate; `0` is unthrottled |
 | `TOKEVO_AUTH_IDP_SYNC_MAX_SUSPENSIONS_PER_RUN` | `25` | A run planning more suspensions suspends nobody; `0` turns it off |
 | `TOKEVO_AUTH_IDP_SYNC_MAX_SUSPENSION_PERCENT` | `10` | The same guard as a share of the accounts checked; `0` turns it off |
@@ -125,7 +118,6 @@ Core is cluster-private and holds the business logic.
 | `STREAM_KEEPALIVE_INTERVAL` | `15s` | Write an SSE `: keep-alive` comment when a stream has been silent this long, so proxies in front keep the connection open. `0` turns it off; otherwise 1s to 5m |
 | `STREAM_EARLY_COMMIT_AFTER` | `30s` | How long a streaming request on Chat Completions, Messages or Responses waits for the provider's response headers before Tokevo starts the stream itself (a `200` plus keep-alives; a later provider error is sent as an error event). Keep it under the shortest idle timeout in front of core. `0` turns it off, and so does `STREAM_KEEPALIVE_INTERVAL=0`; otherwise 10s to 90s |
 | `CORS_EXTRA_ORIGINS` | — | Additional CORS origins (comma-separated) |
-| `SERVICE_NAME` | `llm-api` | Service name in logs and traces |
 | `ENVIRONMENT` | `dev` | Deployment band, for example `dev`, `stag` or `prod` |
 | `TOKEVO_RUN_MODE` | — | Overrides the compiled run mode |
 
@@ -158,8 +150,6 @@ Redis is optional. Core uses it only to share Claude Pool credential affinity ac
 | `REDIS_DB` | `0` | Database index |
 | `REDIS_SENTINEL_MASTER_NAME` | — | Required when `REDIS_MODE=sentinel` |
 | `REDIS_SENTINEL_PASSWORD` | — | Sentinel password |
-| `REDIS_POOL_SIZE` | `10` | Connection pool size |
-| `REDIS_MIN_IDLE_CONNS` | `2` | Minimum idle connections |
 
 ### Service wiring and authorization
 
@@ -232,8 +222,6 @@ See [Guardrails (platform)](/admin/guardrails).
 | `MEDIA_PUBLIC_URL` | `http://localhost:8080` | Public base URL for media |
 | `MEDIA_PROXY_DOWNLOAD` | `true` | Proxy downloads through the API |
 | `MEDIA_RETENTION_DAYS` | `30` | Days before media is deleted |
-| `RESPONSE_ROUTE_RETENTION_DAYS` | `30` | Days a `/v1/responses` id is remembered for retrieve/delete/cancel routing; older rows are pruned daily |
-| `MEDIA_REMOTE_FETCH_TIMEOUT` | `15s` | Timeout when ingesting media by URL |
 
 ### Data capture
 

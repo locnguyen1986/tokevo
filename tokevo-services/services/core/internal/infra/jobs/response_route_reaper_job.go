@@ -32,7 +32,7 @@ type ResponseRouteReaperJob struct {
 const maxRetentionDays = 3650
 
 // NewResponseRouteReaperJob constructs the reaper: one sweep at start, then
-// daily; retention is RESPONSE_ROUTE_RETENTION_DAYS (default 30).
+// daily; retention is 30 days.
 func NewResponseRouteReaperJob(routes responseroute.Repository, retentionDays int, log zerolog.Logger) *ResponseRouteReaperJob {
 	if retentionDays <= 0 {
 		retentionDays = 30

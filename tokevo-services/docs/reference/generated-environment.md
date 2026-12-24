@@ -15,11 +15,8 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_GATEWAY_AUTHZ_DELEGATION_NEXT_KEY_ID` | `AUTHZ_DELEGATION_NEXT_KEY_ID` | string | no | service default / unset | no |
 | `TOKEVO_GATEWAY_AUTHZ_DELEGATION_NEXT_PRIVATE_KEY` | `AUTHZ_DELEGATION_NEXT_PRIVATE_KEY` | string | yes | service default / unset | no |
 | `TOKEVO_GATEWAY_AUTHZ_DELEGATION_PRIVATE_KEY` | `AUTHZ_DELEGATION_PRIVATE_KEY` | string | yes | service default / unset | no |
-| `TOKEVO_GATEWAY_AUTH_TIMEOUT` | `GATEWAY_AUTH_TIMEOUT` | duration | no | service default / unset | no |
 | `TOKEVO_GATEWAY_AUTH_URL` | `TOKEVO_AUTH_URL` | string | no | http://tokevo-auth:8092 | no |
 | `TOKEVO_GATEWAY_BILLING_URL` | `TOKEVO_BILLING_URL` | string | no |  | no |
-| `TOKEVO_GATEWAY_BREAKER_ENABLED` | `GATEWAY_BREAKER_ENABLED` | bool | no | true | no |
-| `TOKEVO_GATEWAY_BREAKER_ERROR_RATIO` | `GATEWAY_BREAKER_ERROR_RATIO` | string | no | service default / unset | no |
 | `TOKEVO_GATEWAY_CORE_URL` | `TOKEVO_CORE_URL` | string | no | http://tokevo-core:8090 | no |
 | `TOKEVO_GATEWAY_CORS_ALLOWED_ORIGINS` | `CORS_ALLOWED_ORIGINS` | string | no |  | no |
 | `TOKEVO_GATEWAY_CORS_STRICT` | `GATEWAY_CORS_STRICT` | bool | no | service default / unset | no |
@@ -29,9 +26,7 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_GATEWAY_HTTP_PORT` | `HTTP_PORT` | int | no | 8080 | no |
 | `TOKEVO_GATEWAY_IP_ALLOW` | `GATEWAY_IP_ALLOW` | string | no |  | no |
 | `TOKEVO_GATEWAY_IP_DENY` | `GATEWAY_IP_DENY` | string | no |  | no |
-| `TOKEVO_GATEWAY_MAX_BODY_DEFAULT` | `GATEWAY_MAX_BODY_DEFAULT` | string | no | service default / unset | no |
 | `TOKEVO_GATEWAY_MAX_BODY_INFERENCE` | `GATEWAY_MAX_BODY_INFERENCE` | string | no | service default / unset | no |
-| `TOKEVO_GATEWAY_MAX_BODY_INGEST` | `GATEWAY_MAX_BODY_INGEST` | string | no | service default / unset | no |
 | `TOKEVO_GATEWAY_MAX_BODY_UPLOAD` | `GATEWAY_MAX_BODY_UPLOAD` | string | no | service default / unset | no |
 | `TOKEVO_GATEWAY_MAX_INFLIGHT` | `GATEWAY_MAX_INFLIGHT` | int | no | 2000 | no |
 | `TOKEVO_GATEWAY_MAX_INFLIGHT_INFERENCE` | `GATEWAY_MAX_INFLIGHT_INFERENCE` | int | no | 500 | no |
@@ -39,7 +34,6 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_GATEWAY_METRICS_PORT` | `METRICS_PORT` | int | no | 9092 | no |
 | `TOKEVO_GATEWAY_NOTFOUND_LIMIT_MODE` | `GATEWAY_NOTFOUND_LIMIT_MODE` | string | no | service default / unset | no |
 | `TOKEVO_GATEWAY_OTEL_ENABLED` | `OTEL_ENABLED` | bool | no | service default / unset | no |
-| `TOKEVO_GATEWAY_OTEL_ENVIRONMENT` | `OTEL_ENVIRONMENT` | string | no | service default / unset | no |
 | `TOKEVO_GATEWAY_OTEL_EXPORTER_OTLP_ENDPOINT` | `OTEL_EXPORTER_OTLP_ENDPOINT` | string | no | http://otel-collector:4318 | no |
 | `TOKEVO_GATEWAY_OTEL_EXPORTER_OTLP_HEADERS` | `OTEL_EXPORTER_OTLP_HEADERS` | string | yes | service default / unset | no |
 | `TOKEVO_GATEWAY_OTEL_EXPORTER_OTLP_TIMEOUT` | `OTEL_EXPORTER_OTLP_TIMEOUT` | string | no | service default / unset | no |
@@ -50,21 +44,14 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_GATEWAY_POLICY_UNMATCHED` | `GATEWAY_POLICY_UNMATCHED` | string | no | service default / unset | no |
 | `TOKEVO_GATEWAY_PYROSCOPE_BASIC_AUTH_PASSWORD` | `PYROSCOPE_BASIC_AUTH_PASSWORD` | string | yes | service default / unset | no |
 | `TOKEVO_GATEWAY_PYROSCOPE_BASIC_AUTH_USER` | `PYROSCOPE_BASIC_AUTH_USER` | string | no |  | no |
-| `TOKEVO_GATEWAY_PYROSCOPE_BLOCK_PROFILE_RATE` | `PYROSCOPE_BLOCK_PROFILE_RATE` | int | no | 0 | no |
-| `TOKEVO_GATEWAY_PYROSCOPE_DEBUG` | `PYROSCOPE_DEBUG` | bool | no | service default / unset | no |
 | `TOKEVO_GATEWAY_PYROSCOPE_ENABLED` | `PYROSCOPE_ENABLED` | bool | no | service default / unset | no |
-| `TOKEVO_GATEWAY_PYROSCOPE_ENVIRONMENT` | `PYROSCOPE_ENVIRONMENT` | string | no | service default / unset | no |
-| `TOKEVO_GATEWAY_PYROSCOPE_MUTEX_PROFILE_FRACTION` | `PYROSCOPE_MUTEX_PROFILE_FRACTION` | int | no | 0 | no |
-| `TOKEVO_GATEWAY_PYROSCOPE_PROFILE_TYPES` | `PYROSCOPE_PROFILE_TYPES` | string | no |  | no |
 | `TOKEVO_GATEWAY_PYROSCOPE_SERVER_ADDRESS` | `PYROSCOPE_SERVER_ADDRESS` | string | no | http://pyroscope:4040 | no |
 | `TOKEVO_GATEWAY_PYROSCOPE_TENANT_ID` | `PYROSCOPE_TENANT_ID` | string | no |  | no |
 | `TOKEVO_GATEWAY_RATELIMIT_FAIL_MODE` | `GATEWAY_RATELIMIT_FAIL_MODE` | string | no | service default / unset | no |
 | `TOKEVO_GATEWAY_RATELIMIT_MODE` | `GATEWAY_RATELIMIT_MODE` | string | no | service default / unset | no |
 | `TOKEVO_GATEWAY_READYZ_PEERS` | `GATEWAY_READYZ_PEERS` | string | no |  | no |
-| `TOKEVO_GATEWAY_READ_HEADER_TIMEOUT` | `GATEWAY_READ_HEADER_TIMEOUT` | duration | no | service default / unset | no |
 | `TOKEVO_GATEWAY_REQUIRE_PERSISTENT_KEY` | `GATEWAY_REQUIRE_PERSISTENT_KEY` | bool | no | service default / unset | no |
 | `TOKEVO_GATEWAY_RESPONSE_HEADER_TIMEOUT` | `GATEWAY_RESPONSE_HEADER_TIMEOUT` | duration | no | service default / unset | no |
-| `TOKEVO_GATEWAY_RETRY_MAX` | `GATEWAY_RETRY_MAX` | int | no | 2 | no |
 | `TOKEVO_GATEWAY_RL_ANON_IP_RPM` | `GATEWAY_RL_ANON_IP_RPM` | int | no | 60 | no |
 | `TOKEVO_GATEWAY_RL_AUTHFAIL_IP_RPM` | `GATEWAY_RL_AUTHFAIL_IP_RPM` | int | no | 20 | no |
 | `TOKEVO_GATEWAY_RL_BILLING_MUTATION_RPM` | `GATEWAY_RL_BILLING_MUTATION_RPM` | int | no | 20 | no |
@@ -75,11 +62,8 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_GATEWAY_RL_KEY_NOTFOUND_RPM` | `GATEWAY_RL_KEY_NOTFOUND_RPM` | int | no | 120 | no |
 | `TOKEVO_GATEWAY_RL_ORG_RPM` | `GATEWAY_RL_ORG_RPM` | int | no | 3000 | no |
 | `TOKEVO_GATEWAY_RL_SESSION_RPM` | `GATEWAY_RL_SESSION_RPM` | int | no | 600 | no |
-| `TOKEVO_GATEWAY_RUNTIME_CONFIG_ENABLED` | `GATEWAY_RUNTIME_CONFIG_ENABLED` | bool | no | true | no |
-| `TOKEVO_GATEWAY_RUNTIME_CONFIG_POLL_INTERVAL` | `GATEWAY_RUNTIME_CONFIG_POLL_INTERVAL` | duration | no | service default / unset | no |
 | `TOKEVO_GATEWAY_SECURITY_HEADERS` | `GATEWAY_SECURITY_HEADERS` | bool | no | true | no |
 | `TOKEVO_GATEWAY_SHUTDOWN_GRACE` | `GATEWAY_SHUTDOWN_GRACE` | duration | no | service default / unset | no |
-| `TOKEVO_GATEWAY_TIMEOUT_CONTROL` | `GATEWAY_TIMEOUT_CONTROL` | duration | no | service default / unset | no |
 | `TOKEVO_GATEWAY_TIMEOUT_INFERENCE` | `GATEWAY_TIMEOUT_INFERENCE` | duration | no | service default / unset | no |
 | `TOKEVO_GATEWAY_TRUSTED_PROXIES` | `GATEWAY_TRUSTED_PROXIES` | string | no |  | no |
 | `TOKEVO_GATEWAY_VERSION_TAG` | `VERSION_TAG` | string | no | dev | no |
@@ -90,15 +74,11 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 |---|---|---|---|---|---|
 | `TOKEVO_AUTH_API_KEY_BINDING_DEADLINE` | `API_KEY_BINDING_DEADLINE` | string | no | service default / unset | no |
 | `TOKEVO_AUTH_API_KEY_DEFAULT_TTL` | `API_KEY_DEFAULT_TTL` | duration | no | service default / unset | no |
-| `TOKEVO_AUTH_API_KEY_LAST_USED_INTERVAL` | `API_KEY_LAST_USED_INTERVAL` | duration | no | service default / unset | no |
-| `TOKEVO_AUTH_API_KEY_MAX_ACTIVE_CLI` | `API_KEY_MAX_ACTIVE_CLI` | int | no | 20 | no |
 | `TOKEVO_AUTH_API_KEY_MAX_ACTIVE_MANUAL` | `API_KEY_MAX_ACTIVE_MANUAL` | int | no | 50 | no |
-| `TOKEVO_AUTH_API_KEY_MAX_CREATES_PER_MINUTE` | `API_KEY_MAX_CREATES_PER_MINUTE` | int | no | 30 | no |
 | `TOKEVO_AUTH_API_KEY_MAX_TTL` | `API_KEY_MAX_TTL` | duration | no | service default / unset | no |
 | `TOKEVO_AUTH_API_KEY_PREFIX` | `API_KEY_PREFIX` | string | no | sk_live | no |
 | `TOKEVO_AUTH_API_PUBLIC_URL` | `API_PUBLIC_URL` | string | no | service default / unset | no |
 | `TOKEVO_AUTH_APPLICATIONS` | `TOKEVO_AUTH_APPLICATIONS` | string | no |  | no |
-| `TOKEVO_AUTH_APP_ELIGIBILITY_TTL` | `TOKEVO_AUTH_APP_ELIGIBILITY_TTL` | duration | no | service default / unset | no |
 | `TOKEVO_AUTH_BROWSER_ORIGINS` | `TOKEVO_AUTH_BROWSER_ORIGINS` | string | no |  | no |
 | `TOKEVO_AUTH_CORE_URL` | `TOKEVO_CORE_URL` | string | no | http://tokevo-core:8090 | no |
 | `TOKEVO_AUTH_DB_DSN` | `TOKEVO_AUTH_DB_DSN` | string | yes | service default / unset | yes |
@@ -114,7 +94,6 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_AUTH_HTTP_HOST` | `HTTP_HOST` | string | no |  | no |
 | `TOKEVO_AUTH_HTTP_PORT` | `HTTP_PORT` | int | no | 8092 | no |
 | `TOKEVO_AUTH_IDENTITY_EVENT_RETENTION` | `TOKEVO_AUTH_IDENTITY_EVENT_RETENTION` | duration | no | service default / unset | no |
-| `TOKEVO_AUTH_IDP_SYNC_BATCH_SIZE` | `IDP_SYNC_BATCH_SIZE` | int | no | 100 | no |
 | `TOKEVO_AUTH_IDP_SYNC_ENABLED` | `IDP_SYNC_ENABLED` | bool | no | service default / unset | no |
 | `TOKEVO_AUTH_IDP_SYNC_INTERVAL` | `IDP_SYNC_INTERVAL` | duration | no | service default / unset | no |
 | `TOKEVO_AUTH_IDP_SYNC_MAX_SUSPENSIONS_PER_RUN` | `IDP_SYNC_MAX_SUSPENSIONS_PER_RUN` | int | no | 25 | no |
@@ -136,7 +115,6 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_AUTH_JWT_SIGNING_SECRET` | `JWT_SIGNING_SECRET` | string | yes | service default / unset | no |
 | `TOKEVO_AUTH_KEYCLOAK_BASE_URL` | `KEYCLOAK_BASE_URL` | string | no |  | no |
 | `TOKEVO_AUTH_KEYCLOAK_CLIENT_ID` | `KEYCLOAK_CLIENT_ID` | string | no |  | [{"key": "KEYCLOAK_ENABLED", "equals": "true"}] |
-| `TOKEVO_AUTH_KEYCLOAK_CLOCK_SKEW` | `KEYCLOAK_CLOCK_SKEW` | duration | no | service default / unset | no |
 | `TOKEVO_AUTH_KEYCLOAK_ENABLED` | `KEYCLOAK_ENABLED` | bool | no | service default / unset | no |
 | `TOKEVO_AUTH_KEYCLOAK_ISSUER` | `KEYCLOAK_ISSUER` | string | no |  | [{"key": "KEYCLOAK_ENABLED", "equals": "true"}] |
 | `TOKEVO_AUTH_KEYCLOAK_JWKS_URL` | `KEYCLOAK_JWKS_URL` | string | no |  | [{"key": "KEYCLOAK_ENABLED", "equals": "true"}] |
@@ -147,10 +125,8 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_AUTH_MCP_CLIENTS` | `TOKEVO_MCP_CLIENTS` | string | no | [] | no |
 | `TOKEVO_AUTH_MCP_PUBLIC_URL` | `TOKEVO_MCP_PUBLIC_URL` | string | no |  | no |
 | `TOKEVO_AUTH_METRICS_PORT` | `METRICS_PORT` | int | no | 9093 | no |
-| `TOKEVO_AUTH_ORG_PROVISIONING_DEADLINE` | `ORG_PROVISIONING_DEADLINE` | duration | no | service default / unset | no |
 | `TOKEVO_AUTH_ORG_PROVISIONING_ENABLED` | `ORG_PROVISIONING_ENABLED` | bool | no | service default / unset | no |
 | `TOKEVO_AUTH_OTEL_ENABLED` | `OTEL_ENABLED` | bool | no | service default / unset | no |
-| `TOKEVO_AUTH_OTEL_ENVIRONMENT` | `OTEL_ENVIRONMENT` | string | no | service default / unset | no |
 | `TOKEVO_AUTH_OTEL_EXPORTER_OTLP_ENDPOINT` | `OTEL_EXPORTER_OTLP_ENDPOINT` | string | no | http://otel-collector:4318 | no |
 | `TOKEVO_AUTH_OTEL_EXPORTER_OTLP_HEADERS` | `OTEL_EXPORTER_OTLP_HEADERS` | string | yes | service default / unset | no |
 | `TOKEVO_AUTH_OTEL_EXPORTER_OTLP_TIMEOUT` | `OTEL_EXPORTER_OTLP_TIMEOUT` | string | no | service default / unset | no |
@@ -161,18 +137,10 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_AUTH_PASSWORD_DIRECTORY` | `PASSWORD_DIRECTORY` | string | no | keycloak | no |
 | `TOKEVO_AUTH_PASSWORD_LOGIN_ENABLED` | `PASSWORD_LOGIN_ENABLED` | bool | no | service default / unset | no |
 | `TOKEVO_AUTH_PREVIEW_AUTH_EMAIL` | `PREVIEW_AUTH_EMAIL` | string | no | preview@tokevo.local | no |
-| `TOKEVO_AUTH_PREVIEW_AUTH_ISSUER` | `PREVIEW_AUTH_ISSUER` | string | no | preview_local | no |
 | `TOKEVO_AUTH_PREVIEW_AUTH_MODE` | `PREVIEW_AUTH_MODE` | string | no | oauth | no |
-| `TOKEVO_AUTH_PREVIEW_AUTH_NAME` | `PREVIEW_AUTH_NAME` | string | no | Sandbox Preview | no |
-| `TOKEVO_AUTH_PREVIEW_AUTH_SUBJECT` | `PREVIEW_AUTH_SUBJECT` | string | no | sandbox-preview-user | no |
 | `TOKEVO_AUTH_PYROSCOPE_BASIC_AUTH_PASSWORD` | `PYROSCOPE_BASIC_AUTH_PASSWORD` | string | yes | service default / unset | no |
 | `TOKEVO_AUTH_PYROSCOPE_BASIC_AUTH_USER` | `PYROSCOPE_BASIC_AUTH_USER` | string | no |  | no |
-| `TOKEVO_AUTH_PYROSCOPE_BLOCK_PROFILE_RATE` | `PYROSCOPE_BLOCK_PROFILE_RATE` | int | no | 0 | no |
-| `TOKEVO_AUTH_PYROSCOPE_DEBUG` | `PYROSCOPE_DEBUG` | bool | no | service default / unset | no |
 | `TOKEVO_AUTH_PYROSCOPE_ENABLED` | `PYROSCOPE_ENABLED` | bool | no | service default / unset | no |
-| `TOKEVO_AUTH_PYROSCOPE_ENVIRONMENT` | `PYROSCOPE_ENVIRONMENT` | string | no | service default / unset | no |
-| `TOKEVO_AUTH_PYROSCOPE_MUTEX_PROFILE_FRACTION` | `PYROSCOPE_MUTEX_PROFILE_FRACTION` | int | no | 0 | no |
-| `TOKEVO_AUTH_PYROSCOPE_PROFILE_TYPES` | `PYROSCOPE_PROFILE_TYPES` | string | no |  | no |
 | `TOKEVO_AUTH_PYROSCOPE_SERVER_ADDRESS` | `PYROSCOPE_SERVER_ADDRESS` | string | no | http://pyroscope:4040 | no |
 | `TOKEVO_AUTH_PYROSCOPE_TENANT_ID` | `PYROSCOPE_TENANT_ID` | string | no |  | no |
 | `TOKEVO_AUTH_REBIND_FROM_ISSUERS` | `TOKEVO_AUTH_REBIND_FROM_ISSUERS` | string | no | service default / unset | no |
@@ -180,7 +148,6 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_AUTH_SELF_SIGNUP_ENABLED` | `SELF_SIGNUP_ENABLED` | bool | no | service default / unset | no |
 | `TOKEVO_AUTH_SSO_ALLOWED_PRIVATE_HOSTS` | `SSO_ALLOWED_PRIVATE_HOSTS` | string | no |  | no |
 | `TOKEVO_AUTH_SYSTEM_ADMIN_EMAIL` | `SYSTEM_ADMIN_EMAIL` | string | no |  | no |
-| `TOKEVO_AUTH_UPSTREAM_URL` | `TOKEVO_AUTH_UPSTREAM_URL` | string | no | service default / unset | no |
 | `TOKEVO_AUTH_VERSION_TAG` | `VERSION_TAG` | string | no | dev | no |
 | `TOKEVO_AUTH_WORKSPACE_ORGANIZATION` | `WORKSPACE_ORGANIZATION` | string | no |  | no |
 | `TOKEVO_ENVIRONMENT` | `ENVIRONMENT` | string | no | dev | no |
@@ -201,21 +168,6 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_CORE_AUTH_SERVICE_TOKEN` | `TOKEVO_AUTH_SERVICE_TOKEN` | string | yes | service default / unset | no |
 | `TOKEVO_CORE_AUTH_URL` | `TOKEVO_AUTH_URL` | string | no | http://tokevo-auth:8092 | no |
 | `TOKEVO_CORE_AUTO_MIGRATE` | `AUTO_MIGRATE` | bool | no | true | no |
-| `TOKEVO_CORE_BILLING_ACTIVATION_LEASE_TTL` | `TOKEVO_BILLING_ACTIVATION_LEASE_TTL` | duration | no | 30s | no |
-| `TOKEVO_CORE_BILLING_CEILING_INPUT_SAFETY_BPS` | `TOKEVO_BILLING_CEILING_INPUT_SAFETY_BPS` | int | no | 2500 | no |
-| `TOKEVO_CORE_BILLING_CEILING_OPAQUE_INPUT_ENVELOPE_TOKENS` | `TOKEVO_CORE_BILLING_CEILING_OPAQUE_INPUT_ENVELOPE_TOKENS` | int | no | 1024 | no |
-| `TOKEVO_CORE_BILLING_CHARGE_BACKOFF_BASE` | `TOKEVO_BILLING_CHARGE_BACKOFF_BASE` | duration | no | 5s | no |
-| `TOKEVO_CORE_BILLING_CHARGE_BACKOFF_MAX` | `TOKEVO_BILLING_CHARGE_BACKOFF_MAX` | duration | no | 10m | no |
-| `TOKEVO_CORE_BILLING_CHARGE_CLAIM_LEASE` | `TOKEVO_BILLING_CHARGE_CLAIM_LEASE` | duration | no | 2m | no |
-| `TOKEVO_CORE_BILLING_CHARGE_DISPATCH_BATCH` | `TOKEVO_BILLING_CHARGE_DISPATCH_BATCH` | int | no | 50 | no |
-| `TOKEVO_CORE_BILLING_CHARGE_DISPATCH_INTERVAL` | `TOKEVO_BILLING_CHARGE_DISPATCH_INTERVAL` | duration | no | 5s | no |
-| `TOKEVO_CORE_BILLING_CHARGE_MAX_ATTEMPTS` | `TOKEVO_BILLING_CHARGE_MAX_ATTEMPTS` | int | no | 12 | no |
-| `TOKEVO_CORE_BILLING_CLOCK_SKEW` | `TOKEVO_BILLING_CLOCK_SKEW` | duration | no | 1m | no |
-| `TOKEVO_CORE_BILLING_EVIDENCE_WINDOW` | `TOKEVO_BILLING_EVIDENCE_WINDOW` | duration | no | 24h | no |
-| `TOKEVO_CORE_BILLING_FINALIZER_BATCH` | `TOKEVO_BILLING_FINALIZER_BATCH` | int | no | 50 | no |
-| `TOKEVO_CORE_BILLING_FINALIZER_INTERVAL` | `TOKEVO_BILLING_FINALIZER_INTERVAL` | duration | no | 30s | no |
-| `TOKEVO_CORE_BILLING_FINALIZER_LEASE` | `TOKEVO_BILLING_FINALIZER_LEASE` | duration | no | 2m | no |
-| `TOKEVO_CORE_BILLING_HTTP_TIMEOUT` | `TOKEVO_BILLING_HTTP_TIMEOUT` | duration | no | 3s | no |
 | `TOKEVO_CORE_BILLING_JOBS_ENABLED` | `TOKEVO_BILLING_JOBS_ENABLED` | bool | no | false | no |
 | `TOKEVO_CORE_BILLING_MAX_CHOICES_PER_REQUEST` | `TOKEVO_BILLING_MAX_CHOICES_PER_REQUEST` | int | no | 8 | no |
 | `TOKEVO_CORE_BILLING_MAX_EXPOSURE_PER_SUBJECT` | `TOKEVO_BILLING_MAX_EXPOSURE_PER_SUBJECT` | string | no | 250 | no |
@@ -225,48 +177,28 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_CORE_BILLING_MAX_WEB_SEARCHES_PER_REQUEST` | `TOKEVO_BILLING_MAX_WEB_SEARCHES_PER_REQUEST` | int | no | 5 | no |
 | `TOKEVO_CORE_BILLING_MODE` | `TOKEVO_BILLING_MODE` | string | no | DISABLED | no |
 | `TOKEVO_CORE_BILLING_OPS_TOKEN` | `TOKEVO_BILLING_OPS_TOKEN` | string | yes | service default / unset | no |
-| `TOKEVO_CORE_BILLING_OUTBOX_DISPATCH_INTERVAL` | `TOKEVO_BILLING_OUTBOX_DISPATCH_INTERVAL` | duration | no | 5s | no |
-| `TOKEVO_CORE_BILLING_REAPER_INTERVAL` | `TOKEVO_BILLING_REAPER_INTERVAL` | duration | no | 30s | no |
-| `TOKEVO_CORE_BILLING_RECONCILE_BATCH` | `TOKEVO_BILLING_RECONCILE_BATCH` | int | no | 500 | no |
 | `TOKEVO_CORE_BILLING_RECONCILE_ENABLED` | `TOKEVO_BILLING_RECONCILE_ENABLED` | bool | no | false | no |
-| `TOKEVO_CORE_BILLING_RECONCILE_INTERVAL` | `TOKEVO_BILLING_RECONCILE_INTERVAL` | duration | no | 1m | no |
 | `TOKEVO_CORE_BILLING_SERVICE_TOKEN` | `TOKEVO_BILLING_SERVICE_TOKEN` | string | yes | service default / unset | no |
-| `TOKEVO_CORE_BILLING_SERVICE_TOKEN_SCOPE` | `TOKEVO_BILLING_SERVICE_TOKEN_SCOPE` | string | no | billing:internal | no |
-| `TOKEVO_CORE_BILLING_SETTLE_PERSIST_TIMEOUT` | `TOKEVO_BILLING_SETTLE_PERSIST_TIMEOUT` | duration | no | 30s | no |
 | `TOKEVO_CORE_BILLING_UI_DISABLED` | `BILLING_UI_DISABLED` | bool | no | false | no |
 | `TOKEVO_CORE_BILLING_URL` | `TOKEVO_BILLING_URL` | string | no | service default / unset | no |
 | `TOKEVO_CORE_BYOK_ALLOW_ENDPOINT_OVERRIDE` | `TOKEVO_BYOK_ALLOW_ENDPOINT_OVERRIDE` | bool | no | false | no |
 | `TOKEVO_CORE_BYOK_ENDPOINT_OVERRIDES` | `TOKEVO_BYOK_ENDPOINT_OVERRIDES` | string | no | service default / unset | no |
-| `TOKEVO_CORE_CAPTURE_BATCH_ROWS` | `CAPTURE_BATCH_ROWS` | int | no | 50 | no |
 | `TOKEVO_CORE_CAPTURE_DB_DSN` | `CAPTURE_DB_DSN` | string | yes | service default / unset | no |
-| `TOKEVO_CORE_CAPTURE_DB_MAX_OPEN` | `CAPTURE_DB_MAX_OPEN` | int | no | 4 | no |
 | `TOKEVO_CORE_CAPTURE_DESTINATION_ALLOW_PRIVATE_ENDPOINTS` | `CAPTURE_DESTINATION_ALLOW_PRIVATE_ENDPOINTS` | bool | no | false | no |
 | `TOKEVO_CORE_CAPTURE_ENABLED` | `CAPTURE_ENABLED` | bool | no | true | no |
-| `TOKEVO_CORE_CAPTURE_FLUSH_INTERVAL` | `CAPTURE_FLUSH_INTERVAL` | duration | no | 250ms | no |
 | `TOKEVO_CORE_CAPTURE_LOCAL_STORAGE_PATH` | `CAPTURE_LOCAL_STORAGE_PATH` | string | no | service default / unset | no |
-| `TOKEVO_CORE_CAPTURE_MAX_ATTEMPTS` | `CAPTURE_MAX_ATTEMPTS` | int | no | 50 | no |
 | `TOKEVO_CORE_CAPTURE_MAX_RESPONSE_BYTES` | `CAPTURE_MAX_RESPONSE_BYTES` | int | no | 8388608 | no |
-| `TOKEVO_CORE_CAPTURE_MEMORY_BUDGET_BYTES` | `CAPTURE_MEMORY_BUDGET_BYTES` | int | no | 268435456 | no |
 | `TOKEVO_CORE_CAPTURE_OUTBOX_MAX_BYTES` | `CAPTURE_OUTBOX_MAX_BYTES` | int | no | 21474836480 | no |
 | `TOKEVO_CORE_CAPTURE_PLATFORM_QUOTA_BYTES` | `CAPTURE_PLATFORM_QUOTA_BYTES` | int | no | 53687091200 | no |
-| `TOKEVO_CORE_CAPTURE_POLICY_TTL` | `CAPTURE_POLICY_TTL` | duration | no | 30s | no |
-| `TOKEVO_CORE_CAPTURE_PRESIGN_TTL` | `CAPTURE_PRESIGN_TTL` | duration | no | 15m | no |
-| `TOKEVO_CORE_CAPTURE_QUEUE_SIZE` | `CAPTURE_QUEUE_SIZE` | int | no | 2048 | no |
-| `TOKEVO_CORE_CAPTURE_RETENTION_INTERVAL` | `CAPTURE_RETENTION_INTERVAL` | duration | no | 10m | no |
 | `TOKEVO_CORE_CAPTURE_S3_KEY_PREFIX` | `CAPTURE_S3_KEY_PREFIX` | string | no | captures | no |
-| `TOKEVO_CORE_CAPTURE_UPLOAD_INTERVAL` | `CAPTURE_UPLOAD_INTERVAL` | duration | no | 2s | no |
-| `TOKEVO_CORE_CAPTURE_UPLOAD_WORKERS` | `CAPTURE_UPLOAD_WORKERS` | int | no | 4 | no |
 | `TOKEVO_CORE_CATALOG_SYNC_MODE` | `CATALOG_SYNC_MODE` | string | no | legacy | no |
-| `TOKEVO_CORE_CLAUDE_POOL_AFFINITY_TTL` | `TOKEVO_CLAUDE_POOL_AFFINITY_TTL` | duration | no | 60s | no |
 | `TOKEVO_CORE_CLAUDE_POOL_ALLOWED_HOSTS` | `TOKEVO_CLAUDE_POOL_ALLOWED_HOSTS` | string | no | api.anthropic.com | no |
 | `TOKEVO_CORE_CLAUDE_POOL_ENABLED` | `TOKEVO_CLAUDE_POOL_ENABLED` | bool | no | false | no |
-| `TOKEVO_CORE_CLAUDE_POOL_MAX_RETRIES` | `TOKEVO_CLAUDE_POOL_MAX_RETRIES` | int | no | 2 | no |
 | `TOKEVO_CORE_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY` | `TOKEVO_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY` | string | yes | service default / unset | [{"key": "TOKEVO_CLAUDE_POOL_ENABLED", "equals": "true"}] |
 | `TOKEVO_CORE_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY_ID` | `TOKEVO_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY_ID` | string | no | v1 | no |
 | `TOKEVO_CORE_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY_ID_PREVIOUS` | `TOKEVO_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY_ID_PREVIOUS` | string | no | service default / unset | no |
 | `TOKEVO_CORE_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY_PREVIOUS` | `TOKEVO_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY_PREVIOUS` | string | yes | service default / unset | no |
 | `TOKEVO_CORE_CLAUDE_POOL_UTILIZATION_CEILING` | `TOKEVO_CLAUDE_POOL_UTILIZATION_CEILING` | float | no | 0.9 | no |
-| `TOKEVO_CORE_CLAUDE_POOL_VALIDATION_BASE_URL` | `TOKEVO_CLAUDE_POOL_VALIDATION_BASE_URL` | string | no | https://api.anthropic.com/v1 | no |
 | `TOKEVO_CORE_CORS_EXTRA_ORIGINS` | `CORS_EXTRA_ORIGINS` | string | no | service default / unset | no |
 | `TOKEVO_CORE_DB_DSN` | `DB_POSTGRESQL_WRITE_DSN` | string | yes | service default / unset | yes |
 | `TOKEVO_CORE_DB_POSTGRESQL_READ1_DSN` | `DB_POSTGRESQL_READ1_DSN` | string | yes | service default / unset | no |
@@ -287,21 +219,14 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_CORE_INFERENCE_COOLDOWN_MAX` | `INFERENCE_COOLDOWN_MAX` | duration | no | 60s | no |
 | `TOKEVO_CORE_INFERENCE_DIALECT_REFUSALS` | `INFERENCE_DIALECT_REFUSALS` | string | no | service default / unset | no |
 | `TOKEVO_CORE_INFERENCE_TRAFFIC_POLICY` | `INFERENCE_TRAFFIC_POLICY` | string | no | service default / unset | no |
-| `TOKEVO_CORE_INSIGHTS_API_SESSION_GAP` | `TOKEVO_INSIGHTS_API_SESSION_GAP` | duration | no | 30m | no |
-| `TOKEVO_CORE_INSIGHTS_LINK_INTERVAL` | `TOKEVO_INSIGHTS_LINK_INTERVAL` | duration | no | 2m | no |
-| `TOKEVO_CORE_INSIGHTS_LINK_LOOKBACK` | `TOKEVO_INSIGHTS_LINK_LOOKBACK` | duration | no | 48h | no |
 | `TOKEVO_CORE_INSIGHTS_SUMMARY_API_KEY` | `TOKEVO_INSIGHTS_SUMMARY_API_KEY` | string | yes | service default / unset | no |
 | `TOKEVO_CORE_INSIGHTS_SUMMARY_BASE_URL` | `TOKEVO_INSIGHTS_SUMMARY_BASE_URL` | string | no | service default / unset | no |
 | `TOKEVO_CORE_INSIGHTS_SUMMARY_CAPTURE_RETENTION` | `TOKEVO_INSIGHTS_SUMMARY_CAPTURE_RETENTION` | duration | no | 72h | no |
-| `TOKEVO_CORE_INSIGHTS_SUMMARY_INTERVAL` | `TOKEVO_INSIGHTS_SUMMARY_INTERVAL` | duration | no | 2m | no |
 | `TOKEVO_CORE_INSIGHTS_SUMMARY_MODEL` | `TOKEVO_INSIGHTS_SUMMARY_MODEL` | string | no | service default / unset | no |
-| `TOKEVO_CORE_INSIGHTS_SUMMARY_TIMEOUT` | `TOKEVO_INSIGHTS_SUMMARY_TIMEOUT` | duration | no | 90s | no |
 | `TOKEVO_CORE_INTERNAL_EMAIL` | `INTERNAL_EMAIL` | string | no |  | no |
 | `TOKEVO_CORE_JWT_ACCESS_TOKEN_TTL` | `JWT_ACCESS_TOKEN_TTL` | duration | no | 1h | no |
 | `TOKEVO_CORE_JWT_ISSUER` | `JWT_ISSUER` | string | no | tokevo | no |
 | `TOKEVO_CORE_KEYCLOAK_ENABLED` | `KEYCLOAK_ENABLED` | bool | no | false | no |
-| `TOKEVO_CORE_LLM_API_LOG_FORMAT` | `LLM_API_LOG_FORMAT` | string | no | service default / unset | no |
-| `TOKEVO_CORE_LLM_API_LOG_LEVEL` | `LLM_API_LOG_LEVEL` | string | no | service default / unset | no |
 | `TOKEVO_CORE_LOGIN_METHODS` | `LOGIN_METHODS` | string | no | google | no |
 | `TOKEVO_CORE_LOG_FORMAT` | `LOG_FORMAT` | string | no | console | no |
 | `TOKEVO_CORE_LOG_LEVEL` | `LOG_LEVEL` | string | no | info | no |
@@ -311,7 +236,6 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_CORE_MEDIA_MAX_BYTES` | `MEDIA_MAX_BYTES` | int | no | 52428800 | no |
 | `TOKEVO_CORE_MEDIA_PROXY_DOWNLOAD` | `MEDIA_PROXY_DOWNLOAD` | bool | no | true | no |
 | `TOKEVO_CORE_MEDIA_PUBLIC_URL` | `MEDIA_PUBLIC_URL` | string | no | http://localhost:8080 | no |
-| `TOKEVO_CORE_MEDIA_REMOTE_FETCH_TIMEOUT` | `MEDIA_REMOTE_FETCH_TIMEOUT` | duration | no | 15s | no |
 | `TOKEVO_CORE_MEDIA_RETENTION_DAYS` | `MEDIA_RETENTION_DAYS` | int | no | 30 | no |
 | `TOKEVO_CORE_MEDIA_S3_ACCESS_KEY_ID` | `MEDIA_S3_ACCESS_KEY_ID` | string | yes | service default / unset | no |
 | `TOKEVO_CORE_MEDIA_S3_BUCKET` | `MEDIA_S3_BUCKET` | string | no | service default / unset | no |
@@ -328,7 +252,6 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_CORE_MODEL_SYNC_ENABLED` | `MODEL_SYNC_ENABLED` | bool | no | true | no |
 | `TOKEVO_CORE_MODEL_SYNC_INTERVAL_MINUTES` | `MODEL_SYNC_INTERVAL_MINUTES` | int | no | 60 | no |
 | `TOKEVO_CORE_NOTIFICATION_APP_URL` | `TOKEVO_NOTIFICATION_APP_URL` | string | no | service default / unset | no |
-| `TOKEVO_CORE_NOTIFICATION_DISPATCH_INTERVAL` | `TOKEVO_NOTIFICATION_DISPATCH_INTERVAL` | duration | no | 30s | no |
 | `TOKEVO_CORE_NOTIFICATION_SMTP_FROM` | `TOKEVO_NOTIFICATION_SMTP_FROM` | string | no | service default / unset | no |
 | `TOKEVO_CORE_NOTIFICATION_SMTP_HOST` | `TOKEVO_NOTIFICATION_SMTP_HOST` | string | no | service default / unset | no |
 | `TOKEVO_CORE_NOTIFICATION_SMTP_PASSWORD` | `TOKEVO_NOTIFICATION_SMTP_PASSWORD` | string | yes | service default / unset | no |
@@ -343,14 +266,8 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_CORE_OIDC_PUBLIC_URL` | `TOKEVO_OIDC_PUBLIC_URL` | string | no | service default / unset | no |
 | `TOKEVO_CORE_OIDC_REALM` | `TOKEVO_OIDC_REALM` | string | no | service default / unset | no |
 | `TOKEVO_CORE_ORG_DOMAIN_DNS_SERVER` | `ORG_DOMAIN_DNS_SERVER` | string | no |  | no |
-| `TOKEVO_CORE_ORG_DOMAIN_RECHECK_BATCH_SIZE` | `ORG_DOMAIN_RECHECK_BATCH_SIZE` | int | no | 50 | no |
-| `TOKEVO_CORE_ORG_DOMAIN_RECHECK_GRACE` | `ORG_DOMAIN_RECHECK_GRACE` | duration | no | 72h | no |
-| `TOKEVO_CORE_ORG_DOMAIN_RECHECK_INTERVAL` | `ORG_DOMAIN_RECHECK_INTERVAL` | duration | no | 24h | no |
-| `TOKEVO_CORE_ORG_PROVISIONING_BATCH_SIZE` | `ORG_PROVISIONING_BATCH_SIZE` | int | no | 25 | no |
 | `TOKEVO_CORE_ORG_PROVISIONING_ENABLED` | `ORG_PROVISIONING_ENABLED` | bool | no | false | no |
-| `TOKEVO_CORE_ORG_PROVISIONING_INTERVAL` | `ORG_PROVISIONING_INTERVAL` | duration | no | 15s | no |
 | `TOKEVO_CORE_OTEL_ENABLED` | `OTEL_ENABLED` | bool | no | service default / unset | no |
-| `TOKEVO_CORE_OTEL_ENVIRONMENT` | `OTEL_ENVIRONMENT` | string | no | service default / unset | no |
 | `TOKEVO_CORE_OTEL_EXPORTER_OTLP_ENDPOINT` | `OTEL_EXPORTER_OTLP_ENDPOINT` | string | no | http://otel-collector:4318 | no |
 | `TOKEVO_CORE_OTEL_EXPORTER_OTLP_HEADERS` | `OTEL_EXPORTER_OTLP_HEADERS` | string | yes | service default / unset | no |
 | `TOKEVO_CORE_OTEL_EXPORTER_OTLP_TIMEOUT` | `OTEL_EXPORTER_OTLP_TIMEOUT` | string | no | service default / unset | no |
@@ -364,13 +281,7 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_CORE_PRICE_SOURCE` | `PRICE_SOURCE` | string | no | legacy | no |
 | `TOKEVO_CORE_PYROSCOPE_BASIC_AUTH_PASSWORD` | `PYROSCOPE_BASIC_AUTH_PASSWORD` | string | yes | service default / unset | no |
 | `TOKEVO_CORE_PYROSCOPE_BASIC_AUTH_USER` | `PYROSCOPE_BASIC_AUTH_USER` | string | no |  | no |
-| `TOKEVO_CORE_PYROSCOPE_BLOCK_PROFILE_RATE` | `PYROSCOPE_BLOCK_PROFILE_RATE` | int | no | 0 | no |
-| `TOKEVO_CORE_PYROSCOPE_DEBUG` | `PYROSCOPE_DEBUG` | bool | no | service default / unset | no |
-| `TOKEVO_CORE_PYROSCOPE_DISABLE_GC_RUNS` | `PYROSCOPE_DISABLE_GC_RUNS` | bool | no | service default / unset | no |
 | `TOKEVO_CORE_PYROSCOPE_ENABLED` | `PYROSCOPE_ENABLED` | bool | no | service default / unset | no |
-| `TOKEVO_CORE_PYROSCOPE_ENVIRONMENT` | `PYROSCOPE_ENVIRONMENT` | string | no | service default / unset | no |
-| `TOKEVO_CORE_PYROSCOPE_MUTEX_PROFILE_FRACTION` | `PYROSCOPE_MUTEX_PROFILE_FRACTION` | int | no | 0 | no |
-| `TOKEVO_CORE_PYROSCOPE_PROFILE_TYPES` | `PYROSCOPE_PROFILE_TYPES` | string | no |  | no |
 | `TOKEVO_CORE_PYROSCOPE_SERVER_ADDRESS` | `PYROSCOPE_SERVER_ADDRESS` | string | no | http://pyroscope:4040 | no |
 | `TOKEVO_CORE_PYROSCOPE_TENANT_ID` | `PYROSCOPE_TENANT_ID` | string | no |  | no |
 | `TOKEVO_CORE_REALTIME_ENABLED` | `TOKEVO_CORE_REALTIME_ENABLED` | bool | no | true | no |
@@ -380,10 +291,8 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_CORE_REALTIME_OUTPUT_CAP` | `TOKEVO_CORE_REALTIME_OUTPUT_CAP` | int | no | 4096 | no |
 | `TOKEVO_CORE_REALTIME_TRANSCRIPTION_MODEL` | `TOKEVO_CORE_REALTIME_TRANSCRIPTION_MODEL` | string | no |  | no |
 | `TOKEVO_CORE_REDIS_DB` | `REDIS_DB` | int | no | 0 | no |
-| `TOKEVO_CORE_REDIS_MIN_IDLE_CONNS` | `REDIS_MIN_IDLE_CONNS` | int | no | 2 | no |
 | `TOKEVO_CORE_REDIS_MODE` | `REDIS_MODE` | string | no | single | no |
 | `TOKEVO_CORE_REDIS_PASSWORD` | `REDIS_PASSWORD` | string | yes | service default / unset | no |
-| `TOKEVO_CORE_REDIS_POOL_SIZE` | `REDIS_POOL_SIZE` | int | no | 10 | no |
 | `TOKEVO_CORE_REDIS_SENTINEL_MASTER_NAME` | `REDIS_SENTINEL_MASTER_NAME` | string | no | service default / unset | no |
 | `TOKEVO_CORE_REDIS_SENTINEL_PASSWORD` | `REDIS_SENTINEL_PASSWORD` | string | yes | service default / unset | no |
 | `TOKEVO_CORE_REDIS_URL` | `REDIS_URL` | string | no | service default / unset | no |
@@ -391,10 +300,7 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_CORE_REMOTE_API_KEY` | `REMOTE_API_KEY` | string | yes | service default / unset | no |
 | `TOKEVO_CORE_REMOTE_LLM_ENABLED` | `REMOTE_LLM_ENABLED` | bool | no | false | no |
 | `TOKEVO_CORE_REMOTE_LLM_PROVIDER_URL` | `REMOTE_LLM_PROVIDER_URL` | string | no | service default / unset | no |
-| `TOKEVO_CORE_RESPONSE_ROUTE_RETENTION_DAYS` | `RESPONSE_ROUTE_RETENTION_DAYS` | int | no | 30 | no |
-| `TOKEVO_CORE_ROUTING_EXPECTED_OUTPUT_TOKENS` | `TOKEVO_ROUTING_EXPECTED_OUTPUT_TOKENS` | int | no | 1000 | no |
 | `TOKEVO_CORE_RUN_MODE` | `TOKEVO_RUN_MODE` | string | no | service default / unset | no |
-| `TOKEVO_CORE_SERVICE_NAME` | `SERVICE_NAME` | string | no | llm-api | no |
 | `TOKEVO_CORE_SPEECH_ENABLED` | `TOKEVO_CORE_SPEECH_ENABLED` | bool | no | true | no |
 | `TOKEVO_CORE_SPEECH_FALLBACK_MODEL` | `TOKEVO_CORE_SPEECH_FALLBACK_MODEL` | string | no |  | no |
 | `TOKEVO_CORE_SPEECH_FORMAT` | `TOKEVO_CORE_SPEECH_FORMAT` | string | no | wav | no |
@@ -407,13 +313,9 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_CORE_STREAM_KEEPALIVE_INTERVAL` | `STREAM_KEEPALIVE_INTERVAL` | duration | no | 15s | no |
 | `TOKEVO_CORE_STREAM_TIMEOUT` | `STREAM_TIMEOUT` | duration | no | 3600s | no |
 | `TOKEVO_CORE_SWAGGER_ASSETS_DIR` | `SWAGGER_ASSETS_DIR` | string | no | service default / unset | no |
-| `TOKEVO_CORE_UNKNOWN_MODEL_REJECT_TTL` | `UNKNOWN_MODEL_REJECT_TTL` | duration | no | 30s | no |
 | `TOKEVO_CORE_USAGE_JOURNAL_DIR` | `USAGE_JOURNAL_DIR` | string | no | service default / unset | no |
 | `TOKEVO_CORE_USAGE_JOURNAL_MODE` | `USAGE_JOURNAL_MODE` | string | no | db | no |
 | `TOKEVO_CORE_USAGE_RETENTION_DAYS` | `USAGE_RETENTION_DAYS` | int | no | 0 | no |
-| `TOKEVO_CORE_USAGE_WRITER_BATCH` | `USAGE_WRITER_BATCH` | int | no | 200 | no |
-| `TOKEVO_CORE_USAGE_WRITER_BUFFER` | `USAGE_WRITER_BUFFER` | int | no | 2048 | no |
-| `TOKEVO_CORE_USAGE_WRITER_FLUSH_MS` | `USAGE_WRITER_FLUSH_MS` | int | no | 500 | no |
 | `TOKEVO_CORE_VERSION_TAG` | `VERSION_TAG` | string | no | dev | no |
 | `TOKEVO_CORE_WORKSPACE_ORGANIZATION` | `WORKSPACE_ORGANIZATION` | string | no |  | no |
 | `TOKEVO_ENVIRONMENT` | `ENVIRONMENT` | string | no | dev | no |
@@ -422,21 +324,16 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 
 | Runtime name | Legacy reader | Type | Secret | Default | Required |
 |---|---|---|---|---|---|
-| `TOKEVO_BILLING_ACTIVATION_TTL_SECONDS` | `TOKEVO_BILLING_ACTIVATION_TTL_SECONDS` | string | no | service default / unset | no |
 | `TOKEVO_BILLING_AIRWALLEX_API_KEY` | `TOKEVO_BILLING_AIRWALLEX_API_KEY` | string | yes | service default / unset | [{"key": "TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER", "equals": "airwallex"}] |
 | `TOKEVO_BILLING_AIRWALLEX_BASE_URL` | `TOKEVO_BILLING_AIRWALLEX_BASE_URL` | string | no |  | no |
 | `TOKEVO_BILLING_AIRWALLEX_CLIENT_ID` | `TOKEVO_BILLING_AIRWALLEX_CLIENT_ID` | string | no |  | [{"key": "TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER", "equals": "airwallex"}] |
 | `TOKEVO_BILLING_AIRWALLEX_ENV` | `TOKEVO_BILLING_AIRWALLEX_ENV` | string | no |  | no |
 | `TOKEVO_BILLING_AIRWALLEX_IDEMPOTENCY_WINDOW_HOURS` | `TOKEVO_BILLING_AIRWALLEX_IDEMPOTENCY_WINDOW_HOURS` | int | no | 0 | no |
 | `TOKEVO_BILLING_AIRWALLEX_WEBHOOK_SECRET` | `TOKEVO_BILLING_AIRWALLEX_WEBHOOK_SECRET` | string | yes | service default / unset | no |
-| `TOKEVO_BILLING_AUTOTOPUP_INTERVAL_SECONDS` | `TOKEVO_BILLING_AUTOTOPUP_INTERVAL_SECONDS` | int | no | 30 | no |
 | `TOKEVO_BILLING_AUTOTOPUP_MAX_FAILURES` | `TOKEVO_BILLING_AUTOTOPUP_MAX_FAILURES` | int | no | 2 | no |
 | `TOKEVO_BILLING_CARD_ENTRY` | `TOKEVO_BILLING_CARD_ENTRY` | string | no |  | no |
 | `TOKEVO_BILLING_CHECKOUT_APP_RETURN_URL` | `TOKEVO_BILLING_CHECKOUT_APP_RETURN_URL` | string | no |  | no |
-| `TOKEVO_BILLING_CHECKOUT_CALLBACK_TTL_HOURS` | `TOKEVO_BILLING_CHECKOUT_CALLBACK_TTL_HOURS` | int | no | 48 | no |
 | `TOKEVO_BILLING_CHECKOUT_RETURN_BASE_URL` | `TOKEVO_BILLING_CHECKOUT_RETURN_BASE_URL` | string | no |  | no |
-| `TOKEVO_BILLING_CHECKOUT_SESSION_TTL_SECONDS` | `TOKEVO_BILLING_CHECKOUT_SESSION_TTL_SECONDS` | int | no | 3600 | no |
-| `TOKEVO_BILLING_CLOCK_SKEW_SECONDS` | `TOKEVO_BILLING_CLOCK_SKEW_SECONDS` | int | no | service default / unset | no |
 | `TOKEVO_BILLING_CREDIT_EXPIRY_WRITEOFF` | `TOKEVO_BILLING_CREDIT_EXPIRY_WRITEOFF` | bool | no | service default / unset | no |
 | `TOKEVO_BILLING_CREDIT_LIFETIME_HOURS` | `TOKEVO_BILLING_CREDIT_LIFETIME_HOURS` | int | no | service default / unset | no |
 | `TOKEVO_BILLING_CURRENCY` | `TOKEVO_BILLING_CURRENCY` | string | no | USD | no |
@@ -454,14 +351,10 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_BILLING_HOSTNAME` | `HOSTNAME` | string | no |  | no |
 | `TOKEVO_BILLING_HTTP_HOST` | `HTTP_HOST` | string | no |  | no |
 | `TOKEVO_BILLING_HTTP_PORT` | `HTTP_PORT` | int | no | 8093 | no |
-| `TOKEVO_BILLING_INBOX_DRAIN_LIMIT` | `TOKEVO_BILLING_INBOX_DRAIN_LIMIT` | int | no | 50 | no |
-| `TOKEVO_BILLING_INBOX_DRAIN_SECONDS` | `TOKEVO_BILLING_INBOX_DRAIN_SECONDS` | int | no | 10 | no |
-| `TOKEVO_BILLING_INBOX_LEASE_SECONDS` | `TOKEVO_BILLING_INBOX_LEASE_SECONDS` | int | no | 120 | no |
 | `TOKEVO_BILLING_INTERNAL_TOKENS` | `TOKEVO_BILLING_INTERNAL_TOKENS` | string | yes | service default / unset | no |
 | `TOKEVO_BILLING_METRICS_PORT` | `METRICS_PORT` | int | no | 9094 | no |
 | `TOKEVO_BILLING_OPS_TOKENS` | `TOKEVO_BILLING_OPS_TOKENS` | string | yes | service default / unset | no |
 | `TOKEVO_BILLING_OTEL_ENABLED` | `OTEL_ENABLED` | bool | no | service default / unset | no |
-| `TOKEVO_BILLING_OTEL_ENVIRONMENT` | `OTEL_ENVIRONMENT` | string | no | service default / unset | no |
 | `TOKEVO_BILLING_OTEL_EXPORTER_OTLP_ENDPOINT` | `OTEL_EXPORTER_OTLP_ENDPOINT` | string | no | http://otel-collector:4318 | no |
 | `TOKEVO_BILLING_OTEL_EXPORTER_OTLP_HEADERS` | `OTEL_EXPORTER_OTLP_HEADERS` | string | yes | service default / unset | no |
 | `TOKEVO_BILLING_OTEL_EXPORTER_OTLP_TIMEOUT` | `OTEL_EXPORTER_OTLP_TIMEOUT` | string | no | service default / unset | no |
@@ -469,35 +362,17 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_BILLING_OTEL_EXPORTER_OTLP_TRACES_HEADERS` | `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | string | yes | service default / unset | no |
 | `TOKEVO_BILLING_OTEL_SERVICE_NAME` | `OTEL_SERVICE_NAME` | string | no |  | no |
 | `TOKEVO_BILLING_OTEL_TRACES_SAMPLER_ARG` | `OTEL_TRACES_SAMPLER_ARG` | string | no |  | no |
-| `TOKEVO_BILLING_PEER_CLOCK_SKEW_SECONDS` | `TOKEVO_BILLING_PEER_CLOCK_SKEW_SECONDS` | string | no | service default / unset | no |
-| `TOKEVO_BILLING_PEER_DELIVERY_ALLOWANCE_SECONDS` | `TOKEVO_BILLING_PEER_DELIVERY_ALLOWANCE_SECONDS` | string | no | service default / unset | no |
-| `TOKEVO_BILLING_PEER_LEASE_CEILING_SECONDS` | `TOKEVO_BILLING_PEER_LEASE_CEILING_SECONDS` | string | no | service default / unset | no |
-| `TOKEVO_BILLING_PROVIDER_IDEMPOTENCY_WINDOW_HOURS` | `TOKEVO_BILLING_PROVIDER_IDEMPOTENCY_WINDOW_HOURS` | int | no | 24 | no |
 | `TOKEVO_BILLING_PYROSCOPE_BASIC_AUTH_PASSWORD` | `PYROSCOPE_BASIC_AUTH_PASSWORD` | string | yes | service default / unset | no |
 | `TOKEVO_BILLING_PYROSCOPE_BASIC_AUTH_USER` | `PYROSCOPE_BASIC_AUTH_USER` | string | no |  | no |
-| `TOKEVO_BILLING_PYROSCOPE_BLOCK_PROFILE_RATE` | `PYROSCOPE_BLOCK_PROFILE_RATE` | int | no | 0 | no |
-| `TOKEVO_BILLING_PYROSCOPE_DEBUG` | `PYROSCOPE_DEBUG` | bool | no | service default / unset | no |
 | `TOKEVO_BILLING_PYROSCOPE_ENABLED` | `PYROSCOPE_ENABLED` | bool | no | service default / unset | no |
-| `TOKEVO_BILLING_PYROSCOPE_ENVIRONMENT` | `PYROSCOPE_ENVIRONMENT` | string | no | service default / unset | no |
-| `TOKEVO_BILLING_PYROSCOPE_MUTEX_PROFILE_FRACTION` | `PYROSCOPE_MUTEX_PROFILE_FRACTION` | int | no | 0 | no |
-| `TOKEVO_BILLING_PYROSCOPE_PROFILE_TYPES` | `PYROSCOPE_PROFILE_TYPES` | string | no |  | no |
 | `TOKEVO_BILLING_PYROSCOPE_SERVER_ADDRESS` | `PYROSCOPE_SERVER_ADDRESS` | string | no | http://pyroscope:4040 | no |
 | `TOKEVO_BILLING_PYROSCOPE_TENANT_ID` | `PYROSCOPE_TENANT_ID` | string | no |  | no |
 | `TOKEVO_BILLING_RECEIPT_MODE` | `TOKEVO_BILLING_RECEIPT_MODE` | string | no | both | no |
 | `TOKEVO_BILLING_REFUND_WINDOW_HOURS` | `TOKEVO_BILLING_REFUND_WINDOW_HOURS` | int | no | 24 | no |
-| `TOKEVO_BILLING_REPLAY_HORIZON_HOURS` | `TOKEVO_BILLING_REPLAY_HORIZON_HOURS` | int | no | service default / unset | no |
-| `TOKEVO_BILLING_SCAN_SHORT_LIMIT` | `TOKEVO_BILLING_SCAN_SHORT_LIMIT` | int | no | 100 | no |
-| `TOKEVO_BILLING_SCAN_SHORT_SECONDS` | `TOKEVO_BILLING_SCAN_SHORT_SECONDS` | int | no | 60 | no |
-| `TOKEVO_BILLING_SCAN_SHORT_WINDOW_HOURS` | `TOKEVO_BILLING_SCAN_SHORT_WINDOW_HOURS` | int | no | 2 | no |
-| `TOKEVO_BILLING_STATUS_LEASE_TTL_SECONDS` | `TOKEVO_BILLING_STATUS_LEASE_TTL_SECONDS` | string | no | service default / unset | no |
 | `TOKEVO_BILLING_STRIPE_BASE_URL` | `TOKEVO_BILLING_STRIPE_BASE_URL` | string | no |  | no |
 | `TOKEVO_BILLING_STRIPE_PUBLISHABLE_KEY` | `TOKEVO_BILLING_STRIPE_PUBLISHABLE_KEY` | string | yes | service default / unset | no |
 | `TOKEVO_BILLING_STRIPE_SECRET_KEY` | `TOKEVO_BILLING_STRIPE_SECRET_KEY` | string | yes | service default / unset | [{"key": "TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER", "equals": "stripe"}] |
 | `TOKEVO_BILLING_STRIPE_WEBHOOK_SECRET` | `TOKEVO_BILLING_STRIPE_WEBHOOK_SECRET` | string | yes | service default / unset | no |
-| `TOKEVO_BILLING_STUCK_ALERT_HOURS` | `TOKEVO_BILLING_STUCK_ALERT_HOURS` | int | no | 6 | no |
-| `TOKEVO_BILLING_SWEEP_FULL_LIMIT` | `TOKEVO_BILLING_SWEEP_FULL_LIMIT` | int | no | 500 | no |
-| `TOKEVO_BILLING_SWEEP_FULL_SECONDS` | `TOKEVO_BILLING_SWEEP_FULL_SECONDS` | int | no | 900 | no |
 | `TOKEVO_BILLING_TERMINAL_GRACE_HOURS` | `TOKEVO_BILLING_TERMINAL_GRACE_HOURS` | int | no | service default / unset | no |
-| `TOKEVO_BILLING_TOMBSTONE_RETENTION_HOURS` | `TOKEVO_BILLING_TOMBSTONE_RETENTION_HOURS` | int | no | service default / unset | no |
 | `TOKEVO_BILLING_VERSION_TAG` | `VERSION_TAG` | string | no | dev | no |
 | `TOKEVO_ENVIRONMENT` | `ENVIRONMENT` | string | no | dev | no |

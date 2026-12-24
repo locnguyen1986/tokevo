@@ -44,10 +44,10 @@ import (
 //     then, MINUS its own clock-skew allowance, so core's real refresh cadence is
 //     `ActivationTTL − core_clock_skew`. Core REFUSES an entry it receives whose
 //     valid_until is already inside that skew window, so ActivationTTL must
-//     comfortably EXCEED core's `TOKEVO_BILLING_CLOCK_SKEW` (1m by default) or
+//     comfortably EXCEED core's clock skew (1m) or
 //     every status read this service serves is refused on arrival.
 //   - LeaseTTL sets `status.not_after`. Core checks it against its own
-//     `TOKEVO_BILLING_ACTIVATION_LEASE_TTL` ceiling (30s by default) and refuses
+//     activation cache bound (30s) and refuses
 //     a longer one (AZ-35).
 //
 // Those two core defaults pull in opposite directions, and the defaults here are
@@ -80,10 +80,7 @@ type StatusPolicy struct {
 	// Validate can only check the one inequality billing owns (AZ-35), and the
 	// three that actually bite are invisible until traffic hits.
 	//
-	// They are configuration rather than constants because a deployment may tune
-	// core's `TOKEVO_BILLING_CLOCK_SKEW` or `TOKEVO_BILLING_ACTIVATION_LEASE_TTL`,
-	// and a hard-coded mirror would then refuse to boot a correct deployment. The
-	// defaults are core's defaults.
+	// Core fixes both values, so a change there needs the same change here.
 	PeerClockSkew    time.Duration
 	PeerLeaseCeiling time.Duration
 
@@ -104,7 +101,7 @@ type StatusPolicy struct {
 	// this check exists for.
 	//
 	// The bound is knowable rather than guessed: core abandons the read at its own
-	// `TOKEVO_BILLING_HTTP_TIMEOUT` (3s by default), so anything still in flight
+	// timeout (3s), so anything still in flight
 	// past that is not going to be evaluated at all. One truncated second plus
 	// that timeout plus slack is the default.
 	//
@@ -121,28 +118,15 @@ const (
 	DefaultActivationTTL = 90 * time.Second
 	DefaultLeaseTTL      = 30 * time.Second
 
-	// DefaultPeerClockSkew mirrors core's TOKEVO_BILLING_CLOCK_SKEW default.
+	// DefaultPeerClockSkew mirrors core's clock skew.
 	DefaultPeerClockSkew = time.Minute
-	// DefaultPeerLeaseCeiling mirrors core's TOKEVO_BILLING_ACTIVATION_LEASE_TTL
-	// default, which is the AZ-35 ceiling core checks a lease's span against.
+	// DefaultPeerLeaseCeiling mirrors core's activation cache bound,
+	// which is the AZ-35 ceiling core checks a lease's span against.
 	DefaultPeerLeaseCeiling = 30 * time.Second
 	// DefaultPeerDeliveryAllowance is one truncated second plus core's own 3s
-	// TOKEVO_BILLING_HTTP_TIMEOUT plus slack.
+	// timeout plus slack.
 	DefaultPeerDeliveryAllowance = 5 * time.Second
 )
-
-// OutOfRangeTTL is what a configuration reader stores when the configured value
-// cannot be represented as a whole-second duration.
-//
-// It exists because `time.Duration(n) * time.Second` WRAPS: a value of
-// 18446744134 seconds becomes about 60.29s, which then satisfies every
-// inequality below while publishing an entry with ~290ms of headroom past the
-// peer's skew and fractional timestamps on the wire. A wrapped configuration
-// value is worse than a rejected one in the usual way — it looks like a working
-// deployment — so the reader range-checks and poisons, and Validate refuses the
-// poison by name rather than letting it read as "somebody configured a negative
-// TTL".
-const OutOfRangeTTL time.Duration = -1
 
 // DefaultStatusPolicy is the policy an unconfigured deployment publishes.
 func DefaultStatusPolicy() StatusPolicy {
@@ -181,25 +165,6 @@ func DefaultStatusPolicy() StatusPolicy {
 // so every free request between the two instants is refused 503 — continuously,
 // for as long as traffic keeps the entry warm.
 func (p StatusPolicy) Validate() error {
-	// The poisoned value first, so an unrepresentable configuration is reported as
-	// what it is rather than as "somebody configured a negative TTL".
-	for _, f := range []struct {
-		name string
-		v    time.Duration
-	}{
-		{"activation TTL", p.ActivationTTL},
-		{"status-lease TTL", p.LeaseTTL},
-		{"peer clock-skew allowance", p.PeerClockSkew},
-		{"peer lease ceiling", p.PeerLeaseCeiling},
-		{"peer delivery allowance", p.PeerDeliveryAllowance},
-	} {
-		if f.v == OutOfRangeTTL {
-			return fmt.Errorf(
-				"the configured billing %s is not representable as a whole-second duration; the "+
-					"conversion wraps silently, and a wrapped value passes every check below while "+
-					"publishing an entry nobody sized", f.name)
-		}
-	}
 	if p.ActivationTTL <= 0 {
 		return errors.New(
 			"billing activation TTL must be positive: core refuses an activation entry with no " +

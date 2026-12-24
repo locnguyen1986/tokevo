@@ -158,8 +158,8 @@ Usage is recorded from the tokens scanned out of the answer. When the provider r
 For an eligible Messages request, the pool may use a pooled subscription token instead of the provider key (`domain/routing/claudepool`). Eligible means that the first system block is Claude Code's identity line, or that the model is a Haiku model. The pool never rewrites a body to make it eligible.
 
 - An organization chooses only the order of pool and provider key (`claude_pool_org_settings.credential_order`).
-- When a pooled credential is refused (`401`, `403` or a real `429`) before anything was sent to the client, the same bytes are retried on the next credential, at most `TOKEVO_CLAUDE_POOL_MAX_RETRIES` times.
-- A session stays on the account it last used, so the provider's prompt cache keeps working. The affinity key is an HMAC of organization, user, model and session, and lasts `TOKEVO_CLAUDE_POOL_AFFINITY_TTL` (60 s). Replicas share it through Redis when `REDIS_URL` is set. Affinity only reorders credentials that are already selectable.
+- When a pooled credential is refused (`401`, `403` or a real `429`) before anything was sent to the client, the same bytes are retried on the next credential, at most twice.
+- A session stays on the account it last used, so the provider's prompt cache keeps working. The affinity key is an HMAC of organization, user, model and session, and lasts 60 seconds. Replicas share it through Redis when `REDIS_URL` is set. Affinity only reorders credentials that are already selectable.
 
 Operations are in the [Claude Pool runbook](../reference/claude-pool-operations.md).
 

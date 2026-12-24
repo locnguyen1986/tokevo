@@ -43,10 +43,6 @@ var hiddenNames = map[string]bool{
 	"INTERNAL_EMAIL":              true, // authorization gate on internal surfaces
 	"WORKSPACE_ORGANIZATION":      true, // deployment-owned single-workspace authorization boundary
 	"ADMIN_IMPERSONATION_ENABLED": true, // audited security control, deployment-owned
-	// Admission-ceiling estimators: inputs to billing's cost ceiling, i.e.
-	// financial policy even though their names carry no BILLING_ prefix.
-	"TOKEVO_CORE_BILLING_CEILING_OPAQUE_INPUT_ENVELOPE_TOKENS": true,
-	"TOKEVO_ROUTING_EXPECTED_OUTPUT_TOKENS":                    true,
 	// Encryption keyring selection.
 	"TOKEVO_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY_ID":          true,
 	"TOKEVO_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY_ID_PREVIOUS": true,
@@ -80,7 +76,6 @@ var readonlyNames = map[string]bool{
 	"ENVIRONMENT":           true,
 	"GIT_SHA":               true,
 	"VERSION_TAG":           true,
-	"SERVICE_NAME":          true,
 	"TOKEVO_RUN_MODE":       true,
 	"AUTO_MIGRATE":          true,
 	"TOKEVO_CORE_DB_SCHEMA": true,
@@ -95,8 +90,7 @@ var readonlyNames = map[string]bool{
 	// shown, not edited, and read only at startup.
 	"PRICE_SOURCE": true,
 	// Egress allowlists stay deployment-owned; showing them is still useful.
-	"TOKEVO_CLAUDE_POOL_ALLOWED_HOSTS":       true,
-	"TOKEVO_CLAUDE_POOL_VALIDATION_BASE_URL": true,
+	"TOKEVO_CLAUDE_POOL_ALLOWED_HOSTS": true,
 	// Where organizations' own provider keys are sent: a stub override exists
 	// for local runs only, and must never become a console edit.
 	"TOKEVO_BYOK_ALLOW_ENDPOINT_OVERRIDE": true,
@@ -133,8 +127,6 @@ var readonlyNames = map[string]bool{
 	"USAGE_JOURNAL_MODE":  true,
 	"SWAGGER_ASSETS_DIR":  true,
 	// Legacy log aliases: the canonical editable pair is LOG_LEVEL/LOG_FORMAT.
-	"LLM_API_LOG_LEVEL":  true,
-	"LLM_API_LOG_FORMAT": true,
 	// Switches a frozen route's refusal bodies to its own dialect (B3): a
 	// public wire-shape change that goes through deployment review, not a
 	// console edit, and an unknown route name fails boot (config.Load).

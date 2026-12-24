@@ -89,11 +89,11 @@ expiry and last use, with source and lifecycle filters. Legacy keys stay usable
 and retain their recorded source; their installation is unknown. Nothing
 infers provenance from their name.
 
-| Auth environment setting | Default | Scope |
+| Limit | Value | Scope |
 |---|---:|---|
-| `API_KEY_MAX_ACTIVE_CLI` | 20 | Account + organization, across installations |
-| `API_KEY_MAX_ACTIVE_MANUAL` | 50 | Account + organization + other source |
-| `API_KEY_MAX_CREATES_PER_MINUTE` | 30 | Account + organization, all sources |
+| Active CLI keys | 20 | Account + organization, across installations |
+| Active keys from any other source | 50 (`API_KEY_MAX_ACTIVE_MANUAL`) | Account + organization |
+| New keys in one minute | 30 | Account + organization, all sources |
 
 Disabled, unexpired keys still count toward inventory limits. Revocation or
 expiry frees an active slot. Successful issuance events survive permanent key

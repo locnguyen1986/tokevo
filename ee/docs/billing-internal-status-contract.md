@@ -111,8 +111,7 @@ something core may act on.
 ### 2. `status.not_after − status.issued_at` MUST NOT exceed the activation bound
 
 AZ-35. A lease that outlives the activation cache entry reintroduces exactly the
-hazard the authority-issued expiry closes. Core checks it (`Config.StatusLeaseMaxLifetime`, wired from
-`TOKEVO_BILLING_ACTIVATION_LEASE_TTL`) and refuses a longer lease, so an
+hazard the authority-issued expiry closes. Core checks it (`Config.StatusLeaseMaxLifetime`, 30 seconds) and refuses a longer lease, so an
 over-long lease is a visible refusal rather than a silent stale window.
 
 `freeze_epoch` MUST be bumped on **every** freeze, unfreeze and debt-crossing
@@ -127,10 +126,10 @@ a disputed wallet keeps being served free traffic for that whole window.
 The bounds on the two services must fit together:
 
 ```
-activation TTL (90s) − core's TOKEVO_BILLING_CLOCK_SKEW (60s) = lease TTL (30s)
+activation TTL (90s) − core's clock skew (60s) = lease TTL (30s)
 ```
 
-Core refuses an activation entry that is already inside its skew allowance, which puts a floor under the activation TTL, and refuses a lease longer than `TOKEVO_BILLING_ACTIVATION_LEASE_TTL`, which caps the lease. Billing's five variables, and its boot check against core's values, are in [billing.md §2.5a](billing.md#25a-billing-service--the-status-surface). `valid_until` is also clamped to a scheduled cutover, so no entry outlives one.
+Core refuses an activation entry that is already inside its skew allowance, which puts a floor under the activation TTL, and refuses a lease longer than 30 seconds, which caps the lease. All of these are fixed values ([billing.md §2.9](billing.md#29-fixed-values)), and billing checks the relation at boot. `valid_until` is also clamped to a scheduled cutover, so no entry outlives one.
 
 ## Currency on authorizations
 

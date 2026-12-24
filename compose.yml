@@ -106,7 +106,16 @@ services:
       # honoured, as CIDRs or addresses. Empty: forwarding headers are rebuilt
       # from the connection.
       TOKEVO_LITE_TRUSTED_PROXIES: ${TOKEVO_LITE_TRUSTED_PROXIES:-}
-      # Optional service settings pass straight through, for example insights
+      # Email, payments and logs: see the comments in .env.
+      TOKEVO_LITE_SMTP_URL: ${TOKEVO_LITE_SMTP_URL:-}
+      TOKEVO_LITE_SMTP_FROM: ${TOKEVO_LITE_SMTP_FROM:-}
+      TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER: ${TOKEVO_BILLING_DEFAULT_PAYMENT_PROVIDER:-}
+      TOKEVO_BILLING_DEPLOYMENT_BAND: ${TOKEVO_BILLING_DEPLOYMENT_BAND:-}
+      TOKEVO_BILLING_STRIPE_SECRET_KEY: ${TOKEVO_BILLING_STRIPE_SECRET_KEY:-}
+      TOKEVO_BILLING_STRIPE_PUBLISHABLE_KEY: ${TOKEVO_BILLING_STRIPE_PUBLISHABLE_KEY:-}
+      TOKEVO_BILLING_STRIPE_WEBHOOK_SECRET: ${TOKEVO_BILLING_STRIPE_WEBHOOK_SECRET:-}
+      TOKEVO_CORE_LOG_LEVEL: ${TOKEVO_CORE_LOG_LEVEL:-}
+      # Other service settings pass straight through, for example insights
       # summaries pointed at a model you have registered:
       # TOKEVO_CORE_INSIGHTS_SUMMARY_BASE_URL: http://127.0.0.1:18080/v1
       # TOKEVO_CORE_INSIGHTS_SUMMARY_API_KEY: sk_live_...

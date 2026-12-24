@@ -252,7 +252,7 @@ working on". The chain, end to end:
    organization's switch is on at that moment, and the repository writes the
    accepted ones to `client_prompt_captures` in the same transaction as the
    events, keyed by event so a replay writes nothing.
-3. A core job (`TOKEVO_INSIGHTS_SUMMARY_INTERVAL`, default 2 m) summarises each
+3. A core job (every 2 minutes) summarises each
    session with captures once it has been quiet for three minutes: one
    OpenAI-compatible chat completion on the organization's **internal model**
    — the catalog model a platform administrator picked for it in the platform

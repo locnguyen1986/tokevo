@@ -51,7 +51,7 @@ type TokenValidator interface {
 
 type AppAccessConfig struct {
 	Registry appaccess.Registry
-	// EligibilityTTL bounds an allow (TOKEVO_AUTH_APP_ELIGIBILITY_TTL).
+	// EligibilityTTL bounds an allow.
 	EligibilityTTL time.Duration
 	// EventRetention is how long the change feed keeps events
 	// (TOKEVO_AUTH_IDENTITY_EVENT_RETENTION).

@@ -112,7 +112,7 @@ func NewV1Route(
 	guardrailService *guardrail.Service,
 	requestPromptService *requestprompt.Service,
 ) *V1Route {
-	// The unknown-model replay's lifetime (UNKNOWN_MODEL_REJECT_TTL; 0 is
+	// The unknown-model replay's lifetime (config.UnknownModelRejectTTL; 0 is
 	// off). Without a configuration the gate keeps its default.
 	if cfg != nil {
 		modelGate = modelGate.WithRejectTTL(cfg.UnknownModelRejectTTL)

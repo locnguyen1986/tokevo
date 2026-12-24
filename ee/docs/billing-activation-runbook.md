@@ -346,8 +346,8 @@ The verb is `POST /internal/v1/ops/wallets/{billingSubjectId}/activation` with `
 **Phase 1: announce.** Set `ENFORCING` with an `effective_at` beyond the maximum cache lifetime plus the clock-skew allowance. Every cache entry carries a `valid_until`; past it, a replica verifies synchronously or fails closed.
 
 ```
-effective_at ≥ now + TOKEVO_BILLING_ACTIVATION_LEASE_TTL
-                   + TOKEVO_BILLING_CLOCK_SKEW
+effective_at ≥ now + 30s (core's activation cache)
+                   + 1m  (clock skew)
                    + a margin you can defend
 ```
 

@@ -14,8 +14,8 @@ Submit callers ----> durable journal -> batched replay -> raw + rollups
 ```
 
 `Record` and `Submit` store the normalized event before they return, so a caller gives up ownership only
-of a stored event. Replay runs every `USAGE_WRITER_FLUSH_MS` (default 500ms) in pages of
-`USAGE_WRITER_BATCH` (default 200). `USAGE_JOURNAL_MODE` selects the store; an unknown value fails boot.
+of a stored event. Replay runs every 500 ms in pages of
+200. `USAGE_JOURNAL_MODE` selects the store; an unknown value fails boot.
 Billing settlement does not use the journal.
 
 ### Database journal (`USAGE_JOURNAL_MODE=db`, the default)

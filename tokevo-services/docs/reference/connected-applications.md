@@ -18,7 +18,6 @@ Code:
 | Setting | Meaning |
 |---|---|
 | `TOKEVO_AUTH_APPLICATIONS` | Comma-separated `id=realm_client[=Display name]`, for example `example-app=example-app=Example app`. Empty (the default) registers none, and every `/auth/apps/*` and `/auth/directory/*` route answers `404 applications_unavailable`. A malformed value is a boot failure. |
-| `TOKEVO_AUTH_APP_ELIGIBILITY_TTL` | Upper bound of an allow, default `5m`. An allow never outlives the token it was made for. |
 | `TOKEVO_AUTH_IDENTITY_EVENT_RETENTION` | How long the change feed keeps events, default `720h` (30 days). |
 
 In the realm, give the application a **confidential** client with:
