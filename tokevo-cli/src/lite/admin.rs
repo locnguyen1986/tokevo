@@ -1314,6 +1314,12 @@ pub(super) fn key_models(base: &str, key: &str) -> Result<Option<Vec<String>>, F
     ))
 }
 
+fn open_wallet(install: &Install, key: Option<&str>) {
+    if install.billing() {
+        let _ = send(&install.web_url(), "GET", "/v1/billing/credits", key, None);
+    }
+}
+
 pub fn onboard(
     install: &Install,
     plan: &Plan,
@@ -1356,6 +1362,7 @@ pub fn onboard(
             install.save_key(&secret)?;
             key = Some(secret);
         }
+        open_wallet(install, key.as_deref());
         let probe = json!({"model": model, "messages": [{"role": "user", "content": "Say hello in five words."}], "max_tokens": 16});
         let reply = send(
             &base,
@@ -1371,6 +1378,8 @@ pub fn onboard(
                 json!(refused("a test request to the model was refused", &reply).message),
             );
         }
+    } else {
+        open_wallet(install, key.as_deref());
     }
     let mut next = Vec::new();
     if !plan.explicit && file.is_none() {
@@ -1521,6 +1530,33 @@ mod tests {
 
     fn openai_env(name: &str) -> Option<String> {
         (name == "OPENAI_API_KEY").then(|| "sk-provider".to_string())
+    }
+
+    #[test]
+    fn a_started_install_has_its_wallet_when_billing_is_on() {
+        for billing in [true, false] {
+            let seen = Arc::new(Mutex::new(Vec::new()));
+            let calls = Arc::clone(&seen);
+            let server = serve(move |request| {
+                calls.lock().unwrap().push(request.path.clone());
+                reply(200, json!({"data": [{"id": "m"}]}))
+            });
+            let dir = tempfile::tempdir().unwrap();
+            let mut install = Install::open(dir.path().to_path_buf()).unwrap();
+            let port: u16 = server.url.rsplit(':').next().unwrap().parse().unwrap();
+            install.state.insert("web_port".into(), json!(port));
+            install.state.insert("billing".into(), json!(billing));
+            install.save_key("sk_saved").unwrap();
+            let plan = plan(&ProviderOptions::default(), &no_env).unwrap();
+            let result = onboard(&install, &plan, None, &|_| {}).unwrap();
+            assert_eq!(result["model"], "m");
+            let asked = seen
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|p| p == "/v1/billing/credits");
+            assert_eq!(asked, billing);
+        }
     }
 
     #[test]

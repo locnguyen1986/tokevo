@@ -151,6 +151,10 @@ An id as it appears in a path, whether the API sends it as text or number.
 
 The models a key may call, or None when the key itself is refused. Any other failure is not the key's fault, so it never leads to a replacement key.
 
+### `open_wallet`
+
+Reading the balance creates the wallet of the key's organization when it has none. Core reports organizations to billing in the background, so right after `tokevo up --billing` the wallet can still be missing, and billing refuses requests with a 503 until it is there. The answer does not matter: when the read fails, the background report still creates the wallet.
+
 ### `onboard`
 
 Bring a running install to a working API key: `{api_key, model, ...}`. An install that already has one, asked for nothing new, is left as it is.
