@@ -714,7 +714,9 @@ cost is what the request itself cost, and the caller vouches that it is a real p
 
 The document comes back unchanged (the same pointer) when there is nothing to price. Both writers of token_usage call it: the analytics recorder (usagetracking) and the billing settlement (billingsettle).
 
-- `baselineCost = rate.Cost(Tokens{`: The 1h part of the cache writes at the baseline's 1h rate, as the request's own charge prices it; a baseline without a 1h line prices them at its cache-write rate.
+The rules tried on the request (model_route.rule_trials) are priced the same way, each as cost_usd.
+
+- `amount = rate.Cost(tokens)`: The 1h part of the cache writes at the baseline's 1h rate, as the request's own charge prices it; a baseline without a 1h line prices them at its cache-write rate.
 - `priced, err := json.Marshal(baselineCost.String())`: A string, as the other money fields travel, so no float rounding reaches the report's sums.
 
 ## service.go

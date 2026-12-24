@@ -1,0 +1,328 @@
+use indexmap::IndexMap;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+
+use super::Failure;
+
+const KEPT_FIELDS: [&str; 10] = [
+    "enabled",
+    "classifier_model",
+    "min_confidence",
+    "classifier_timeout_ms",
+    "fallback_tier",
+    "tasks",
+    "task_min_confidence",
+    "prefer_native_api",
+    "escalate_on_correction",
+    "sticky_min_context_tokens",
+];
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Routing {
+    enabled: Option<bool>,
+    classifier: Option<String>,
+    fallback_tier: Option<String>,
+    #[serde(default)]
+    tiers: IndexMap<String, Tier>,
+    rules: Option<Vec<Rule>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum Tier {
+    Models(Vec<String>),
+    Described {
+        models: Vec<String>,
+        description: String,
+    },
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Rule {
+    name: String,
+    mode: String,
+    percent: Option<u32>,
+    #[serde(default)]
+    when: When,
+    #[serde(rename = "use")]
+    target: Target,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct When {
+    #[serde(skip_serializing)]
+    team: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tag: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    api: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tools: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    min_input_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_input_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tier: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    task: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Target {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tier: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    models: Option<Vec<String>>,
+}
+
+impl Routing {
+    pub(super) fn names_teams(&self) -> bool {
+        self.rules
+            .iter()
+            .flatten()
+            .any(|rule| rule.when.team.is_some())
+    }
+
+    pub(super) fn policy(&self, stored: &Value, teams: &[Value]) -> Result<Value, Failure> {
+        let platform = &stored["platform"];
+        let base = match platform.is_object() {
+            true => platform,
+            false => &stored["defaults"],
+        };
+        let mut policy = Map::new();
+        for field in KEPT_FIELDS {
+            if let Some(value) = base.get(field) {
+                policy.insert(field.into(), value.clone());
+            }
+        }
+        if !platform.is_object() {
+            policy.insert("enabled".into(), json!(true));
+            policy.insert("prefer_native_api".into(), json!(true));
+        }
+        if let Some(enabled) = self.enabled {
+            policy.insert("enabled".into(), json!(enabled));
+        }
+        for (field, value) in [
+            ("classifier_model", &self.classifier),
+            ("fallback_tier", &self.fallback_tier),
+        ] {
+            if let Some(value) = value {
+                policy.insert(field.into(), json!(lower(value)));
+            }
+        }
+        policy.insert("tiers".into(), self.tiers(platform, &stored["defaults"])?);
+        policy.insert(
+            "rules".into(),
+            match &self.rules {
+                Some(rules) => rules
+                    .iter()
+                    .map(|rule| rule.body(teams))
+                    .collect::<Result<Vec<_>, _>>()?
+                    .into(),
+                None => platform.get("rules").cloned().unwrap_or(json!([])),
+            },
+        );
+        Ok(Value::Object(policy))
+    }
+
+    fn tiers(&self, platform: &Value, defaults: &Value) -> Result<Value, Failure> {
+        if self.tiers.is_empty() {
+            return match platform["tiers"].is_array() {
+                true => Ok(platform["tiers"].clone()),
+                false => Err(Failure::new(
+                    "routing has no tiers",
+                    "Name them cheapest first, each with its models: tiers: {fast: [vendor/model], frontier: [vendor/model]}",
+                )),
+            };
+        }
+        let known = |name: &str| {
+            [platform, defaults].into_iter().find_map(|policy| {
+                let tiers = policy["tiers"].as_array()?;
+                tiers.iter().find(|t| t["name"] == name).cloned()
+            })
+        };
+        self.tiers
+            .iter()
+            .map(|(name, tier)| {
+                let name = lower(name);
+                let (models, description) = match tier {
+                    Tier::Models(models) => (models, None),
+                    Tier::Described {
+                        models,
+                        description,
+                    } => (models, Some(description.trim().to_string())),
+                };
+                let mut entry = known(&name).unwrap_or_else(|| json!({"name": name}));
+                entry["models"] = json!(models.iter().map(|m| lower(m)).collect::<Vec<_>>());
+                if let Some(description) = description {
+                    entry["description"] = json!(description);
+                }
+                if entry["description"].as_str().is_none_or(str::is_empty) {
+                    return Err(Failure::new(
+                        format!("routing tier {name} needs a description"),
+                        "The classifier reads it: {models: [...], description: when this tier is enough}",
+                    ));
+                }
+                Ok(entry)
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map(Value::from)
+    }
+}
+
+impl Rule {
+    fn body(&self, teams: &[Value]) -> Result<Value, Failure> {
+        let mut when = lower_all(serde_json::to_value(&self.when).unwrap_or_default());
+        if let Some(names) = &self.when.team {
+            when["team"] = names
+                .iter()
+                .map(|name| {
+                    teams
+                        .iter()
+                        .find(|t| t["archived"] != true && t["name"] == name.trim())
+                        .map(|t| t["id"].clone())
+                        .ok_or_else(|| {
+                            Failure::new(
+                                format!(
+                                    "rule {}: the organization has no team named \"{name}\"",
+                                    self.name
+                                ),
+                                "Create it under Organization, or correct the name",
+                            )
+                        })
+                })
+                .collect::<Result<Vec<_>, _>>()?
+                .into();
+        }
+        let mut rule = json!({
+            "name": lower(&self.name), "mode": lower(&self.mode), "when": when,
+            "use": lower_all(serde_json::to_value(&self.target).unwrap_or_default()),
+        });
+        if let Some(percent) = self.percent {
+            rule["percent"] = json!(percent);
+        }
+        Ok(rule)
+    }
+}
+
+pub(super) fn differs(policy: &Value, platform: &Value) -> bool {
+    policy.as_object().is_none_or(|fields| {
+        fields.iter().any(|(field, value)| {
+            let now = platform.get(field).unwrap_or(&Value::Null);
+            now != value && !(now.is_null() && *value == json!(""))
+        })
+    })
+}
+
+fn lower(text: &str) -> String {
+    text.trim().to_lowercase()
+}
+
+fn lower_all(value: Value) -> Value {
+    match value {
+        Value::String(text) => json!(lower(&text)),
+        Value::Array(items) => items.into_iter().map(lower_all).collect(),
+        Value::Object(fields) => Value::Object(
+            fields
+                .into_iter()
+                .map(|(key, value)| (key, lower_all(value)))
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn defaults() -> Value {
+        json!({"platform": null, "defaults": {
+            "virtual_model": "tokevo/auto", "classifier_model": "jev/jev-latest", "min_confidence": 0.5,
+            "tiers": [{"name": "fast", "description": "Easy work", "models": []}],
+        }})
+    }
+
+    fn read(text: &str) -> Routing {
+        serde_yaml::from_str(text).unwrap()
+    }
+
+    #[test]
+    fn a_new_policy_starts_from_the_defaults() {
+        let routing = read(
+            "
+tiers:
+  Fast: [Local/Small]
+  deep: {models: [local/large], description: Hard work}
+rules:
+  - name: nightly
+    mode: canary
+    percent: 10
+    when: {team: [Search], tag: ['Job:*'], tools: false}
+    use: {tier: fast}
+",
+        );
+        assert!(routing.names_teams());
+        let policy = routing
+            .policy(&defaults(), &[json!({"id": 7, "name": "Search"})])
+            .unwrap();
+        assert_eq!(policy["enabled"], true);
+        assert_eq!(policy["classifier_model"], "jev/jev-latest");
+        assert_eq!(
+            policy["tiers"],
+            json!([
+                {"name": "fast", "description": "Easy work", "models": ["local/small"]},
+                {"name": "deep", "models": ["local/large"], "description": "Hard work"},
+            ])
+        );
+        assert_eq!(
+            policy["rules"],
+            json!([{"name": "nightly", "mode": "canary", "percent": 10,
+                "when": {"tag": ["job:*"], "tools": false, "team": [7]}, "use": {"tier": "fast"}}])
+        );
+        assert!(policy.get("virtual_model").is_none());
+        assert!(differs(&policy, &Value::Null));
+    }
+
+    #[test]
+    fn what_the_file_leaves_out_stays() {
+        let mut stored = defaults();
+        stored["platform"] = json!({
+            "enabled": false, "classifier_model": "jev/other", "min_confidence": 0.7, "tasks": [], "version": 4,
+            "tiers": [{"name": "fast", "description": "Mine", "models": ["a/b"], "strengths": {"a/b": ["coding"]}}],
+            "rules": [{"name": "old", "mode": "on", "when": {}, "use": {"tier": "fast"}}],
+        });
+        let same = read("enabled: false").policy(&stored, &[]).unwrap();
+        assert!(!differs(&same, &stored["platform"]));
+        let cleared = read("rules: []").policy(&stored, &[]).unwrap();
+        assert_eq!(cleared["rules"], json!([]));
+        assert_eq!(cleared["min_confidence"], 0.7);
+        assert_eq!(cleared["tiers"][0]["strengths"]["a/b"][0], "coding");
+        assert!(differs(&cleared, &stored["platform"]));
+    }
+
+    #[test]
+    fn mistakes_are_named() {
+        for (text, message) in [
+            ("rules: []", "no tiers"),
+            ("tiers: {odd: [a/b]}", "tier odd needs a description"),
+            (
+                "{tiers: {fast: [a/b]}, rules: [{name: r, mode: on, when: {team: [Gone]}, use: {tier: fast}}]}",
+                "no team named \"Gone\"",
+            ),
+        ] {
+            let err = read(text).policy(&defaults(), &[]).unwrap_err();
+            assert!(err.message.contains(message), "{text}: {}", err.message);
+        }
+        let err = serde_yaml::from_str::<Routing>(
+            "rules: [{name: r, mode: shadow, when: {tags: [a]}, use: {tier: fast}}]",
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("unknown field `tags`"), "{err}");
+    }
+}

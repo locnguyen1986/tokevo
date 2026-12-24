@@ -665,7 +665,7 @@ it. TOKEVO_LITE_WEB_PORT and TOKEVO_LITE_ADMIN_PORT change ports 8080 and 8081."
         value_arg(
             "file",
             "path",
-            "Apply this setup file (providers, models, prices, limits) once it runs",
+            "Apply this setup file (providers, models, prices, limits, routing) once it runs",
         )
         .conflicts_with_all([
             "preset",
@@ -744,6 +744,15 @@ differs. What the file does not mention stays as it is, and nothing is removed.
   limits:                          # USD per calendar month
     each_person: 50
     organization: 1000
+  routing:                         # what tokevo/auto may choose, cheapest first
+    tiers:
+      fast: [openai/gpt-5.4-mini]
+      frontier: [openai/gpt-5.4]
+    rules:                         # the first live rule that matches decides
+      - name: nightly
+        when: {tag: ['job:nightly']}
+        use: {tier: fast}
+        mode: shadow               # shadow, canary (with percent) or on
 
 A provider's key comes from the variable key_env names, else the preset's own.",
                 )

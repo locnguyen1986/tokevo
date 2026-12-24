@@ -43,7 +43,7 @@ Presets: `openai`, `anthropic`, `openrouter`, `compatible`. `--suggested` adds a
 
 ## Everything from one file
 
-For a setup you want to repeat, write the providers, models, prices and monthly limits to a file and apply it as often as you like. `tokevo admin apply --help` shows the format.
+For a setup you want to repeat, write the providers, models, prices, monthly limits and `tokevo/auto` routing rules to a file and apply it as often as you like. `tokevo admin apply --help` shows the format.
 
 ```bash
 tokevo admin apply tokevo.yaml --dry-run   # check it and print what would change

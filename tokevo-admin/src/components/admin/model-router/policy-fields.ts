@@ -1,3 +1,5 @@
+import type { ModelRouterRule } from "@/services/model-router-service";
+
 export function parseModels(text: string): string[] {
   return text
     .split(/[\s,]+/)
@@ -58,4 +60,24 @@ export function strengthHint(models: string[], strengths: Record<string, string[
     return "Only the first model has strengths, and it goes first anyway: they change nothing.";
   }
   return null;
+}
+
+export function parseWords(text: string): string[] {
+  return [...new Set(text.split(/[\s,]+/).map((w) => w.trim().toLowerCase()).filter((w) => w !== ""))];
+}
+
+function renamed(names: string[] | undefined, from: string, to: string): string[] | undefined {
+  return names?.map((n) => (n === from ? to : n));
+}
+
+export function renameRuleTier(rules: ModelRouterRule[] | undefined, from: string, to: string): ModelRouterRule[] | undefined {
+  return rules?.map((r) => ({
+    ...r,
+    when: { ...r.when, tier: renamed(r.when.tier, from, to) },
+    use: r.use.tier === from ? { tier: to } : r.use,
+  }));
+}
+
+export function renameRuleTask(rules: ModelRouterRule[] | undefined, from: string, to: string): ModelRouterRule[] | undefined {
+  return rules?.map((r) => ({ ...r, when: { ...r.when, task: renamed(r.when.task, from, to) } }));
 }

@@ -1,5 +1,6 @@
 pub mod admin;
 pub mod doctor;
+mod routing;
 mod setup_file;
 
 use std::io::{Read, Write};

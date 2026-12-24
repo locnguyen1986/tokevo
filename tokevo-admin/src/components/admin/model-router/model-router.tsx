@@ -31,8 +31,10 @@ import {
   type ModelRouterPolicyInput,
   type ModelRouterPolicyList,
 } from "@/services/model-router-service";
+import { peopleService } from "@/services/people-service";
 import { fetchAllPages } from "@/lib/fetch-all-pages";
 import { PolicyEditor } from "./policy-editor";
+import { RuleSummary, type TeamChoice } from "./policy-rules";
 import { RoutePreview } from "./route-preview";
 import { RoutingQuality } from "./routing-quality";
 
@@ -89,6 +91,7 @@ function PolicySummary({ policy }: { policy: ModelRouterPolicy }) {
         )}
         <span className="text-xs text-muted-foreground self-center">v{policy.version}</span>
       </div>
+      <RuleSummary rules={policy.rules ?? []} />
       <ol className="space-y-2">
         {policy.tiers.map((t, i) => (
           <li key={t.name} className="rounded-md border p-2.5">
@@ -129,6 +132,7 @@ export function ModelRouter() {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ target: EditTarget; initial: ModelRouterPolicyInput } | null>(null);
   const [newOrg, setNewOrg] = useState<string>("");
+  const [teams, setTeams] = useState<{ org: number; list: TeamChoice[] } | null>(null);
   const [removing, setRemoving] = useState<ModelRouterPolicy | null>(null);
 
   const applyLoaded = useCallback((loaded: PageData) => {
@@ -153,6 +157,19 @@ export function ModelRouter() {
       applyFailure(err);
     }
   }
+
+  const editedOrg = editing?.target.kind === "organization" ? editing.target.id : null;
+  useEffect(() => {
+    if (editedOrg === null) return;
+    let active = true;
+    peopleService.orgTeams(editedOrg).then(
+      (list) => active && setTeams({ org: editedOrg, list: list.filter((t) => !t.archived).map((t) => ({ id: t.id, name: t.name })) }),
+      (err: unknown) => console.error("Failed to load teams:", err),
+    );
+    return () => {
+      active = false;
+    };
+  }, [editedOrg]);
 
   async function reloadPolicies() {
     setLoading(true);
@@ -369,6 +386,7 @@ export function ModelRouter() {
           modelOptions={options.models}
           classifierOptions={options.classifiers}
           defaultTasks={data.defaults.tasks ?? []}
+          teams={teams && teams.org === editedOrg ? teams.list : []}
           onCancel={() => setEditing(null)}
           onSave={save}
         />

@@ -91,6 +91,7 @@ func TestParseRouteFilter(t *testing.T) {
 		"/?routed=true":                    {Routed: true},
 		"/?route_tier=fast":                {Tier: "fast"},
 		"/?route_reason=classifier_failed": {Reason: "classifier_failed"},
+		"/?route_reason=rule":              {Reason: "rule"},
 	} {
 		c, w := valueRequest(target)
 		got, ok := parseRouteFilter(c)

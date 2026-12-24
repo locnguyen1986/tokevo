@@ -1546,7 +1546,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Only auto-routed requests with this decision reason (classified, low_confidence_escalated, classifier_failed, no_request_text, classifier_skipped, continuation, correction_escalated)",
+                        "description": "Only auto-routed requests with this decision reason (classified, low_confidence_escalated, classifier_failed, no_request_text, classifier_skipped, continuation, correction_escalated, rule)",
                         "name": "route_reason",
                         "in": "query"
                     },
@@ -2223,7 +2223,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Only auto-routed requests with this decision reason (classified, low_confidence_escalated, classifier_failed, no_request_text, classifier_skipped, continuation, correction_escalated)",
+                        "description": "Only auto-routed requests with this decision reason (classified, low_confidence_escalated, classifier_failed, no_request_text, classifier_skipped, continuation, correction_escalated, rule)",
                         "name": "route_reason",
                         "in": "query"
                     },
@@ -8143,7 +8143,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Only auto-routed requests with this decision reason (classified, low_confidence_escalated, classifier_failed, no_request_text, classifier_skipped, continuation, correction_escalated)",
+                        "description": "Only auto-routed requests with this decision reason (classified, low_confidence_escalated, classifier_failed, no_request_text, classifier_skipped, continuation, correction_escalated, rule)",
                         "name": "route_reason",
                         "in": "query"
                     },
@@ -11219,6 +11219,14 @@ const docTemplate = `{
                 }
             }
         },
+        "inference_responses.ErrorResponse": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "$ref": "#/definitions/responses.ErrorBody"
+                }
+            }
+        },
         "insightsummary.DayLine": {
             "type": "object",
             "properties": {
@@ -13110,6 +13118,19 @@ const docTemplate = `{
                 "requested": {
                     "type": "string"
                 },
+                "rule": {
+                    "description": "Rule is the policy rule that decided, and RuleMode whether it is on or a\ncanary; RuleTrials are the rules that matched before it without deciding.",
+                    "type": "string"
+                },
+                "rule_mode": {
+                    "type": "string"
+                },
+                "rule_trials": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/modelrouter.RuleTrial"
+                    }
+                },
                 "sticky": {
                     "description": "Sticky: the previous turn's model served instead of the other model, of\nthe same or a cheaper tier, the walk chose — the request reached the\npolicy's StickyMinContextTokens, and switching would forfeit its prompt\ncache. Absent when the walk chose the previous model by itself.",
                     "type": "boolean"
@@ -13144,6 +13165,133 @@ const docTemplate = `{
                 },
                 "tier": {
                     "type": "string"
+                }
+            }
+        },
+        "modelrouter.Rule": {
+            "type": "object",
+            "properties": {
+                "mode": {
+                    "description": "Mode is shadow (only record what the rule would choose), canary (apply it\nto Percent of the conversations) or on.",
+                    "type": "string",
+                    "enum": [
+                        "shadow",
+                        "canary",
+                        "on"
+                    ],
+                    "example": "shadow"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "nightly-batch"
+                },
+                "percent": {
+                    "type": "integer",
+                    "example": 10
+                },
+                "use": {
+                    "$ref": "#/definitions/modelrouter.RuleUse"
+                },
+                "when": {
+                    "$ref": "#/definitions/modelrouter.RuleWhen"
+                }
+            }
+        },
+        "modelrouter.RuleTrial": {
+            "type": "object",
+            "properties": {
+                "model": {
+                    "type": "string"
+                },
+                "outcome": {
+                    "type": "string",
+                    "enum": [
+                        "shadow",
+                        "control"
+                    ]
+                },
+                "rule": {
+                    "type": "string"
+                },
+                "tier": {
+                    "type": "string"
+                }
+            }
+        },
+        "modelrouter.RuleUse": {
+            "type": "object",
+            "properties": {
+                "models": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "tier": {
+                    "type": "string",
+                    "example": "fast"
+                }
+            }
+        },
+        "modelrouter.RuleWhen": {
+            "type": "object",
+            "properties": {
+                "api": {
+                    "description": "API lists the APIs the request arrives on: chat, messages, responses.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "messages"
+                    ]
+                },
+                "max_input_tokens": {
+                    "type": "integer",
+                    "example": 4000
+                },
+                "min_input_tokens": {
+                    "type": "integer"
+                },
+                "tag": {
+                    "description": "Tag lists request tags; a trailing * matches any ending.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "job:nightly"
+                    ]
+                },
+                "task": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "coding"
+                    ]
+                },
+                "team": {
+                    "description": "Team lists team ids.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "tier": {
+                    "description": "Tier lists the tiers the policy would have started from, and Task the\nkinds of work: with either, the request is classified first.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "fast"
+                    ]
+                },
+                "tools": {
+                    "description": "Tools is whether the request offers the model tools.",
+                    "type": "boolean"
                 }
             }
         },
@@ -13232,6 +13380,13 @@ const docTemplate = `{
                 "prefer_native_api": {
                     "type": "boolean"
                 },
+                "rules": {
+                    "description": "Rules are tried in order before the policy decides by itself; the first\nlive one that matches sends the request to its tier or models.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/modelrouter.Rule"
+                    }
+                },
                 "sticky_min_context_tokens": {
                     "description": "StickyMinContextTokens keeps a session on its model from this request\nsize on, rather than moving to the same or a cheaper tier; 0 is off.",
                     "type": "integer",
@@ -13288,6 +13443,12 @@ const docTemplate = `{
                 },
                 "prefer_native_api": {
                     "type": "boolean"
+                },
+                "rules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/modelrouter.Rule"
+                    }
                 },
                 "scope": {
                     "type": "string",
@@ -13359,6 +13520,22 @@ const docTemplate = `{
                 "prompt": {
                     "type": "string",
                     "example": "Design a multi-region rate limiter"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "job:nightly"
+                    ]
+                },
+                "team_id": {
+                    "description": "TeamID, Tags and Tools are what the policy's rules match the sample by.\nA canary rule that matches is shown as applied.",
+                    "type": "integer"
+                },
+                "tools": {
+                    "type": "boolean"
                 }
             }
         },
@@ -15093,6 +15270,13 @@ const docTemplate = `{
                         "$ref": "#/definitions/routinginsights.CorrectionRow"
                     }
                 },
+                "by_rule": {
+                    "description": "ByRule compares the requests a rule decided with those it was only tried on.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/routinginsights.RuleRow"
+                    }
+                },
                 "by_task": {
                     "description": "ByTask and TaskModels break the requests down by the kind of work the\nclassifier named; TaskModels is capped at maxTaskModels rows. PickedBy\ncounts why a model other than its tier's first servable one served\n(modelrouter PickedBy*; \"\" = the tier's own order).",
                     "type": "array",
@@ -15176,6 +15360,42 @@ const docTemplate = `{
                 },
                 "totals": {
                     "$ref": "#/definitions/routinginsights.Totals"
+                }
+            }
+        },
+        "routinginsights.RuleRow": {
+            "type": "object",
+            "properties": {
+                "cost_per_request": {
+                    "type": "number"
+                },
+                "error_rate": {
+                    "type": "number"
+                },
+                "errors": {
+                    "type": "integer"
+                },
+                "outcome": {
+                    "type": "string"
+                },
+                "priced_requests": {
+                    "description": "PricedRequests are the tried requests whose cost on the rule's model is\nknown: they cost PricedSpendUSD and would have cost RuleCostUSD.",
+                    "type": "integer"
+                },
+                "priced_spend_usd": {
+                    "type": "number"
+                },
+                "requests": {
+                    "type": "integer"
+                },
+                "rule": {
+                    "type": "string"
+                },
+                "rule_cost_usd": {
+                    "type": "number"
+                },
+                "spend_usd": {
+                    "type": "number"
                 }
             }
         },
@@ -15660,6 +15880,19 @@ const docTemplate = `{
                 }
             }
         },
+        "tokenusage.ActivityGranularity": {
+            "type": "string",
+            "enum": [
+                "5min",
+                "hour",
+                "day"
+            ],
+            "x-enum-varnames": [
+                "Activity5Min",
+                "ActivityHour",
+                "ActivityDay"
+            ]
+        },
         "tokenusage.ActivityPoint": {
             "type": "object",
             "properties": {
@@ -15865,6 +16098,31 @@ const docTemplate = `{
                     "type": "integer"
                 }
             }
+        },
+        "tokenusage.BreakdownDimension": {
+            "type": "string",
+            "enum": [
+                "model",
+                "provider",
+                "api_key",
+                "user",
+                "team",
+                "organization",
+                "workload_class",
+                "agent",
+                "tag"
+            ],
+            "x-enum-varnames": [
+                "BreakdownModel",
+                "BreakdownProvider",
+                "BreakdownAPIKey",
+                "BreakdownUser",
+                "BreakdownTeam",
+                "BreakdownOrganization",
+                "BreakdownWorkloadClass",
+                "BreakdownAgent",
+                "BreakdownTag"
+            ]
         },
         "tokenusage.BreakdownPage": {
             "type": "object",
@@ -16232,6 +16490,19 @@ const docTemplate = `{
                 "requested": {
                     "type": "string"
                 },
+                "rule": {
+                    "description": "Rule is the policy rule that decided, RuleMode whether it is on or a\ncanary, and RuleTrials the rules that matched without deciding.",
+                    "type": "string"
+                },
+                "rule_mode": {
+                    "type": "string"
+                },
+                "rule_trials": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tokenusage.RuleTrialSummary"
+                    }
+                },
                 "sticky": {
                     "type": "boolean"
                 },
@@ -16326,6 +16597,23 @@ const docTemplate = `{
                 }
             }
         },
+        "tokenusage.RuleTrialSummary": {
+            "type": "object",
+            "properties": {
+                "cost_usd": {
+                    "type": "number"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "outcome": {
+                    "type": "string"
+                },
+                "rule": {
+                    "type": "string"
+                }
+            }
+        },
         "tokenusage.UsageResponse": {
             "type": "object",
             "properties": {
@@ -16382,6 +16670,24 @@ const docTemplate = `{
                 },
                 "total_tokens": {
                     "type": "integer"
+                }
+            }
+        },
+        "tokevo_core_internal_responses.ErrorResponse": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "UUID from PlatformError",
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "request_id": {
+                    "type": "string"
                 }
             }
         },

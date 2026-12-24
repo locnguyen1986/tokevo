@@ -37,6 +37,7 @@ type policyRow struct {
 	PreferNativeAPI        bool            `gorm:"column:prefer_native_api"`
 	EscalateOnCorrection   bool            `gorm:"column:escalate_on_correction"`
 	StickyMinContextTokens int             `gorm:"column:sticky_min_context_tokens"`
+	Rules                  []byte          `gorm:"column:rules"`
 	Version                int             `gorm:"column:version"`
 	UpdatedBy              *uint           `gorm:"column:updated_by"`
 	CreatedAt              time.Time       `gorm:"column:created_at"`
@@ -78,12 +79,20 @@ func (r policyRow) toDomain() (*modelrouter.Policy, error) {
 	if len(p.Tasks) == 0 {
 		p.Tasks = nil
 	}
+	if len(r.Rules) > 0 {
+		if err := json.Unmarshal(r.Rules, &p.Rules); err != nil {
+			return nil, err
+		}
+	}
+	if len(p.Rules) == 0 {
+		p.Rules = nil
+	}
 	return p, nil
 }
 
 const selectColumns = `id, organization_id, enabled, classifier_model, min_confidence, classifier_timeout_ms,
 	fallback_tier, tiers, tasks, task_min_confidence, prefer_native_api, escalate_on_correction, sticky_min_context_tokens,
-	version, updated_by, created_at, updated_at`
+	rules, version, updated_by, created_at, updated_at`
 
 func (r *PostgresRepository) Get(ctx context.Context, organizationID *uint) (*modelrouter.Policy, error) {
 	q := r.db.WithContext(ctx).Model(&policyRow{})
@@ -101,7 +110,7 @@ func (r *PostgresRepository) Get(ctx context.Context, organizationID *uint) (*mo
 	}
 	p, err := rows[0].toDomain()
 	if err != nil {
-		return nil, platformerrors.AsErrorWithUUID(ctx, platformerrors.LayerRepository, err, "stored model router policy has unreadable tiers", "3e8c1a47-6b2d-4f09-a5e1-2c7b9d0f4a02")
+		return nil, platformerrors.AsErrorWithUUID(ctx, platformerrors.LayerRepository, err, "stored model router policy cannot be read", "3e8c1a47-6b2d-4f09-a5e1-2c7b9d0f4a02")
 	}
 	return p, nil
 }
@@ -115,7 +124,7 @@ func (r *PostgresRepository) List(ctx context.Context) ([]*modelrouter.Policy, e
 	for _, row := range rows {
 		p, err := row.toDomain()
 		if err != nil {
-			return nil, platformerrors.AsErrorWithUUID(ctx, platformerrors.LayerRepository, err, "stored model router policy has unreadable tiers", "3e8c1a47-6b2d-4f09-a5e1-2c7b9d0f4a04")
+			return nil, platformerrors.AsErrorWithUUID(ctx, platformerrors.LayerRepository, err, "stored model router policy cannot be read", "3e8c1a47-6b2d-4f09-a5e1-2c7b9d0f4a04")
 		}
 		out = append(out, p)
 	}
@@ -124,8 +133,8 @@ func (r *PostgresRepository) List(ctx context.Context) ([]*modelrouter.Policy, e
 
 const upsertSQL = `INSERT INTO model_router_policies
 	(organization_id, enabled, classifier_model, min_confidence, classifier_timeout_ms, fallback_tier, tiers,
-	 tasks, task_min_confidence, prefer_native_api, escalate_on_correction, sticky_min_context_tokens, updated_by)
-VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?)
+	 tasks, task_min_confidence, prefer_native_api, escalate_on_correction, sticky_min_context_tokens, rules, updated_by)
+VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?::jsonb, ?)
 ON CONFLICT %s DO UPDATE SET
 	enabled = EXCLUDED.enabled,
 	classifier_model = EXCLUDED.classifier_model,
@@ -138,6 +147,7 @@ ON CONFLICT %s DO UPDATE SET
 	prefer_native_api = EXCLUDED.prefer_native_api,
 	escalate_on_correction = EXCLUDED.escalate_on_correction,
 	sticky_min_context_tokens = EXCLUDED.sticky_min_context_tokens,
+	rules = EXCLUDED.rules,
 	updated_by = EXCLUDED.updated_by,
 	version = model_router_policies.version + 1,
 	updated_at = now()
@@ -159,6 +169,12 @@ func (r *PostgresRepository) Upsert(ctx context.Context, p *modelrouter.Policy) 
 			return nil, platformerrors.AsErrorWithUUID(ctx, platformerrors.LayerRepository, err, "failed to encode model router tasks", "3e8c1a47-6b2d-4f09-a5e1-2c7b9d0f4a09")
 		}
 	}
+	rules := []byte("[]")
+	if len(p.Rules) > 0 {
+		if rules, err = json.Marshal(p.Rules); err != nil {
+			return nil, platformerrors.AsErrorWithUUID(ctx, platformerrors.LayerRepository, err, "failed to encode model router rules", "3e8c1a47-6b2d-4f09-a5e1-2c7b9d0f4a10")
+		}
+	}
 	var fallback *string
 	if p.FallbackTier != "" {
 		fallback = &p.FallbackTier
@@ -172,14 +188,14 @@ func (r *PostgresRepository) Upsert(ctx context.Context, p *modelrouter.Policy) 
 		p.OrganizationID, p.Enabled, p.ClassifierModel, decimal.NewFromFloat(p.MinConfidence).Round(3),
 		int(p.ClassifierTimeout/time.Millisecond), fallback, string(tiers),
 		string(tasks), decimal.NewFromFloat(p.TaskMinConfidence).Round(3), p.PreferNativeAPI,
-		p.EscalateOnCorrection, p.StickyMinContextTokens, p.UpdatedBy,
+		p.EscalateOnCorrection, p.StickyMinContextTokens, string(rules), p.UpdatedBy,
 	).Scan(&row).Error
 	if err != nil {
 		return nil, platformerrors.AsErrorWithUUID(ctx, platformerrors.LayerRepository, err, "failed to save model router policy", "3e8c1a47-6b2d-4f09-a5e1-2c7b9d0f4a06")
 	}
 	saved, err := row.toDomain()
 	if err != nil {
-		return nil, platformerrors.AsErrorWithUUID(ctx, platformerrors.LayerRepository, err, "saved model router policy has unreadable tiers", "3e8c1a47-6b2d-4f09-a5e1-2c7b9d0f4a07")
+		return nil, platformerrors.AsErrorWithUUID(ctx, platformerrors.LayerRepository, err, "saved model router policy cannot be read", "3e8c1a47-6b2d-4f09-a5e1-2c7b9d0f4a07")
 	}
 	return saved, nil
 }

@@ -77,6 +77,7 @@ type Policy struct {
 	PreferNativeAPI        bool
 	EscalateOnCorrection   bool
 	StickyMinContextTokens int
+	Rules                  []Rule
 	Version                int
 	UpdatedBy              *uint
 	CreatedAt              time.Time
@@ -169,6 +170,9 @@ func (p *Policy) Normalize() {
 		p.Tasks[i].Name = strings.ToLower(strings.TrimSpace(p.Tasks[i].Name))
 		p.Tasks[i].Description = strings.TrimSpace(p.Tasks[i].Description)
 	}
+	for i := range p.Rules {
+		p.Rules[i].normalize()
+	}
 }
 
 type ValidationError struct{ Message string }
@@ -231,7 +235,10 @@ func (p *Policy) Validate() error {
 	if p.StickyMinContextTokens < 0 || p.StickyMinContextTokens > MaxStickyMinContextTokens {
 		return invalid("sticky_min_context_tokens must be between 0 (off) and %d", MaxStickyMinContextTokens)
 	}
-	return p.validateTasks()
+	if err := p.validateTasks(); err != nil {
+		return err
+	}
+	return p.validateRules()
 }
 
 func (p *Policy) validateTasks() error {

@@ -85,6 +85,10 @@ function sampleRoutingReport(): RoutingReport {
     rejections: [{ model: "openai/gpt-5.4-nano", tier: "fast", reason: "access_policy", requests: 3 }],
     classifiers: [{ classifier: "jev/jev-latest", calls: 30, input_tokens: 15000 }],
     policies: [{ scope: "platform", version: 3, first_seen: "2026-09-18T01:00:00Z", last_seen: "2026-09-24T23:00:00Z", requests: 40 }],
+    by_rule: [
+      { rule: "small", outcome: "shadow", requests: 6, spend_usd: "0.60", errors: 0, priced_requests: 5, priced_spend_usd: "0.50", rule_cost_usd: "0.10", cost_per_request: "0.1", error_rate: 0 },
+      { rule: "nightly", outcome: "on", requests: 4, spend_usd: "0.08", errors: 1, priced_requests: 0, priced_spend_usd: "0", rule_cost_usd: "0", cost_per_request: "0.02", error_rate: 0.25 },
+    ],
     by_task: [
       { task: "coding", ...metrics({ requests: 22, task_applied: 21 }) },
       { task: "math", ...metrics({ requests: 8, task_applied: 8 }) },
@@ -118,6 +122,16 @@ function sampleRoutingReport(): RoutingReport {
 const window = { start: "2026-09-18T00:00:00.000Z", end: "2026-09-25T00:00:00.000Z" };
 
 describe("RoutingPanel", () => {
+  it("compares each rule's requests with its model", () => {
+    const { rerender } = render(<RoutingPanel report={sampleRoutingReport()} window={window} />);
+    const rows = within(screen.getByTestId("routing-rules")).getAllByRole("row").slice(1).map((r) => r.textContent ?? "");
+    expect(rows[0]).toContain("nightlyDecided4");
+    expect(rows[1]).toContain("smallOnly recorded6");
+    expect(rows[1]).toContain("$0.100 (−$0.400)");
+    rerender(<RoutingPanel report={{ ...sampleRoutingReport(), by_rule: undefined }} window={window} />);
+    expect(screen.queryByTestId("routing-rules")).toBeNull();
+  });
+
   it("reads the report: savings, share, classifier health, tiers cheapest first", () => {
     render(<RoutingPanel report={sampleRoutingReport()} window={window} />);
     expect(screen.getByTestId("routing-kpi-requests").textContent).toContain("40.0% of 100 requests");

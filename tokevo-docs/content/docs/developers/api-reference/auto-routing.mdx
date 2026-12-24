@@ -98,6 +98,8 @@ Request listings under `/v1/usage/*/requests` show the model that served each re
 | `previous_model`, `previous_tier` | The route of the conversation's previous turn, when the router remembered it |
 | `fallback_from` | The models that failed before this one answered |
 | `sticky` | The conversation stayed on its previous model for its prompt cache, rather than moving to another model of the same or a cheaper tier |
+| `rule`, `rule_mode` | The routing rule that decided, and whether it is `on` or a `canary` |
+| `rule_trials` | Rules that matched without deciding: `rule`, `outcome` (`shadow` or `control`), `model` and `cost_usd` on that model |
 | `baseline_model`, `baseline_cost_usd` | The strongest tier's model this request could have used (its own model when the strongest tier served it), and the same tokens priced at it. `baseline_cost_usd` is present when the baseline has a catalog price and the request's own cost is a real price: a catalog price, or on a billed request its full charge. A request your organization's own provider key served has no `baseline_cost_usd` |
 
 | `reason` | Tier used |
@@ -105,6 +107,7 @@ Request listings under `/v1/usage/*/requests` show the model that served each re
 | `classified` | The classifier's choice, at or above the policy's confidence floor |
 | `low_confidence_escalated` | One tier above the classifier's choice |
 | `correction_escalated` | One tier above the tier that gave the corrected answer |
+| `rule` | The tier or models of the first live [rule](/getting-started/auto-routing/configure#7-rules) that matched |
 | `classifier_failed` | The fallback tier: error, timeout, or an answer that is not a tier |
 | `no_request_text` | The fallback tier: no human text in the body |
 | `classifier_skipped` | The fallback tier: a token count with no classified turn yet |

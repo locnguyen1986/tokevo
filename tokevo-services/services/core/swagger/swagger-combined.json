@@ -1919,6 +1919,14 @@
       },
       "type": "object"
     },
+    "inference_responses.ErrorResponse": {
+      "properties": {
+        "error": {
+          "$ref": "#/definitions/responses.ErrorBody"
+        }
+      },
+      "type": "object"
+    },
     "insightsummary.DayLine": {
       "properties": {
         "active_seconds": {
@@ -3809,6 +3817,19 @@
         "requested": {
           "type": "string"
         },
+        "rule": {
+          "description": "Rule is the policy rule that decided, and RuleMode whether it is on or a\ncanary; RuleTrials are the rules that matched before it without deciding.",
+          "type": "string"
+        },
+        "rule_mode": {
+          "type": "string"
+        },
+        "rule_trials": {
+          "items": {
+            "$ref": "#/definitions/modelrouter.RuleTrial"
+          },
+          "type": "array"
+        },
         "sticky": {
           "description": "Sticky: the previous turn's model served instead of the other model, of\nthe same or a cheaper tier, the walk chose — the request reached the\npolicy's StickyMinContextTokens, and switching would forfeit its prompt\ncache. Absent when the walk chose the previous model by itself.",
           "type": "boolean"
@@ -3843,6 +3864,133 @@
         },
         "tier": {
           "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "modelrouter.Rule": {
+      "properties": {
+        "mode": {
+          "description": "Mode is shadow (only record what the rule would choose), canary (apply it\nto Percent of the conversations) or on.",
+          "enum": [
+            "shadow",
+            "canary",
+            "on"
+          ],
+          "example": "shadow",
+          "type": "string"
+        },
+        "name": {
+          "example": "nightly-batch",
+          "type": "string"
+        },
+        "percent": {
+          "example": 10,
+          "type": "integer"
+        },
+        "use": {
+          "$ref": "#/definitions/modelrouter.RuleUse"
+        },
+        "when": {
+          "$ref": "#/definitions/modelrouter.RuleWhen"
+        }
+      },
+      "type": "object"
+    },
+    "modelrouter.RuleTrial": {
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "shadow",
+            "control"
+          ],
+          "type": "string"
+        },
+        "rule": {
+          "type": "string"
+        },
+        "tier": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "modelrouter.RuleUse": {
+      "properties": {
+        "models": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "tier": {
+          "example": "fast",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "modelrouter.RuleWhen": {
+      "properties": {
+        "api": {
+          "description": "API lists the APIs the request arrives on: chat, messages, responses.",
+          "example": [
+            "messages"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "max_input_tokens": {
+          "example": 4000,
+          "type": "integer"
+        },
+        "min_input_tokens": {
+          "type": "integer"
+        },
+        "tag": {
+          "description": "Tag lists request tags; a trailing * matches any ending.",
+          "example": [
+            "job:nightly"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "task": {
+          "example": [
+            "coding"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "team": {
+          "description": "Team lists team ids.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "tier": {
+          "description": "Tier lists the tiers the policy would have started from, and Task the\nkinds of work: with either, the request is classified first.",
+          "example": [
+            "fast"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "tools": {
+          "description": "Tools is whether the request offers the model tools.",
+          "type": "boolean"
         }
       },
       "type": "object"
@@ -3931,6 +4079,13 @@
         "prefer_native_api": {
           "type": "boolean"
         },
+        "rules": {
+          "description": "Rules are tried in order before the policy decides by itself; the first\nlive one that matches sends the request to its tier or models.",
+          "items": {
+            "$ref": "#/definitions/modelrouter.Rule"
+          },
+          "type": "array"
+        },
         "sticky_min_context_tokens": {
           "description": "StickyMinContextTokens keeps a session on its model from this request\nsize on, rather than moving to the same or a cheaper tier; 0 is off.",
           "example": 20000,
@@ -3987,6 +4142,12 @@
         },
         "prefer_native_api": {
           "type": "boolean"
+        },
+        "rules": {
+          "items": {
+            "$ref": "#/definitions/modelrouter.Rule"
+          },
+          "type": "array"
         },
         "scope": {
           "example": "platform",
@@ -4058,6 +4219,22 @@
         "prompt": {
           "example": "Design a multi-region rate limiter",
           "type": "string"
+        },
+        "tags": {
+          "example": [
+            "job:nightly"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "team_id": {
+          "description": "TeamID, Tags and Tools are what the policy's rules match the sample by.\nA canary rule that matches is shown as applied.",
+          "type": "integer"
+        },
+        "tools": {
+          "type": "boolean"
         }
       },
       "type": "object"
@@ -5792,6 +5969,13 @@
           },
           "type": "array"
         },
+        "by_rule": {
+          "description": "ByRule compares the requests a rule decided with those it was only tried on.",
+          "items": {
+            "$ref": "#/definitions/routinginsights.RuleRow"
+          },
+          "type": "array"
+        },
         "by_task": {
           "description": "ByTask and TaskModels break the requests down by the kind of work the\nclassifier named; TaskModels is capped at maxTaskModels rows. PickedBy\ncounts why a model other than its tier's first servable one served\n(modelrouter PickedBy*; \"\" = the tier's own order).",
           "items": {
@@ -5875,6 +6059,42 @@
         },
         "totals": {
           "$ref": "#/definitions/routinginsights.Totals"
+        }
+      },
+      "type": "object"
+    },
+    "routinginsights.RuleRow": {
+      "properties": {
+        "cost_per_request": {
+          "type": "number"
+        },
+        "error_rate": {
+          "type": "number"
+        },
+        "errors": {
+          "type": "integer"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "priced_requests": {
+          "description": "PricedRequests are the tried requests whose cost on the rule's model is\nknown: they cost PricedSpendUSD and would have cost RuleCostUSD.",
+          "type": "integer"
+        },
+        "priced_spend_usd": {
+          "type": "number"
+        },
+        "requests": {
+          "type": "integer"
+        },
+        "rule": {
+          "type": "string"
+        },
+        "rule_cost_usd": {
+          "type": "number"
+        },
+        "spend_usd": {
+          "type": "number"
         }
       },
       "type": "object"
@@ -6360,6 +6580,19 @@
       },
       "type": "object"
     },
+    "tokenusage.ActivityGranularity": {
+      "enum": [
+        "5min",
+        "hour",
+        "day"
+      ],
+      "type": "string",
+      "x-enum-varnames": [
+        "Activity5Min",
+        "ActivityHour",
+        "ActivityDay"
+      ]
+    },
     "tokenusage.ActivityPoint": {
       "properties": {
         "bucket_time": {
@@ -6565,6 +6798,31 @@
         }
       },
       "type": "object"
+    },
+    "tokenusage.BreakdownDimension": {
+      "enum": [
+        "model",
+        "provider",
+        "api_key",
+        "user",
+        "team",
+        "organization",
+        "workload_class",
+        "agent",
+        "tag"
+      ],
+      "type": "string",
+      "x-enum-varnames": [
+        "BreakdownModel",
+        "BreakdownProvider",
+        "BreakdownAPIKey",
+        "BreakdownUser",
+        "BreakdownTeam",
+        "BreakdownOrganization",
+        "BreakdownWorkloadClass",
+        "BreakdownAgent",
+        "BreakdownTag"
+      ]
     },
     "tokenusage.BreakdownPage": {
       "properties": {
@@ -6931,6 +7189,19 @@
         "requested": {
           "type": "string"
         },
+        "rule": {
+          "description": "Rule is the policy rule that decided, RuleMode whether it is on or a\ncanary, and RuleTrials the rules that matched without deciding.",
+          "type": "string"
+        },
+        "rule_mode": {
+          "type": "string"
+        },
+        "rule_trials": {
+          "items": {
+            "$ref": "#/definitions/tokenusage.RuleTrialSummary"
+          },
+          "type": "array"
+        },
         "sticky": {
           "type": "boolean"
         },
@@ -7026,6 +7297,23 @@
       },
       "type": "object"
     },
+    "tokenusage.RuleTrialSummary": {
+      "properties": {
+        "cost_usd": {
+          "type": "number"
+        },
+        "model": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "tokenusage.UsageResponse": {
       "properties": {
         "by_model": {
@@ -7081,6 +7369,24 @@
         },
         "total_tokens": {
           "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "tokevo_core_internal_responses.ErrorResponse": {
+      "properties": {
+        "code": {
+          "description": "UUID from PlatformError",
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "request_id": {
+          "type": "string"
         }
       },
       "type": "object"
@@ -11167,7 +11473,7 @@
             "type": "string"
           },
           {
-            "description": "Only auto-routed requests with this decision reason (classified, low_confidence_escalated, classifier_failed, no_request_text, classifier_skipped, continuation, correction_escalated)",
+            "description": "Only auto-routed requests with this decision reason (classified, low_confidence_escalated, classifier_failed, no_request_text, classifier_skipped, continuation, correction_escalated, rule)",
             "in": "query",
             "name": "route_reason",
             "type": "string"
@@ -11844,7 +12150,7 @@
             "type": "string"
           },
           {
-            "description": "Only auto-routed requests with this decision reason (classified, low_confidence_escalated, classifier_failed, no_request_text, classifier_skipped, continuation, correction_escalated)",
+            "description": "Only auto-routed requests with this decision reason (classified, low_confidence_escalated, classifier_failed, no_request_text, classifier_skipped, continuation, correction_escalated, rule)",
             "in": "query",
             "name": "route_reason",
             "type": "string"
@@ -17795,7 +18101,7 @@
             "type": "string"
           },
           {
-            "description": "Only auto-routed requests with this decision reason (classified, low_confidence_escalated, classifier_failed, no_request_text, classifier_skipped, continuation, correction_escalated)",
+            "description": "Only auto-routed requests with this decision reason (classified, low_confidence_escalated, classifier_failed, no_request_text, classifier_skipped, continuation, correction_escalated, rule)",
             "in": "query",
             "name": "route_reason",
             "type": "string"

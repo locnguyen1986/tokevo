@@ -52,6 +52,7 @@ Every decision records the reason:
 | `classified` | The classifier's choice, at or above the floor |
 | `low_confidence_escalated` | One tier above the classifier's choice |
 | `correction_escalated` | One tier above the tier that gave the corrected answer |
+| `rule` | The tier or models of the first live [rule](/getting-started/auto-routing/configure#7-rules) that matched |
 | `classifier_failed` | The fallback tier: error, timeout, or an answer that is not a tier |
 | `no_request_text` | The fallback tier: no human text to judge |
 | `classifier_skipped` | The fallback tier: a token count with no earlier classification of its turns |

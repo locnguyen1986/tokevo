@@ -19,6 +19,7 @@ One record per decision that later work must respect. The [architecture document
 | [0013](0013-labels-are-not-evidence.md) | Labels and captured content are never evidence for money or access | IMPLEMENTED |
 | [0014](0014-billing-is-a-switch.md) | One product; billing is a switch on it, and the multi-container stack is for large installs | IMPLEMENTED |
 | [0015](0015-fallback-for-any-request.md) | Any request can fall back to another model, on all three text APIs | IMPLEMENTED |
+| [0016](0016-routing-rules.md) | Routing rules are data, and are tried before they decide | IMPLEMENTED |
 
 Billing decisions live in [`ee/docs/adr/`](../../ee/docs/adr); numbers are shared. The billing code is checked against ADR-0001 to
 ADR-0003 through [`services/contract/billingcontract/`](../../tokevo-services/services/contract/billingcontract/).

@@ -5,6 +5,7 @@ use indexmap::IndexMap;
 use serde::Deserialize;
 
 use super::admin::{self, Plan, Price, ProviderOptions};
+use super::routing::Routing;
 use super::Failure;
 
 #[derive(Debug, Deserialize)]
@@ -14,6 +15,7 @@ struct Document {
     providers: Vec<ProviderEntry>,
     #[serde(default)]
     limits: Limits,
+    routing: Option<Routing>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -64,6 +66,7 @@ impl Amount {
 pub struct SetupFile {
     pub(super) providers: Vec<Plan>,
     pub(super) limits: Vec<(&'static str, String)>,
+    pub(super) routing: Option<Routing>,
 }
 
 pub fn read(path: &Path) -> Result<SetupFile, Failure> {
@@ -126,7 +129,11 @@ pub(super) fn parse(
             limits.push((allocation, usd(&limit.text())?));
         }
     }
-    Ok(SetupFile { providers, limits })
+    Ok(SetupFile {
+        providers,
+        limits,
+        routing: document.routing,
+    })
 }
 
 impl ModelPrice {

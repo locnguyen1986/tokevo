@@ -93,6 +93,21 @@ type ModelRouteSummary struct {
 	// FallbackFrom: the models tried before this one in the same request,
 	// which could not answer.
 	FallbackFrom []string `json:"fallback_from,omitempty"`
+	// Rule is the policy rule that decided, RuleMode whether it is on or a
+	// canary, and RuleTrials the rules that matched without deciding.
+	Rule       string             `json:"rule,omitempty"`
+	RuleMode   string             `json:"rule_mode,omitempty"`
+	RuleTrials []RuleTrialSummary `json:"rule_trials,omitempty"`
+}
+
+// RuleTrialSummary is a routing rule tried on a request without deciding it: a
+// shadow, or a canary for a conversation outside its share (control). CostUSD
+// is the request's tokens at Model's price, absent when that is unknown.
+type RuleTrialSummary struct {
+	Rule    string           `json:"rule"`
+	Outcome string           `json:"outcome"`
+	Model   string           `json:"model,omitempty"`
+	CostUSD *decimal.Decimal `json:"cost_usd,omitempty"`
 }
 
 func modelRouteOf(routingDecision *string) *ModelRouteSummary {

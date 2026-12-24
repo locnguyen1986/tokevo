@@ -131,7 +131,7 @@ provider that refuses its key is left to you.
 
 #### Setup file
 
-One YAML file can hold the providers, models, prices and monthly limits of an install. Apply it at the first start with
+One YAML file can hold the providers, models, prices and monthly limits of an install, and the policy of `tokevo/auto`. Apply it at the first start with
 `tokevo up --file tokevo.yaml`, or to any install, Docker and remote ones included, with
 `tokevo admin apply tokevo.yaml`:
 
@@ -147,12 +147,25 @@ providers:
 limits:                       # USD per calendar month (UTC); requests stop there
   each_person: 50
   organization: 1000
+routing:                      # what tokevo/auto may choose, cheapest first
+  tiers:
+    fast: [openai/gpt-5.4-mini]
+    frontier: {models: [openai/gpt-5.4], description: Hard reasoning and design}
+  rules:                      # the first live rule that matches decides
+    - name: nightly
+      when: {tag: ['job:nightly']}
+      use: {tier: fast}
+      mode: shadow            # shadow, canary (with percent) or on
 ```
 
 - Applying it again changes only what differs. What the file does not mention stays, and nothing is removed.
 - Every provider is asked for its models before the first one is saved. `--dry-run` stops there and prints the changes.
 - A model written without a price keeps its current one, or takes the provider's own. With `suggested: true` it can
   also take the public list price. A model with no price is refused.
+- `routing` sets the platform policy. It can also hold `enabled`, `classifier` and `fallback_tier`. Tiers and rules each
+  replace the saved list when they are present; the other settings of a saved policy stay. A tier that is already
+  saved, or is called `fast`, `balanced` or `frontier`, needs no description. Teams are written by name. The classifier must already be in
+  the catalog. The [routing reference](../tokevo-services/docs/reference/models.md#rules) lists the conditions.
 - Keys never go in the file. The limits apply to the oldest shared organization of the administrator.
 
 #### Ready-made images
