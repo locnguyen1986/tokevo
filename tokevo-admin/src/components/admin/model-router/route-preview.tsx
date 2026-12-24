@@ -11,6 +11,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Switch,
   Textarea,
   toast,
 } from "@tokevo/ui";
@@ -19,6 +20,8 @@ import {
   type ModelRouterDecision,
   type ModelRouterPreview,
 } from "@/services/model-router-service";
+
+import { parseWords } from "./policy-fields";
 
 const PLATFORM = "__platform__";
 
@@ -30,6 +33,7 @@ const REASON_LABEL: Record<ModelRouterDecision["reason"], string> = {
   classifier_skipped: "Not classified (token count) — fallback tier",
   continuation: "Continues a conversation — same model",
   correction_escalated: "Corrects the previous answer — escalated",
+  rule: "A rule decided",
 };
 
 const REJECTION_LABEL: Record<string, string> = {
@@ -51,6 +55,8 @@ export function RoutePreview({ organizations }: RoutePreviewProps) {
   const [dialect, setDialect] = useState<"chat" | "messages" | "responses">("chat");
   const [previousModel, setPreviousModel] = useState("");
   const [contextText, setContextText] = useState("");
+  const [tagText, setTagText] = useState("");
+  const [tools, setTools] = useState(false);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<ModelRouterPreview | null>(null);
 
@@ -74,6 +80,8 @@ export function RoutePreview({ organizations }: RoutePreviewProps) {
         dialect,
         previous_model: earlierPrompts.length > 0 && previousModel.trim() ? previousModel.trim() : undefined,
         context_tokens: contextTokens,
+        tags: tagText.trim() ? parseWords(tagText) : undefined,
+        tools: tools || undefined,
       });
       setResult(res);
     } catch (err) {
@@ -135,7 +143,7 @@ export function RoutePreview({ organizations }: RoutePreviewProps) {
             />
           </div>
           {earlier.trim() !== "" && (
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
               <div className="space-y-1.5">
                 <Label htmlFor="router-preview-previous">Earlier prompts answered by (optional)</Label>
                 <Input
@@ -146,25 +154,41 @@ export function RoutePreview({ organizations }: RoutePreviewProps) {
                   className="font-mono"
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="router-preview-context">Conversation size, tokens (optional)</Label>
-                <Input
-                  id="router-preview-context"
-                  type="number"
-                  min="0"
-                  step="1000"
-                  value={contextText}
-                  aria-invalid={!contextValid}
-                  onChange={(e) => setContextText(e.target.value)}
-                  placeholder="48000"
-                />
-              </div>
-              <p className="text-xs text-muted-foreground sm:col-span-2">
-                What a session would remember: with them the preview shows a correction&apos;s escalation and a long
+              <p className="text-xs text-muted-foreground">
+                What a session would remember: with it the preview shows a correction&apos;s escalation and a long
                 conversation staying on its model.
               </p>
             </div>
           )}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="router-preview-tags">Tags (optional)</Label>
+              <Input
+                id="router-preview-tags"
+                value={tagText}
+                onChange={(e) => setTagText(e.target.value)}
+                placeholder="job:nightly"
+                className="font-mono"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="router-preview-context">Size, input tokens (optional)</Label>
+              <Input
+                id="router-preview-context"
+                type="number"
+                min="0"
+                step="1000"
+                value={contextText}
+                aria-invalid={!contextValid}
+                onChange={(e) => setContextText(e.target.value)}
+                placeholder="48000"
+              />
+            </div>
+            <div className="flex items-center gap-2 sm:col-span-2">
+              <Switch id="router-preview-tools" checked={tools} onCheckedChange={setTools} />
+              <Label htmlFor="router-preview-tools">The request offers tools</Label>
+            </div>
+          </div>
           <div className="space-y-1.5">
             <Label htmlFor="router-preview-prompt">Prompt</Label>
             <Textarea
@@ -214,6 +238,18 @@ export function RoutePreview({ organizations }: RoutePreviewProps) {
                   </Badge>
                 )}
               </div>
+              {d.rule && (
+                <p className="text-xs" data-testid="preview-rule">
+                  Rule <span className="font-mono">{d.rule}</span> matched
+                  {d.rule_mode === "canary" && " (a canary: only its share of conversations goes this way)"}.
+                </p>
+              )}
+              {d.rule_trials?.map((t) => (
+                <p key={t.rule} className="text-xs text-muted-foreground" data-testid="preview-rule-trial">
+                  Rule <span className="font-mono">{t.rule}</span> would choose{" "}
+                  <span className="font-mono">{t.model ?? "no available model"}</span>; it is only recorded.
+                </p>
+              ))}
               {d.previous_model && (
                 <p className="text-xs" data-testid="preview-previous">
                   Previous answer from <span className="font-mono">{d.previous_model}</span>
@@ -243,11 +279,13 @@ export function RoutePreview({ organizations }: RoutePreviewProps) {
                 </div>
               )}
               <div className="text-xs text-muted-foreground space-y-0.5">
-                <div>
-                  Classifier {d.classifier_version || d.classifier}
-                  {d.classifier_latency_ms !== undefined && ` · ${d.classifier_latency_ms} ms`}
-                  {d.classifier_input_tokens !== undefined && ` · ${d.classifier_input_tokens} input tokens`}
-                </div>
+                {(!d.rule || d.classifier_version) && (
+                  <div>
+                    Classifier {d.classifier_version || d.classifier}
+                    {d.classifier_latency_ms !== undefined && ` · ${d.classifier_latency_ms} ms`}
+                    {d.classifier_input_tokens !== undefined && ` · ${d.classifier_input_tokens} input tokens`}
+                  </div>
+                )}
                 <div>
                   {d.policy_scope} policy v{d.policy_version}
                 </div>

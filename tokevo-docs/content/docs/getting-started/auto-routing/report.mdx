@@ -43,6 +43,16 @@ Two tables, each with requests, share, spend, cost per request, savings, error a
 
 Read them against each other. A cheap tier with a high error or truncation rate is doing work it should not get. A strong tier taking most requests means the savings are small; check whether its description is too broad.
 
+## By rule
+
+Shown when the policy has [rules](/getting-started/auto-routing/configure#7-rules) that matched requests in the window. Each rule has a row per outcome:
+
+- **Decided** and **Decided (canary)**: the rule chose the model.
+- **Not decided (canary)**: the control group of a canary. Compare its cost per request and errors with the canary's own row.
+- **Only recorded**: a shadow. **With its model** says what the same tokens would have cost on the model the rule names, and the difference.
+
+The comparison is an estimate at list prices: another model could have written a longer or shorter answer.
+
 ## By kind of work
 
 <DocScreenshot src="/docs/images/guides/auto-routing/report-kinds-of-work.jpg" alt="The kind of work table: rows for coding, math, writing, debugging, architecture and more; columns for served models; each cell shows the request count and error or truncation rate, shaded by the model's share of that kind; beside it, a bar list of why each model served within its tier" caption="Kinds of work against the models that served them, from test traffic. The darker the cell, the larger that model's share of the kind. Model names are examples." width={1152} height={735} />

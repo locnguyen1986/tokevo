@@ -105,6 +105,10 @@ Everything a provider needs before it is saved: it answers, it serves the models
 
 Bring the install to what a setup file says. Every provider is checked before the first one is saved; nothing outside the file is touched.
 
+### `Client::set_routing`
+
+set_routing overlays the file on the saved platform policy, or on the server's defaults when there is none, and saves it only when something differs. A server that predates rules ignores them, so an answer without `rules` is an error rather than a silent loss.
+
 ### `Client::set_limit`
 
 The monthly limit that stops requests: of each person, or of the organization as a whole. An existing one gets the new amount.
@@ -306,6 +310,16 @@ Point a CLI with no saved sign-in at this install, so `tokevo launch` works next
 ### `small_bundle`
 
 A .tar.gz with the files a bundle is recognized by.
+
+## routing.rs
+
+### `KEPT_FIELDS`
+
+The policy fields a file cannot set. They are sent back as they are, because a save replaces the whole policy.
+
+### `Routing::policy`
+
+policy builds the body to save. A tier takes the description and strengths of the saved tier of that name, else of the default one.
 
 ## setup_file.rs
 

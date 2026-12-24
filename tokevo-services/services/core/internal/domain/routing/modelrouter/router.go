@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -60,6 +61,7 @@ type Request struct {
 	Continuation         *Continuation
 	Session              string
 	PreviousModel        string
+	Tags                 []string
 }
 
 type Continuation struct {
@@ -77,6 +79,7 @@ const (
 	ReasonClassifierSkipped   Reason = "classifier_skipped"
 	ReasonContinuation        Reason = "continuation"
 	ReasonCorrectionEscalated Reason = "correction_escalated"
+	ReasonRule                Reason = "rule"
 )
 
 const (
@@ -182,6 +185,11 @@ type Decision struct {
 	// FallbackFrom: the models of this same request that were tried before
 	// this one and could not answer, in order. Absent on the first attempt.
 	FallbackFrom []string `json:"fallback_from,omitempty"`
+	// Rule is the policy rule that decided, and RuleMode whether it is on or a
+	// canary; RuleTrials are the rules that matched before it without deciding.
+	Rule       string      `json:"rule,omitempty"`
+	RuleMode   RuleMode    `json:"rule_mode,omitempty"`
+	RuleTrials []RuleTrial `json:"rule_trials,omitempty"`
 
 	alternates []Alternate
 	remember   func(Alternate)
@@ -344,8 +352,43 @@ func (r *Router) route(ctx context.Context, policy *Policy, req Request, live bo
 		}
 	}
 
-	start := policy.FallbackIndex()
 	prefs := preference{dialect: req.Dialect, native: policy.PreferNativeAPI}
+	start, judged := 0, false
+	judge := func() (string, preference) {
+		if !judged {
+			judged = true
+			start, prefs.task = r.judge(ctx, policy, req, turns, live, prevRank, d)
+		}
+		if d.ClassifiedTier == "" {
+			return "", prefs
+		}
+		return policy.Tiers[start].Name, prefs
+	}
+	rule := r.matchRules(ctx, ruleMatch{policy: policy, req: req, set: set, session: session, turns: turns, pin: pin, live: live, judge: judge}, d)
+	var models []string
+	if rule != nil {
+		d.Rule, d.RuleMode, d.Reason = rule.Name, rule.Mode, ReasonRule
+		start, models = policy.ruleStart(*rule), rule.Use.Models
+	} else {
+		judge()
+	}
+	if err := r.place(ctx, policy, start, models, set, req.EstimatedInputTokens, pin, prefs, d); err != nil {
+		return d, err
+	}
+	if d.ContinuationUnpinned {
+		pin = 0
+	}
+	if rule == nil {
+		r.stick(ctx, policy, req, set, pin, prevRank, d)
+	}
+	if live && !req.CacheOnly && req.Continuation == nil {
+		d.alternates = r.alternates(ctx, policy, set, req.EstimatedInputTokens, prefs, d)
+	}
+	return r.decided(ctx, policy, req, set, session, d), nil
+}
+
+func (r *Router) judge(ctx context.Context, policy *Policy, req Request, turns []string, live bool, prevRank int, d *Decision) (start int, applied string) {
+	start = policy.FallbackIndex()
 	state := stateOf(turns)
 	if state.Empty() {
 		d.Reason = ReasonNoRequestText
@@ -381,7 +424,7 @@ func (r *Router) route(ctx context.Context, policy *Policy, req Request, live bo
 				d.Task, d.TaskConfidence = task, &taskConfidence
 				if taskConfidence >= policy.TaskMinConfidence {
 					d.TaskApplied = true
-					prefs.task = task
+					applied = task
 				}
 			}
 		}
@@ -398,21 +441,17 @@ func (r *Router) route(ctx context.Context, policy *Policy, req Request, live bo
 			d.Reason = ReasonCorrectionEscalated
 		}
 	}
-	err = r.pick(ctx, policy, start, set, req.EstimatedInputTokens, pin, prefs, d)
+	return start, applied
+}
+
+func (r *Router) place(ctx context.Context, policy *Policy, start int, models []string, set accesspolicy.Set, estimated int, pin uint, prefs preference, d *Decision) error {
+	err := r.pick(ctx, policy, start, models, set, estimated, pin, prefs, d)
 	var nc *NoCandidateError
 	if pin != 0 && errors.As(err, &nc) {
 		d.ContinuationUnpinned = true
-		pin = 0
-		err = r.pick(ctx, policy, start, set, req.EstimatedInputTokens, pin, prefs, d)
+		err = r.pick(ctx, policy, start, models, set, estimated, 0, prefs, d)
 	}
-	if err != nil {
-		return d, err
-	}
-	r.stick(ctx, policy, req, set, pin, prevRank, d)
-	if live && !req.CacheOnly && req.Continuation == nil {
-		d.alternates = r.alternates(ctx, policy, set, req.EstimatedInputTokens, prefs, d)
-	}
-	return r.decided(ctx, policy, req, set, session, d), nil
+	return err
 }
 
 func (r *Router) stick(ctx context.Context, policy *Policy, req Request, set accesspolicy.Set, pin uint, prevRank int, d *Decision) {
@@ -573,36 +612,34 @@ func (r *Router) accessPolicies(ctx context.Context, s Subject) (accesspolicy.Se
 	return set, nil
 }
 
-func (r *Router) pick(ctx context.Context, policy *Policy, start int, set accesspolicy.Set, estimated int, pin uint, prefs preference, d *Decision) error {
-	order := walkFrom(start, len(policy.Tiers))
-
+func (r *Router) pick(ctx context.Context, policy *Policy, start int, models []string, set accesspolicy.Set, estimated int, pin uint, prefs preference, d *Decision) error {
 	var rejected []Rejection
 	denied, considered := 0, 0
 	var lastResort *Rejection
 	var lastResortRank int
 	var lastResortObserved bool
-	for _, ti := range order {
-		tier := policy.Tiers[ti]
-		for _, m := range prefs.order(tier) {
-			considered++
-			reason, observed := r.check(ctx, m, set, estimated, pin)
-			if reason == "" {
-				d.Model, d.Tier, d.TierRank = m, tier.Name, ti
-				d.AccessPolicyObserved = observed
-				d.Rejected = capRejections(rejected)
-				d.PickedBy = prefs.pickedBy(tier, m, d.Rejected)
-				return nil
+	for _, c := range policy.candidates(start, models, prefs) {
+		considered++
+		tier := policy.Tiers[c.rank]
+		reason, observed := r.check(ctx, c.model, set, estimated, pin)
+		if reason == "" {
+			d.Model, d.Tier, d.TierRank = c.model, tier.Name, c.rank
+			d.AccessPolicyObserved = observed
+			d.Rejected = capRejections(rejected)
+			if len(models) == 0 {
+				d.PickedBy = prefs.pickedBy(tier, c.model, d.Rejected)
 			}
-			if reason == RejectAccessPolicy {
-				denied++
-			}
-			if reason == RejectContextWindow && lastResort == nil {
-				lastResort = &Rejection{Model: m, Tier: tier.Name}
-				lastResortRank = ti
-				lastResortObserved = observed
-			}
-			rejected = append(rejected, Rejection{Model: m, Tier: tier.Name, Reason: reason})
+			return nil
 		}
+		if reason == RejectAccessPolicy {
+			denied++
+		}
+		if reason == RejectContextWindow && lastResort == nil {
+			lastResort = &Rejection{Model: c.model, Tier: tier.Name}
+			lastResortRank = c.rank
+			lastResortObserved = observed
+		}
+		rejected = append(rejected, Rejection{Model: c.model, Tier: tier.Name, Reason: reason})
 	}
 	if lastResort != nil {
 		d.Model, d.Tier, d.TierRank = lastResort.Model, lastResort.Tier, lastResortRank
@@ -613,6 +650,26 @@ func (r *Router) pick(ctx context.Context, policy *Policy, start int, set access
 	}
 	d.Rejected = capRejections(rejected)
 	return &NoCandidateError{Denied: considered > 0 && denied == considered, Rejected: d.Rejected}
+}
+
+type candidate struct {
+	model string
+	rank  int
+}
+
+func (p *Policy) candidates(start int, models []string, prefs preference) []candidate {
+	var out []candidate
+	for _, m := range models {
+		out = append(out, candidate{model: m, rank: p.modelTier(m, -1)})
+	}
+	for _, ti := range walkFrom(start, len(p.Tiers)) {
+		for _, m := range prefs.order(p.Tiers[ti]) {
+			if !slices.Contains(models, m) {
+				out = append(out, candidate{model: m, rank: ti})
+			}
+		}
+	}
+	return out
 }
 
 type preference struct {

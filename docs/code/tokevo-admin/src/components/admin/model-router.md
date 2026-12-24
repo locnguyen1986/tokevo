@@ -73,6 +73,20 @@ toggleStrength adds or removes one kind of work for one model.
 
 strengthHint names a tier whose strengths cannot change which model serves — the "dead cell" of a routing matrix: one candidate only, or strengths on the first model alone while no API preference could move another ahead.
 
+### `renameRuleTier`, `renameRuleTask`
+
+A renamed tier or kind of work keeps its rules, which name it.
+
+## policy-rules.tsx
+
+### `PolicyRules`
+
+PolicyRules edits the policy's rules. A new rule starts in shadow, so adding one never changes live traffic by itself. Teams are offered only in an organization's override, because a team belongs to one organization; ids the list does not know stay on the rule.
+
+### `WordsField`
+
+The text is kept as typed, and the parsed list goes up. Writing the list back would eat the comma being typed.
+
 ## route-preview.tsx
 
 ### `RoutePreviewProps.organizations`

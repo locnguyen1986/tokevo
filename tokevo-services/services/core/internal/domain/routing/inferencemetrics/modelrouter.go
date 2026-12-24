@@ -20,6 +20,7 @@ const (
 	RouterDecisionClassifierSkipped   = "classifier_skipped"
 	RouterDecisionContinuation        = "continuation"
 	RouterDecisionCorrectionEscalated = "correction_escalated"
+	RouterDecisionRule                = "rule"
 	RouterDecisionUnroutable          = "unroutable"
 )
 
@@ -31,7 +32,7 @@ var (
 	routerDecisionReasons = []string{
 		RouterDecisionClassified, RouterDecisionLowConfidence, RouterDecisionClassifierFailed,
 		RouterDecisionNoRequestText, RouterDecisionClassifierSkipped, RouterDecisionContinuation,
-		RouterDecisionCorrectionEscalated, RouterDecisionUnroutable,
+		RouterDecisionCorrectionEscalated, RouterDecisionRule, RouterDecisionUnroutable,
 	}
 	classificationAllowed  = allowSet(classificationResults)
 	routerDecisionsAllowed = allowSet(routerDecisionReasons)

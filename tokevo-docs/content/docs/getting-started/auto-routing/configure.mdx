@@ -98,7 +98,29 @@ It matters when a tier mixes vendors, so that each client meets the family it wa
 
 **Either setting also turns on the correction question.** On every follow-up the classifier then judges whether it corrects the previous answer, which costs about 90 more input tokens. The report starts counting corrections against the route that gave the answer. With both settings off, which is how every policy created before these settings existed stays, the classifier call is exactly what it was. Both depend on the router knowing the conversation's previous turn; see [Conversations and sessions](/getting-started/auto-routing/how-it-works#conversations-and-sessions).
 
-## 7. Try a prompt
+## 7. Rules
+
+A rule decides without the classifier's judgement: "requests tagged `job:nightly` go to the fast tier", or "short requests without tools go to this model". Rules are tried in order, and the first live one that matches decides. When none matches, the policy works as described above.
+
+A rule can match on:
+
+- the team, or a tag the client sends in `X-Tokevo-Tag` (`job:*` matches every tag that starts with `job:`);
+- the API, whether tools are offered, and the estimated input tokens;
+- the difficulty (tier) or the kind of work the classifier finds. Only these two need a classifier call.
+
+Every condition you set must hold. A rule sends the request to a tier, or to models that are already in your tiers, so a tag can never open a model the policy leaves out.
+
+**Try a rule before it decides:**
+
+1. **Shadow.** The rule changes nothing. Each match records the model it would choose and what the same tokens would cost there.
+2. **Canary.** The rule applies to the share of conversations you set. The rest are the control group. A conversation stays on one side.
+3. **On.** The rule applies to every match.
+
+**By rule** in the [report](/getting-started/auto-routing/report#by-rule) compares the groups. The same rules can live in the [setup file](/self-hosting/lite), so a change is reviewed, dry-run and undone like code.
+
+A request a rule decided is not escalated for a correction and does not stay on its previous model. A size condition can therefore move a growing conversation to another model.
+
+## 8. Try a prompt
 
 **Try a prompt**, below the policies, runs the saved policy of the platform or an organization against a sample conversation. It shows the decision a real request would get. Nothing is forwarded to a model, and no cache or conversation memory is touched.
 
@@ -108,12 +130,13 @@ It matters when a tier mixes vendors, so that each client meets the family it wa
 | Arrives on | Chat Completions, Messages (Claude Code) or Responses (Codex); what the API-family preference orders by |
 | Earlier prompts | Up to five earlier messages of the conversation, separated by a blank line |
 | Earlier prompts answered by | The model that answered them, as a conversation would remember it: shows a correction's escalation |
-| Conversation size | Tokens to assume: shows stickiness and the context-window check |
+| Tags, and the tools switch | What the rules see. A canary rule that matches is shown as applied |
+| Size | Input tokens to assume: shows size rules, stickiness and the context-window check |
 | Prompt | The message to route |
 
 The result shows:
 - the model and tier;
-- the reason;
+- the reason, the rule that matched, and rules that are only recorded;
 - the classifier's confidence and its probability for each tier;
 - the kind of work, and why the model was picked;
 - whether the prompt corrects the previous answer and whether the conversation stayed on its model;
@@ -123,7 +146,7 @@ The result shows:
 
 Previews always call the classifier, even while a live policy is backing off after a failure. That makes them a quick way to check whether the classifier has recovered.
 
-## 8. Switch it on and roll out
+## 9. Switch it on and roll out
 
 Switch on **Serve tokevo/auto** and save. Each save gives the policy a new version.
 - It applies at once on the server that saved it, and within 15 seconds everywhere.
@@ -152,13 +175,15 @@ The "If omitted" column is also what a policy saved before a field existed has. 
 | `task_min_confidence` | Kind-of-work floor | 0–1 | 0.5 | 0.5 |
 | `prefer_native_api` | API-family preference | on/off | off | on |
 | `escalate_on_correction` | Escalate a correction | on/off | off | on |
+| `rules[]` | `name`, `mode`, `percent`, `when`, `use` | 0–20 rules | none | none |
 | `sticky_min_context_tokens` | Stickiness threshold; 0 is off | 0–2,000,000 | 0 | 20,000 |
 
 A save is validated before it is stored:
 - the classifier must be a `jev` model;
 - every candidate must be a catalog model that is not one;
 - tier and kind names must be unique;
-- a strength must name a model of its tier and a kind of the policy.
+- a strength must name a model of its tier and a kind of the policy;
+- a rule must name tiers, models and kinds of the policy, and no field the policy does not know.
 
 A rejected save answers `400` with the field that is wrong.
 
@@ -172,7 +197,7 @@ The console uses these endpoints on the gateway. They need a platform session wi
 | `PUT /v1/admin/models/router/platform` | Create or replace the platform default |
 | `PUT /v1/admin/models/router/organizations/{organizationId}` | Create or replace one organization's override |
 | `DELETE /v1/admin/models/router/organizations/{organizationId}` | Remove an override |
-| `POST /v1/admin/models/router/preview` | Try a prompt. Send `policy` to preview an unsaved draft; also accepts `earlier_prompts`, `dialect`, `previous_model` and `context_tokens` |
+| `POST /v1/admin/models/router/preview` | Try a prompt. Send `policy` to preview an unsaved draft; also accepts `earlier_prompts`, `dialect`, `previous_model`, `context_tokens`, `team_id`, `tags` and `tools` |
 
 ```json
 {

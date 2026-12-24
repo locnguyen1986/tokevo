@@ -672,7 +672,7 @@ func (h *UsageHandler) AnalyticsReliabilitySeries(s analyticsSurface) gin.Handle
 // @Param status query string false "success or error (default both)"
 // @Param routed query bool false "true: only requests that named tokevo/auto"
 // @Param route_tier query string false "Only auto-routed requests served from this tier"
-// @Param route_reason query string false "Only auto-routed requests with this decision reason (classified, low_confidence_escalated, classifier_failed, no_request_text, classifier_skipped, continuation, correction_escalated)"
+// @Param route_reason query string false "Only auto-routed requests with this decision reason (classified, low_confidence_escalated, classifier_failed, no_request_text, classifier_skipped, continuation, correction_escalated, rule)"
 // @Param limit query int false "Page size, 1..200 (default 50)"
 // @Param cursor query string false "Opaque cursor from the previous page"
 // @Success 200 {object} tokenusage.GenerationPage
@@ -762,7 +762,7 @@ var routeReasons = map[string]bool{
 	string(modelrouter.ReasonClassified): true, string(modelrouter.ReasonLowConfidence): true,
 	string(modelrouter.ReasonClassifierFailed): true, string(modelrouter.ReasonNoRequestText): true,
 	string(modelrouter.ReasonClassifierSkipped): true, string(modelrouter.ReasonContinuation): true,
-	string(modelrouter.ReasonCorrectionEscalated): true,
+	string(modelrouter.ReasonCorrectionEscalated): true, string(modelrouter.ReasonRule): true,
 }
 
 // myTeamDTO is the picker shape for the caller's teams.

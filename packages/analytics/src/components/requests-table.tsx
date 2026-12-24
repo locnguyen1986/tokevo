@@ -133,6 +133,8 @@ function modelRouteLabel(route: ModelRouteSummary): string {
   if (route.picked_by === "strength") parts.push("strong model");
   if (route.picked_by === "native_api") parts.push("native API");
   if (route.correction && route.reason !== "correction_escalated") parts.push("corrects the previous answer");
+  if (route.rule) parts.push(`rule ${route.rule}${route.rule_mode === "canary" ? " (canary)" : ""}`);
+  for (const t of route.rule_trials ?? []) parts.push(`rule ${t.rule} would choose ${t.model ?? "no model"}`);
   if (route.fallback_from?.length) parts.push(`after ${route.fallback_from.join(", ")} could not answer`);
   if (route.sticky) parts.push("kept on the previous model for its cache");
   if (route.confidence !== undefined) parts.push(`confidence ${route.confidence.toFixed(2)}`);

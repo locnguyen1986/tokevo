@@ -218,6 +218,24 @@ type ClassifierRow struct {
 	InputTokens int64  `json:"input_tokens"`
 }
 
+// RuleRow is one rule of the policy and how it met the requests: applied (on or
+// canary), or tried without deciding (shadow, control).
+type RuleRow struct {
+	Rule     string          `json:"rule"`
+	Outcome  string          `json:"outcome"`
+	Requests int64           `json:"requests"`
+	SpendUSD decimal.Decimal `json:"spend_usd"`
+	Errors   int64           `json:"errors"`
+	// PricedRequests are the tried requests whose cost on the rule's model is
+	// known: they cost PricedSpendUSD and would have cost RuleCostUSD.
+	PricedRequests int64           `json:"priced_requests"`
+	PricedSpendUSD decimal.Decimal `json:"priced_spend_usd"`
+	RuleCostUSD    decimal.Decimal `json:"rule_cost_usd"`
+
+	CostPerRequest *decimal.Decimal `json:"cost_per_request" gorm:"-"`
+	ErrorRate      *float64         `json:"error_rate" gorm:"-"`
+}
+
 // PolicyVersion is one policy revision seen in the window: a change marker
 // for the series.
 type PolicyVersion struct {
@@ -253,6 +271,8 @@ type Report struct {
 	Rejections     []Rejection        `json:"rejections"`
 	Classifiers    []ClassifierRow    `json:"classifiers"`
 	Policies       []PolicyVersion    `json:"policies"`
+	// ByRule compares the requests a rule decided with those it was only tried on.
+	ByRule []RuleRow `json:"by_rule"`
 	// ByTask and TaskModels break the requests down by the kind of work the
 	// classifier named; TaskModels is capped at maxTaskModels rows. PickedBy
 	// counts why a model other than its tier's first servable one served
@@ -281,6 +301,7 @@ type Snapshot struct {
 	Rejections        []Rejection
 	Classifiers       []ClassifierRow
 	Policies          []PolicyVersion
+	ByRule            []RuleRow
 	ByTask            []TaskRow
 	TaskModels        []TaskModelRow
 	PickedBy          []Count
@@ -336,6 +357,7 @@ func (s *Service) assemble(q tokenusage.AnalyticsQuery, g Granularity, snap Snap
 		Rejections:  nonNil(snap.Rejections),
 		Classifiers: nonNil(snap.Classifiers),
 		Policies:    nonNil(snap.Policies),
+		ByRule:      nonNil(snap.ByRule),
 		ByTask:      nonNil(snap.ByTask),
 		TaskModels:  nonNil(snap.TaskModels),
 		PickedBy:    nonNil(snap.PickedBy),
@@ -343,6 +365,14 @@ func (s *Service) assemble(q tokenusage.AnalyticsQuery, g Granularity, snap Snap
 		ByPreviousTier:    nonNil(snap.ByPreviousTier),
 		ByPreviousModel:   nonNil(snap.ByPreviousModel),
 		RecentCorrections: snap.RecentCorrections,
+	}
+	for i := range out.ByRule {
+		row := &out.ByRule[i]
+		row.ErrorRate = ratio(row.Errors, row.Requests)
+		if row.Requests > 0 {
+			per := row.SpendUSD.Div(decimal.NewFromInt(row.Requests))
+			row.CostPerRequest = &per
+		}
 	}
 	routed := out.Totals.Requests
 	derive(&out.Totals.Metrics, routed)

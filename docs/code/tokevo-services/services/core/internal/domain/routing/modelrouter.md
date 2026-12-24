@@ -509,6 +509,36 @@ nativeAPI reports whether model belongs to the family whose API the dialect is: 
 
 check returns the rejection reason for one candidate ("" when it passes) and whether an observe-mode access policy flagged it. pin, when not 0, is the provider a continuation's conversation lives on.
 
+### `Router.judge`
+
+judge asks the classifier and returns the tier to start from and the kind of work that applies. Rules call it at most once per request, and only when one needs its answer.
+
+### `Router.place`
+
+place walks the candidates and, for a pinned continuation nobody on the pinned provider can serve, walks them again without the pin. Trials use it too, so what a shadow records is what the rule would really have got.
+
+## rules.go
+
+### `Rule.UnmarshalJSON`
+
+Unknown fields are refused everywhere a rule is read, the API and the database included. Ignoring a misspelt condition would leave a rule that matches every request.
+
+### `Rule.normalize`
+
+A list that was given but holds only blanks stays an empty list, not nil, so validation refuses it instead of reading it as "any".
+
+### `ruleMatch`
+
+What one request brings to the rules. `live` is false in a preview, where a canary is shown as applied: the sample has no conversation to place on a side.
+
+### `Router.matchRules`
+
+matchRules returns the first live rule that matches and records the ones that matched before it without deciding, at most maxRecordedTrials. A rule after the live match is never looked at, so shadows go above the rules they are compared with.
+
+### `Rule.inCanary`
+
+The side comes from the session key, or without one from the caller and the first human turn. The rule's name is part of the hash, so two canaries do not pick the same conversations.
+
 ## service.go
 
 ### `Repository`

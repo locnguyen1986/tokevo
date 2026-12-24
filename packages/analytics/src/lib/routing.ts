@@ -6,6 +6,7 @@ export const ROUTE_REASON_LABEL: Record<string, string> = {
   classifier_skipped: "not classified (token count), fallback tier",
   continuation: "continues a conversation, same model",
   correction_escalated: "corrects the previous answer, escalated",
+  rule: "a rule decided",
 };
 
 export const ROUTE_REASON_SHORT: Record<string, string> = {
@@ -16,6 +17,7 @@ export const ROUTE_REASON_SHORT: Record<string, string> = {
   classifier_skipped: "Not classified",
   continuation: "Continuation",
   correction_escalated: "Correction",
+  rule: "Rule",
 };
 
 export const ROUTE_REJECTION_LABEL: Record<string, string> = {
@@ -51,4 +53,15 @@ export function routeReasonShort(reason: string): string {
 
 export function routeRejectionLabel(reason: string): string {
   return ROUTE_REJECTION_LABEL[reason] ?? reason;
+}
+
+export const RULE_OUTCOME_LABEL: Record<string, string> = {
+  on: "Decided",
+  canary: "Decided (canary)",
+  control: "Not decided (canary)",
+  shadow: "Only recorded",
+};
+
+export function ruleOutcomeLabel(outcome: string): string {
+  return RULE_OUTCOME_LABEL[outcome] ?? outcome;
 }

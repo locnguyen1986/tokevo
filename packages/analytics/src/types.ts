@@ -184,6 +184,7 @@ export interface ModelRouteSummary {
     | "classifier_skipped"
     | "continuation"
     | "correction_escalated"
+    | "rule"
     | string;
   confidence?: number;
   cached?: boolean;
@@ -196,6 +197,9 @@ export interface ModelRouteSummary {
   previous_tier?: string;
   sticky?: boolean;
   fallback_from?: string[];
+  rule?: string;
+  rule_mode?: "canary" | "on" | string;
+  rule_trials?: { rule: string; outcome: string; model?: string; cost_usd?: string }[];
 }
 
 export interface GenerationPage {
@@ -523,6 +527,19 @@ export interface RoutingRejection {
   requests: number;
 }
 
+export interface RoutingRuleRow {
+  rule: string;
+  outcome: "on" | "canary" | "shadow" | "control" | string;
+  requests: number;
+  spend_usd: string;
+  errors: number;
+  priced_requests: number;
+  priced_spend_usd: string;
+  rule_cost_usd: string;
+  cost_per_request: string | null;
+  error_rate: number | null;
+}
+
 export interface RoutingPolicyVersion {
   scope: string;
   version: number;
@@ -553,6 +570,7 @@ export interface RoutingReport {
   rejections: RoutingRejection[];
   classifiers: { classifier: string; calls: number; input_tokens: number }[];
   policies: RoutingPolicyVersion[];
+  by_rule?: RoutingRuleRow[];
   by_task: RoutingTaskRow[];
   task_models: RoutingTaskModelRow[];
   picked_by: RoutingCount[];

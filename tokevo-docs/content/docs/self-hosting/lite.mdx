@@ -26,7 +26,7 @@ tokevo admin provider add --preset openai --suggested
 
 A provider you add in the console instead lists its models under **Models > Discovery**. Give a model a price and publish it there before anyone can use it.
 
-To keep the setup in one file, list the providers, models, prices and monthly limits in `tokevo.yaml` and apply it with `tokevo admin apply tokevo.yaml`. Applying it again changes only what differs. `tokevo admin apply --help` shows the format.
+To keep the setup in one file, list the providers, models, prices, monthly limits and [auto routing](/getting-started/auto-routing/configure#7-rules) policy in `tokevo.yaml` and apply it with `tokevo admin apply tokevo.yaml`. Applying it again changes only what differs. `tokevo admin apply --help` shows the format.
 
 If something stops working, run `tokevo doctor --fix`. It repairs what it safely can, such as a stopped server or a key that no longer works, and tells you what to do about the rest.
 

@@ -54,7 +54,8 @@ SELECT r.created_at, r.model::text AS model, r.estimated_cost_usd, r.total_token
   COALESCE(mr->>'previous_model', '') AS previous_model,
   COALESCE(mr->>'previous_tier', '') AS previous_tier,
   CASE WHEN jsonb_typeof(mr->'previous_tier_rank') = 'number' THEN (mr->>'previous_tier_rank')::int END AS previous_tier_rank,
-  mr->'rejected' AS rejected
+  mr->'rejected' AS rejected, mr->'rule_trials' AS rule_trials,
+  COALESCE(mr->>'rule', '') AS rule, COALESCE(mr->>'rule_mode', '') AS rule_mode
 FROM (SELECT r.created_at, r.model, r.estimated_cost_usd, r.total_tokens, r.duration_ms, r.time_to_first_token_ms, r.status,
              r.error_class, r.finish_reason, r.request_id, r.routing_decision->'model_route' AS mr
       FROM token_usage r
@@ -144,6 +145,7 @@ const (
 	routingRejectionsMark  = -1
 	routingCorrectionsMark = -2
 	routingAllRequestsMark = -3
+	routingRulesMark       = -4
 )
 
 func routingBranch(values map[string]string, tail string) string {
@@ -209,6 +211,19 @@ func routingSnapshotSQL(trunc, scope string, recent bool) string {
   FROM routed r
   CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(r.rejected) = 'array' THEN r.rejected ELSE '[]'::jsonb END) rej
   GROUP BY 1, 2, 3 ORDER BY requests DESC, model ASC LIMIT 50) rejections) rejections`),
+		routingBranch(map[string]string{"g": strconv.Itoa(routingRulesMark), "model": "rule", "reason": "outcome", "requests": "COUNT(*)",
+			"spend_usd": "COALESCE(SUM(estimated_cost_usd), 0)", "errors": "COUNT(*) FILTER (WHERE failed)",
+			"baseline_requests":  "COUNT(rule_cost)",
+			"baseline_spend_usd": "COALESCE(SUM(estimated_cost_usd) FILTER (WHERE rule_cost IS NOT NULL), 0)",
+			"baseline_cost_usd":  "COALESCE(SUM(rule_cost), 0)"}, `FROM (SELECT r.estimated_cost_usd, r.failed, t.*
+ FROM routed r
+ CROSS JOIN LATERAL (
+  SELECT r.rule AS rule, r.rule_mode AS outcome, NULL::numeric AS rule_cost WHERE r.rule <> ''
+  UNION ALL
+  SELECT COALESCE(tr->>'rule', ''), COALESCE(tr->>'outcome', ''),
+   CASE WHEN tr->>'cost_usd' ~ '^[0-9]+(\.[0-9]+){0,1}$' THEN (tr->>'cost_usd')::numeric END
+  FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.rule_trials) = 'array' THEN r.rule_trials ELSE '[]'::jsonb END) tr) t) rules
+GROUP BY rule, outcome`),
 	}
 	if recent {
 		branches = append(branches, routingBranch(map[string]string{"g": strconv.Itoa(routingCorrectionsMark), "ord": "ord", "at": "created_at",
@@ -327,6 +342,11 @@ func (r *TokenUsageGormRepository) RoutingSnapshot(ctx context.Context, q tokenu
 			case routingRejectionsMark:
 				out.Rejections = append(out.Rejections, routinginsights.Rejection{
 					Model: textOf(row.Model), Tier: textOf(row.Tier), Reason: textOf(row.Reason), Requests: row.Requests,
+				})
+			case routingRulesMark:
+				out.ByRule = append(out.ByRule, routinginsights.RuleRow{
+					Rule: textOf(row.Model), Outcome: textOf(row.Reason), Requests: row.Requests, SpendUSD: row.SpendUSD, Errors: row.Errors,
+					PricedRequests: row.BaselineRequests, PricedSpendUSD: row.BaselineSpendUSD, RuleCostUSD: row.BaselineCostUSD,
 				})
 			case routingCorrectionsMark:
 				event := routinginsights.CorrectionEvent{

@@ -53,6 +53,7 @@ func resolve(ctx context.Context, c *gin.Context, router Router, requested strin
 	if key := middlewares.APIKeyIDFromContext(c); key != nil {
 		subject.APIKeyID = *key
 	}
+	tags, _ := usagemeta.TagsFromHeaders(c.Request.Header)
 	decision, err := router.Route(routingcost.Detached(ctx), modelrouter.Request{
 		Subject:              subject,
 		Dialect:              dialect,
@@ -61,6 +62,7 @@ func resolve(ctx context.Context, c *gin.Context, router Router, requested strin
 		CacheOnly:            opts.CacheOnly,
 		Continuation:         opts.Continuation,
 		Session:              usagemeta.ClientSession(c),
+		Tags:                 tags,
 	})
 	if err != nil {
 		log.Warn().Err(err).Uint("organization_id", subject.OrganizationID).Str("dialect", string(dialect)).
@@ -75,7 +77,7 @@ func resolve(ctx context.Context, c *gin.Context, router Router, requested strin
 	}
 	c.Header(HeaderRoutedModel, decision.Model)
 	log.Debug().Uint("organization_id", subject.OrganizationID).Str("dialect", string(dialect)).
-		Str("model", decision.Model).Str("tier", decision.Tier).Str("reason", string(decision.Reason)).
+		Str("model", decision.Model).Str("tier", decision.Tier).Str("reason", string(decision.Reason)).Str("rule", decision.Rule).
 		Bool("cached", decision.Cached).Bool("correction", decision.Correction).Bool("sticky", decision.Sticky).
 		Int64("classifier_ms", decision.ClassifierLatencyMS).
 		Msg("[model-router] routed tokevo/auto")

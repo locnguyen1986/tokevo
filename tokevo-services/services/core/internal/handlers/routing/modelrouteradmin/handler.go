@@ -15,6 +15,7 @@ import (
 	"tokevo/contract/utils/platformerrors"
 	"tokevo/core/internal/domain/people/organization"
 	"tokevo/core/internal/domain/routing/modelrouter"
+	"tokevo/core/internal/handlers/inference/usagemeta"
 	"tokevo/core/internal/responses"
 )
 
@@ -80,28 +81,32 @@ type PolicyRequest struct {
 	// StickyMinContextTokens keeps a session on its model from this request
 	// size on, rather than moving to the same or a cheaper tier; 0 is off.
 	StickyMinContextTokens int `json:"sticky_min_context_tokens" example:"20000"`
+	// Rules are tried in order before the policy decides by itself; the first
+	// live one that matches sends the request to its tier or models.
+	Rules []modelrouter.Rule `json:"rules,omitempty"`
 }
 
 // PolicyResponse is a stored policy.
 type PolicyResponse struct {
-	Scope                  string    `json:"scope" example:"platform"`
-	OrganizationID         *uint     `json:"organization_id,omitempty"`
-	OrganizationName       string    `json:"organization_name,omitempty"`
-	Enabled                bool      `json:"enabled"`
-	ClassifierModel        string    `json:"classifier_model"`
-	MinConfidence          float64   `json:"min_confidence"`
-	ClassifierTimeoutMS    int64     `json:"classifier_timeout_ms"`
-	FallbackTier           string    `json:"fallback_tier,omitempty"`
-	Tiers                  []TierDTO `json:"tiers"`
-	Tasks                  []TaskDTO `json:"tasks"`
-	TaskMinConfidence      float64   `json:"task_min_confidence"`
-	PreferNativeAPI        bool      `json:"prefer_native_api"`
-	EscalateOnCorrection   bool      `json:"escalate_on_correction"`
-	StickyMinContextTokens int       `json:"sticky_min_context_tokens"`
-	Version                int       `json:"version"`
-	UpdatedBy              *uint     `json:"updated_by,omitempty"`
-	CreatedAt              time.Time `json:"created_at"`
-	UpdatedAt              time.Time `json:"updated_at"`
+	Scope                  string             `json:"scope" example:"platform"`
+	OrganizationID         *uint              `json:"organization_id,omitempty"`
+	OrganizationName       string             `json:"organization_name,omitempty"`
+	Enabled                bool               `json:"enabled"`
+	ClassifierModel        string             `json:"classifier_model"`
+	MinConfidence          float64            `json:"min_confidence"`
+	ClassifierTimeoutMS    int64              `json:"classifier_timeout_ms"`
+	FallbackTier           string             `json:"fallback_tier,omitempty"`
+	Tiers                  []TierDTO          `json:"tiers"`
+	Tasks                  []TaskDTO          `json:"tasks"`
+	TaskMinConfidence      float64            `json:"task_min_confidence"`
+	PreferNativeAPI        bool               `json:"prefer_native_api"`
+	EscalateOnCorrection   bool               `json:"escalate_on_correction"`
+	StickyMinContextTokens int                `json:"sticky_min_context_tokens"`
+	Rules                  []modelrouter.Rule `json:"rules"`
+	Version                int                `json:"version"`
+	UpdatedBy              *uint              `json:"updated_by,omitempty"`
+	CreatedAt              time.Time          `json:"created_at"`
+	UpdatedAt              time.Time          `json:"updated_at"`
 }
 
 // PolicyDefaults are the values a new policy starts from.
@@ -145,6 +150,11 @@ type PreviewRequest struct {
 	// ContextTokens is the request size to assume (the stickiness threshold
 	// and the context-window check); 0 checks neither.
 	ContextTokens int `json:"context_tokens,omitempty" example:"48000"`
+	// TeamID, Tags and Tools are what the policy's rules match the sample by.
+	// A canary rule that matches is shown as applied.
+	TeamID *uint    `json:"team_id,omitempty"`
+	Tags   []string `json:"tags,omitempty" example:"job:nightly"`
+	Tools  bool     `json:"tools,omitempty"`
 }
 
 // PreviewResponse is the decision the router would make. Error is set, with
@@ -335,17 +345,19 @@ func (h *Handler) Preview(c *gin.Context) {
 		}
 		policy = effective
 	}
-	subject := modelrouter.Subject{}
+	tags, _ := usagemeta.NormalizeTags(req.Tags)
+	subject := modelrouter.Subject{TeamID: req.TeamID}
 	if req.OrganizationID != nil {
 		subject.OrganizationID = *req.OrganizationID
 	}
 	decision, err := h.router.Preview(ctx, policy, modelrouter.Request{
 		Subject: subject,
 		Dialect: dialect,
-		Body:    previewBody(dialect, req.EarlierPrompts, req.Prompt),
+		Body:    previewBody(dialect, req.EarlierPrompts, req.Prompt, req.Tools),
 
 		EstimatedInputTokens: req.ContextTokens,
 		PreviousModel:        req.PreviousModel,
+		Tags:                 tags,
 	})
 	out := PreviewResponse{Decision: decision}
 	if err != nil {
@@ -371,7 +383,7 @@ func previewDialect(name string) (modelrouter.Dialect, bool) {
 	return "", false
 }
 
-func previewBody(dialect modelrouter.Dialect, earlier []string, prompt string) []byte {
+func previewBody(dialect modelrouter.Dialect, earlier []string, prompt string, tools bool) []byte {
 	type message struct {
 		Role    string `json:"role"`
 		Content string `json:"content"`
@@ -387,7 +399,11 @@ func previewBody(dialect modelrouter.Dialect, earlier []string, prompt string) [
 	if dialect == modelrouter.DialectResponses {
 		field = "input"
 	}
-	raw, _ := json.Marshal(map[string]any{"model": modelrouter.VirtualModelID, field: msgs})
+	body := map[string]any{"model": modelrouter.VirtualModelID, field: msgs}
+	if tools {
+		body["tools"] = []map[string]string{{"name": "sample"}}
+	}
+	raw, _ := json.Marshal(body)
 	return raw
 }
 
@@ -426,6 +442,7 @@ func fromRequest(req PolicyRequest) *modelrouter.Policy {
 
 		EscalateOnCorrection:   req.EscalateOnCorrection,
 		StickyMinContextTokens: req.StickyMinContextTokens,
+		Rules:                  req.Rules,
 	}
 	if req.TaskMinConfidence != nil {
 		p.TaskMinConfidence = *req.TaskMinConfidence
@@ -470,10 +487,14 @@ func toResponse(p *modelrouter.Policy) PolicyResponse {
 		PreferNativeAPI:        p.PreferNativeAPI,
 		EscalateOnCorrection:   p.EscalateOnCorrection,
 		StickyMinContextTokens: p.StickyMinContextTokens,
+		Rules:                  p.Rules,
 		Version:                p.Version,
 		UpdatedBy:              p.UpdatedBy,
 		CreatedAt:              p.CreatedAt,
 		UpdatedAt:              p.UpdatedAt,
+	}
+	if out.Rules == nil {
+		out.Rules = []modelrouter.Rule{}
 	}
 	return out
 }

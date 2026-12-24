@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseBounded, parseModels, pruneStrengths, renameTask, strengthHint, toggleStrength } from "./policy-fields";
+import { parseBounded, parseModels, parseWords, pruneStrengths, renameRuleTask, renameRuleTier, renameTask, strengthHint, toggleStrength } from "./policy-fields";
 
 describe("parseBounded", () => {
   it("reads values inside the range, bounds included", () => {
@@ -51,5 +51,19 @@ describe("strengths", () => {
     expect(strengthHint(["a/x", "a/y"], { "a/x": ["coding"] }, true)).toBeNull();
     expect(strengthHint(["a/x", "a/y"], { "a/y": ["coding"] }, false)).toBeNull();
     expect(strengthHint(["a/x", "a/y"], undefined, false)).toBeNull();
+  });
+});
+
+describe("rule fields", () => {
+  it("reads tags once each, in lower case", () => {
+    expect(parseWords("Job:Nightly, job:* job:nightly,")).toEqual(["job:nightly", "job:*"]);
+  });
+
+  it("follows a renamed tier or kind of work", () => {
+    const rules = [{ name: "a", mode: "on" as const, when: { tier: ["fast"], task: ["coding"] }, use: { tier: "fast" } }];
+    expect(renameRuleTier(rules, "fast", "small")).toEqual([
+      { name: "a", mode: "on", when: { tier: ["small"], task: ["coding"] }, use: { tier: "small" } },
+    ]);
+    expect(renameRuleTask(rules, "coding", "code")?.[0].when.task).toEqual(["code"]);
   });
 });

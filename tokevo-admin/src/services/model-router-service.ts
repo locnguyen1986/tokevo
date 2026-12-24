@@ -14,6 +14,25 @@ export interface ModelRouterTask {
   description: string;
 }
 
+export interface ModelRouterRuleWhen {
+  team?: number[];
+  tag?: string[];
+  api?: string[];
+  tools?: boolean;
+  min_input_tokens?: number;
+  max_input_tokens?: number;
+  tier?: string[];
+  task?: string[];
+}
+
+export interface ModelRouterRule {
+  name: string;
+  mode: "shadow" | "canary" | "on";
+  percent?: number;
+  when: ModelRouterRuleWhen;
+  use: { tier?: string; models?: string[] };
+}
+
 export interface ModelRouterPolicyInput {
   enabled: boolean;
   classifier_model: string;
@@ -26,13 +45,14 @@ export interface ModelRouterPolicyInput {
   prefer_native_api?: boolean;
   escalate_on_correction?: boolean;
   sticky_min_context_tokens?: number;
+  rules?: ModelRouterRule[];
 }
 
 export interface ModelRouterPolicy
   extends Required<
     Omit<
       ModelRouterPolicyInput,
-      "fallback_tier" | "tasks" | "task_min_confidence" | "prefer_native_api" | "escalate_on_correction" | "sticky_min_context_tokens"
+      "fallback_tier" | "tasks" | "task_min_confidence" | "prefer_native_api" | "escalate_on_correction" | "sticky_min_context_tokens" | "rules"
     >
   > {
   tasks: ModelRouterTask[];
@@ -40,6 +60,7 @@ export interface ModelRouterPolicy
   prefer_native_api: boolean;
   escalate_on_correction: boolean;
   sticky_min_context_tokens: number;
+  rules: ModelRouterRule[];
   scope: "platform" | "organization";
   organization_id?: number;
   organization_name?: string;
@@ -87,7 +108,8 @@ export interface ModelRouterDecision {
     | "no_request_text"
     | "classifier_skipped"
     | "continuation"
-    | "correction_escalated";
+    | "correction_escalated"
+    | "rule";
   confidence?: number;
   probabilities?: Record<string, number>;
   task?: string;
@@ -113,6 +135,9 @@ export interface ModelRouterDecision {
   continuation_unpinned?: boolean;
   rejected?: ModelRouterRejection[];
   baseline_model?: string;
+  rule?: string;
+  rule_mode?: ModelRouterRule["mode"];
+  rule_trials?: { rule: string; outcome: "shadow" | "control"; model?: string; tier?: string }[];
 }
 
 export interface ModelRouterPreview {
@@ -152,6 +177,8 @@ export const modelRouterService = {
     dialect?: "chat" | "messages" | "responses";
     previous_model?: string;
     context_tokens?: number;
+    tags?: string[];
+    tools?: boolean;
   }): Promise<ModelRouterPreview> =>
     fetchJsonWithAuth<ModelRouterPreview>(`${BASE()}/preview`, {
       method: "POST",
@@ -172,6 +199,7 @@ export function policyInput(p: ModelRouterPolicy): ModelRouterPolicyInput {
     prefer_native_api: p.prefer_native_api,
     escalate_on_correction: p.escalate_on_correction ?? false,
     sticky_min_context_tokens: p.sticky_min_context_tokens ?? 0,
+    rules: structuredClone(p.rules ?? []),
   };
 }
 
@@ -194,5 +222,6 @@ export function draftFromDefaults(d: ModelRouterDefaults): ModelRouterPolicyInpu
     prefer_native_api: true,
     escalate_on_correction: d.escalate_on_correction ?? true,
     sticky_min_context_tokens: d.sticky_min_context_tokens ?? 20000,
+    rules: [],
   };
 }

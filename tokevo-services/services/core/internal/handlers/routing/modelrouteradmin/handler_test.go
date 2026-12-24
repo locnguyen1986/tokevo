@@ -352,3 +352,30 @@ func TestPreview_TriesAFollowUpAfterAPreviousModel(t *testing.T) {
 	rec = call(t, h, http.MethodPost, "/v1/admin/models/router/preview", PreviewRequest{Prompt: "x", ContextTokens: -1, Policy: &draft})
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 }
+
+func TestSavePolicy_RulesRoundTripAndDecideThePreview(t *testing.T) {
+	h, _ := newHandler("fast")
+	body := policyBody(true)
+	body.Rules = []modelrouter.Rule{{Name: "Nightly", Mode: modelrouter.RuleOn,
+		When: modelrouter.RuleWhen{Tag: []string{"job:nightly"}, Tools: new(bool)}, Use: modelrouter.RuleUse{Tier: body.Tiers[len(body.Tiers)-1].Name}}}
+	rec := call(t, h, http.MethodPut, "/v1/admin/models/router/platform", body)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var saved PolicyResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &saved))
+	require.Equal(t, "nightly", saved.Rules[0].Name)
+
+	preview := func(tags []string, tools bool) string {
+		rec := call(t, h, http.MethodPost, "/v1/admin/models/router/preview", PreviewRequest{Prompt: "hello", Tags: tags, Tools: tools})
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var out PreviewResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+		return out.Decision.Rule
+	}
+	require.Equal(t, "nightly", preview([]string{"Job:Nightly"}, false))
+	require.Empty(t, preview([]string{"job:nightly"}, true))
+	require.Empty(t, preview(nil, false))
+
+	rec = call(t, h, http.MethodPut, "/v1/admin/models/router/platform", json.RawMessage(
+		`{"enabled":true,"rules":[{"name":"x","mode":"on","when":{"tags":["a"]},"use":{"tier":"fast"}}]}`))
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+}

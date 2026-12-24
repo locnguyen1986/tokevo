@@ -20,7 +20,8 @@ import {
   Textarea,
 } from "@tokevo/ui";
 import type { ModelRouterPolicyInput, ModelRouterTask, ModelRouterTier } from "@/services/model-router-service";
-import { parseBounded, parseModels, pruneStrengths, renameTask, strengthHint, toggleStrength } from "./policy-fields";
+import { PolicyRules, type TeamChoice } from "./policy-rules";
+import { parseBounded, parseModels, pruneStrengths, renameRuleTask, renameRuleTier, renameTask, strengthHint, toggleStrength } from "./policy-fields";
 
 const STRONGEST = "__strongest__";
 
@@ -32,6 +33,7 @@ interface PolicyEditorProps {
   modelOptions: string[];
   classifierOptions: string[];
   defaultTasks: ModelRouterTask[];
+  teams: TeamChoice[];
   onCancel: () => void;
   onSave: (policy: ModelRouterPolicyInput) => Promise<void>;
 }
@@ -44,6 +46,7 @@ export function PolicyEditor({
   modelOptions,
   classifierOptions,
   defaultTasks,
+  teams,
   onCancel,
   onSave,
 }: PolicyEditorProps) {
@@ -96,6 +99,7 @@ export function PolicyEditor({
         ...d,
         tiers: d.tiers.map((t, i) => (i === index ? { ...t, ...patch } : t)),
         fallback_tier: renamedFallback ? patch.name : d.fallback_tier,
+        rules: patch.name === undefined || !previous ? d.rules : renameRuleTier(d.rules, previous, patch.name),
       };
     });
   }
@@ -109,7 +113,7 @@ export function PolicyEditor({
       const previous = d.tasks?.[index]?.name ?? "";
       const next = (d.tasks ?? []).map((t, i) => (i === index ? { ...t, ...patch } : t));
       const renamed = patch.name !== undefined ? patch.name.trim().toLowerCase() : previous;
-      return { ...d, tasks: next, tiers: d.tiers.map((t) => ({ ...t, strengths: renameTask(t.strengths, previous, renamed) })) };
+      return { ...d, tasks: next, rules: previous ? renameRuleTask(d.rules, previous, renamed) : d.rules, tiers: d.tiers.map((t) => ({ ...t, strengths: renameTask(t.strengths, previous, renamed) })) };
     });
   }
 
@@ -407,6 +411,14 @@ export function PolicyEditor({
             </>
           )}
         </div>
+
+        <PolicyRules
+          rules={draft.rules ?? []}
+          tiers={tiers.map((t) => t.name.trim().toLowerCase()).filter((name) => name !== "")}
+          tasks={taskNames.filter((name) => name !== "")}
+          teams={teams}
+          onChange={(rules) => setDraft((d) => ({ ...d, rules }))}
+        />
 
         <div className="space-y-3">
           <div className="flex items-center justify-between">

@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use serde_json::{json, Map, Value};
 
+use super::routing::{self, Routing};
 use super::setup_file::{self, Prices, SetupFile};
 use super::{Failure, Install};
 use crate::http::{http_request, is_loopback_url, HttpResponse};
@@ -808,7 +809,53 @@ impl Client {
         result.insert("changed".into(), json!(changed));
         result.insert("providers".into(), json!(providers));
         result.insert("limits".into(), json!(limits));
+        if let Some(routing) = &file.routing {
+            let change = self.set_routing(organization, routing, dry_run)?;
+            result["changed"] = json!(changed || change != UNCHANGED);
+            result.insert("routing".into(), json!({"change": change}));
+        }
         Ok(result)
+    }
+
+    fn set_routing(
+        &self,
+        organization: &Value,
+        routing: &Routing,
+        dry_run: bool,
+    ) -> Result<&'static str, Failure> {
+        let base = "/v1/admin/models/router";
+        let stored = self.call("read the routing policy", "GET", base, None)?;
+        let teams = match routing.names_teams() {
+            true => {
+                let path = format!(
+                    "/v1/admin/organizations/{}/teams",
+                    plain(&organization["id"])
+                );
+                items(&self.call("list teams", "GET", &path, None)?, "data")
+            }
+            false => Vec::new(),
+        };
+        let policy = routing.policy(&stored, &teams)?;
+        let change = match &stored["platform"] {
+            Value::Null => "added",
+            platform if routing::differs(&policy, platform) => "updated",
+            _ => return Ok(UNCHANGED),
+        };
+        if !dry_run {
+            let saved = self.call(
+                "save the routing policy",
+                "PUT",
+                &format!("{base}/platform"),
+                Some(&policy),
+            )?;
+            if saved["rules"].is_null() && policy["rules"] != json!([]) {
+                return Err(Failure::new(
+                    "this server is too old for routing rules: the tiers were saved without them",
+                    "Upgrade the server (tokevo up --upgrade), then apply the file again",
+                ));
+            }
+        }
+        Ok(change)
     }
 
     fn set_limit(
@@ -1761,6 +1808,42 @@ limits: {each_person: 50}
         assert_eq!(set("60", false), "updated");
         assert_eq!(set("60", false), "none");
         assert_eq!(policies.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_routing_policy_is_saved_once_and_then_only_changed() {
+        let saved = Arc::new(Mutex::new(Value::Null));
+        let stored = saved.clone();
+        let server = serve(move |r| match (r.method.as_str(), r.path.as_str()) {
+            ("GET", "/v1/admin/models/router") => reply(
+                200,
+                json!({"platform": *stored.lock().unwrap(), "defaults": {
+                    "classifier_model": "jev/jev-latest", "tiers": [{"name": "fast", "description": "Easy"}]}}),
+            ),
+            ("PUT", "/v1/admin/models/router/platform") => {
+                let policy: Value = serde_json::from_str(&r.body).unwrap();
+                *stored.lock().unwrap() = policy.clone();
+                reply(200, policy)
+            }
+            other => panic!("unexpected {other:?}"),
+        });
+        let set = |tier: &str, dry_run: bool| {
+            let file = setup_file::parse(
+                &format!("routing: {{tiers: {{fast: [{tier}]}}, rules: [{{name: r, mode: shadow, use: {{tier: fast}}}}]}}"),
+                &no_env,
+            )
+            .unwrap();
+            client(&server.url)
+                .apply(&file, &json!({"id": 5, "name": "Acme"}), dry_run)
+                .unwrap()["routing"]["change"]
+                .clone()
+        };
+        assert_eq!(set("a/b", true), "added");
+        assert!(saved.lock().unwrap().is_null(), "a dry run writes nothing");
+        assert_eq!(set("a/b", false), "added");
+        assert_eq!(set("A/B", false), "none");
+        assert_eq!(set("a/c", false), "updated");
+        assert_eq!(saved.lock().unwrap()["rules"][0]["mode"], "shadow");
     }
 
     #[test]

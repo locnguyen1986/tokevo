@@ -190,6 +190,12 @@ The `tokevo/auto` routing quality report: how much traffic the router decides, w
 
 - `const rows = useMemo(() => {`: Every bucket of the window, empty ones included, so a quiet hour reads as a gap rather than two busy hours drawn side by side.
 
+## routing-rules.tsx
+
+### `RoutingRules`
+
+RoutingRules is hidden when no rule met a request, and for a server that does not send `by_rule` yet.
+
 ## routing-sessions.tsx
 
 ### `RoutingSessions`

@@ -8,6 +8,7 @@ import { bucketSequence, bucketStart, formatBucketLabel } from "../lib/ranges";
 import { routeReasonLabel, routeReasonShort, routeRejectionLabel } from "../lib/routing";
 import { BarList, Histogram } from "../insights/bars";
 import { ChartTooltipContent } from "./chart-tooltip";
+import { RoutingRules } from "./routing-rules";
 import { RoutingSessions } from "./routing-sessions";
 import { RoutingTaskMatrix } from "./routing-task-matrix";
 import { KpiGrid, KpiTile } from "./kpi-tiles";
@@ -102,6 +103,8 @@ export function RoutingPanel({ report, loading, error, onRetry, window, onOpenRe
           first="Model"
         />
       </Panel>
+
+      <RoutingRules rows={report.by_rule} />
 
       <RoutingTaskMatrix report={report} />
 

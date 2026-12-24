@@ -114,3 +114,20 @@ func TestNormalize_AnOrgKeyRowRecordsNoBaseline(t *testing.T) {
 	_, ok := baselineCostOf(t, e)
 	require.False(t, ok, "an org-key row must not carry a baseline cost")
 }
+
+func TestNormalize_PricesTheRulesThatWereOnlyTried(t *testing.T) {
+	withBaselinePrices(t)
+	e := UsageEvent{Model: "mock/small", InputTokens: 100, OutputTokens: 10, RoutingDecision: routed(
+		`{"model":"mock/small","rule_trials":[{"rule":"up","outcome":"shadow","model":"mock/large"},{"rule":"odd","outcome":"control","model":"unpriced/big"},{"rule":"none","outcome":"shadow"}]}`)}.normalize()
+	var doc struct {
+		ModelRoute struct {
+			Trials []map[string]string `json:"rule_trials"`
+		} `json:"model_route"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(*e.RoutingDecision), &doc))
+	require.Equal(t, []map[string]string{
+		{"rule": "up", "outcome": "shadow", "model": "mock/large", "cost_usd": "1.3"},
+		{"rule": "odd", "outcome": "control", "model": "unpriced/big"},
+		{"rule": "none", "outcome": "shadow"},
+	}, doc.ModelRoute.Trials)
+}
