@@ -1,3 +1,4 @@
+#Requires -Version 5.1
 <#
 .SYNOPSIS
     Tokevo CLI Installer for Windows
@@ -25,10 +26,13 @@
     iwr -useb https://raw.githubusercontent.com/locnguyen1986/tokevo/main/tokevo-web/public/install.ps1 | iex
 
 .EXAMPLE
+    # A mirror, via environment variable
     $env:TOKEVO_RELEASES_URL="https://mirror.example.com/tokevo"; iwr -useb https://raw.githubusercontent.com/locnguyen1986/tokevo/main/tokevo-web/public/install.ps1 | iex
 
 .EXAMPLE
+    # Local script with parameters
     .\install.ps1 -ReleasesUrl "http://localhost:3001/cli" -ApiUrl "http://localhost:8080"
+#>
 
 [CmdletBinding()]
 param(

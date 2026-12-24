@@ -2,8 +2,6 @@
 
 ## install.ps1
 
-- `$env:TOKEVO_RELEASES_URL="https://mirror.example.com/tokevo"; iwr -useb https://raw.githubusercontent.com/l...`: A mirror, via environment variable
-- `.\install.ps1 -ReleasesUrl "http://localhost:3001/cli" -ApiUrl "http://localhost:8080"`: Local script with parameters
 - `function Write-Detail  { param([string]$Message); if ($env:TOKEVO_DEBUG) { Write-Host "    $Message" -Foreg...`: Download details (URLs, hashes) are for debugging, not for a first install: shown only with TOKEVO_DEBUG set.
 - `return "https://github.com/locnguyen1986/tokevo/releases/latest/download" # TOKEVO_INSTALLER_DEFAULT_URL`: Rewritten for the deployment by the web build. iex cannot recover the URL that Invoke-WebRequest fetched before piping this script into it.
 - `function Lock-Install {`: Exclusive lock shared with the CLI's self-update (fs2 LockFileEx on the same file); waits up to a minute for an update in progress.
