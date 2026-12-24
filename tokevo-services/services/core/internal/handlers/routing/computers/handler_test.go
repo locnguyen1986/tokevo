@@ -175,6 +175,7 @@ func TestAnAnswerStreamsBackFromTheComputer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer resp.Body.Close()
 	job := <-seen
 	if job.Header.Get(pathHeader) != "/chat/completions" || job.Header.Get(methodHeader) != "POST" || job.Header.Get(forwardPrefix+"Content-Type") != "application/json" {
 		t.Errorf("job %v", job.Header)
@@ -212,6 +213,7 @@ func TestABrokenAnswerIsNotACompleteOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer resp.Body.Close()
 	if body, err := io.ReadAll(resp.Body); err == nil {
 		t.Errorf("read %q as complete", body)
 	}
@@ -224,7 +226,8 @@ func TestTheComputerIsToldWhenNobodyWaits(t *testing.T) {
 	status := s.work(t, func(*http.Response, string) io.Reader { return pr })
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
-	if _, err := s.ask(ctx); err == nil {
+	if resp, err := s.ask(ctx); err == nil {
+		_ = resp.Body.Close()
 		t.Fatal("answered")
 	}
 	select {
@@ -243,6 +246,7 @@ func TestAComputerThatIsAwayAnswers503(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != 503 || !strings.Contains(string(body), "computer_offline") {
 		t.Errorf("%d %s", resp.StatusCode, body)
@@ -255,7 +259,8 @@ func TestAComputerThatHangsUpIsAwayAtOnce(t *testing.T) {
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.server.URL+"/v1/connect/computers/"+s.id+"/next", nil)
 	req.Header.Set(secretHeader, s.secret)
-	if _, err := http.DefaultClient.Do(req); err == nil {
+	if resp, err := http.DefaultClient.Do(req); err == nil {
+		_ = resp.Body.Close()
 		t.Fatal("got a job")
 	}
 	time.Sleep(100 * time.Millisecond)
@@ -264,6 +269,7 @@ func TestAComputerThatHangsUpIsAwayAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer resp.Body.Close()
 	if resp.StatusCode != 503 || time.Since(began) > 5*time.Second {
 		t.Errorf("%d after %s", resp.StatusCode, time.Since(began))
 	}
@@ -276,16 +282,25 @@ func TestOnlyTheComputerItselfMayWork(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		_ = resp.Body.Close()
 		if resp.StatusCode != http.StatusNotFound {
 			t.Errorf("secret %q got %d", secret, resp.StatusCode)
 		}
 	}
 	resp, err := s.call(http.MethodPost, "/jobs/unknown", s.secret, strings.NewReader("{\"status\":200}\n"))
-	if err != nil || resp.StatusCode != http.StatusNotFound {
-		t.Errorf("%v %v", resp, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("an unknown job got %d", resp.StatusCode)
 	}
 	again, err := http.Post(s.server.URL+"/v1/connect/computers", "application/json", strings.NewReader(`{"name":"mac","models":["x"]}`))
-	if err != nil || again.StatusCode != http.StatusConflict {
-		t.Errorf("%v %v", again, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Body.Close()
+	if again.StatusCode != http.StatusConflict {
+		t.Errorf("a second computer got %d", again.StatusCode)
 	}
 }

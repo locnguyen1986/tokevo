@@ -18,6 +18,14 @@ One answer for an unknown computer, another person's computer and a wrong secret
 
 ## relay.go
 
+### `Job`
+
+One request for a computer to run against its local model server.
+
+### `Stream`
+
+The body of an answer that can be given a time limit for the next read.
+
 ### `Relay`
 
 Pairs a request of the inference provider with a waiting call of the computer. All state is in memory: a restart drops the waiting requests, and the computers ask again within seconds.

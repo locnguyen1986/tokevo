@@ -29,7 +29,6 @@ var (
 	ErrUnknown   = errors.New("this computer is not registered")
 )
 
-// Computer is a machine that serves its local models through an outgoing connection.
 type Computer struct {
 	ID             string   `json:"id" example:"cmp-4f1c09ab72de"`
 	Name           string   `json:"name" example:"studio-mac"`

@@ -30,7 +30,12 @@ var forwardedRequestHeaders = []string{"Content-Type", "Accept", "Anthropic-Vers
 
 var forwardedResponseHeaders = []string{"Content-Type", "Retry-After"}
 
-// Job is one request for a computer to run against its local model server.
+type reply struct {
+	status int
+	header http.Header
+	body   io.ReadCloser
+}
+
 type Job struct {
 	ID     string
 	Method string
@@ -40,11 +45,10 @@ type Job struct {
 
 	computer string
 	ctx      context.Context
-	answered chan *http.Response
+	answered chan *reply
 	taken    chan struct{}
 }
 
-// Stream is the body of an answer that can be given a time limit for the next read.
 type Stream interface {
 	io.Reader
 	SetReadDeadline(time.Time) error
@@ -133,7 +137,7 @@ func (r *Relay) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	ctx := req.Context()
 	job := &Job{ID: random(16), Method: req.Method, Path: relativePath(req.URL), Header: pick(req.Header, forwardedRequestHeaders),
-		Body: body, computer: id, ctx: ctx, answered: make(chan *http.Response, 1), taken: make(chan struct{})}
+		Body: body, computer: id, ctx: ctx, answered: make(chan *reply, 1), taken: make(chan struct{})}
 	r.mu.Lock()
 	r.jobs[job.ID] = job
 	l := r.line(id)
@@ -168,10 +172,11 @@ func (r *Relay) RoundTrip(req *http.Request) (*http.Response, error) {
 		case <-ctx.Done():
 			forget()
 			return nil, ctx.Err()
-		case resp := <-job.answered:
-			if resp == nil {
+		case got := <-job.answered:
+			if got == nil {
 				return nil, errors.New("the computer stopped before it answered")
 			}
+			resp := response(got.status, got.header, got.body)
 			resp.Request = req
 			return resp, nil
 		}
@@ -200,16 +205,15 @@ func (r *Relay) answer(ctx context.Context, id, jobID string, body Stream) (fail
 	stop := context.AfterFunc(job.ctx, func() { _ = body.SetReadDeadline(time.Now()) })
 	defer stop()
 	reader := bufio.NewReaderSize(body, maxHeadLine)
-	resp, err := readHead(job.ctx, reader, body)
+	status, header, err := readHead(job.ctx, reader, body)
 	if err != nil {
 		job.answered <- nil
 		return err
 	}
 	pr, pw := io.Pipe()
-	resp.Body = pr
 	closed := context.AfterFunc(job.ctx, func() { _ = pr.CloseWithError(job.ctx.Err()) })
 	defer closed()
-	job.answered <- resp
+	job.answered <- &reply{status: status, header: header, body: pr}
 	if job.ctx.Err() != nil {
 		return ErrNoJob
 	}
@@ -224,15 +228,15 @@ func (r *Relay) answer(ctx context.Context, id, jobID string, body Stream) (fail
 	return ctx.Err()
 }
 
-func readHead(ctx context.Context, reader *bufio.Reader, body Stream) (*http.Response, error) {
+func readHead(ctx context.Context, reader *bufio.Reader, body Stream) (int, http.Header, error) {
 	for {
 		if ctx.Err() != nil {
-			return nil, ErrNoJob
+			return 0, nil, ErrNoJob
 		}
 		_ = body.SetReadDeadline(time.Now().Add(silentFor))
 		raw, err := reader.ReadSlice('\n')
 		if err != nil {
-			return nil, fmt.Errorf("the answer has no first line: %w", err)
+			return 0, nil, fmt.Errorf("the answer has no first line: %w", err)
 		}
 		if len(strings.TrimSpace(string(raw))) == 0 {
 			continue
@@ -242,14 +246,14 @@ func readHead(ctx context.Context, reader *bufio.Reader, body Stream) (*http.Res
 			Headers map[string]string `json:"headers"`
 		}
 		if err := json.Unmarshal(raw, &head); err != nil || head.Status < 200 || head.Status > 599 {
-			return nil, errors.New("the first line of the answer is not a status")
+			return 0, nil, errors.New("the first line of the answer is not a status")
 		}
 		_ = body.SetReadDeadline(time.Time{})
 		header := http.Header{}
 		for name, value := range head.Headers {
 			header.Set(name, value)
 		}
-		return response(head.Status, pick(header, forwardedResponseHeaders)), nil
+		return head.Status, pick(header, forwardedResponseHeaders), nil
 	}
 }
 
@@ -282,14 +286,14 @@ func pick(from http.Header, names []string) http.Header {
 	return out
 }
 
-func response(status int, header http.Header) *http.Response {
+func response(status int, header http.Header, body io.ReadCloser) *http.Response {
 	return &http.Response{Status: strconv.Itoa(status) + " " + http.StatusText(status), StatusCode: status, Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
-		Header: header, ContentLength: -1}
+		Header: header, Body: body, ContentLength: -1}
 }
 
 func refusal(req *http.Request, code, message string) *http.Response {
 	body, _ := json.Marshal(map[string]any{"error": map[string]string{"message": message, "type": "server_error", "code": code}})
-	resp := response(http.StatusServiceUnavailable, http.Header{"Content-Type": {"application/json"}})
-	resp.Request, resp.ContentLength, resp.Body = req, int64(len(body)), io.NopCloser(strings.NewReader(string(body)))
+	resp := response(http.StatusServiceUnavailable, http.Header{"Content-Type": {"application/json"}}, io.NopCloser(strings.NewReader(string(body))))
+	resp.Request, resp.ContentLength = req, int64(len(body))
 	return resp
 }
