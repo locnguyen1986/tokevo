@@ -31,7 +31,11 @@ The claim under test is a property of httputil.ReverseProxy rather than of our c
 Both halves are asserted here because either one alone is a broken feature: if the pre-set value did not survive, the assertion would never be delivered; if the upstream copy were not deleted, the assertion would be ambiguous, which is worse than absent.
 
 - `w.Header().Set(contract.ActingOrganizationHeader, "999")`: An upstream that also asserts an acting organization — a misconfiguration, or a compromised peer.
-- `rr.Header().Set(contract.ActingOrganizationHeader, "42")`: What forwardMinter.Mint does, at the point it does it: the value is on the ResponseWriter before the proxy runs.
+- `rr.Header().Set(contract.ActingOrganizationHeader, "42")`: What assertActingOrganization does, at the point it does it: the value is on the ResponseWriter before the proxy runs.
+
+### `TestCoreRoutesAssertTheOrganizationTheTokenCarries`
+
+The web app refuses generation evidence that does not name its organization, and core routes do not go through forwardMinter, so each kind of core route is checked through the whole router. The client and the upstream both send 999: neither may be delivered. The header is compared with the claim in the token core received, because a header that names another organization than the one core filtered on is worse than none.
 
 ## admission_test.go
 

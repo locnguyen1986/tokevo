@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -492,6 +493,7 @@ func (p *coreProxy) handler(stripPrefix string) gin.HandlerFunc {
 		c.Request.Header.Del("X-API-Key")
 		c.Request.Header.Del("Cookie")
 		stripCallerScopeHeaders(c.Request.Header)
+		assertActingOrganization(c, mintedOrganizationID(identity, authzReq, authzResp))
 		if stripPrefix == "/api/core" {
 			c.Request.URL.Path = "/v1" + strings.TrimPrefix(c.Request.URL.Path, "/api/core")
 			if c.Request.URL.Path == "/v1" {
@@ -867,7 +869,6 @@ func (p *coreProxy) mintCoreToken(
 	serviceAccountID := ""
 	captureCap := ""
 	serviceAccountName := ""
-	orgID := int64(0)
 	snapshot := int64(0)
 	if ok {
 		subject = identity.ID
@@ -883,22 +884,12 @@ func (p *coreProxy) mintCoreToken(
 		serviceAccountID = identity.serviceAccountID()
 		captureCap = identity.captureCap()
 		serviceAccountName = identity.serviceAccountName()
-		orgID = identity.organizationID()
 		snapshot = identity.RBACVersion
 	}
 	scope := signedScope(authzReq, authzResp)
-	if orgID == 0 {
-		orgID = authzResp.OrganizationID
-	}
-	if orgID == 0 {
-		orgID = scope.OrganizationID
-	}
+	orgID := mintedOrganizationID(identity, authzReq, authzResp)
 	if snapshot == 0 {
 		snapshot = authzResp.SnapshotVersion
-	}
-
-	if scope.Kind == contract.ScopePlatform {
-		orgID = 0
 	}
 
 	requestID := r.Header.Get("X-Request-ID")
@@ -935,6 +926,22 @@ func (p *coreProxy) mintCoreToken(
 		ScopeParentTeamID:   scope.ParentTeamID,
 		TTL:                 60 * time.Second,
 	})
+}
+
+func mintedOrganizationID(identity identityResponse, authzReq contract.AuthorizationCheckRequest, authzResp contract.AuthorizationCheckResponse) int64 {
+	scope := signedScope(authzReq, authzResp)
+	if scope.Kind == contract.ScopePlatform {
+		return 0
+	}
+	return cmp.Or(identity.organizationID(), authzResp.OrganizationID, scope.OrganizationID)
+}
+
+func assertActingOrganization(c *gin.Context, orgID int64) {
+	if orgID == 0 {
+		c.Writer.Header().Del(contract.ActingOrganizationHeader)
+		return
+	}
+	c.Writer.Header().Set(contract.ActingOrganizationHeader, strconv.FormatInt(orgID, 10))
 }
 
 type forwardMinter struct {
@@ -993,21 +1000,11 @@ func (f *forwardMinter) Mint(
 	email := identity.Email
 	pType := principalType(identity.AuthMethod)
 	apiKeyID := identity.apiKeyID()
-	orgID := identity.organizationID()
+	orgID := mintedOrganizationID(identity, authzReq, authzResp)
 	snapshot := identity.RBACVersion
 	scope := signedScope(authzReq, authzResp)
-	if orgID == 0 {
-		orgID = authzResp.OrganizationID
-	}
-	if orgID == 0 {
-		orgID = scope.OrganizationID
-	}
 	if snapshot == 0 {
 		snapshot = authzResp.SnapshotVersion
-	}
-
-	if scope.Kind == contract.ScopePlatform {
-		orgID = 0
 	}
 
 	if err := verifyDecisionBinding(identity, authzReq, authzResp, orgID); err != nil {
@@ -1058,11 +1055,7 @@ func (f *forwardMinter) Mint(
 	c.Request.Header.Del("X-API-Key")
 	c.Request.Header.Del("Cookie")
 
-	if orgID != 0 {
-		c.Writer.Header().Set(contract.ActingOrganizationHeader, strconv.FormatInt(orgID, 10))
-	} else {
-		c.Writer.Header().Del(contract.ActingOrganizationHeader)
-	}
+	assertActingOrganization(c, orgID)
 	return true
 }
 

@@ -1321,7 +1321,7 @@ stripUpstreamHeaders drops response headers only the GATEWAY may set.
 
 The CORS set is the original reason: without it browsers see duplicate Access-Control-Allow-Origin (e.g. "\*" AND "http://localhost:3001") plus Access-Control-Allow-Credentials: true alongside a wildcard origin, which the CORS spec rejects.
 
-The acting-organization header is here for a stricter reason. ReverseProxy copies upstream headers onto the ResponseWriter ADDITIVELY, so an upstream that also emitted it would produce two values and leave a client picking one — which is precisely the ambiguity the header exists to remove. Deleting it here means the only writer is forwardMinter.Mint, from the same number the delegation token asserts.
+The acting-organization header is here for a stricter reason. ReverseProxy copies upstream headers onto the ResponseWriter ADDITIVELY, so an upstream that also emitted it would produce two values and leave a client picking one — which is precisely the ambiguity the header exists to remove. Deleting it here means the only writer is assertActingOrganization, from the same number the delegation token asserts.
 
 The identity family is stripped for the opposite reason: it must never reach a client at all. Core's auth middleware stamps the resolved principal onto the REQUEST for its own handlers (X-User-Email, X-Principal-Id, X-Scopes and the X-Tokevo-Authz-\* delegation headers). A version of core that also mirrored them onto the response leaked a member's email, numeric id and scope list on every /v1/models and inference call. Core no longer does that, and this strip is the second engine: an upstream that regresses cannot re-open the leak through the proxy.
 
@@ -1484,8 +1484,25 @@ writeIdentityRefusal replays a mirrored refusal to the caller. Returns false whe
 ### `coreProxy.mintCoreToken`
 
 - `scope := signedScope(authzReq, authzResp)`: The scope and the organization come from the identity or from what Auth decided, never from the request alone (see signedScope).
+- `return p.minter.Mint(delegation.MintRequest{`: The billing subject is NOT cleared alongside orgID for a platform-scoped route (see mintedOrganizationID). The two claims answer different questions (PB-8): the org id is a scope, and leaving it on a platform route makes core's orgscope filters exclude platform-wide resources, which is why it is zeroed. The subject is a payer, and a platform-scoped request is still paid for by somebody — dropping it would make an enforced org's platform calls unattributable and, per PB-9, fail closed.
+
+### `mintedOrganizationID`
+
+mintedOrganizationID is the one answer to "which organization does the delegation token carry". Both mint paths and the response header use it, so the token and the assertion cannot disagree.
+
 - `if scope.Kind == contract.ScopePlatform {`: authzReq.Scope.Kind is resolved from the matched route policy (gatewayAuthorizationRequest / matchRoutePolicy), so it reflects what the route actually requires. A platform-scoped route must mint a platform-scoped token with NO org attribution at all — leaving the caller's active org on it would make Core's orgscope.\* filters (which trust Principal.OrgID/Scope.OrganizationID unconditionally) silently exclude platform-wide resources whenever the caller's active org doesn't happen to own them.
-- `return p.minter.Mint(delegation.MintRequest{`: The billing subject is NOT cleared alongside orgID for a platform-scoped route above. The two claims answer different questions (PB-8): the org id is a scope, and leaving it on a platform route makes core's orgscope filters exclude platform-wide resources, which is why it is zeroed. The subject is a payer, and a platform-scoped request is still paid for by somebody — dropping it would make an enforced org's platform calls unattributable and, per PB-9, fail closed.
+
+### `assertActingOrganization`
+
+THE ANSWER NAMES THE TENANT IT IS ABOUT. Every authenticated response from billing and from core does, wherever the token carries an organization: the core handler and forwardMinter.Mint both call this. Only forwardMinter.Mint used to, so the generation lookup in the web app, which refuses an answer without the header, could never load.
+
+The acting organization is server-side session state: a client asks for "my billing" and the gateway decides whose. Another tab — or another device — can change that answer between the moment the client decided to ask and the moment this runs. A client could narrow that window (refuse to issue during a switch, re-confirm immediately before a purchase) and never close it, because it was trusting its own belief about a value it does not own.
+
+The value names the organization the token acts for. On a route where core also validates an organization named in the query, such as `/v1/usage/limits`, the rows can be about that other organization while the header still names the acting one.
+
+It is written on the ResponseWriter before the proxy runs. The other two halves of "the gateway is its only writer" are elsewhere, and both are needed: stripSpoofableIngressHeaders deletes the inbound request copy for EVERY route (including the public ones this function never runs for), and stripUpstreamHeaders deletes it from every upstream response — because ReverseProxy copies upstream headers ADDITIVELY, so a header an upstream also set would arrive alongside this one and a client would have to choose.
+
+- `c.Writer.Header().Del(contract.ActingOrganizationHeader)`: A platform-scoped route mints with no org attribution at all, so there is nothing to assert and the header is absent rather than "0". A client reading an absent header knows it was not told; a client reading "0" would have to know that 0 means "no organization".
 
 ### `forwardMinter`
 
@@ -1518,16 +1535,8 @@ Both error paths return before any authorize call is made, so neither reaches Au
 Mint issues the delegation JWT for an already-resolved identity. It refuses to mint when Auth's decision does not describe that identity (see verifyDecisionBinding).
 
 - `scope := signedScope(authzReq, authzResp)`: As in mintCoreToken: never an organization the request merely named.
-- `if scope.Kind == contract.ScopePlatform {`: See mintCoreToken's comment: authzReq.Scope.Kind reflects the matched route policy, not a request-shape guess — a platform-scoped route must mint with no org attribution at all.
 - `if err := verifyDecisionBinding(identity, authzReq, authzResp, orgID); err != nil {`: The token is about to assert orgID/snapshot downstream. Refuse if that is not what Auth decided about.
-- `if orgID != 0 {`: THE ANSWER NAMES THE TENANT IT IS ABOUT.
-
-  The acting organization is server-side session state: a client asks for "my billing" and this function decides whose. Another tab — or another device — can change that answer between the moment the client decided to ask and the moment this runs, and until now nothing on the wire said which one it landed on. A client could therefore narrow that window (refuse to issue during a switch, re-confirm immediately before a purchase) and never close it, because it was trusting its own belief about a value it does not own.
-
-  The value is `orgID`, taken AFTER the platform-scope zeroing and AFTER verifyDecisionBinding — so it is the same number the token asserts, checked against what Auth decided, rather than a second resolution that could disagree with either.
-
-  It is written on the ResponseWriter before the proxy runs. The other two halves of "the gateway is its only writer" are elsewhere, and both are needed: stripSpoofableIngressHeaders deletes the inbound request copy for EVERY route (including the public ones this function never runs for), and stripUpstreamHeaders deletes it from every upstream response — because ReverseProxy copies upstream headers ADDITIVELY, so a header an upstream also set would arrive alongside this one and a client would have to choose.
-- `c.Writer.Header().Del(contract.ActingOrganizationHeader)`: A platform-scoped route mints with no org attribution at all, so there is nothing to assert and the header is absent rather than "0". A client reading an absent header knows it was not told; a client reading "0" would have to know that 0 means "no organization".
+- `assertActingOrganization(c, orgID)`: AFTER verifyDecisionBinding, so the organization asserted to the client was checked against what Auth decided.
 
 ### `_`
 
