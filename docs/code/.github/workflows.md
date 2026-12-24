@@ -51,10 +51,12 @@ The real fresh-stack run (scripts/onboard/e2e.sh) builds every image and takes a
 
 Publishes the Tokevo CLI and Tokevo Lite as a GitHub Release.
 
-Push a tag `v<version>` (for example `v2.6.0`) that matches the version in tokevo-cli/Cargo.toml. The workflow builds the CLI for five platforms and the Lite bundles `tokevo up` runs for four (lite-bundle.yml, which also runs them), generates manifest.json and SHA256SUMS (scripts/release/make-manifest.py) and creates the release with the preinstalled `gh` CLI and the workflow's own GITHUB_TOKEN. Nothing else is trusted: no third-party actions, no secrets.
+Runs when the version in tokevo-cli/Cargo.toml changes on main and has no tag yet, or when someone pushes a tag `v\<version>` that matches it. The workflow builds the CLI for five platforms and the Lite bundles `tokevo up` runs for four (lite-bundle.yml, which also runs them), generates manifest.json and SHA256SUMS (scripts/release/make-manifest.py) and creates the release with the preinstalled `gh` CLI and the workflow's own GITHUB_TOKEN. Nothing else is trusted: no third-party actions, no secrets.
 
 Consumers: tokevo-web/public/install.sh and install.ps1, `tokevo update` and `tokevo up` all read https://github.com/locnguyen1986/tokevo/releases/latest/download/ (override: TOKEVO_RELEASES_URL). A tag with a suffix (v2.7.0-rc.1) is published as a prerelease, which `latest` never points at.
 
+- `git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/$tag" || code=$?`: Exit code 2 means there is no such tag. Any other failure stops the run, so a network fault never looks like a new version.
+- `if [[ "$GITHUB_REF_TYPE" == tag ]]; then flags+=(--verify-tag); else flags+=(--target "$GITHUB_SHA"); fi`: From main, creating the release also creates the tag, on the commit that was built.
 - `- asset: tokevo-linux-x64`: glibc builds on the oldest hosted images, so the binaries run on every current distribution.
 - `- asset: tokevo-darwin-x64`: Cross-compiled on the arm64 runner with Apple's toolchain.
 - `- name: Check the tag matches Cargo.toml`: The tag names the release; Cargo.toml is the version dev builds report. They must agree, or `tokevo --version` would contradict the manifest.
