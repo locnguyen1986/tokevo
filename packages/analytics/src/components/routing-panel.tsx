@@ -36,6 +36,7 @@ export function RoutingPanel({ report, loading, error, onRetry, window, onOpenRe
     );
   }
   const c = totals.classifier;
+  const tools = totals.tool_failures;
   const savedHint =
     totals.baseline_requests < totals.requests
       ? `${formatPercent(totals.savings_pct, 0)} · ${formatInt(totals.baseline_requests)} of ${formatInt(totals.requests)} priced`
@@ -122,6 +123,12 @@ export function RoutingPanel({ report, loading, error, onRetry, window, onOpenRe
               onClick: onOpenRequests ? () => onOpenRequests({ reason: r.key }) : undefined,
             }))}
           />
+          {tools && tools.escalated + tools.held > 0 && (
+            <p className="mt-3 text-xs text-muted-foreground" data-testid="routing-tool-failures">
+              Failing tools moved {formatInt(tools.escalated)} requests up a tier: {formatCurrency(tools.escalated_spend_usd)},{" "}
+              {formatPercent(tools.spend_share, 1)} of the auto-routed spend. A limit held back {formatInt(tools.held)} more.
+            </p>
+          )}
         </Panel>
         <Panel title="Classifier confidence" description="How sure the classifier was of the tier it chose. Below the policy's floor, the next stronger tier serves.">
           <Histogram

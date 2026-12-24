@@ -90,6 +90,10 @@ type ModelRouteSummary struct {
 	PreviousModel string `json:"previous_model,omitempty"`
 	PreviousTier  string `json:"previous_tier,omitempty"`
 	Sticky        bool   `json:"sticky,omitempty"`
+	// ToolFailures: the failed tool steps that moved the turn up, or would have
+	// without the cap EscalationHeld names.
+	ToolFailures   int    `json:"tool_failures,omitempty"`
+	EscalationHeld string `json:"escalation_held,omitempty"`
 	// FallbackFrom: the models tried before this one in the same request,
 	// which could not answer.
 	FallbackFrom []string `json:"fallback_from,omitempty"`

@@ -76,6 +76,7 @@ type Policy struct {
 	TaskMinConfidence      float64
 	PreferNativeAPI        bool
 	EscalateOnCorrection   bool
+	EscalateOnToolFailures *ToolFailureEscalation
 	StickyMinContextTokens int
 	Rules                  []Rule
 	Version                int
@@ -234,6 +235,9 @@ func (p *Policy) Validate() error {
 	}
 	if p.StickyMinContextTokens < 0 || p.StickyMinContextTokens > MaxStickyMinContextTokens {
 		return invalid("sticky_min_context_tokens must be between 0 (off) and %d", MaxStickyMinContextTokens)
+	}
+	if err := p.EscalateOnToolFailures.validate(); err != nil {
+		return err
 	}
 	if err := p.validateTasks(); err != nil {
 		return err

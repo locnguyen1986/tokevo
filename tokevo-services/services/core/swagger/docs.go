@@ -1546,7 +1546,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Only auto-routed requests with this decision reason (classified, low_confidence_escalated, classifier_failed, no_request_text, classifier_skipped, continuation, correction_escalated, rule)",
+                        "description": "Only auto-routed requests with this decision reason (classified, low_confidence_escalated, classifier_failed, no_request_text, classifier_skipped, continuation, correction_escalated, tool_failures_escalated, rule)",
                         "name": "route_reason",
                         "in": "query"
                     },
@@ -2223,7 +2223,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Only auto-routed requests with this decision reason (classified, low_confidence_escalated, classifier_failed, no_request_text, classifier_skipped, continuation, correction_escalated, rule)",
+                        "description": "Only auto-routed requests with this decision reason (classified, low_confidence_escalated, classifier_failed, no_request_text, classifier_skipped, continuation, correction_escalated, tool_failures_escalated, rule)",
                         "name": "route_reason",
                         "in": "query"
                     },
@@ -8143,7 +8143,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Only auto-routed requests with this decision reason (classified, low_confidence_escalated, classifier_failed, no_request_text, classifier_skipped, continuation, correction_escalated, rule)",
+                        "description": "Only auto-routed requests with this decision reason (classified, low_confidence_escalated, classifier_failed, no_request_text, classifier_skipped, continuation, correction_escalated, tool_failures_escalated, rule)",
                         "name": "route_reason",
                         "in": "query"
                     },
@@ -13070,6 +13070,9 @@ const docTemplate = `{
                 "correction_probability": {
                     "type": "number"
                 },
+                "escalation_held": {
+                    "type": "string"
+                },
                 "fallback_from": {
                     "description": "FallbackFrom: the models of this same request that were tried before\nthis one and could not answer, in order. Absent on the first attempt.",
                     "type": "array",
@@ -13150,6 +13153,10 @@ const docTemplate = `{
                 },
                 "tier_rank": {
                     "description": "TierRank is Tier's position in the policy, 0 = the cheapest. Tier names\nare the administrator's; the rank is what orders them in a report.",
+                    "type": "integer"
+                },
+                "tool_failures": {
+                    "description": "ToolFailures: the failed tool steps of this turn, when enough failed in a\nrow to move it up. EscalationHeld: it was not moved, because a cap was\nreached (max_turns, max_spend_share) or the spend could not be read\n(spend_unknown).",
                     "type": "integer"
                 }
             }
@@ -13295,6 +13302,25 @@ const docTemplate = `{
                 }
             }
         },
+        "modelrouter.ToolFailureEscalation": {
+            "type": "object",
+            "properties": {
+                "failures": {
+                    "type": "integer",
+                    "example": 3
+                },
+                "max_spend_share": {
+                    "description": "MaxSpendShare caps the share of the organization's tokevo/auto spend of\nthe last 24 hours that moved-up requests may take; 0 is no cap.",
+                    "type": "number",
+                    "example": 0.25
+                },
+                "max_turns": {
+                    "description": "MaxTurns caps the turns of one conversation that move up; 0 is no cap.",
+                    "type": "integer",
+                    "example": 5
+                }
+            }
+        },
         "modelrouteradmin.PolicyDefaults": {
             "type": "object",
             "properties": {
@@ -13305,8 +13331,11 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "escalate_on_correction": {
-                    "description": "EscalateOnCorrection and StickyMinContextTokens are what a new policy is\noffered; a stored policy without them has both off.",
+                    "description": "EscalateOnCorrection, EscalateOnToolFailures and StickyMinContextTokens are\nwhat a new policy is offered; a stored policy without them has them off.",
                     "type": "boolean"
+                },
+                "escalate_on_tool_failures": {
+                    "$ref": "#/definitions/modelrouter.ToolFailureEscalation"
                 },
                 "min_confidence": {
                     "type": "number"
@@ -13370,6 +13399,14 @@ const docTemplate = `{
                     "description": "EscalateOnCorrection starts a follow-up that corrects the previous answer\none tier above that answer's.",
                     "type": "boolean"
                 },
+                "escalate_on_tool_failures": {
+                    "description": "EscalateOnToolFailures moves a turn up a tier when tool steps keep failing\nin it; absent is off.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/modelrouter.ToolFailureEscalation"
+                        }
+                    ]
+                },
                 "fallback_tier": {
                     "type": "string"
                 },
@@ -13428,6 +13465,9 @@ const docTemplate = `{
                 },
                 "escalate_on_correction": {
                     "type": "boolean"
+                },
+                "escalate_on_tool_failures": {
+                    "$ref": "#/definitions/modelrouter.ToolFailureEscalation"
                 },
                 "fallback_tier": {
                     "type": "string"
@@ -13533,6 +13573,11 @@ const docTemplate = `{
                 "team_id": {
                     "description": "TeamID, Tags and Tools are what the policy's rules match the sample by.\nA canary rule that matches is shown as applied.",
                     "type": "integer"
+                },
+                "tool_failures": {
+                    "description": "ToolFailures is how many tool steps in a row to assume have failed in the\nturn the prompt started.",
+                    "type": "integer",
+                    "example": 3
                 },
                 "tools": {
                     "type": "boolean"
@@ -15689,6 +15734,23 @@ const docTemplate = `{
                 }
             }
         },
+        "routinginsights.ToolFailureMetrics": {
+            "type": "object",
+            "properties": {
+                "escalated": {
+                    "type": "integer"
+                },
+                "escalated_spend_usd": {
+                    "type": "number"
+                },
+                "held": {
+                    "type": "integer"
+                },
+                "spend_share": {
+                    "type": "number"
+                }
+            }
+        },
         "routinginsights.Totals": {
             "type": "object",
             "properties": {
@@ -15767,6 +15829,14 @@ const docTemplate = `{
                 },
                 "tokens": {
                     "type": "integer"
+                },
+                "tool_failures": {
+                    "description": "ToolFailures: turns moved up because their tool steps kept failing.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/routinginsights.ToolFailureMetrics"
+                        }
+                    ]
                 },
                 "truncated": {
                     "type": "integer"
@@ -16468,6 +16538,9 @@ const docTemplate = `{
                     "description": "Correction: the request corrected the previous turn's answer, which\nPreviousModel / PreviousTier gave. Sticky: it stayed on the previous\nturn's model for its prompt cache.",
                     "type": "boolean"
                 },
+                "escalation_held": {
+                    "type": "string"
+                },
                 "fallback_from": {
                     "description": "FallbackFrom: the models tried before this one in the same request,\nwhich could not answer.",
                     "type": "array",
@@ -16512,6 +16585,10 @@ const docTemplate = `{
                 },
                 "tier": {
                     "type": "string"
+                },
+                "tool_failures": {
+                    "description": "ToolFailures: the failed tool steps that moved the turn up, or would have\nwithout the cap EscalationHeld names.",
+                    "type": "integer"
                 }
             }
         },

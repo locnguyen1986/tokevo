@@ -1,4 +1,4 @@
-import type { ModelRouterRule } from "@/services/model-router-service";
+import type { ModelRouterRule, ToolFailureEscalation } from "@/services/model-router-service";
 
 export function parseModels(text: string): string[] {
   return text
@@ -80,4 +80,30 @@ export function renameRuleTier(rules: ModelRouterRule[] | undefined, from: strin
 
 export function renameRuleTask(rules: ModelRouterRule[] | undefined, from: string, to: string): ModelRouterRule[] | undefined {
   return rules?.map((r) => ({ ...r, when: { ...r.when, task: renamed(r.when.task, from, to) } }));
+}
+
+export interface FailureFields {
+  on: boolean;
+  failures: string;
+  turns: string;
+  share: string;
+}
+
+export function failureFields(e: ToolFailureEscalation | null | undefined): FailureFields {
+  return {
+    on: Boolean(e),
+    failures: String(e?.failures ?? 3),
+    turns: String(e?.max_turns ?? 5),
+    share: String(Math.round((e?.max_spend_share ?? 0.25) * 1000) / 10),
+  };
+}
+
+export function parseFailureFields(f: FailureFields): ToolFailureEscalation | null | undefined {
+  if (!f.on) return null;
+  const failures = parseBounded(f.failures, 2, 20);
+  const turns = parseBounded(f.turns, 0, 100);
+  const share = parseBounded(f.share, 0, 100);
+  if (failures === undefined || turns === undefined || share === undefined) return undefined;
+  if (!Number.isInteger(failures) || !Number.isInteger(turns)) return undefined;
+  return { failures, max_turns: turns, max_spend_share: share / 100 };
 }

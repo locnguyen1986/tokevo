@@ -51,6 +51,12 @@ estimated_cost_usd is a settled customer charge only on a row the settle transac
 
 UsageForOfferings implements offeringprice.UsageReader.
 
+## escalation_spend.go
+
+### `EscalationSpend`
+
+The organization index bounds the read to one day of its rows. A caller without an organization is summed by user.
+
 ## routing_insights.go
 
 conf_bucket: width_bucket puts 1.0 in an 11th bucket, so LEAST closes the top one — but LEAST ignores NULLs, so a decision without a confidence must be kept NULL explicitly rather than land in the top bucket.

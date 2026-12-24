@@ -61,6 +61,7 @@ type Request struct {
 	Continuation         *Continuation
 	Session              string
 	PreviousModel        string
+	ToolFailures         int
 	Tags                 []string
 }
 
@@ -72,14 +73,15 @@ type Continuation struct {
 type Reason string
 
 const (
-	ReasonClassified          Reason = "classified"
-	ReasonLowConfidence       Reason = "low_confidence_escalated"
-	ReasonClassifierFailed    Reason = "classifier_failed"
-	ReasonNoRequestText       Reason = "no_request_text"
-	ReasonClassifierSkipped   Reason = "classifier_skipped"
-	ReasonContinuation        Reason = "continuation"
-	ReasonCorrectionEscalated Reason = "correction_escalated"
-	ReasonRule                Reason = "rule"
+	ReasonClassified            Reason = "classified"
+	ReasonLowConfidence         Reason = "low_confidence_escalated"
+	ReasonClassifierFailed      Reason = "classifier_failed"
+	ReasonNoRequestText         Reason = "no_request_text"
+	ReasonClassifierSkipped     Reason = "classifier_skipped"
+	ReasonContinuation          Reason = "continuation"
+	ReasonCorrectionEscalated   Reason = "correction_escalated"
+	ReasonRule                  Reason = "rule"
+	ReasonToolFailuresEscalated Reason = "tool_failures_escalated"
 )
 
 const (
@@ -150,6 +152,12 @@ type Decision struct {
 	// policy's StickyMinContextTokens, and switching would forfeit its prompt
 	// cache. Absent when the walk chose the previous model by itself.
 	Sticky bool `json:"sticky,omitempty"`
+	// ToolFailures: the failed tool steps of this turn, when enough failed in a
+	// row to move it up. EscalationHeld: it was not moved, because a cap was
+	// reached (max_turns, max_spend_share) or the spend could not be read
+	// (spend_unknown).
+	ToolFailures   int    `json:"tool_failures,omitempty"`
+	EscalationHeld string `json:"escalation_held,omitempty"`
 	// Cached: the classification was reused from an earlier request with the
 	// same human turns — every tool-loop turn after the first — or, with
 	// Coalesced, shared with a concurrent request that was already asking.
@@ -191,8 +199,9 @@ type Decision struct {
 	RuleMode   RuleMode    `json:"rule_mode,omitempty"`
 	RuleTrials []RuleTrial `json:"rule_trials,omitempty"`
 
-	alternates []Alternate
-	remember   func(Alternate)
+	alternates      []Alternate
+	afterEscalation bool
+	remember        func(Alternate)
 }
 
 type Alternate struct {
@@ -272,6 +281,8 @@ type Router struct {
 	accessSets *ttlCache[string, accesspolicy.Set]
 	sessions   *sessionMemory
 	now        func() time.Time
+	spend      EscalationSpendReader
+	spendCache *ttlCache[string, cachedSpend]
 
 	flightMu sync.Mutex
 	flights  map[string]*classifyFlight
@@ -290,6 +301,7 @@ func NewRouter(policies *Service, classifier Classifier, resolver Resolver, acce
 		accessSets: newTTLCache[string, accesspolicy.Set](classificationCacheSize, accessPolicyCacheTTL, nil),
 		sessions:   newSessionMemory(nil),
 		now:        time.Now,
+		spendCache: newTTLCache[string, cachedSpend](classificationCacheSize, escalationSpendCacheTTL, nil),
 		backoff:    map[string]time.Time{},
 		flights:    map[string]*classifyFlight{},
 	}
@@ -441,7 +453,7 @@ func (r *Router) judge(ctx context.Context, policy *Policy, req Request, turns [
 			d.Reason = ReasonCorrectionEscalated
 		}
 	}
-	return start, applied
+	return r.escalateToolFailures(ctx, policy, req, start, d), applied
 }
 
 func (r *Router) place(ctx context.Context, policy *Policy, start int, models []string, set accesspolicy.Set, estimated int, pin uint, prefs preference, d *Decision) error {
@@ -455,7 +467,7 @@ func (r *Router) place(ctx context.Context, policy *Policy, start int, models []
 }
 
 func (r *Router) stick(ctx context.Context, policy *Policy, req Request, set accesspolicy.Set, pin uint, prevRank int, d *Decision) {
-	if d.Correction || prevRank < 0 || d.Model == d.PreviousModel || d.TierRank > prevRank ||
+	if d.Correction || d.afterEscalation || prevRank < 0 || d.Model == d.PreviousModel || d.TierRank > prevRank ||
 		policy.StickyMinContextTokens <= 0 || req.EstimatedInputTokens < policy.StickyMinContextTokens {
 		return
 	}
@@ -478,7 +490,7 @@ func (r *Router) previousTurn(policy *Policy, req Request, session sessionRef, d
 	if prev == nil {
 		return -1
 	}
-	d.PreviousModel = prev.model
+	d.PreviousModel, d.afterEscalation = prev.model, prev.escalated
 	hint := -1
 	if prev.policyScope == policy.Scope() && prev.policyVersion == policy.Version {
 		hint = prev.rank
@@ -500,7 +512,7 @@ func (r *Router) decided(ctx context.Context, policy *Policy, req Request, set a
 		d.remember = func(served Alternate) {
 			r.sessions.record(session, sessionTurn{
 				model: served.Model, tier: served.Tier, rank: served.TierRank,
-				policyScope: policy.Scope(), policyVersion: policy.Version,
+				policyScope: policy.Scope(), policyVersion: policy.Version, escalated: d.Reason == ReasonToolFailuresEscalated,
 			})
 		}
 		d.remember(Alternate{Model: d.Model, Tier: d.Tier, TierRank: d.TierRank})

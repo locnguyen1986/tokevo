@@ -107,7 +107,7 @@ Bring the install to what a setup file says. Every provider is checked before th
 
 ### `Client::set_routing`
 
-set_routing overlays the file on the saved platform policy, or on the server's defaults when there is none, and saves it only when something differs. A server that predates rules ignores them, so an answer without `rules` is an error rather than a silent loss.
+set_routing overlays the file on the saved platform policy, or on the server's defaults when there is none, and saves it only when something differs.
 
 ### `Client::set_limit`
 
@@ -313,9 +313,13 @@ A .tar.gz with the files a bundle is recognized by.
 
 ## routing.rs
 
-### `KEPT_FIELDS`
+### `SERVER_FIELDS`
 
-The policy fields a file cannot set. They are sent back as they are, because a save replaces the whole policy.
+What the server adds to a stored policy. Everything else is sent back, settings this version does not know included, because a save replaces the whole policy.
+
+### `ignored`
+
+A server that predates a setting drops it without a word. The answer to the save shows it, and the command then fails rather than report success.
 
 ### `Routing::policy`
 

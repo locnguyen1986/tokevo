@@ -134,6 +134,28 @@ The user, team, API key (within an organization), session and the request body b
 
 observeDecision counts one live routing outcome by reason; a request no candidate could serve is "unroutable".
 
+## escalation.go
+
+### `toolFailures`
+
+One entry per human turn: how many steps failed, and how often the threshold was reached in a row. The streak starts again after it was reached, so six failures at a threshold of three move the turn up twice. A turn is what humanTurns calls one.
+
+### `mayHaveFailures`
+
+A cheap look for the text any tool result carries, so a conversation without tools is not parsed a second time.
+
+### `failureText`
+
+Chat Completions and Responses have no error flag. Only the start and the end of a long output are read: a log or a file that mentions an exit code in the middle is not a failure.
+
+### `Router.escalationSpendHeld`
+
+A failed read is cached like a good one, so a slow database does not delay every request of a stuck agent.
+
+### `cachedSpend`
+
+A figure, or the fact that it could not be read.
+
 ## policy.go
 
 Package modelrouter implements the `tokevo/auto` virtual model: a request that names it is served by a real catalog model chosen per request.
@@ -602,6 +624,10 @@ Delete removes an organization's override so the platform default governs it aga
 Check normalizes a policy and validates it, including against the catalog. Previews run a draft through it too, so a draft that could not be saved is not previewed as if it worked.
 
 ## session.go
+
+### `sessionTurn.escalated`
+
+The turn was moved up for failing tools. Stickiness ignores such a turn, or one stuck turn would hold the conversation on the stronger model.
 
 ### `sessionMemoryTTL`
 

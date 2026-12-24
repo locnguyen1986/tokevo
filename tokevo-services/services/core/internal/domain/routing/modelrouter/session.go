@@ -24,6 +24,7 @@ type sessionTurn struct {
 	rank          int
 	policyScope   string
 	policyVersion int
+	escalated     bool
 }
 
 type sessionEntry struct {

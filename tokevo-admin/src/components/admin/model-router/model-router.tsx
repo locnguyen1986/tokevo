@@ -86,6 +86,9 @@ function PolicySummary({ policy }: { policy: ModelRouterPolicy }) {
         {policy.tasks.length > 0 && <Badge variant="outline">{policy.tasks.length} kinds of work</Badge>}
         {policy.prefer_native_api && <Badge variant="outline">native API first</Badge>}
         {policy.escalate_on_correction && <Badge variant="outline">escalates on correction</Badge>}
+        {policy.escalate_on_tool_failures && (
+          <Badge variant="outline">escalates after {policy.escalate_on_tool_failures.failures} tool failures</Badge>
+        )}
         {policy.sticky_min_context_tokens > 0 && (
           <Badge variant="outline">sticky from {Math.round(policy.sticky_min_context_tokens / 1000)}K tokens</Badge>
         )}

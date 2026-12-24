@@ -165,6 +165,7 @@ The [decision records](adr/README.md) say what was decided, why, and what was re
 | Two price sources exist (`legacy` and `offerings`) | Two code paths until the move is complete | `shadow` compares them before switching ([ADR-0011](adr/0011-prices-are-confirmed-and-versioned.md)) |
 | Realtime voice reads legacy prices only | It does not follow a switch to `offerings` | Documented in [voice](../tokevo-services/docs/reference/voice.md) |
 | A routing rule can send work to a model that does it badly | Worse answers, or a higher cost | Rules start in shadow, then a canary with a control group; they only choose among the policy's models ([ADR-0016](adr/0016-routing-rules.md)) |
+| A turn whose tools keep failing moves to a dearer model | Higher cost | Capped by turns per conversation and by share of spend; a usage limit still applies ([ADR-0017](adr/0017-escalate-on-tool-failures.md)) |
 | Fallback happens only before an answer starts | A failure inside a started stream reaches the client | [ADR-0015](adr/0015-fallback-for-any-request.md) |
 | Lite runs on one machine | No failover | Back up the database and data volume; use the multi-container stack to scale |
 | Suggested prices come from a public list | They can differ from a contract price | An administrator confirms every price |

@@ -36,6 +36,7 @@ type policyRow struct {
 	TaskMinConfidence      decimal.Decimal `gorm:"column:task_min_confidence"`
 	PreferNativeAPI        bool            `gorm:"column:prefer_native_api"`
 	EscalateOnCorrection   bool            `gorm:"column:escalate_on_correction"`
+	EscalateOnToolFailures []byte          `gorm:"column:escalate_on_tool_failures"`
 	StickyMinContextTokens int             `gorm:"column:sticky_min_context_tokens"`
 	Rules                  []byte          `gorm:"column:rules"`
 	Version                int             `gorm:"column:version"`
@@ -84,6 +85,11 @@ func (r policyRow) toDomain() (*modelrouter.Policy, error) {
 			return nil, err
 		}
 	}
+	if len(r.EscalateOnToolFailures) > 0 {
+		if err := json.Unmarshal(r.EscalateOnToolFailures, &p.EscalateOnToolFailures); err != nil {
+			return nil, err
+		}
+	}
 	if len(p.Rules) == 0 {
 		p.Rules = nil
 	}
@@ -92,7 +98,7 @@ func (r policyRow) toDomain() (*modelrouter.Policy, error) {
 
 const selectColumns = `id, organization_id, enabled, classifier_model, min_confidence, classifier_timeout_ms,
 	fallback_tier, tiers, tasks, task_min_confidence, prefer_native_api, escalate_on_correction, sticky_min_context_tokens,
-	rules, version, updated_by, created_at, updated_at`
+	rules, escalate_on_tool_failures, version, updated_by, created_at, updated_at`
 
 func (r *PostgresRepository) Get(ctx context.Context, organizationID *uint) (*modelrouter.Policy, error) {
 	q := r.db.WithContext(ctx).Model(&policyRow{})
@@ -133,8 +139,8 @@ func (r *PostgresRepository) List(ctx context.Context) ([]*modelrouter.Policy, e
 
 const upsertSQL = `INSERT INTO model_router_policies
 	(organization_id, enabled, classifier_model, min_confidence, classifier_timeout_ms, fallback_tier, tiers,
-	 tasks, task_min_confidence, prefer_native_api, escalate_on_correction, sticky_min_context_tokens, rules, updated_by)
-VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?::jsonb, ?)
+	 tasks, task_min_confidence, prefer_native_api, escalate_on_correction, sticky_min_context_tokens, rules, escalate_on_tool_failures, updated_by)
+VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?)
 ON CONFLICT %s DO UPDATE SET
 	enabled = EXCLUDED.enabled,
 	classifier_model = EXCLUDED.classifier_model,
@@ -148,6 +154,7 @@ ON CONFLICT %s DO UPDATE SET
 	escalate_on_correction = EXCLUDED.escalate_on_correction,
 	sticky_min_context_tokens = EXCLUDED.sticky_min_context_tokens,
 	rules = EXCLUDED.rules,
+	escalate_on_tool_failures = EXCLUDED.escalate_on_tool_failures,
 	updated_by = EXCLUDED.updated_by,
 	version = model_router_policies.version + 1,
 	updated_at = now()
@@ -175,6 +182,15 @@ func (r *PostgresRepository) Upsert(ctx context.Context, p *modelrouter.Policy) 
 			return nil, platformerrors.AsErrorWithUUID(ctx, platformerrors.LayerRepository, err, "failed to encode model router rules", "3e8c1a47-6b2d-4f09-a5e1-2c7b9d0f4a10")
 		}
 	}
+	var escalation *string
+	if p.EscalateOnToolFailures != nil {
+		raw, err := json.Marshal(p.EscalateOnToolFailures)
+		if err != nil {
+			return nil, platformerrors.AsErrorWithUUID(ctx, platformerrors.LayerRepository, err, "failed to encode model router escalation", "3e8c1a47-6b2d-4f09-a5e1-2c7b9d0f4a11")
+		}
+		text := string(raw)
+		escalation = &text
+	}
 	var fallback *string
 	if p.FallbackTier != "" {
 		fallback = &p.FallbackTier
@@ -188,7 +204,7 @@ func (r *PostgresRepository) Upsert(ctx context.Context, p *modelrouter.Policy) 
 		p.OrganizationID, p.Enabled, p.ClassifierModel, decimal.NewFromFloat(p.MinConfidence).Round(3),
 		int(p.ClassifierTimeout/time.Millisecond), fallback, string(tiers),
 		string(tasks), decimal.NewFromFloat(p.TaskMinConfidence).Round(3), p.PreferNativeAPI,
-		p.EscalateOnCorrection, p.StickyMinContextTokens, string(rules), p.UpdatedBy,
+		p.EscalateOnCorrection, p.StickyMinContextTokens, string(rules), escalation, p.UpdatedBy,
 	).Scan(&row).Error
 	if err != nil {
 		return nil, platformerrors.AsErrorWithUUID(ctx, platformerrors.LayerRepository, err, "failed to save model router policy", "3e8c1a47-6b2d-4f09-a5e1-2c7b9d0f4a06")

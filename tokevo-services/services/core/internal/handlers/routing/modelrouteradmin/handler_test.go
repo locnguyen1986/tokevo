@@ -379,3 +379,25 @@ func TestSavePolicy_RulesRoundTripAndDecideThePreview(t *testing.T) {
 		`{"enabled":true,"rules":[{"name":"x","mode":"on","when":{"tags":["a"]},"use":{"tier":"fast"}}]}`))
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 }
+
+func TestSavePolicy_ToolFailureEscalationRoundTripsAndDecidesThePreview(t *testing.T) {
+	h, _ := newHandler("fast")
+	body := policyBody(true)
+	body.EscalateOnToolFailures = defaults().EscalateOnToolFailures
+	rec := call(t, h, http.MethodPut, "/v1/admin/models/router/platform", body)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Contains(t, rec.Body.String(), `"escalate_on_tool_failures":{"failures":3,"max_turns":5,"max_spend_share":0.25}`)
+
+	rec = call(t, h, http.MethodPost, "/v1/admin/models/router/preview", PreviewRequest{Prompt: "fix the build", ToolFailures: 3})
+	var out PreviewResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+	require.Equal(t, modelrouter.ReasonToolFailuresEscalated, out.Decision.Reason)
+	require.Equal(t, "acme/medium", out.Decision.Model)
+
+	rec = call(t, h, http.MethodPost, "/v1/admin/models/router/preview", PreviewRequest{Prompt: "x", ToolFailures: -1})
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	body.EscalateOnToolFailures = &modelrouter.ToolFailureEscalation{Failures: 1}
+	rec = call(t, h, http.MethodPut, "/v1/admin/models/router/platform", body)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.Contains(t, rec.Body.String(), "escalate_on_tool_failures.failures")
+}

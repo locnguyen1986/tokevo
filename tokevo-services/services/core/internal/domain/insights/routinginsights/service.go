@@ -81,6 +81,17 @@ type Totals struct {
 
 	Classifier ClassifierMetrics `json:"classifier"`
 	Sessions   SessionMetrics    `json:"sessions"`
+	// ToolFailures: turns moved up because their tool steps kept failing.
+	ToolFailures ToolFailureMetrics `json:"tool_failures"`
+}
+
+// ToolFailureMetrics count the requests moved up a tier for repeated tool
+// failures, what they cost, and those a cap held back.
+type ToolFailureMetrics struct {
+	Escalated         int64           `json:"escalated"`
+	EscalatedSpendUSD decimal.Decimal `json:"escalated_spend_usd"`
+	SpendShare        *float64        `json:"spend_share" gorm:"-"`
+	Held              int64           `json:"held"`
 }
 
 // SessionMetrics describe follow-up turns: how often one corrected the answer
@@ -306,6 +317,7 @@ type Snapshot struct {
 	TaskModels        []TaskModelRow
 	PickedBy          []Count
 	Sessions          SessionMetrics
+	ToolFailures      ToolFailureMetrics
 	ByPreviousTier    []CorrectionRow
 	ByPreviousModel   []CorrectionRow
 	RecentCorrections []CorrectionEvent
@@ -349,7 +361,7 @@ func (s *Service) assemble(q tokenusage.AnalyticsQuery, g Granularity, snap Snap
 	out := &Report{
 		Period:      tokenusage.Period{StartDate: q.StartDate, EndDate: q.EndDate},
 		Granularity: g,
-		Totals:      Totals{Metrics: snap.Totals, AllRequests: snap.AllRequests, Classifier: snap.Classifier, Sessions: snap.Sessions},
+		Totals:      Totals{Metrics: snap.Totals, AllRequests: snap.AllRequests, Classifier: snap.Classifier, Sessions: snap.Sessions, ToolFailures: snap.ToolFailures},
 		Series:      nonNil(snap.Series),
 		ByTier:      nonNil(snap.ByTier),
 		Reasons:     nonNil(snap.Reasons),
@@ -384,6 +396,10 @@ func (s *Service) assemble(q tokenusage.AnalyticsQuery, g Granularity, snap Snap
 	c.EscalatedShare = ratio(out.Totals.Escalated, routed)
 	c.CostUSD = s.classifierCost(out.Classifiers)
 
+	if out.Totals.SpendUSD.IsPositive() {
+		share := out.Totals.ToolFailures.EscalatedSpendUSD.Div(out.Totals.SpendUSD).InexactFloat64()
+		out.Totals.ToolFailures.SpendShare = &share
+	}
 	ss := &out.Totals.Sessions
 	ss.CorrectionRate = ratio(ss.Corrections, ss.FollowUps)
 	ss.StickyShare = ratio(ss.Sticky, routed)

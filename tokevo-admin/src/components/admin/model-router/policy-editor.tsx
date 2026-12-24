@@ -21,7 +21,19 @@ import {
 } from "@tokevo/ui";
 import type { ModelRouterPolicyInput, ModelRouterTask, ModelRouterTier } from "@/services/model-router-service";
 import { PolicyRules, type TeamChoice } from "./policy-rules";
-import { parseBounded, parseModels, pruneStrengths, renameRuleTask, renameRuleTier, renameTask, strengthHint, toggleStrength } from "./policy-fields";
+import {
+  failureFields,
+  parseBounded,
+  parseFailureFields,
+  parseModels,
+  pruneStrengths,
+  renameRuleTask,
+  renameRuleTier,
+  renameTask,
+  strengthHint,
+  toggleStrength,
+} from "./policy-fields";
+import { ToolFailures } from "./tool-failures";
 
 const STRONGEST = "__strongest__";
 
@@ -57,6 +69,7 @@ export function PolicyEditor({
   const [taskFloorText, setTaskFloorText] = useState(String(initial.task_min_confidence ?? 0.5));
   const [stickyOn, setStickyOn] = useState((initial.sticky_min_context_tokens ?? 0) > 0);
   const [stickyText, setStickyText] = useState(String(initial.sticky_min_context_tokens || 20000));
+  const [failures, setFailures] = useState(() => failureFields(initial.escalate_on_tool_failures));
   const [saving, setSaving] = useState(false);
 
   const minConfidence = parseBounded(confidenceText, 0, 1);
@@ -64,6 +77,7 @@ export function PolicyEditor({
   const taskFloor = parseBounded(taskFloorText, 0, 1);
   const stickyParsed = parseBounded(stickyText, 1000, 2000000);
   const stickyTokens = stickyOn ? (stickyParsed === undefined ? undefined : Math.round(stickyParsed)) : 0;
+  const escalation = parseFailureFields(failures);
   const tasks = draft.tasks ?? [];
   const tasksOn = tasks.length > 0;
   const taskNames = tasks.map((t) => t.name.trim().toLowerCase());
@@ -85,6 +99,7 @@ export function PolicyEditor({
     minConfidence !== undefined &&
     classifierTimeout !== undefined &&
     stickyTokens !== undefined &&
+    escalation !== undefined &&
     tasksValid &&
     tiers.length >= 2 &&
     tiers.length <= 6 &&
@@ -169,6 +184,7 @@ export function PolicyEditor({
         classifier_timeout_ms: classifierTimeout,
         tasks: tasksOn ? tasks.map((t) => ({ name: t.name.trim().toLowerCase(), description: t.description.trim() })) : [],
         task_min_confidence: taskFloor ?? 0.5,
+        escalate_on_tool_failures: escalation,
         sticky_min_context_tokens: stickyTokens ?? 0,
       });
     } finally {
@@ -348,6 +364,8 @@ export function PolicyEditor({
             </div>
           )}
         </div>
+
+        <ToolFailures fields={failures} onChange={setFailures} />
 
         <div className="space-y-3 rounded-md border p-3" data-testid="router-tasks">
           <div className="flex items-center justify-between gap-3">

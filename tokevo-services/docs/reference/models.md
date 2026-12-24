@@ -702,6 +702,7 @@ organization. Without an enabled policy, `tokevo/auto` answers 404 and is not li
 | `task_min_confidence` | Below it, the kind is recorded but does not reorder (default 0.5) |
 | `prefer_native_api` | Try the family of the request's API first (default off) |
 | `escalate_on_correction` | A correction of the previous answer starts one tier above the tier that gave it (default off; `defaults` offers on) |
+| `escalate_on_tool_failures` | `{failures, max_turns, max_spend_share}`: [repeated tool failures](#repeated-tool-failures) move a turn up (absent = off; `defaults` offers 3, 5 and 0.25) |
 | `rules` | 0 to 20 [rules](#rules), tried in order before the policy decides |
 | `sticky_min_context_tokens` | From this estimate on, a new turn stays on the previous turn's model rather than move to the same or a cheaper tier (0 to 2000000; default 0 = off; `defaults` offers 20000) |
 
@@ -753,6 +754,23 @@ correction never sticks. Another replica does not know the session, which costs 
 Otherwise only candidates on the provider holding the conversation are considered, and when it serves
 none the request is routed without the pin (`continuation_unpinned`). The Conversations API's
 `conversation` id is not tracked.
+
+### Repeated tool failures
+
+With `escalate_on_tool_failures`, each time `failures` (2 to 20) tool steps in a row have failed since the last human message,
+the turn is served one tier higher (`escalation.go`, [ADR-0017](../../../docs/adr/0017-escalate-on-tool-failures.md)). The count
+comes from the request body, so nothing is stored and replicas agree.
+
+- **A step** is the tool results between two model answers. It failed when all of them failed: `is_error` on Messages; on the
+  other APIs an output that starts with an error, or names a non-zero exit code in its first or last 400 characters.
+- **`max_turns`** (0 to 100, 0 = no cap): once more turns than this have had such a run in the conversation, the turn stays.
+- **`max_spend_share`** (0 to 1, 0 = no cap): the turn stays when moved-up requests took more than this share of the
+  organization's `tokevo/auto` spend in the last 24 hours. The figure is cached for a minute and ignored below 20 requests. If it
+  cannot be read, the turn stays.
+- **Recorded** as the reason `tool_failures_escalated` and `tool_failures`. A turn held back has `escalation_held`: `max_turns`,
+  `max_spend_share` or `spend_unknown`.
+- The next human turn starts from its own tier, and stickiness does not hold it on the stronger model. Continuations and
+  requests a [rule](#rules) decided do not move up.
 
 ### Rules
 
@@ -812,6 +830,7 @@ through the admin API applies at once on that replica. Provider and model state 
 | `classifier_skipped` | The fallback tier (`count_tokens` with no earlier classification) |
 | `continuation` | The model that produced the previous response |
 | `correction_escalated` | One tier above the tier that gave the corrected answer |
+| `tool_failures_escalated` | One tier higher for each run of failed tool steps in the turn |
 | `rule` | The tier or models of the first live [rule](#rules) that matched |
 
 ### Record
@@ -825,6 +844,7 @@ The decision is `token_usage.routing_decision.model_route`:
 | Policy | `policy_scope`, `policy_version` |
 | Task and follow-up | `task`, `task_confidence`, `task_applied`, `correction`, `correction_probability`, `previous_model`, `previous_tier`, `previous_tier_rank`, `sticky` (set only where it changed the model) |
 | Rules | `rule` and `rule_mode` (`on` or `canary`), the rule that decided; `rule_trials`, at most 4 that matched without deciding: `rule`, `outcome` (`shadow` or `control`), `model`, `tier`, and `cost_usd`, the request's tokens at that model's catalog price |
+| Tool failures | `tool_failures`, `escalation_held` |
 | Baseline | `baseline_model`, the model the request would have run on in the strongest tier, and `baseline_cost_usd` |
 
 `baseline_cost_usd` prices the request's own tokens at the baseline when it has a catalog price
@@ -849,6 +869,7 @@ with windows up to 92 days and `granularity=hour|day` (`tokenusagerepo/routing_i
 | `totals.classifier` | Calls, input tokens, latency, cost (null when unpriced), and fallback, reused and escalated shares |
 | `by_tier`, `by_model` | The same metrics per tier and served model (top 25; the rest in `model_remainder`) |
 | `reasons`, `confidence`, `rejections`, `policies`, `picked_by` | Why models were chosen or passed over, and under which policy revision |
+| `totals.tool_failures` | Requests moved up for failing tools, their spend and share of it, and requests a limit held back |
 | `by_rule` | Per rule and outcome (`on`, `canary`, `control`, `shadow`): requests, spend and errors, and for the last two what the priced requests cost (`priced_spend_usd`) and would have cost on the rule's model (`rule_cost_usd`) |
 | `by_task`, `task_models` | Per kind of work (`""` = none), and per kind and model: the evidence for setting strengths |
 | `totals.sessions`, `by_previous_tier`, `by_previous_model` | Corrections, charged to the route that answered the turn before, and `sticky` requests |

@@ -78,6 +78,9 @@ type PolicyRequest struct {
 	// EscalateOnCorrection starts a follow-up that corrects the previous answer
 	// one tier above that answer's.
 	EscalateOnCorrection bool `json:"escalate_on_correction"`
+	// EscalateOnToolFailures moves a turn up a tier when tool steps keep failing
+	// in it; absent is off.
+	EscalateOnToolFailures *modelrouter.ToolFailureEscalation `json:"escalate_on_tool_failures,omitempty"`
 	// StickyMinContextTokens keeps a session on its model from this request
 	// size on, rather than moving to the same or a cheaper tier; 0 is off.
 	StickyMinContextTokens int `json:"sticky_min_context_tokens" example:"20000"`
@@ -88,25 +91,26 @@ type PolicyRequest struct {
 
 // PolicyResponse is a stored policy.
 type PolicyResponse struct {
-	Scope                  string             `json:"scope" example:"platform"`
-	OrganizationID         *uint              `json:"organization_id,omitempty"`
-	OrganizationName       string             `json:"organization_name,omitempty"`
-	Enabled                bool               `json:"enabled"`
-	ClassifierModel        string             `json:"classifier_model"`
-	MinConfidence          float64            `json:"min_confidence"`
-	ClassifierTimeoutMS    int64              `json:"classifier_timeout_ms"`
-	FallbackTier           string             `json:"fallback_tier,omitempty"`
-	Tiers                  []TierDTO          `json:"tiers"`
-	Tasks                  []TaskDTO          `json:"tasks"`
-	TaskMinConfidence      float64            `json:"task_min_confidence"`
-	PreferNativeAPI        bool               `json:"prefer_native_api"`
-	EscalateOnCorrection   bool               `json:"escalate_on_correction"`
-	StickyMinContextTokens int                `json:"sticky_min_context_tokens"`
-	Rules                  []modelrouter.Rule `json:"rules"`
-	Version                int                `json:"version"`
-	UpdatedBy              *uint              `json:"updated_by,omitempty"`
-	CreatedAt              time.Time          `json:"created_at"`
-	UpdatedAt              time.Time          `json:"updated_at"`
+	Scope                  string                             `json:"scope" example:"platform"`
+	OrganizationID         *uint                              `json:"organization_id,omitempty"`
+	OrganizationName       string                             `json:"organization_name,omitempty"`
+	Enabled                bool                               `json:"enabled"`
+	ClassifierModel        string                             `json:"classifier_model"`
+	MinConfidence          float64                            `json:"min_confidence"`
+	ClassifierTimeoutMS    int64                              `json:"classifier_timeout_ms"`
+	FallbackTier           string                             `json:"fallback_tier,omitempty"`
+	Tiers                  []TierDTO                          `json:"tiers"`
+	Tasks                  []TaskDTO                          `json:"tasks"`
+	TaskMinConfidence      float64                            `json:"task_min_confidence"`
+	PreferNativeAPI        bool                               `json:"prefer_native_api"`
+	EscalateOnCorrection   bool                               `json:"escalate_on_correction"`
+	EscalateOnToolFailures *modelrouter.ToolFailureEscalation `json:"escalate_on_tool_failures"`
+	StickyMinContextTokens int                                `json:"sticky_min_context_tokens"`
+	Rules                  []modelrouter.Rule                 `json:"rules"`
+	Version                int                                `json:"version"`
+	UpdatedBy              *uint                              `json:"updated_by,omitempty"`
+	CreatedAt              time.Time                          `json:"created_at"`
+	UpdatedAt              time.Time                          `json:"updated_at"`
 }
 
 // PolicyDefaults are the values a new policy starts from.
@@ -118,10 +122,11 @@ type PolicyDefaults struct {
 	Tiers               []TierDTO `json:"tiers"`
 	Tasks               []TaskDTO `json:"tasks"`
 	TaskMinConfidence   float64   `json:"task_min_confidence"`
-	// EscalateOnCorrection and StickyMinContextTokens are what a new policy is
-	// offered; a stored policy without them has both off.
-	EscalateOnCorrection   bool `json:"escalate_on_correction"`
-	StickyMinContextTokens int  `json:"sticky_min_context_tokens"`
+	// EscalateOnCorrection, EscalateOnToolFailures and StickyMinContextTokens are
+	// what a new policy is offered; a stored policy without them has them off.
+	EscalateOnCorrection   bool                               `json:"escalate_on_correction"`
+	EscalateOnToolFailures *modelrouter.ToolFailureEscalation `json:"escalate_on_tool_failures"`
+	StickyMinContextTokens int                                `json:"sticky_min_context_tokens"`
 }
 
 // PolicyListResponse is every stored policy plus the defaults.
@@ -155,6 +160,9 @@ type PreviewRequest struct {
 	TeamID *uint    `json:"team_id,omitempty"`
 	Tags   []string `json:"tags,omitempty" example:"job:nightly"`
 	Tools  bool     `json:"tools,omitempty"`
+	// ToolFailures is how many tool steps in a row to assume have failed in the
+	// turn the prompt started.
+	ToolFailures int `json:"tool_failures,omitempty" example:"3"`
 }
 
 // PreviewResponse is the decision the router would make. Error is set, with
@@ -165,9 +173,10 @@ type PreviewResponse struct {
 }
 
 const (
-	maxPreviewPromptRunes = 20000
-	maxEarlierPrompts     = 5
-	maxPreviewContext     = 10000000
+	maxPreviewPromptRunes  = 20000
+	maxEarlierPrompts      = 5
+	maxPreviewContext      = 10000000
+	maxPreviewToolFailures = 100
 )
 
 // List
@@ -314,6 +323,11 @@ func (h *Handler) Preview(c *gin.Context) {
 			"context_tokens must be between 0 and 10000000", "8f3d2b61-4a7e-4c19-9b05-6e1a0c7d3f06")
 		return
 	}
+	if req.ToolFailures < 0 || req.ToolFailures > maxPreviewToolFailures {
+		responses.HandleNewError(c, platformerrors.ErrorTypeValidation,
+			"tool_failures must be between 0 and 100", "8f3d2b61-4a7e-4c19-9b05-6e1a0c7d3f07")
+		return
+	}
 	dialect, ok := previewDialect(req.Dialect)
 	if !ok {
 		responses.HandleNewError(c, platformerrors.ErrorTypeValidation,
@@ -358,6 +372,7 @@ func (h *Handler) Preview(c *gin.Context) {
 		EstimatedInputTokens: req.ContextTokens,
 		PreviousModel:        req.PreviousModel,
 		Tags:                 tags,
+		ToolFailures:         req.ToolFailures,
 	})
 	out := PreviewResponse{Decision: decision}
 	if err != nil {
@@ -441,6 +456,7 @@ func fromRequest(req PolicyRequest) *modelrouter.Policy {
 		PreferNativeAPI:   req.PreferNativeAPI,
 
 		EscalateOnCorrection:   req.EscalateOnCorrection,
+		EscalateOnToolFailures: req.EscalateOnToolFailures,
 		StickyMinContextTokens: req.StickyMinContextTokens,
 		Rules:                  req.Rules,
 	}
@@ -486,6 +502,7 @@ func toResponse(p *modelrouter.Policy) PolicyResponse {
 		TaskMinConfidence:      p.TaskMinConfidence,
 		PreferNativeAPI:        p.PreferNativeAPI,
 		EscalateOnCorrection:   p.EscalateOnCorrection,
+		EscalateOnToolFailures: p.EscalateOnToolFailures,
 		StickyMinContextTokens: p.StickyMinContextTokens,
 		Rules:                  p.Rules,
 		Version:                p.Version,
@@ -529,7 +546,10 @@ func defaults() PolicyDefaults {
 		Tasks:               taskDTOs(modelrouter.DefaultTasks()),
 		TaskMinConfidence:   modelrouter.DefaultTaskMinConfidence,
 
-		EscalateOnCorrection:   true,
+		EscalateOnCorrection: true,
+		EscalateOnToolFailures: &modelrouter.ToolFailureEscalation{
+			Failures: modelrouter.DefaultToolFailures, MaxTurns: modelrouter.DefaultEscalatedTurns, MaxSpendShare: modelrouter.DefaultEscalatedShare,
+		},
 		StickyMinContextTokens: modelrouter.DefaultStickyMinContextTokens,
 	}
 }

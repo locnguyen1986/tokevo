@@ -14,9 +14,9 @@ import (
 	"tokevo/core/internal/infra/database/migrationtest"
 )
 
-func TestPolicyRulesAreStoredPostgres(t *testing.T) {
+func TestPolicyRulesAndEscalationAreStoredPostgres(t *testing.T) {
 	h := migrationtest.New(t)
-	h.MigrateTo(t, 7)
+	h.MigrateTo(t, 8)
 	db, err := gorm.Open(gormpostgres.New(gormpostgres.Config{Conn: h.DB}), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	repo := NewPostgresRepository(db)
@@ -29,6 +29,7 @@ func TestPolicyRulesAreStoredPostgres(t *testing.T) {
 			When: modelrouter.RuleWhen{Team: []uint{3}, Tag: []string{"job:*"}, API: []string{"chat"}, Tools: &yes, MaxInputTokens: 4000},
 			Use:  modelrouter.RuleUse{Models: []string{"a/b"}},
 		}},
+		EscalateOnToolFailures: &modelrouter.ToolFailureEscalation{Failures: 3, MaxTurns: 5, MaxSpendShare: 0.25},
 	}
 	saved, err := repo.Upsert(context.Background(), policy)
 	require.NoError(t, err)
@@ -36,10 +37,12 @@ func TestPolicyRulesAreStoredPostgres(t *testing.T) {
 	read, err := repo.Get(context.Background(), nil)
 	require.NoError(t, err)
 	require.Equal(t, policy.Rules, read.Rules)
+	require.Equal(t, policy.EscalateOnToolFailures, read.EscalateOnToolFailures)
 
-	policy.Rules = nil
+	policy.Rules, policy.EscalateOnToolFailures = nil, nil
 	saved, err = repo.Upsert(context.Background(), policy)
 	require.NoError(t, err)
 	require.Nil(t, saved.Rules)
+	require.Nil(t, saved.EscalateOnToolFailures)
 	require.Equal(t, 2, saved.Version)
 }

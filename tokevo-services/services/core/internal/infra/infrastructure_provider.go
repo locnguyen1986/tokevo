@@ -280,8 +280,8 @@ func ProvideModelRouterClassifier(resolver *models.ProviderHandler, inferencePro
 	return jevclassifier.New(resolver, inferenceProvider)
 }
 
-func ProvideModelRouter(policies *modelrouter.Service, classifier modelrouter.Classifier, resolver *models.ProviderHandler, access modelrouter.AccessPolicies) *modelrouter.Router {
-	return modelrouter.NewRouter(policies, classifier, resolver, access)
+func ProvideModelRouter(policies *modelrouter.Service, classifier modelrouter.Classifier, resolver *models.ProviderHandler, access modelrouter.AccessPolicies, spend modelrouter.EscalationSpendReader) *modelrouter.Router {
+	return modelrouter.NewRouter(policies, classifier, resolver, access).CapEscalationSpend(spend)
 }
 
 func ProvideInsightsSummaryJob(svc *insightsummary.Service, cfg *config.Config, log zerolog.Logger) *jobs.InsightsSummaryJob {

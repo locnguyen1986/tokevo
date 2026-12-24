@@ -77,6 +77,10 @@ strengthHint names a tier whose strengths cannot change which model serves — t
 
 A renamed tier or kind of work keeps its rules, which name it.
 
+### `FailureFields`
+
+The inputs keep their text, and the share is shown as a percentage. parseFailureFields answers null for off and undefined for a value the server would refuse, which blocks Save.
+
 ## policy-rules.tsx
 
 ### `PolicyRules`

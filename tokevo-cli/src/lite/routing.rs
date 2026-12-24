@@ -4,17 +4,15 @@ use serde_json::{json, Map, Value};
 
 use super::Failure;
 
-const KEPT_FIELDS: [&str; 10] = [
-    "enabled",
-    "classifier_model",
-    "min_confidence",
-    "classifier_timeout_ms",
-    "fallback_tier",
-    "tasks",
-    "task_min_confidence",
-    "prefer_native_api",
-    "escalate_on_correction",
-    "sticky_min_context_tokens",
+const SERVER_FIELDS: [&str; 8] = [
+    "virtual_model",
+    "scope",
+    "organization_id",
+    "organization_name",
+    "version",
+    "updated_by",
+    "created_at",
+    "updated_at",
 ];
 
 #[derive(Debug, Deserialize)]
@@ -23,9 +21,27 @@ pub(super) struct Routing {
     enabled: Option<bool>,
     classifier: Option<String>,
     fallback_tier: Option<String>,
+    escalate_on_tool_failures: Option<Escalation>,
     #[serde(default)]
     tiers: IndexMap<String, Tier>,
     rules: Option<Vec<Rule>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum Escalation {
+    Switch(bool),
+    Limits(EscalationLimits),
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct EscalationLimits {
+    failures: u32,
+    #[serde(default)]
+    max_turns: u32,
+    #[serde(default)]
+    max_spend_share: f64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -94,12 +110,8 @@ impl Routing {
             true => platform,
             false => &stored["defaults"],
         };
-        let mut policy = Map::new();
-        for field in KEPT_FIELDS {
-            if let Some(value) = base.get(field) {
-                policy.insert(field.into(), value.clone());
-            }
-        }
+        let mut policy: Map<String, Value> = base.as_object().cloned().unwrap_or_default();
+        policy.retain(|field, _| !SERVER_FIELDS.contains(&field.as_str()));
         if !platform.is_object() {
             policy.insert("enabled".into(), json!(true));
             policy.insert("prefer_native_api".into(), json!(true));
@@ -114,6 +126,14 @@ impl Routing {
             if let Some(value) = value {
                 policy.insert(field.into(), json!(lower(value)));
             }
+        }
+        if let Some(escalation) = &self.escalate_on_tool_failures {
+            let value = match escalation {
+                Escalation::Switch(false) => Value::Null,
+                Escalation::Switch(true) => stored["defaults"]["escalate_on_tool_failures"].clone(),
+                Escalation::Limits(limits) => json!(limits),
+            };
+            policy.insert("escalate_on_tool_failures".into(), value);
         }
         policy.insert("tiers".into(), self.tiers(platform, &stored["defaults"])?);
         policy.insert(
@@ -210,6 +230,17 @@ impl Rule {
     }
 }
 
+pub(super) fn ignored(policy: &Value, saved: &Value) -> Vec<String> {
+    let unset = [json!(null), json!(false), json!(0), json!(""), json!([])];
+    policy
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(field, value)| saved.get(field).is_none() && !unset.contains(value))
+        .map(|(field, _)| field.clone())
+        .collect()
+}
+
 pub(super) fn differs(policy: &Value, platform: &Value) -> bool {
     policy.as_object().is_none_or(|fields| {
         fields.iter().any(|(field, value)| {
@@ -304,6 +335,36 @@ rules:
         assert_eq!(cleared["min_confidence"], 0.7);
         assert_eq!(cleared["tiers"][0]["strengths"]["a/b"][0], "coding");
         assert!(differs(&cleared, &stored["platform"]));
+    }
+
+    #[test]
+    fn tool_failure_escalation_can_be_set_switched_and_left_alone() {
+        let limits = json!({"failures": 3, "max_turns": 5, "max_spend_share": 0.25});
+        let mut stored = defaults();
+        stored["defaults"]["escalate_on_tool_failures"] = limits.clone();
+        for (text, want) in [
+            ("", limits.clone()),
+            ("escalate_on_tool_failures: true", limits.clone()),
+            ("escalate_on_tool_failures: false", Value::Null),
+            (
+                "escalate_on_tool_failures: {failures: 4}",
+                json!({"failures": 4, "max_turns": 0, "max_spend_share": 0.0}),
+            ),
+        ] {
+            let text = format!("tiers: {{fast: [a/b]}}\n{text}");
+            let policy = read(&text).policy(&stored, &[]).unwrap();
+            assert_eq!(policy["escalate_on_tool_failures"], want, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_setting_the_server_does_not_know_is_reported() {
+        let policy = json!({"rules": [], "tiers": [1], "escalate_on_tool_failures": {"failures": 3}, "fallback_tier": ""});
+        assert_eq!(
+            ignored(&policy, &json!({"tiers": [1]})),
+            ["escalate_on_tool_failures"]
+        );
+        assert!(ignored(&policy, &policy).is_empty());
     }
 
     #[test]
