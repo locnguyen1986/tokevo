@@ -1,0 +1,68 @@
+import { test, expect } from '@playwright/test';
+import { LARGE, SMALL, call, complete, eventually, install, ok, type Json } from './install';
+
+const { owner, member, key, organization } = install();
+const LIMITS = `/v1/admin/active-org/usage-limits/policies`;
+const scope = `?expected_organization_id=${organization}`;
+
+async function newKey(token: string, body: Json): Promise<Json> {
+  return ok('POST', '/api/auth/api-keys', token, { organization_id: organization, kind: 'inference', ...body });
+}
+
+test('a request is recorded with its price, person and tag', async () => {
+  const r = await complete('chat/completions', LARGE, 'hello', {}, { 'x-tokevo-tag': 'project:atlas' });
+  const id = r.headers.get('x-tokevo-execution-id')!;
+  const row = await eventually('the request is recorded', async () =>
+    ((await ok('GET', '/v1/admin/active-org/usage/analytics/requests', owner.token)).data as Json[]).find((one) => one.execution_id === id), Boolean);
+  expect(Number(row!.estimated_cost_usd), '12 tokens in at $10 and 5 out at $30 per million').toBeCloseTo(0.00027, 9);
+  expect(row!.model).toBe(LARGE);
+  expect(JSON.stringify(row)).toContain('project:atlas');
+  const byTag = await ok('GET', '/v1/admin/active-org/usage/analytics/breakdown?by=tag', owner.token);
+  expect(JSON.stringify(byTag)).toContain('atlas');
+});
+
+test('spending stops at the limit, for that person only', async () => {
+  const mine = await newKey(member.token, { name: 'limited' });
+  expect((await complete('chat/completions', LARGE, 'hello', {}, {}, mine.key)).status).toBe(200);
+  const policy = await ok('POST', LIMITS + scope, owner.token, {
+    scope_kind: 'user', scope_id: Number(member.id), window_kind: 'calendar_month', time_zone: 'UTC',
+    name: 'Mia', limit_usd: '0.0001', enforcement_mode: 'block', enabled: true,
+  });
+  const refused = await eventually('the limit stops the member', () => complete('chat/completions', LARGE, 'hello', {}, {}, mine.key), (r) => r.status !== 200);
+  expect(refused.status).toBe(429);
+  expect((await complete('chat/completions', SMALL, 'hello')).status, 'the owner still works').toBe(200);
+  await ok('DELETE', `${LIMITS}/${policy.id ?? policy.policy.id}${scope}`, owner.token);
+  await eventually('the member works again', () => complete('chat/completions', LARGE, 'hello', {}, {}, mine.key), (r) => r.status === 200);
+});
+
+test('a key is limited to its address, and ends when it is deleted', async () => {
+  const here = await newKey(owner.token, { name: 'here', allowed_ips: ['127.0.0.1'] });
+  const elsewhere = await newKey(owner.token, { name: 'elsewhere', allowed_ips: ['203.0.113.20'] });
+  expect((await complete('chat/completions', SMALL, 'hello', {}, {}, here.key)).status).toBe(200);
+  const refused = await complete('chat/completions', SMALL, 'hello', {}, {}, elsewhere.key);
+  expect([refused.status, refused.body.code]).toEqual([403, 'ip_not_allowed']);
+  await ok('DELETE', `/api/auth/api-keys/${here.id}`, owner.token);
+  await eventually('the deleted key stops', () => complete('chat/completions', SMALL, 'hello', {}, {}, here.key), (r) => r.status === 401);
+});
+
+test('metrics are served to a management key, which cannot call models', async () => {
+  const management = await newKey(owner.token, { name: 'prometheus', kind: 'management' });
+  const metrics = await call('GET', '/v1/admin/active-org/usage/metrics?by=model', management.key);
+  expect(metrics.status).toBe(200);
+  expect(metrics.text).toMatch(/tokevo_usage_requests_total\{model="small"\} \d+/);
+  expect((await complete('chat/completions', SMALL, 'hello', {}, {}, management.key)).status).toBe(403);
+  const mine = await newKey(member.token, { name: 'curious' });
+  expect((await call('GET', '/v1/admin/active-org/usage/metrics', mine.key)).status, "a member's key reads no organization data").toBe(403);
+});
+
+test('a prompt has versions, a live one and a tag', async () => {
+  const PROMPTS = '/v1/admin/active-org/prompts';
+  await ok('POST', PROMPTS, owner.token, { name: 'support', text: 'You help {{company}}.' });
+  expect(await ok('GET', '/v1/prompts/support', key)).toMatchObject({ version: 1, live: true, variables: ['company'], tag: 'prompt:support@1' });
+  await ok('POST', `${PROMPTS}/support/versions`, owner.token, { text: 'Be brief.', live: true });
+  expect((await ok('GET', '/v1/prompts/support', key)).version).toBe(2);
+  await ok('PUT', `${PROMPTS}/support/live`, owner.token, { version: 1 });
+  expect((await ok('GET', '/v1/prompts/support', key)).text).toBe('You help {{company}}.');
+  expect((await call('POST', PROMPTS, member.token, { name: 'mine', text: 'no' })).status).toBe(403);
+  await ok('DELETE', `${PROMPTS}/support`, owner.token);
+});

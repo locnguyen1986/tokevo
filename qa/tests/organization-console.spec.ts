@@ -1,5 +1,5 @@
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
-import { authFile, loadState, watchServerErrors } from './fixtures';
+import { API_URL, authFile, loadState, watchServerErrors } from './fixtures';
 
 const PAGES: { name: string; path: string; destination?: string; heading: (org: string) => { name: string | RegExp; level?: number } }[] = [
   { name: 'Overview', path: '/admin/organization/overview', destination: '/', heading: () => ({ name: /^Good (morning|afternoon|evening)/, level: 1 }) },
@@ -22,6 +22,7 @@ test.describe('Organization console', () => {
   });
 
   test('the customer navigation groups working journeys', async () => {
+    const { billing_enabled } = (await (await fetch(`${API_URL}/v1/auth-config`)).json()) as { billing_enabled: boolean };
     await page.goto('/admin/organization/overview');
     const items: Record<string, string> = {
       Home: '/',
@@ -29,7 +30,7 @@ test.describe('Organization console', () => {
       People: '/people',
       Agents: '/agents',
       'Budgets & limits': '/admin/organization/limits',
-      'Billing & credits': '/settings/billing',
+      ...(billing_enabled ? { 'Billing & credits': '/settings/billing' } : {}),
       Settings: '/admin/organization/settings',
     };
     for (const [name, href] of Object.entries(items)) {
