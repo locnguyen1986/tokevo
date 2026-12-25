@@ -106,7 +106,7 @@ make -s start ARGS="--preset demo --json"   # from a checkout, with Docker
 ```
 
 Both print one JSON document on stdout and progress on stderr. `ok` is `true` when Tokevo is ready; on failure,
-`error` says what went wrong and `hint` (`fix` from `make`) says what to do. `make` never puts the API key in the
+`error` says what went wrong and `hint` says what to do. `make` never puts the API key in the
 JSON: read `credentials_file`. `tokevo admin` manages providers, models and keys and calls any endpoint. A running
 install describes itself at `/llms.txt` and `/openapi.json`. The [setup skill](.agents/skills/tokevo-setup/SKILL.md)
 has the whole procedure.
