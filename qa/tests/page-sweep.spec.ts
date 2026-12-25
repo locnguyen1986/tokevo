@@ -34,7 +34,7 @@ async function managementOnly(paths: string[]): Promise<string[]> {
       const r = await api.get(p);
       if (r.status() !== 403) continue;
       const body = await r.text();
-      if (/inference_key_on_management_route/.test(body) || /inference api keys cannot invoke/i.test(body) || /management key or a signed-in session/i.test(body)) {
+      if (/inference_key_on_management_route/.test(body) || /management key or a signed-in session/i.test(body)) {
         out.push(`GET ${p}`);
       }
     }

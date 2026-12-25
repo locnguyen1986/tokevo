@@ -50,7 +50,7 @@ Give each integration a recognizable key name. Use the expiry shown by the works
 
 To rotate a key, create a replacement in the same organization, update the application, verify a request and revoke the old key.
 
-A key stays bound to its organization when you switch organizations in the browser. Management keys are for management operations and cannot be used for model requests.
+A key stays bound to its organization when you switch organizations in the browser. Management keys are for management operations and cannot be used for model requests. An ordinary (inference) key is the reverse: it calls models and reads your own usage, and is refused on every administration route, even when an administrator made it.
 
 ### Limit where a key works
 

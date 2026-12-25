@@ -281,7 +281,7 @@ Class enforcement is an EXACT match between the key's class and the class the ro
 Fail-closed shape:
 
 - a caller with no resolved identity is not gated here (the surrounding handler already rejects credential-less traffic on non-public paths);
-- a route with no declared class admits every credential class (the control-plane reads, /v1/models, and the /v1/billing GET/HEAD rows);
+- a route with no class admits every credential class (/v1/me, a caller's own usage, /v1/models, and the /v1/billing GET/HEAD rows);
 - a NON-API-key principal — session bearer, service token — carries no class by construction and is never gated;
 - an API-KEY principal on a classed route must present exactly the class the route admits. Management, unrecognized AND ABSENT are all refused.
 
@@ -962,6 +962,10 @@ Public marks a route the gateway forwards without identity. Mainly for /swagger 
 ### `gatewayRoutePolicy.PurposeBased`
 
 PurposeBased flags internal routes the delegation JWT identifies by purpose rather than RBAC permission (today only Core's /v1/internal/\*).
+
+### `administrative`
+
+administrative says which rows are administration: everything under /v1/admin and everything with platform scope. `init` gives those rows KeyClassManagement whatever they declare, so a new route cannot be left open by forgetting the field ([ADR-0027](../../../../../adr/0027-model-keys-do-not-administer.md)).
 
 ### `gatewayRoutePolicies`
 

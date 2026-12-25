@@ -35,6 +35,10 @@ Budget alerts are recorded without any configuration. To email them, set `TOKEVO
 
 Do not downgrade by replacing an image and assuming the schema follows. Some down migrations deliberately refuse destructive loss of live bindings or governance. Preserve billing evidence and restore from a backup instead.
 
+## From 3.1 to the next release
+
+- **Scripts that administer Tokevo with an API key** need a management key. An ordinary key now gets `403` and `inference_key_on_management_route` on administration routes, whoever made it. Create one with `tokevo admin api POST /api/auth/api-keys --data '{"name": "admin-scripts", "kind": "management"}'`.
+
 ## From 3.0 to 3.1
 
 **Tokevo Lite:** run `tokevo update`, then `tokevo up --upgrade`. Keys, providers, prices and usage stay. Back up the home directory first, while Tokevo is stopped.

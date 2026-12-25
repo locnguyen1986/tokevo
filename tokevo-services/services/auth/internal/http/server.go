@@ -466,6 +466,9 @@ func newAuthProxy(deps authProxyDeps) gin.HandlerFunc {
 		if refuseServicePrincipal(c, deps.store) {
 			return
 		}
+		if refuseInferenceKeyManagement(c, deps.authz) {
+			return
+		}
 		if handleSelfIdentityRoutes(c, deps.authz, deps.proxy) {
 			return
 		}

@@ -232,7 +232,17 @@ var gatewayRoutePolicies = []gatewayRoutePolicy{
 	{Service: contract.ServiceCore, PathPrefix: "/v1/web_fetch", KeyClass: contract.KeyClassInference, Class: classInference},
 }
 
+func administrative(p gatewayRoutePolicy) bool {
+	path := p.ExactPath + p.PathPrefix
+	return path == "/v1/admin" || strings.HasPrefix(path, "/v1/admin/") || p.ScopeKind == contract.ScopePlatform
+}
+
 func init() {
+	for i := range gatewayRoutePolicies {
+		if administrative(gatewayRoutePolicies[i]) {
+			gatewayRoutePolicies[i].KeyClass = contract.KeyClassManagement
+		}
+	}
 	sort.SliceStable(gatewayRoutePolicies, func(i, j int) bool {
 		a, b := gatewayRoutePolicies[i], gatewayRoutePolicies[j]
 		if (a.ExactPath != "") != (b.ExactPath != "") {

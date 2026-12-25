@@ -714,6 +714,12 @@ adminInviteIDFromPath matches /api/auth/admin/invites/:id[/approve|/reject]. Ret
 
 - `if remainder == "pending-count" {`: Skip the special "pending-count" path; that's handled by the caller's static switch.
 
+## key_class_wall.go
+
+### `refuseInferenceKeyManagement`
+
+The gateway forwards /auth without looking at the key class, so auth keeps inference keys off its own administration routes. A caller it cannot identify is left to the handler, which answers 401. `managementPath` leaves out /auth/rbac/snapshot, which returns the caller's own permissions, and /auth/service-tokens/validate, which checks the token in its body.
+
 ## mcp_handlers.go
 
 ### `mcpRegisterLimiter`

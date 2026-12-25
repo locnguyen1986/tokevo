@@ -41,7 +41,7 @@ func enforceKeyClass(c *gin.Context, identity identityResponse, resolved bool) b
 		message = "api key class could not be verified"
 	case policy.KeyClass == contract.KeyClassManagement:
 		code = keyClassInferenceOnManagementCode
-		message = "inference api keys cannot invoke billing management routes; use a management-class key or a session"
+		message = "an inference API key cannot manage Tokevo; sign in or use a management key"
 	}
 	metricKeyClassRefusals.WithLabelValues(code).Inc()
 	log.Warn().

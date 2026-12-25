@@ -109,9 +109,10 @@ Values match `tokevo_auth.api_keys.kind` and the
 - `contract.KeyClassInference`: routes that buy inference or web search (`/v1/chat/`,
   `/v1/messages`, `/v1/responses`, `/v1/images`, `/v1/audio`, `/v1/realtime`,
   `/v1/systemone`, `/v1/web_search`, `/v1/web_fetch`).
-- `contract.KeyClassManagement`: control-plane routes an inference key must not reach,
-  such as billing mutations, organization provider keys and prices, captures,
-  guardrails, usage reports and budget webhooks.
+- `contract.KeyClassManagement`: control-plane routes an inference key must not reach.
+  Every route under `/v1/admin` and every platform-scope route gets it on `init()`,
+  declared or not ([ADR-0027](../../../docs/adr/0027-model-keys-do-not-administer.md)).
+  Other routes, such as billing mutations, declare it.
 - zero value (`KeyClassUnset`) — no class restriction; any credential class that
   passes authentication and RBAC may call the route.
 
@@ -124,6 +125,11 @@ zero upstream hits. Three stable codes distinguish the cases:
 
 **Non**-API-key callers — session bearers, service tokens — carry no class by
 construction and are never gated.
+
+The gateway does not class-gate `/auth`, so auth refuses inference keys itself, with the same
+code, on `/auth/admin`, `/auth/rbac` (except the caller's own `snapshot`),
+`/auth/service-tokens` and `/auth/service-accounts` (`refuseInferenceKeyManagement` in
+`services/auth/internal/http/key_class_wall.go`).
 
 The wall assumes an inference key cannot *become* a management key. The gateway
 does not class-gate the account route that mints keys (`POST /auth/api-keys`),

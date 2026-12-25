@@ -37,6 +37,6 @@ Identity verification does not send an inference request. Model requests also re
 
 ## Errors
 
-A missing or invalid credential can be rejected before a model is called. A management key is rejected on inference routes. Check the status and returned error body using the [debugging guide](/developers/developer-guide/observability).
+A missing or invalid credential can be rejected before a model is called. A management key is rejected on inference routes. An inference key is rejected on administration routes with `403` and the code `inference_key_on_management_route`; sign in or use a management key. Check the status and returned error body using the [debugging guide](/developers/developer-guide/observability).
 
 For your first model request, follow [Quickstart](/developers/developer-guide/quickstart).

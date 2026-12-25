@@ -55,8 +55,9 @@ a fresh database that login has no organization yet; give it one first, or the s
 the problem. The member row of the RBAC flow needs a second login: mint an
 inference key for a plain member and pass it as `E2E_MEMBER_API_KEY`.
 
-To exercise the sandbox's authentication path locally, provide locally minted
-owner and member keys and set `E2E_AUTH_MODE=api_key`. Each persona gets its own
+To exercise the sandbox's authentication path locally, provide a locally minted
+management key (`E2E_MANAGEMENT_KEY`) and inference key for the owner, an inference key for the
+member, and set `E2E_AUTH_MODE=api_key`. Each persona gets its own
 browser context, and setup checks that its saved browser credential belongs to
 that persona and that both credentials resolve to the same organization.
 The Agents lifecycle runs with the owner alone; its separate member-denial test
@@ -173,6 +174,7 @@ flagged pages fail it.
 | `QA_BASE_URL` / `PLAYWRIGHT_BASE_URL` | the web app's origin; set by the replay from `base_url` |
 | `E2E_API_URL` | the gateway origin the SPA calls; derived when unset (`dev.example.com` → `api-dev.example.com`, `localhost:3001` → `localhost:8080`) |
 | `E2E_API_KEY` | an inference key minted by an organization **owner**; the sandbox credential for `dev` |
+| `E2E_MANAGEMENT_KEY` | a management key of the same owner. The browser signs in with it when set; without it, pages and flows that administer are refused, because an inference key cannot |
 | `E2E_USER_EMAIL`, `E2E_USER_PASSWORD` | an owner login for the SSO ceremony, where the identity provider is reachable |
 | `E2E_MEMBER_API_KEY`, or `E2E_MEMBER_EMAIL` / `E2E_MEMBER_PASSWORD` | a plain member of the **same** organization; unlocks the denied row of the RBAC matrix |
 | `E2E_AUTH_MODE` | `preview`, `password` or `api_key`: force the sign-in method instead of detecting it |
