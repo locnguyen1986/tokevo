@@ -411,7 +411,7 @@ checks the permission on the `router` routes.
 | GET | `/v1/admin/users/:id` | Identity, usage, and memberships from core and auth separately, so a sync gap shows |
 | GET | `/v1/admin/users/:id/api-keys` | From auth; never a hash |
 | GET | `/v1/admin/users/:id/sessions` | Credential leases, CLI device logins, login history |
-| POST | `/v1/admin/users/:id/sessions/revoke` | Every live lease; audited; refuses yourself. API keys keep working: deactivate the account for those |
+| POST | `/v1/admin/users/:id/sessions/revoke` | Every session, with its access tokens; audited; refuses yourself. API keys keep working: deactivate the account for those |
 | GET | `/v1/admin/users/:id/usage` | Metered usage (`basis: "metered"`), never mixed with client-reported figures |
 | GET | `/v1/admin/users/:id/activity` | One timeline of logins, requests, sessions, audit entries and memberships; `kinds` narrows it |
 | POST | `/v1/admin/users/:id/activate`, `/deactivate`, `/v1/admin/users/impersonate` | |
@@ -620,7 +620,7 @@ Service-local: `GET /healthz` (always 200), `/readyz` (pings the database), `/op
 | PUT | `/v1/me/active-organization` | Membership is checked before `active_organization_id` is written |
 | POST | `/api/auth/preview-login` | 404 unless `PREVIEW_AUTH_MODE=local` |
 | POST | `/api/auth/refresh-token` | Reads `refresh_token` from the body, else the cookie; rotates it |
-| POST / GET | `/api/auth/logout` | |
+| POST | `/api/auth/logout` | Ends the session of the `refresh_token` in the body, else the cookie: its access tokens are [refused at once](session-security.md#ending-a-session) |
 
 ## Sign-in methods
 

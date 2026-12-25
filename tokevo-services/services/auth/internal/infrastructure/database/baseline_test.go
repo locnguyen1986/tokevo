@@ -110,7 +110,7 @@ func TestFreshInstall(t *testing.T) {
 			t.Errorf("%s rows = %d, want %d", table, got, want)
 		}
 	}
-	wantVersions := []string{baselineUp, localCredentialsUp, googleLinksUp, flagsPermissionUp, allowedIPsUp}
+	wantVersions := []string{baselineUp, localCredentialsUp, googleLinksUp, flagsPermissionUp, allowedIPsUp, sessionsUp}
 	if got := mustStrings(t, db, q, `SELECT version FROM {{S}}.schema_migrations ORDER BY version`); !slices.Equal(got, wantVersions) {
 		t.Errorf("schema_migrations = %v, want %v", got, wantVersions)
 	}
@@ -131,6 +131,14 @@ func TestFreshInstall(t *testing.T) {
 
 func TestBaselineDown(t *testing.T) {
 	db, schema, q := openMigrationTestDB(t)
+	_, user, _ := seedOrg(t, db, q, "down")
+	mustExec(t, db, q, `INSERT INTO {{S}}.refresh_tokens (user_id, session_id, token_hash, expires_at) VALUES ($1, gen_random_uuid(), 'h', now())`, user)
+	if err := applyMigrationFile(t, db, q, sessionsDown); err != nil {
+		t.Fatalf("apply 000006 down: %v", err)
+	}
+	if n := mustInt(t, db, q, `SELECT count(*) FROM {{S}}.refresh_tokens WHERE session_id IS NULL`); n != 1 {
+		t.Errorf("000006 down kept a session id the restored constraint refuses")
+	}
 	if err := applyMigrationFile(t, db, q, googleLinksDown); err != nil {
 		t.Fatalf("apply 000003 down: %v", err)
 	}

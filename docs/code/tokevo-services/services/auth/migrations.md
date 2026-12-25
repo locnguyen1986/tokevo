@@ -52,6 +52,14 @@ Drops the lists. Every key then accepts any address again.
 
 Adds `allowed_ips` to `api_keys`. A constant default does not rewrite the table, and the lock timeout makes a busy table fail the migration quickly instead of blocking every sign-in.
 
+## 000006_sessions_end_access.down.sql
+
+Forgets which refresh tokens belong together, because the constraint it restores refuses ids that have no row in `sessions`. People stay signed in; access tokens then last until they expire.
+
+## 000006_sessions_end_access.up.sql
+
+`refresh_tokens.session_id` now holds the id shared by all refresh tokens of one sign-in. The column came with the baseline and was never written; its foreign key pointed at `sessions`, a table nothing writes. The index serves the check on every request that carries an access token.
+
 ## migrations.go
 
 ### `FS`

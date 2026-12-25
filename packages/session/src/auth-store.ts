@@ -154,7 +154,7 @@ export const useAuth = create<AuthState>()(
             new Promise((resolve) => setTimeout(resolve, LOGOUT_WAIT_MS)),
           ]);
         }
-        const { refreshToken } = get();
+        const refreshToken = get().refreshToken ?? get().originalAdmin?.refreshToken;
         try {
           if (refreshToken) {
             await fetchJsonWithAuth<{ status: string }>(

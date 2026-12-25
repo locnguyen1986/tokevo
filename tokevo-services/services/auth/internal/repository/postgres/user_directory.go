@@ -87,18 +87,15 @@ func (s *Store) AdminRevokeSessions(ctx context.Context, userID int64) (int64, e
 	if userID <= 0 {
 		return 0, nil
 	}
-	res, err := s.db.ExecContext(ctx, `
+	revoked, err := s.revokeRefreshTokens(ctx, `
+SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE`, `
 UPDATE refresh_tokens
 SET revoked_at = now()
 WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()`, userID)
 	if err != nil {
 		return 0, fmt.Errorf("revoke user sessions: %w", err)
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return 0, nil
-	}
-	return n, nil
+	return revoked, nil
 }
 
 func (s *Store) ListCLILogins(ctx context.Context, userID int64, limit int) ([]CLILoginRecord, error) {

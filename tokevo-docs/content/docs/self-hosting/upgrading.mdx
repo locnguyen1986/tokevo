@@ -49,6 +49,7 @@ Do not downgrade by replacing an image and assuming the schema follows. Some dow
 
 ## From 3.1 to the next release
 
+- **Signing out ends access at once.** The next request from that browser is refused; other browsers stay signed in. Someone who signed in before the upgrade gets this with their first refresh, within the hour.
 - **Scripts that administer Tokevo with an API key** need a management key. An ordinary key now gets `403` and `inference_key_on_management_route` on administration routes, whoever made it. Create one with `tokevo admin api POST /api/auth/api-keys --data '{"name": "admin-scripts", "kind": "management"}'`.
 
 ## From 3.0 to 3.1

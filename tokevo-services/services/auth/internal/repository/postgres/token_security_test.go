@@ -46,6 +46,8 @@ func TestBearerRejectsNonAccessTokensBeforeLookup(t *testing.T) {
 	}
 }
 
+const sessionID = "6f1ab1a0-3f3c-4c7e-9d5b-0d1f6e0b7a11"
+
 func fmtPurpose(purpose any) string {
 	if value, ok := purpose.(string); ok {
 		return value
@@ -65,15 +67,15 @@ func TestSessionIssuerBearerPurpose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pair, err := issuer.IssuePair(user, nil, 1)
+	pair, err := issuer.IssuePair(user, nil, 1, sessionID)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.StoreRefreshToken(ctx, user.ID, sessionID, token.Hash(pair.RefreshToken), time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if _, accepted, err := store.IdentityFromBearer(ctx, pair.AccessToken); err != nil || !accepted {
 		t.Fatalf("access: %v", err)
-	}
-	if err := store.StoreRefreshToken(ctx, user.ID, token.Hash(pair.RefreshToken), time.Now().Add(time.Hour)); err != nil {
-		t.Fatal(err)
 	}
 	for _, revoke := range []bool{false, true} {
 		if revoke {
@@ -102,7 +104,7 @@ func TestRefreshRotationAtomic(t *testing.T) {
 		t.Fatal(err)
 	}
 	expires := time.Now().Add(time.Hour)
-	if err := store.StoreRefreshToken(ctx, user.ID, "old", expires); err != nil {
+	if err := store.StoreRefreshToken(ctx, user.ID, sessionID, "old", expires); err != nil {
 		t.Fatal(err)
 	}
 	start := make(chan struct{})
@@ -113,7 +115,7 @@ func TestRefreshRotationAtomic(t *testing.T) {
 		go func(hash string) {
 			defer workers.Done()
 			<-start
-			results <- store.RotateRefreshToken(ctx, user.ID, "old", hash, expires)
+			results <- store.RotateRefreshToken(ctx, user.ID, sessionID, "old", hash, expires)
 		}(replacement)
 	}
 	close(start)
@@ -130,28 +132,28 @@ func TestRefreshRotationAtomic(t *testing.T) {
 	if winners != 1 {
 		t.Fatalf("winners = %d", winners)
 	}
-	if _, err := store.ValidateRefreshToken(ctx, "old"); !errors.Is(err, ErrInvalidCredential) {
+	if _, _, err := store.ValidateRefreshToken(ctx, "old"); !errors.Is(err, ErrInvalidCredential) {
 		t.Fatal("old token still valid")
 	}
-	if err := store.StoreRefreshToken(ctx, user.ID, "rollback-old", expires); err != nil {
+	if err := store.StoreRefreshToken(ctx, user.ID, sessionID, "rollback-old", expires); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.RotateRefreshToken(ctx, user.ID, "rollback-old", "old", expires); err == nil {
+	if err := store.RotateRefreshToken(ctx, user.ID, sessionID, "rollback-old", "old", expires); err == nil {
 		t.Fatal("duplicate replacement succeeded")
 	}
-	if _, err := store.ValidateRefreshToken(ctx, "rollback-old"); err != nil {
+	if _, _, err := store.ValidateRefreshToken(ctx, "rollback-old"); err != nil {
 		t.Fatalf("failed insert consumed old token: %v", err)
 	}
-	if err := store.StoreRefreshToken(ctx, user.ID, "expired", time.Now().Add(-time.Minute)); err != nil {
+	if err := store.StoreRefreshToken(ctx, user.ID, sessionID, "expired", time.Now().Add(-time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.RotateRefreshToken(ctx, user.ID, "expired", "expired-new", expires); !errors.Is(err, ErrInvalidCredential) {
+	if err := store.RotateRefreshToken(ctx, user.ID, sessionID, "expired", "expired-new", expires); !errors.Is(err, ErrInvalidCredential) {
 		t.Fatal("expired refresh rotated")
 	}
 	if _, err := store.db.ExecContext(ctx, "UPDATE users SET disabled_at = now() WHERE id = $1", user.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.RotateRefreshToken(ctx, user.ID, "rollback-old", "disabled", expires); !errors.Is(err, ErrInvalidCredential) {
+	if err := store.RotateRefreshToken(ctx, user.ID, sessionID, "rollback-old", "disabled", expires); !errors.Is(err, ErrInvalidCredential) {
 		t.Fatal("disabled user refreshed")
 	}
 }
@@ -166,8 +168,11 @@ func TestIssuedSessionsCarryTheConfiguredAudience(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		pair, err := issuer.IssuePair(user, nil, 1)
+		pair, err := issuer.IssuePair(user, nil, 1, sessionID)
 		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.StoreRefreshToken(ctx(), user.ID, sessionID, token.Hash(pair.RefreshToken), time.Now().Add(time.Hour)); err != nil {
 			t.Fatal(err)
 		}
 		if _, ok, err := store.IdentityFromBearer(ctx(), pair.AccessToken); ok != want {

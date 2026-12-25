@@ -19,7 +19,7 @@ configured and the token has a compatible local signing key and issuer.
 An untyped access JWT is accepted only with the issuer's
 `tokevo.token.lightweight=true` marker. Untyped third-party HMAC JWTs are refused. API keys and external RS256 OIDC
 tokens retain their separate paths. Local refresh JWTs never authorize resource
-requests, including after logout.
+requests.
 
 Refresh rotation locks the active account, atomically consumes one unrevoked,
 unexpired refresh hash and inserts the replacement in the same PostgreSQL
@@ -104,7 +104,41 @@ valid. Duplicate, list-shaped, malformed or untrusted forwarded schemes fail
 closed. Configure the real ingress peer networks rather than caller-provided
 forwarded client addresses. This does not change auth's cookie Secure policy.
 
-## Limits
+## Ending a session
 
-Logout and refresh rotation do not revoke access JWTs already issued: they keep
-their configured expiry. There is no refresh-family revocation.
+Each sign-in is one session. Its access tokens carry the session id in the `sid`
+claim, and all its refresh tokens are stored under that id. A refresh continues the
+session: the access token from before the refresh keeps working until it expires.
+
+Auth accepts an access token with a `sid` only while that session has a refresh
+token that is neither revoked nor expired. These end a session, and with it every
+access token it issued:
+
+| What | Which sessions end |
+|---|---|
+| Sign-out (`POST /auth/logout`) | The one its refresh token belongs to, also when that token was already replaced by a refresh. Other browsers stay signed in |
+| A new local password, or a password reset | All of that person's |
+| **Revoke sessions** in the console (`POST /v1/admin/users/:id/sessions/revoke`) | All of that person's |
+| A suspension by the directory sync | All of that person's |
+
+The gateway asks auth about the credential on every request and keeps no answer, so
+the next request is refused with 401. Core never sees the access token: the gateway
+sends its own delegation, which lasts at most a minute and never leaves the
+deployment.
+
+A sign-out does not end:
+
+- a request that is already running, such as a stream or a voice session, which
+  finishes;
+- access tokens issued before sessions had an id (3.1 and earlier). They work until
+  they expire, an hour by default. The first refresh after the upgrade gives the
+  session an id;
+- an impersonation token, which lasts an hour by default and is not tied to the administrator's session;
+- Keycloak access tokens. Auth checks their signature, not the Keycloak session, so
+  one works until it expires. Keep their lifetime short in the realm;
+- what a person authorized separately: API keys, `tokevo auth` on a computer, MCP
+  grants and connected applications. Revoke those where they are listed. Disabling
+  the person refuses their API keys as well as their sessions.
+
+`tokevo admin` signs in as its own session and keeps the access token in
+`session.json`. When that session ends, the next command signs in again.

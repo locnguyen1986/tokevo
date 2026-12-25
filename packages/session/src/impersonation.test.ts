@@ -44,6 +44,14 @@ describe("an impersonation session that runs out", () => {
     expect(state.refreshToken).toBe("own-refresh");
   });
 
+  it("signs the operator's own session out", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ status: "logged out" }), { status: 200 }));
+    await useAuth.getState().logout();
+    expect(fetchMock.mock.calls[0][0]).toContain("auth/logout");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ refresh_token: "own-refresh" });
+    expect(useAuth.getState().isAuthenticated).toBe(false);
+  });
+
   it("ends before the access token does, on the impersonated token's clock", async () => {
     await vi.advanceTimersByTimeAsync(57 * 60 * 1000);
     expect(useAuth.getState().isImpersonating).toBe(true);

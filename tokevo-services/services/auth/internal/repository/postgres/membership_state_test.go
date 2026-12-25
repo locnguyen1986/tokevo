@@ -253,7 +253,7 @@ func TestLosingAMembershipClearsTheActiveOrgAndKeepsTheSession(t *testing.T) {
 			if err := s.SetActiveOrganization(ctx(), f.member, f.orgID); err != nil {
 				t.Fatal(err)
 			}
-			if err := s.StoreRefreshToken(ctx(), f.member, "account-session", time.Now().Add(time.Hour)); err != nil {
+			if err := s.StoreRefreshToken(ctx(), f.member, "", "account-session", time.Now().Add(time.Hour)); err != nil {
 				t.Fatal(err)
 			}
 			if err := lose(s, f); err != nil {
@@ -262,7 +262,7 @@ func TestLosingAMembershipClearsTheActiveOrgAndKeepsTheSession(t *testing.T) {
 			if u, _, err := s.FindUserByID(ctx(), f.member); err != nil || u.ActiveOrganizationID == f.orgID {
 				t.Fatalf("active organization still points at the lost org: %v", err)
 			}
-			if id, err := s.ValidateRefreshToken(ctx(), "account-session"); err != nil || id != f.member {
+			if id, _, err := s.ValidateRefreshToken(ctx(), "account-session"); err != nil || id != f.member {
 				t.Fatalf("account session = %d, %v; want it kept", id, err)
 			}
 		})

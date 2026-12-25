@@ -24,6 +24,8 @@ const (
 	baselineTables       = 39
 	flagsPermissionUp    = "000004_drop_feature_flags_permission.up.sql"
 	allowedIPsUp         = "000005_api_key_allowed_ips.up.sql"
+	sessionsUp           = "000006_sessions_end_access.up.sql"
+	sessionsDown         = "000006_sessions_end_access.down.sql"
 	googleLinksUp        = "000003_google_signin_links.up.sql"
 	googleLinksDown      = "000003_google_signin_links.down.sql"
 	allMigrationTables   = baselineTables + 4
