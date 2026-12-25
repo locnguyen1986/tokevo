@@ -52,7 +52,7 @@ func TestTheCallersAddressReachesAuth(t *testing.T) {
 	seen := map[string]string{}
 	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen[r.URL.Path] = r.Header.Get("X-Forwarded-For")
-		_, _ = w.Write([]byte(`{"id":"7","auth_method":"api_key","allowed":true,"organization_id":42}`))
+		_, _ = w.Write([]byte(`{"id":"7","auth_method":"api_key","key_class":"management","allowed":true,"organization_id":42}`))
 	}))
 	defer auth.Close()
 	ingested := ""

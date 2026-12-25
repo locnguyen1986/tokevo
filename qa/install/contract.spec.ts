@@ -84,6 +84,28 @@ test('a member cannot change the organization', async () => {
   expect(open).toEqual([]);
 });
 
+test('an administrator\'s inference key cannot administer', async () => {
+  test.setTimeout(240_000);
+  const key = await ok('POST', '/api/auth/api-keys', owner.token, { organization_id: organization, name: 'pasted-into-a-tool' });
+  const open: string[] = [];
+  let refused = 0;
+  for (const op of operations) {
+    if (!/^\/v1\/admin\/|^(\/api)?\/auth\/(admin|rbac|service-tokens|service-accounts)(\/|$)/.test(op.path)) continue;
+    if (op.path.endsWith('/rbac/snapshot') || op.path.endsWith('/service-tokens/validate')) continue;
+    let r = await call(op.method, url(op, '999999'), key.key, op.method === 'GET' ? undefined : {});
+    while (r.status === 429) {
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      r = await call(op.method, url(op, '999999'), key.key, op.method === 'GET' ? undefined : {});
+    }
+    if (r.status === 403 && r.text.includes('inference_key_on_management_route')) refused++;
+    else open.push(`${op.method} ${op.path}: ${r.status} ${r.text.slice(0, 120)}`);
+  }
+  expect(open).toEqual([]);
+  expect(refused).toBeGreaterThan(100);
+  expect((await call('GET', '/v1/usage/me', key.key)).status, 'it still reads its own usage').toBe(200);
+  expect((await call('GET', '/v1/models', key.key)).status).toBe(200);
+});
+
 test('every read answers the administrator without a server error', async () => {
   test.setTimeout(240_000);
   const broken: string[] = [];

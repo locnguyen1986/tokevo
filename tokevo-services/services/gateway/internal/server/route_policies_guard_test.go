@@ -68,7 +68,6 @@ func TestInferenceRoutesDeclareKeyClass(t *testing.T) {
 
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodGet, "/v1/models"},
-		{http.MethodGet, "/v1/admin/users"},
 		{http.MethodGet, "/v1/me/identity"},
 		{http.MethodGet, "/v1/billing/credits"},
 		{http.MethodGet, "/v1/billing/deposits/dep_1/receipt"},
@@ -82,6 +81,31 @@ func TestInferenceRoutesDeclareKeyClass(t *testing.T) {
 		}
 		if policy.KeyClass != contract.KeyClassUnset {
 			t.Errorf("%s %s: KeyClass = %q, want unset", tc.method, tc.path, policy.KeyClass)
+		}
+	}
+}
+
+func TestAdministrationRoutesRefuseInferenceKeys(t *testing.T) {
+	for _, p := range gatewayRoutePolicies {
+		if administrative(p) && p.KeyClass != contract.KeyClassManagement {
+			t.Errorf("%s %s%s: KeyClass = %q, want management", p.Method, p.ExactPath, p.PathPrefix, p.KeyClass)
+		}
+	}
+	for _, path := range []string{
+		"/v1/admin/providers", "/v1/admin/users", "/v1/admin/organizations/1", "/v1/admin/rbac/assignments",
+		"/v1/admin/active-org/invites", "/v1/admin/active-org/usage/metrics", "/v1/admin/status", "/v1/admin/a-new-route",
+		"/v1/usage", "/v1/usage/users/1",
+	} {
+		for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
+			policy, ok := matchRoutePolicy(method, path)
+			if !ok || policy.KeyClass != contract.KeyClassManagement {
+				t.Errorf("%s %s: matched=%v KeyClass=%q, want management", method, path, ok, policy.KeyClass)
+			}
+		}
+	}
+	for _, path := range []string{"/v1/usage/me", "/v1/usage/limits/current", "/v1/usage/active-org/analytics", "/v1/models"} {
+		if policy, ok := matchRoutePolicy(http.MethodGet, path); !ok || policy.KeyClass != contract.KeyClassUnset {
+			t.Errorf("GET %s: matched=%v KeyClass=%q, want unset", path, ok, policy.KeyClass)
 		}
 	}
 }

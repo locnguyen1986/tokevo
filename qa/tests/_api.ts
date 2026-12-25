@@ -32,7 +32,7 @@ export interface Identity {
 }
 
 export async function ownerBearer(): Promise<string> {
-  const key = credential('E2E_API_KEY');
+  const key = credential('E2E_MANAGEMENT_KEY') || credential('E2E_API_KEY');
   if (key) return key;
   const r = await fetch(`${apiUrl()}/auth/preview-login`, { method: 'POST', headers: { 'content-type': 'application/json' } });
   if (r.status !== 200) {

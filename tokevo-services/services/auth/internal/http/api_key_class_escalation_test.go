@@ -126,4 +126,37 @@ FROM rbac_role_definitions r WHERE r.name='owner' AND r.scope_kind='org' AND r.o
 	if code, body := mint(managementKey, "management-rotation", "management"); code != http.StatusCreated || body["kind"] != "management" {
 		t.Fatalf("management key minting management (rotation) = %d %v, want 201", code, body)
 	}
+
+	if _, err := db.Exec(`INSERT INTO rbac_assignments(public_id,principal_kind,principal_id,role_id,scope_kind)
+SELECT 'rba_'||replace(gen_random_uuid()::text,'-',''),'user',$1::text,r.id,'platform'
+FROM rbac_role_definitions r WHERE r.name='admin' AND r.scope_kind='platform' AND r.organization_id IS NULL`, fmt.Sprint(ownerID)); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodGet, "/auth/admin/invites"},
+		{http.MethodPost, "/auth/admin/invites/ensure-approved"},
+		{http.MethodGet, "/auth/rbac/assignments"},
+		{http.MethodPost, "/auth/rbac/assignments"},
+		{http.MethodDelete, "/auth/rbac/assignments/rba_none"},
+		{http.MethodGet, "/auth/rbac/roles"},
+		{http.MethodGet, "/auth/service-tokens"},
+		{http.MethodPost, "/auth/service-tokens"},
+		{http.MethodGet, "/auth/service-accounts"},
+		{http.MethodPost, "/auth/service-accounts"},
+	} {
+		for _, prefix := range []string{"", "/api"} {
+			code, body := call(inferenceKey, tc.method, prefix+tc.path, `{}`)
+			if code != http.StatusForbidden || body["code"] != "inference_key_on_management_route" {
+				t.Errorf("inference key %s %s%s = %d %v, want 403 inference_key_on_management_route", tc.method, prefix, tc.path, code, body)
+			}
+		}
+		for name, by := range map[string]cred{"session": ownerSession, "management key": managementKey} {
+			if code, body := call(by, tc.method, tc.path, `{}`); code == http.StatusForbidden || code == http.StatusUnauthorized {
+				t.Errorf("%s %s %s = %d %v, want it past the credential check", name, tc.method, tc.path, code, body)
+			}
+		}
+	}
+	if code, body := call(inferenceKey, http.MethodGet, "/auth/rbac/snapshot", ""); code != http.StatusOK {
+		t.Errorf("inference key reading its own permissions = %d %v, want 200", code, body)
+	}
 }

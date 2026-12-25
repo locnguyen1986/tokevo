@@ -665,7 +665,7 @@ and `API_KEY_MAX_TTL` (both 90 days).
 | `kind` | May invoke |
 |---|---|
 | `inference` (default) | `/v1/chat/completions`, `/v1/messages`, `/v1/responses`, `/v1/images/*`, `/v1/audio/*`, `/v1/realtime*`, `/v1/systemone`, `/v1/web_search`, `/v1/web_fetch` |
-| `management` | Control plane only. On an inference route the **gateway** answers 403 `management_key_on_inference_route` |
+| `management` | Control plane only, within its owner's permissions. Administration (`/v1/admin/*`, `/api/auth/admin/*`, `/api/auth/rbac/*`, `/api/auth/service-tokens`, `/api/auth/service-accounts`) needs this class or a session: an inference key gets 403 `inference_key_on_management_route`. On an inference route the **gateway** answers 403 `management_key_on_inference_route` |
 
 `/api/auth/identity` returns the class as `key_class`, with the canonical `api_key_id` that becomes the
 `tokevo.principal.api_key_id` claim. An identity without a class is refused with `api_key_class_unverified`,

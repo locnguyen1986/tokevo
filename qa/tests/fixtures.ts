@@ -97,7 +97,7 @@ export function passwordCredentials(role: Role): { email: string; password: stri
 }
 
 export function apiKeyCredential(role: Role): string | null {
-  return credential(role === 'owner' ? 'E2E_API_KEY' : 'E2E_MEMBER_API_KEY');
+  return role === 'owner' ? credential('E2E_MANAGEMENT_KEY') || credential('E2E_API_KEY') : credential('E2E_MEMBER_API_KEY');
 }
 
 export interface SpaSession {
