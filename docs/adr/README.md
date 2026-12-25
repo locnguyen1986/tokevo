@@ -29,6 +29,7 @@ One record per decision that later work must respect. The [architecture document
 | [0023](0023-prompt-registry.md) | An application fetches its prompt by name, and Tokevo does not insert it | IMPLEMENTED |
 | [0024](0024-api-keys-limited-by-address.md) | An API key can name the addresses it may be used from, and auth checks it | IMPLEMENTED |
 | [0025](0025-metrics-per-organization.md) | An organization's metrics are pulled in the Prometheus format, from usage already recorded | IMPLEMENTED |
+| [0026](0026-an-administrators-invitation-creates-the-account.md) | A platform administrator's invitation creates the account | IMPLEMENTED |
 
 Billing decisions live in [`ee/docs/adr/`](../../ee/docs/adr); numbers are shared. The billing code is checked against ADR-0001 to
 ADR-0003 through [`services/contract/billingcontract/`](../../tokevo-services/services/contract/billingcontract/).

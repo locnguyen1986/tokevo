@@ -132,7 +132,6 @@ test.describe('Disposable customer journeys', () => {
       await expect(recipient.getByText('Atlas Research', { exact: true })).toBeVisible();
       await expect(recipient.getByText('Atlas Engineering', { exact: true })).toBeVisible();
       await recipient.getByRole('button', { name: 'Accept invitation', exact: true }).click();
-      await recipient.getByRole('button', { name: 'Open organization', exact: true }).click();
       await expect(async () => {
         if (await recipient.getByRole('button', { name: 'Open organization', exact: true }).isVisible()) await recipient.getByRole('button', { name: 'Open organization', exact: true }).click();
         await expect(recipient.getByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)/ })).toBeVisible({ timeout: 1000 });

@@ -12,6 +12,8 @@ type PasswordAuthErrorCode =
   | "invalid_name"
   | "weak_password"
   | "signup_disabled"
+  | "account_exists"
+  | "administrator_required"
   | "email_unavailable"
   | "password_login_disabled"
   | "rate_limited"
@@ -80,6 +82,19 @@ async function post<T>(path: string, body: unknown): Promise<{ status: number; d
 
 export async function passwordLogin(email: string, password: string): Promise<PasswordSession> {
   return (await post<PasswordSession>("password/login", { email, password })).data;
+}
+
+export interface InvitedAccount {
+  email: string;
+  account: "new" | "exists" | "ask_administrator";
+}
+
+export async function lookupInvitedAccount(token: string): Promise<InvitedAccount> {
+  return (await post<InvitedAccount>("password/invitation/lookup", { token })).data;
+}
+
+export async function registerInvited(input: { token: string; name: string; password: string }): Promise<PasswordSession> {
+  return (await post<PasswordSession>("password/invitation", input)).data;
 }
 
 export async function registerWithPassword(input: {

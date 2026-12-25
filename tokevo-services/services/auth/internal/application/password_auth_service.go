@@ -51,6 +51,8 @@ type PasswordAuthService struct {
 	switches SignInSwitchReader
 	revoker  SessionRevoker
 	local    *LocalPasswordVerifier
+	invites  InvitationReader
+	invited  InvitedAccountStore
 }
 
 func (s *PasswordAuthService) SetSwitches(r SignInSwitchReader) {
@@ -105,6 +107,8 @@ type PasswordAuthCapabilities struct {
 	Login  bool `json:"login"`
 	Signup bool `json:"signup"`
 	Email  bool `json:"email"`
+
+	Invitation bool `json:"invitation"`
 }
 
 func (s *PasswordAuthService) Capabilities(ctx context.Context) PasswordAuthCapabilities {
@@ -112,7 +116,8 @@ func (s *PasswordAuthService) Capabilities(ctx context.Context) PasswordAuthCapa
 		return PasswordAuthCapabilities{}
 	}
 	email := s.mailer != nil && s.signer != nil && s.local == nil
-	return PasswordAuthCapabilities{Login: true, Signup: s.signupEnabled(ctx) && email, Email: email}
+	return PasswordAuthCapabilities{Login: true, Signup: s.signupEnabled(ctx) && email, Email: email,
+		Invitation: s.invitedAccountsReady(ctx) == nil}
 }
 
 func (s *PasswordAuthService) loginReady(ctx context.Context) error {

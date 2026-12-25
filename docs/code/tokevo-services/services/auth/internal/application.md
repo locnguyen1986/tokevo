@@ -570,6 +570,10 @@ guardTripped reports whether planned suspensions exceed either cap.
 
 - `ev = log.Error()`: Error, not warn: suspensions the directory asked for are being withheld until a human decides, and someone has to be paged.
 
+## invited_account.go
+
+The account an invitation creates on an install with local passwords (ADR-0026). It is wired only for the local directory, so `invitation` is off everywhere else.
+
 ## invite_service.go
 
 Package application — invite-request orchestration.

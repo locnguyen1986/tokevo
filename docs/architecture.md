@@ -156,6 +156,9 @@ its own request; Tokevo never inserts it ([ADR-0023](adr/0023-prompt-registry.md
 **Metrics.** An organization can scrape its own usage in the Prometheus format. The answer comes from the records behind Analytics and names no
 person ([ADR-0025](adr/0025-metrics-per-organization.md)).
 
+**Invitations.** Where people sign in with a password, the link of a platform administrator's invitation creates the account for the
+invited address ([ADR-0026](adr/0026-an-administrators-invitation-creates-the-account.md)).
+
 **Connected computers.** `tokevo connect` shares a model that runs on a computer Tokevo cannot reach. The computer calls out and waits
 for work; core relays requests to it as to any provider, once an administrator adds it ([ADR-0020](adr/0020-connected-computers.md)).
 

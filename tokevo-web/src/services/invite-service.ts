@@ -1,4 +1,5 @@
 import { ApiError, fetchJsonWithAuth } from "@tokevo/session/api-client";
+import { lookupInvitedAccount, type InvitedAccount } from "@tokevo/session/password-auth";
 
 declare const TOKEVO_API_BASE_URL: string;
 
@@ -21,6 +22,20 @@ export interface InviteAcceptance {
   user_id: number;
   unavailable_team_ids: number[];
   completed: boolean;
+}
+
+const lookups = new Map<string, Promise<InvitedAccount | null>>();
+
+export function invitedAccount(token: string): Promise<InvitedAccount | null> {
+  const known = lookups.get(token);
+  if (known) return known;
+  const lookup = lookupInvitedAccount(token).catch(() => null);
+  lookups.set(token, lookup);
+  return lookup;
+}
+
+export function needsNoSignIn(invited: InvitedAccount | null): invited is InvitedAccount {
+  return invited !== null && invited.account !== "exists";
 }
 
 export const inviteService = {

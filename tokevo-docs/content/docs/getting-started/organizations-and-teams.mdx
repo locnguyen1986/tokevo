@@ -22,7 +22,9 @@ The setup page invites several people at once as members and can set a monthly l
 
 Email delivery requires the deployment's SMTP configuration. A failed email does not delete the invitation: inspect its delivery status and use **Retry delivery** when available. Pending invitations can have their team selection updated before acceptance. Delivery retry uses the existing invitation rather than granting access twice.
 
-The recipient signs in using the invited email, reviews the organization and teams, accepts, then opens the organization, which leads to the setup page. Opening it can take a few seconds while the membership is synchronized. Expired, revoked or wrong-recipient links do not grant access; ask an administrator for a replacement when needed. A completed invitation does not restore memberships that were subsequently removed.
+Where people sign in with a password, a new colleague opens the link, chooses a name and a password, and lands on the setup page of your organization. This needs an invitation from a platform administrator; other invitations are for people who already have an account.
+
+Everyone else signs in using the invited email, reviews the organization and teams, and accepts, which opens the setup page. Opening it can take a few seconds while the membership is synchronized. Expired, revoked or wrong-recipient links do not grant access; ask an administrator for a replacement when needed. A completed invitation does not restore memberships that were subsequently removed.
 
 Instead of inviting everyone, you can [verify your company's email domain](/getting-started/single-sign-on) and turn on auto-join: people who sign in with a confirmed address on it join as members. You can also connect your own identity provider for that domain and require it.
 
