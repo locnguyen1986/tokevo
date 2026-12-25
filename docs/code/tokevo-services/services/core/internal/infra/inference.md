@@ -206,6 +206,10 @@ callerIdentityHeaders are set on the request by core's own auth middleware (and 
 
 networkHeaders describe the path the caller's request took to Tokevo: the caller's address, the public host and the proxies in between. A provider must not learn them. networkHeaderPrefixes are whole families of the same.
 
+### `browserHeaders`
+
+What a browser says about the page that called Tokevo. Some providers refuse any request with an `Origin`, so an app in a browser, or the CLI's administrator calls, got an empty 403. A provider has no use for the page's address either. `browserHeaderPrefixes` are whole families of the same.
+
 ### `tokevoClientHeaders`
 
 tokevoClientHeaders are Tokevo's own request metadata: the launch and run ids `tokevo launch` and the outcome API mint, the workload class, the client name the launchers declare, the request tags, the member's data capture choice (docs/reference/tags.md) and the fallback models a request names. Core reads them for usage attribution (handlers/inference/usagemeta, outcomes) and fallback (handlers/inference/modelroute) and no upstream does, so a forward drops them rather than leak internal identifiers to a third party.

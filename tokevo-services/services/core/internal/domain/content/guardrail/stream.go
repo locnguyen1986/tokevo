@@ -961,6 +961,10 @@ func (f *streamFilter) chatDelta(data []byte, delta *node, key, idx string, fini
 			w := &walker{}
 			w.walk(v, k, TrustAssistant, true)
 			for _, sp := range w.spans {
+				if v.kind == 'o' {
+					edits = append(edits, tokenEdit{start: sp.node.start, end: sp.node.end, value: ""})
+					continue
+				}
 				out, blk := f.plan.rewriteText(sp.Text)
 				if blk != nil {
 					return nil, true

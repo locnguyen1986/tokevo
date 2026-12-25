@@ -112,6 +112,7 @@ When a policy has rules that apply to responses or tool calls, or the request wa
 
 - A non-streaming answer is checked whole, then sent.
 - A streamed answer is checked as it streams. A short stretch of text (about 300 characters) is held back, so a match split across chunks is caught before any of it leaves. A value that is still growing, such as a long token or a private key, is held until it ends. A tool call is released when it is complete.
+- In a streamed Chat Completions answer, text in a provider's own nested fields (such as `x-details`) is emptied, because it can repeat what is being held.
 - If one of your own patterns has no end in sight (for example `<secret>.*</secret>` without the closing tag), at most about 16,000 characters are held. That text is then masked or blocked as if it had matched, so give your patterns a maximum length where you can.
 - A block on the answer ends the stream the way the API already does (`stop_reason: "refusal"`, `finish_reason: "content_filter"`, or `response.incomplete`). Text already sent cannot be recalled.
 - An answer block is charged for the tokens the model produced. Only request blocks are free.

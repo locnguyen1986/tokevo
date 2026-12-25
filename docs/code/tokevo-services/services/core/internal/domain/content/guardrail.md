@@ -1219,7 +1219,9 @@ startsText reports whether a chunk carries text of any field.
 
 ### `streamFilter.chatDelta`
 
-chatDelta screens one choice's delta: every text field is a channel of its own (content, refusal, a provider's reasoning field), tool arguments are held until the choice ends, and nested values are screened as they come.
+chatDelta screens one choice's delta: every text field is a channel of its own (content, refusal, a provider's reasoning field), tool arguments are held until the choice ends, and lists are screened as they come.
+
+Text inside an object is removed. Such a field is a provider's own: `x-details.raw_output`, for one, repeats the model's raw text, tool calls included, in pieces no rule can judge.
 
 ### `responseTexts`
 
