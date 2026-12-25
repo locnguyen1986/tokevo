@@ -99,6 +99,8 @@ election); the claims below are what keep replicas from doing the same work twic
   never the address), and a retry sends only to the recipients no attempt reached. Delivery is at least once: an email that
   was sent but not recorded (the worker died, or the outcome write failed) is sent again on the next try.
 
+The same job announces the [weekly summary](projects.md#weekly-email) in a phase of its own, and shares the sending of one email to each recipient (`announcement.go`). It does not need the `usage_reports` feature.
+
 ## What is in the snapshot
 
 Usage figures are read from the **raw fact table** for the one month — confined to the organization and the half-open month,

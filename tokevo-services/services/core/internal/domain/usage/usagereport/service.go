@@ -259,60 +259,22 @@ func (s *Service) NotifyOnce(ctx context.Context) (int, error) {
 	return handled, nil
 }
 
-var errNotifyLeaseExpired = errors.New("announcement lease expired before every recipient was sent")
-
-var errNotifyPanicked = errors.New("internal error while sending the announcement")
-
-func (s *Service) notify(ctx context.Context, r Report, held time.Time, already []string) (delivered []string, err error) {
-	defer func() {
-		if p := recover(); p != nil {
-			s.log.Error().Str("report_id", r.ID).Uint("organization_id", r.OrganizationID).Interface("panic", p).
+func (s *Service) notify(ctx context.Context, r Report, held time.Time, already []string) ([]string, error) {
+	mail := announcement{notifier: s.notifier, now: s.now, held: held,
+		recipients: func() ([]string, error) { return s.store.Recipients(ctx, r.OrganizationID) },
+		text: func() (string, string, error) {
+			org, err := s.data.Organization(ctx, r.OrganizationID)
+			if err != nil {
+				return "", "", err
+			}
+			subject, body := NotificationText(org.Name, r.Month, s.appURL)
+			return subject, body, nil
+		},
+		panicked: func(value any) {
+			s.log.Error().Str("report_id", r.ID).Uint("organization_id", r.OrganizationID).Interface("panic", value).
 				Msg("usage report announcement panicked")
-			err = errors.Join(err, errNotifyPanicked)
-		}
-	}()
-	recipients, err := s.store.Recipients(ctx, r.OrganizationID)
-	if err != nil {
-		return nil, err
-	}
-	if len(recipients) == 0 {
-		return nil, nil
-	}
-	sent := make(map[string]bool, len(already))
-	for _, k := range already {
-		sent[k] = true
-	}
-	var due []string
-	for _, to := range recipients {
-		if !sent[DeliveryKey(to)] {
-			due = append(due, to)
-		}
-	}
-	if len(due) == 0 {
-		return nil, nil
-	}
-	org, err := s.data.Organization(ctx, r.OrganizationID)
-	if err != nil {
-		return nil, err
-	}
-	subject, body := NotificationText(org.Name, r.Month, s.appURL)
-	var errs []error
-	for _, to := range due {
-		if !s.now().UTC().Before(held) {
-			errs = append(errs, errNotifyLeaseExpired)
-			break
-		}
-		if err := s.notifier.Notify(ctx, to, subject, body); err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", to, err))
-			continue
-		}
-		key := DeliveryKey(to)
-		if !sent[key] {
-			sent[key] = true
-			delivered = append(delivered, key)
-		}
-	}
-	return delivered, errors.Join(errs...)
+		}}
+	return mail.send(ctx, already)
 }
 
 const ReportsPath = "/admin/organization/reports"

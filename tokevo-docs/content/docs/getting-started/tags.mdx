@@ -57,6 +57,8 @@ tokevo config clear-tag
 
 The launcher takes the first of these that is set: `--tag`, then the `TOKEVO_TAG` environment variable (a comma list), then the defaults saved with `tokevo config set-tag`. They are not merged. Every agent `tokevo launch` starts sends the same tags on every inference request it makes, and on its telemetry as the `tokevo.tags` resource attribute. See [Coding agents](/getting-started/coding-agents#usage-and-governance).
 
+From a git repository the launcher adds one tag by itself: `repo:<owner>/<name>`, taken from the remote `origin`. [Projects](/getting-started/projects) uses it to show what a repository costs. It is not added when you already send a `repo:` tag or 16 tags. Only the path of the remote is sent, never a password, a host or a folder on your computer. Turn it off with `tokevo config set repo_tag false`, or with `TOKEVO_REPO_TAG=off` for one shell.
+
 ## How tags are read
 
 | Rule | Example |

@@ -7,6 +7,7 @@ import {
   CreditCard,
   DatabaseZap,
   FileText,
+  FolderKanban,
   Gauge,
   KeyRound,
   LayoutGrid,
@@ -58,6 +59,7 @@ export function visibleSettingsTabs(
 export const PEOPLE_HREF = "/people";
 export const AGENTS_HREF = "/agents";
 const PROMPTS_HREF = "/prompts";
+const PROJECTS_HREF = "/projects";
 export const PROVIDERS_HREF = "/admin/organization/providers";
 
 interface NavItem {
@@ -82,6 +84,7 @@ const navSections: NavSection[] = [{
     { id: "analytics", title: "Analytics", href: "/analytics", icon: BarChart3, hint: "Overview, costs, reliability and requests", keywords: ["usage", "cost", "spend", "reliability", "requests"] },
     { id: "insights", title: "Insights", href: "/insights", icon: Activity, hint: "Who is coding right now, and when your teams work", keywords: ["live", "sessions", "activity", "heat map", "heatmap", "claude code", "codex", "telemetry"], permissions: [PlatformPermissions.OrgAdmin], feature: "insights" },
     { id: "activities", title: "Activities", href: "/activities", icon: ListChecks, hint: "Every coding session in range, newest first", keywords: ["sessions", "activity", "timeline", "claude code", "codex", "history"], permissions: [PlatformPermissions.OrgAdmin], feature: "insights" },
+    { id: "projects", title: "Projects", href: PROJECTS_HREF, icon: FolderKanban, hint: "What each repository or application costs, and what changed last week", keywords: ["project", "repository", "repo", "cost", "budget", "week", "weekly summary"] },
     { id: "people", title: "People", href: PEOPLE_HREF, icon: Users, hint: "Members, invitations, roles and teams", keywords: ["team", "member", "roster", "invite", "role", "access"], permissions: [PlatformPermissions.OrgMembersView] },
     { id: "agents", title: "Agents", href: AGENTS_HREF, icon: Bot, hint: "Agents your organization owns: their keys, owner and usage", keywords: ["claude code", "codex", "opencode", "api key", "attribution", "service account", "bot", "ci"] },
     { id: "prompts", title: "Prompts", href: PROMPTS_HREF, icon: FileText, hint: "Prompts your applications read by name, with versions and rollback", keywords: ["prompt", "system prompt", "template", "version", "rollback"] },
@@ -205,6 +208,8 @@ export function breadcrumbsFor(pathname: string, orgName: string | null | undefi
     if (scope) crumbs.push({ label: INSIGHTS_SCOPES[scope] ?? "Organization" });
   } else if (item.id === "agents" && pathname.replace(/\/+$/, "").split("/").length > 2) {
     crumbs.push({ label: "Agent" });
+  } else if (item.id === "projects") {
+    if (pathname.replace(/\/+$/, "") === `${PROJECTS_HREF}/week`) crumbs.push({ label: "Weekly summary" });
   } else if (item.id === "prompts") {
     const name = pathname.split("/")[2];
     if (name) crumbs.push({ label: decodeURIComponent(name) });

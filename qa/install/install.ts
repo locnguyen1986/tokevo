@@ -83,10 +83,11 @@ export async function ok(method: string, path: string, token: string | null, dat
   return r.body;
 }
 
-export function cli(args: string[], options: { env?: Record<string, string>; input?: string } = {}): { code: number; out: string; json: any } {
+export function cli(args: string[], options: { env?: Record<string, string>; input?: string; cwd?: string } = {}): { code: number; out: string; json: any } {
   const run = spawnSync(env('QA_CLI'), args, {
     encoding: 'utf8',
     input: options.input,
+    cwd: options.cwd,
     timeout: 60_000,
     env: { ...process.env, HOME: env('QA_CLI_HOME'), ...options.env },
   });

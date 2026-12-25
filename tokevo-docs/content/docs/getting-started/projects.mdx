@@ -1,0 +1,65 @@
+---
+title: Projects
+description: See what each repository or application costs, compare it with a budget, and read what changed last week.
+---
+
+A project is a name you give to a set of [tags](/getting-started/tags) and API keys. **Projects** adds up what their requests cost, past ones included.
+
+Organization administrators create projects and see all of them. Other members see the projects they used.
+
+## Create a project
+
+1. In a git repository, start a coding tool with `tokevo launch`, for example `tokevo launch claude`. Its requests carry the tag `repo:<owner>/<name>`.
+2. Open **Projects**. The repository is under **Repositories without a project**.
+3. Choose **Create project**, check the name and save.
+
+A project can have more than one source. Add the tag of a second repository, a tag such as `app:shop` that your application sends, or the API key of a server. A tag or key can be in one project only.
+
+## Read the page
+
+| Column | Meaning |
+|---|---|
+| **Cost** | The cost in the chosen period, and the change against the period before of the same length. |
+| **Budget this month** | The calendar month so far, in UTC, against the monthly budget. **Near budget** starts at 80%. |
+| **Outcomes** | Merged pull requests and closed tickets linked to the project, if your organization reports them. |
+
+Choose a project's name to see its cost by model and by team.
+
+**Not in a project** is the cost of requests that match no project. A request that matches two projects counts in both, and once in the total of the organization. The projects can therefore add up to more than the total.
+
+The page reads up to 92 days. If you change a project's tags or keys, its past cost changes too.
+
+## Budgets
+
+A project's monthly budget is only shown beside its cost. It never stops a request. To stop spending, set a [usage limit](/getting-started/budgets-and-limits).
+
+## Weekly summary
+
+**Weekly summary** shows the last complete week, Monday to Monday in UTC:
+
+- the total and its change
+- the projects that grew or shrank most
+- how much of a change came from the number of requests, and how much from dearer or cheaper models
+- projects near or over their budget
+- the cost that is in no project
+
+Turn on **Email owners and admins every Monday** to get a link when a new week is ready. It is off by default, and the email has no figures.
+
+## What members see
+
+A member sees each project they used in the period, with their own part of its cost. If your organization shows its usage to members, they also see what the whole project cost. They do not see budgets or other people. There is no list by person, for administrators either.
+
+## Archive a project
+
+An archived project leaves the list, except for periods in which it has requests. It keeps its tags and keys. Remove them first if another project needs them.
+
+## Turn the repository tag off
+
+The launcher sends only the path of the remote `origin`, such as `repo:acme/web`. It never sends a password, a host or a folder on your computer. To send no repository:
+
+```bash
+tokevo config set repo_tag false   # for every launch on this machine
+TOKEVO_REPO_TAG=off tokevo launch claude   # for one launch
+```
+
+If you send a `repo:` tag of your own, the launcher adds none.

@@ -613,6 +613,357 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/admin/active-org/projects": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Every project of the active organization, archived ones included, without costs.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Projects API"
+                ],
+                "summary": "List projects",
+                "responses": {
+                    "200": {
+                        "description": "Projects",
+                        "schema": {
+                            "$ref": "#/definitions/projects.ListResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "A project is a name for some request tags and API keys. A tag or key belongs to one project at most.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Projects API"
+                ],
+                "summary": "Create a project",
+                "parameters": [
+                    {
+                        "description": "Project",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/projects.ProjectRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/projectcost.Project"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid name, budget or source",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "The name or a source is taken",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/active-org/projects/costs": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The cost and requests of every project in a window of at most 92 days, beside the window of the same length before it. A request counts once in a project. A request that matches two projects counts in both, and once in the total.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Projects API"
+                ],
+                "summary": "Cost by project",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Start (YYYY-MM-DD or RFC 3339), default 30 days ago",
+                        "name": "start_date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "End (YYYY-MM-DD, inclusive, or RFC 3339), default now",
+                        "name": "end_date",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Costs",
+                        "schema": {
+                            "$ref": "#/definitions/projectcost.Costs"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid window",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/active-org/projects/suggestions": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The dearest ` + "`" + `repo:` + "`" + ` tags of the last 30 days that no project has. ` + "`" + `tokevo launch` + "`" + ` sends such a tag from a repository.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Projects API"
+                ],
+                "summary": "Repositories without a project",
+                "responses": {
+                    "200": {
+                        "description": "Tags",
+                        "schema": {
+                            "$ref": "#/definitions/projects.SuggestionsResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/active-org/projects/{projectId}": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Replaces the name, the budget and the sources. Costs of earlier requests follow the new sources.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Projects API"
+                ],
+                "summary": "Change a project",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project id",
+                        "name": "projectId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Project",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/projects.ProjectRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The project after the change",
+                        "schema": {
+                            "$ref": "#/definitions/projectcost.Project"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid name, budget or source",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such project",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "The name or a source is taken",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/active-org/projects/{projectId}/archive": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "It keeps its sources and its past costs, and is listed only for a window in which it has requests.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Projects API"
+                ],
+                "summary": "Archive a project",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project id",
+                        "name": "projectId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The project after the change",
+                        "schema": {
+                            "$ref": "#/definitions/projectcost.Project"
+                        }
+                    },
+                    "404": {
+                        "description": "No such project",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/active-org/projects/{projectId}/costs": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The team is that of the API key. Requests of a key without a team have an empty team name. There is no split by person.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Projects API"
+                ],
+                "summary": "Cost of one project by team and by model",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project id",
+                        "name": "projectId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Start (YYYY-MM-DD or RFC 3339), default 30 days ago",
+                        "name": "start_date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "End (YYYY-MM-DD, inclusive, or RFC 3339), default now",
+                        "name": "end_date",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Costs",
+                        "schema": {
+                            "$ref": "#/definitions/projectcost.Breakdown"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid window",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such project",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/active-org/projects/{projectId}/unarchive": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Projects API"
+                ],
+                "summary": "Bring an archived project back",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project id",
+                        "name": "projectId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The project after the change",
+                        "schema": {
+                            "$ref": "#/definitions/projectcost.Project"
+                        }
+                    },
+                    "404": {
+                        "description": "No such project",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "The name is taken",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/admin/active-org/prompts": {
             "post": {
                 "security": [
@@ -2148,6 +2499,69 @@ const docTemplate = `{
                             "additionalProperties": {
                                 "type": "string"
                             }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/active-org/weekly-summary": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Monday to Monday in UTC: the total and its change, the projects that changed most, the projects near or over their budget and the cost in no project.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Projects API"
+                ],
+                "summary": "Summary of the last complete week",
+                "responses": {
+                    "200": {
+                        "description": "Summary",
+                        "schema": {
+                            "$ref": "#/definitions/projects.WeekResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/active-org/weekly-summary/settings": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Projects API"
+                ],
+                "summary": "Turn the weekly email on or off",
+                "parameters": [
+                    {
+                        "description": "Settings",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/projects.WeekSettings"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Saved",
+                        "schema": {
+                            "$ref": "#/definitions/projects.WeekSettings"
                         }
                     }
                 }
@@ -8392,6 +8806,51 @@ const docTemplate = `{
                         "description": "Outcome reader unavailable",
                         "schema": {
                             "type": "object"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/usage/active-org/projects": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Only projects in which the caller has requests in the window, with the caller's own part. The cost of the whole project is included only where the organization shows usage to its members.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Projects API"
+                ],
+                "summary": "Projects the caller worked on",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Start (YYYY-MM-DD or RFC 3339), default 30 days ago",
+                        "name": "start_date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "End (YYYY-MM-DD, inclusive, or RFC 3339), default now",
+                        "name": "end_date",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Projects",
+                        "schema": {
+                            "$ref": "#/definitions/projectcost.MemberProjects"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid window",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
                         }
                     }
                 }
@@ -15418,6 +15877,449 @@ const docTemplate = `{
                 },
                 "start": {
                     "type": "string"
+                }
+            }
+        },
+        "projectcost.Breakdown": {
+            "type": "object",
+            "properties": {
+                "models": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/projectcost.BreakdownRow"
+                    }
+                },
+                "project": {
+                    "$ref": "#/definitions/projectcost.Project"
+                },
+                "teams": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/projectcost.BreakdownRow"
+                    }
+                },
+                "total": {
+                    "$ref": "#/definitions/projectcost.Figures"
+                }
+            }
+        },
+        "projectcost.BreakdownRow": {
+            "type": "object",
+            "properties": {
+                "cost_usd": {
+                    "type": "string",
+                    "example": "184.22"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Platform team"
+                },
+                "previous_cost_usd": {
+                    "type": "string",
+                    "example": "120.5"
+                },
+                "previous_requests": {
+                    "type": "integer"
+                },
+                "requests": {
+                    "type": "integer"
+                }
+            }
+        },
+        "projectcost.BudgetStatus": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "example": "prj_3f0c8f0e5f6b4b0f"
+                },
+                "month_cost_usd": {
+                    "type": "string",
+                    "example": "430"
+                },
+                "monthly_budget_usd": {
+                    "type": "string",
+                    "example": "500"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Web shop"
+                },
+                "state": {
+                    "type": "string",
+                    "example": "near"
+                }
+            }
+        },
+        "projectcost.Change": {
+            "type": "object",
+            "properties": {
+                "change_usd": {
+                    "type": "string",
+                    "example": "63.72"
+                },
+                "cost_usd": {
+                    "type": "string",
+                    "example": "184.22"
+                },
+                "explained": {
+                    "description": "Explained is null when there is nothing in one of the two weeks to compare with.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/projectcost.Explanation"
+                        }
+                    ]
+                },
+                "id": {
+                    "type": "string",
+                    "example": "prj_3f0c8f0e5f6b4b0f"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Web shop"
+                },
+                "previous_cost_usd": {
+                    "type": "string",
+                    "example": "120.5"
+                },
+                "previous_requests": {
+                    "type": "integer"
+                },
+                "requests": {
+                    "type": "integer"
+                }
+            }
+        },
+        "projectcost.Costs": {
+            "type": "object",
+            "properties": {
+                "end": {
+                    "type": "string"
+                },
+                "previous_start": {
+                    "type": "string"
+                },
+                "projects": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/projectcost.ProjectCost"
+                    }
+                },
+                "start": {
+                    "type": "string"
+                },
+                "total": {
+                    "description": "Total counts every request once, also when it belongs to two projects.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/projectcost.Figures"
+                        }
+                    ]
+                },
+                "unassigned": {
+                    "$ref": "#/definitions/projectcost.Figures"
+                }
+            }
+        },
+        "projectcost.Explanation": {
+            "type": "object",
+            "properties": {
+                "models_usd": {
+                    "description": "ModelsUSD is the change from using dearer or cheaper models.",
+                    "type": "string",
+                    "example": "20"
+                },
+                "other_usd": {
+                    "description": "OtherUSD is the rest: longer or shorter requests, cache use and prices.",
+                    "type": "string",
+                    "example": "3.72"
+                },
+                "requests_usd": {
+                    "description": "RequestsUSD is the change from sending more or fewer requests.",
+                    "type": "string",
+                    "example": "40"
+                }
+            }
+        },
+        "projectcost.Figures": {
+            "type": "object",
+            "properties": {
+                "cost_usd": {
+                    "type": "string",
+                    "example": "184.22"
+                },
+                "previous_cost_usd": {
+                    "type": "string",
+                    "example": "120.5"
+                },
+                "previous_requests": {
+                    "type": "integer"
+                },
+                "requests": {
+                    "type": "integer"
+                }
+            }
+        },
+        "projectcost.MemberProject": {
+            "type": "object",
+            "properties": {
+                "cost_usd": {
+                    "type": "string",
+                    "example": "184.22"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "prj_3f0c8f0e5f6b4b0f"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Web shop"
+                },
+                "own_cost_usd": {
+                    "type": "string",
+                    "example": "20.4"
+                },
+                "own_requests": {
+                    "type": "integer"
+                },
+                "requests": {
+                    "type": "integer"
+                }
+            }
+        },
+        "projectcost.MemberProjects": {
+            "type": "object",
+            "properties": {
+                "end": {
+                    "type": "string"
+                },
+                "projects": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/projectcost.MemberProject"
+                    }
+                },
+                "start": {
+                    "type": "string"
+                }
+            }
+        },
+        "projectcost.Outcomes": {
+            "type": "object",
+            "properties": {
+                "closed_tickets": {
+                    "type": "integer"
+                },
+                "merged_pull_requests": {
+                    "type": "integer"
+                }
+            }
+        },
+        "projectcost.Project": {
+            "type": "object",
+            "properties": {
+                "archived_at": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "prj_3f0c8f0e5f6b4b0f"
+                },
+                "monthly_budget_usd": {
+                    "description": "MonthlyBudgetUSD is only compared with the cost. It never stops a request.",
+                    "type": "string",
+                    "example": "500"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Web shop"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/projectcost.Source"
+                    }
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "projectcost.ProjectCost": {
+            "type": "object",
+            "properties": {
+                "budget_state": {
+                    "description": "BudgetState compares the month so far with the monthly budget: ` + "`" + `none` + "`" + `, ` + "`" + `under` + "`" + `, ` + "`" + `near` + "`" + ` (from 80%) or ` + "`" + `over` + "`" + `.",
+                    "type": "string",
+                    "example": "near"
+                },
+                "cost_usd": {
+                    "type": "string",
+                    "example": "184.22"
+                },
+                "month_cost_usd": {
+                    "description": "MonthCostUSD is the cost of this calendar month so far, in UTC.",
+                    "type": "string",
+                    "example": "310.75"
+                },
+                "outcomes": {
+                    "$ref": "#/definitions/projectcost.Outcomes"
+                },
+                "previous_cost_usd": {
+                    "type": "string",
+                    "example": "120.5"
+                },
+                "previous_requests": {
+                    "type": "integer"
+                },
+                "project": {
+                    "$ref": "#/definitions/projectcost.Project"
+                },
+                "requests": {
+                    "type": "integer"
+                }
+            }
+        },
+        "projectcost.Source": {
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "description": "Kind is ` + "`" + `tag` + "`" + ` or ` + "`" + `api_key` + "`" + `.",
+                    "type": "string",
+                    "example": "tag"
+                },
+                "label": {
+                    "description": "Label is the name shown for an API key.",
+                    "type": "string"
+                },
+                "value": {
+                    "description": "Value is the request tag, or the id of the API key.",
+                    "type": "string",
+                    "example": "repo:acme/web"
+                }
+            }
+        },
+        "projectcost.Suggestion": {
+            "type": "object",
+            "properties": {
+                "cost_usd": {
+                    "type": "string",
+                    "example": "12.5"
+                },
+                "requests": {
+                    "type": "integer"
+                },
+                "tag": {
+                    "type": "string",
+                    "example": "repo:acme/web"
+                }
+            }
+        },
+        "projects.ListResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/projectcost.Project"
+                    }
+                }
+            }
+        },
+        "projects.ProjectRequest": {
+            "type": "object",
+            "properties": {
+                "monthly_budget_usd": {
+                    "description": "MonthlyBudgetUSD is only compared with the cost. Leave it out for no budget.",
+                    "type": "string",
+                    "example": "500"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Web shop"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/projectcost.Source"
+                    }
+                }
+            }
+        },
+        "projects.SuggestionsResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/projectcost.Suggestion"
+                    }
+                }
+            }
+        },
+        "projects.WeekResponse": {
+            "type": "object",
+            "properties": {
+                "budgets": {
+                    "description": "Budgets are the projects at 80% or more of their budget, for the calendar month in which the week ends, up to the end of the week.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/projectcost.BudgetStatus"
+                    }
+                },
+                "change_usd": {
+                    "type": "string",
+                    "example": "63.72"
+                },
+                "email_admins": {
+                    "type": "boolean"
+                },
+                "email_configured": {
+                    "description": "EmailConfigured says whether this server can send email.",
+                    "type": "boolean"
+                },
+                "end": {
+                    "type": "string"
+                },
+                "explained": {
+                    "$ref": "#/definitions/projectcost.Explanation"
+                },
+                "grew": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/projectcost.Change"
+                    }
+                },
+                "projects": {
+                    "description": "Projects is how many projects are not archived.",
+                    "type": "integer"
+                },
+                "shrank": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/projectcost.Change"
+                    }
+                },
+                "start": {
+                    "type": "string"
+                },
+                "total": {
+                    "$ref": "#/definitions/projectcost.Figures"
+                },
+                "unassigned": {
+                    "$ref": "#/definitions/projectcost.Figures"
+                }
+            }
+        },
+        "projects.WeekSettings": {
+            "type": "object",
+            "properties": {
+                "email_admins": {
+                    "description": "EmailAdmins sends owners and admins a link to the summary every Monday. The email has no figures.",
+                    "type": "boolean"
                 }
             }
         },

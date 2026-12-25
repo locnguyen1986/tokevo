@@ -647,9 +647,13 @@ reportMailer adapts the notification SMTP sender to usagereport.Notifier.
 
 ProvideUsageReportService wires the monthly usage report (domain/usage/usagereport). It reads usage through its own repository, reliability through the token-usage service and the tokevo/auto figures through the routing report, and announces scheduled reports over the same SMTP settings as budget alerts — when none are configured, reports are still generated and nothing is emailed.
 
+### `ProvideWeeklySummaryService`
+
+The weekly email over the same SMTP settings. Without them the page works and nothing is sent.
+
 ### `ProvideUsageReportJob`
 
-ProvideUsageReportJob generates queued reports and runs the monthly schedule.
+ProvideUsageReportJob generates queued reports, runs the monthly schedule and sends the weekly emails.
 
 ## websearch_provider.go
 

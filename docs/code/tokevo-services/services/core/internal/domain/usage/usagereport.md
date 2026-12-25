@@ -1,5 +1,23 @@
 # tokevo-services/services/core/internal/domain/usage/usagereport
 
+## announcement.go
+
+### `announcement`
+
+One email to each recipient under a lease, shared by the monthly report and the weekly summary.
+
+### `errNotifyLeaseExpired`
+
+errNotifyLeaseExpired stops an attempt whose lease ran out mid-send: another worker may own the announcement now, and it sends the rest.
+
+### `errNotifyPanicked`
+
+errNotifyPanicked ends an attempt whose notifier panicked; the recipients it reached before the panic are still recorded.
+
+### `announcement.send`
+
+Sends to every recipient not in `already` and returns the delivery keys it reached. A panic (in the notifier, or reading the recipients) is recovered into an error, so the caller still records this attempt and the recipients reached before it instead of leaving the announcement leased until it expires and re-sending to those recipients on the next try.
+
 ## brief.go
 
 ### `noTeamBriefShare`
@@ -79,6 +97,10 @@ Job drives the service in the background: it generates queued reports every inte
 ### `NewJob`
 
 NewJob builds the job; zero intervals take 5 s and 5 min.
+
+### `Job.WithWeekly`
+
+Adds the weekly emails as a phase of their own, so a failure there does not stop the reports.
 
 ### `Job.Start`
 
@@ -428,17 +450,9 @@ Every core replica runs it. A worker sends an announcement only after ClaimNotif
 
 - `continue`: another worker owns it, or it was sent meanwhile
 
-### `errNotifyLeaseExpired`
-
-errNotifyLeaseExpired stops an attempt whose lease ran out mid-send: another worker may own the announcement now, and it sends the rest.
-
-### `errNotifyPanicked`
-
-errNotifyPanicked ends an attempt whose notifier panicked; the recipients it reached before the panic are still recorded.
-
 ### `Service.notify`
 
-notify sends the announcement to every recipient not in already, under the lease held, and returns the delivery keys it reached. A panic (in the notifier, or reading the recipients) is recovered into an error, so the caller still records this attempt and the recipients reached before it instead of leaving the announcement leased until it expires and re-sending to those recipients on the next try.
+notify sends the announcement of one report to every recipient not in already, under the lease held (see `announcement.send`).
 
 ### `ReportsPath`
 
@@ -447,3 +461,19 @@ ReportsPath is the customer app page that lists an organization's reports.
 ### `NotificationText`
 
 NotificationText is the e-mail announcing a ready report. It names the month and the organization and links to the Reports page; the figures stay behind sign-in.
+
+## weekly.go
+
+The email that announces the weekly summary ([ADR-0028](../../../../../../../adr/0028-projects-are-names-for-tags-and-keys.md)). The summary itself is computed when the page is opened, in `domain/insights/projectcost`.
+
+### `LastWeek`
+
+The Monday on which the last complete UTC week began.
+
+### `weeklyWindow`
+
+After three days a week is old news. An installation that was off all week sends nothing late.
+
+### `WeeklyService.NotifyOnce`
+
+Every core replica runs it. The primary key admits one row for each organization and week, and a row is leased before it is sent, so an email goes out once. A failed try waits ten minutes, and the fifth is the last.

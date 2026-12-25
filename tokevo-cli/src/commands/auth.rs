@@ -587,6 +587,7 @@ fn login_locked(
         carry_claude_preferences(&mut saved_config, &previous);
         saved_config.extra = previous.extra;
         saved_config.default_tags = previous.default_tags;
+        saved_config.repo_tag = previous.repo_tag;
     }
     saved_config.extra.remove("organization_name");
     saved_config

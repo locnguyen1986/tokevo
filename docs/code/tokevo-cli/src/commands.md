@@ -89,7 +89,7 @@ Everything a login does while the caller holds the credentials lock: read and mi
 
 - `let base_url = resolve_configured_base_url(api_url);`: Resolve URLs: --api-url flag > TOKEVO_BASE_URL env > existing config > defaults.
 - `let mut saved_config = build_full_config(SaveFullConfigParams {`: Save config. Hydrate the config object we just wrote rather than re-loading via load_tokevo_config(): the installer runs auth with TOKEVO_BASE_URL set to the \*web\* URL (e.g. https://app.example.com) so it can download the CLI binary, and load_tokevo_config() would re-apply that env value over the resolved API endpoint — persisting the wrong (web) host as api_endpoint. A login that cannot be persisted is a failed login — never report success for credentials that never reached disk.
-- `saved_config.default_tags = previous.default_tags;`: Launch labels are the user's, not the credential's: a re-login keeps them.
+- `saved_config.default_tags = previous.default_tags;`: Launch labels are the user's, not the credential's: a re-login keeps them, and the choice about the repository tag.
 
 ### `complete_login`
 
@@ -189,7 +189,7 @@ What each enabled cache opt-in costs, so the choice is visible where it is revie
 
 ### `SETTABLE_KEYS`
 
-The saved settings `tokevo config set` changes. Each is a boolean the launcher already reads; `claude_disable_experimental_betas` can join later.
+The saved settings `tokevo config set` changes. Each is a boolean the launcher already reads: `claude_disable_nonessential_traffic` first, because its note is printed only for that one, and `repo_tag`; `claude_disable_experimental_betas` can join later.
 
 ### `NO_SAVED_CONFIG`
 

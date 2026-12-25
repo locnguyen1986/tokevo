@@ -53,7 +53,9 @@ use when enabled by the server. Saved Tokevo models apply only to catalog launch
 Analytics can break usage down by it; without it TOKEVO_TAG (comma list), then
 the saved default_tags (tokevo config set-tag) apply. Tags are lower-cased and
 must match [a-z0-9][a-z0-9._:/@-]{0,63}, at most 16; others are dropped with a
-warning. --no-capture / --capture=metadata (or TOKEVO_CAPTURE) opt the run out
+warning. From a git repository a launch also sends repo:<owner>/<name>, read
+from the remote origin, unless you send a repo: tag of your own or turned it off
+(tokevo config set repo_tag false, or TOKEVO_REPO_TAG=off). --no-capture / --capture=metadata (or TOKEVO_CAPTURE) opt the run out
 of organization data capture, or keep usage rows without request content.
 
 Examples:
@@ -401,6 +403,7 @@ Examples:
   tokevo config show                    # Display current config
   tokevo config set claude_disable_nonessential_traffic true
                                          # Opt Claude Code out of nonessential traffic
+  tokevo config set repo_tag false      # Do not tag launches with their repository
   tokevo config set-tag exp-42 team:ml  # Tag every launch (X-Tokevo-Tag) by default
   tokevo config clear-tag               # Stop sending default tags
   tokevo config claude                  # Set shell env vars to use Tokevo as Claude API
@@ -422,7 +425,10 @@ Settings:
       Start launched Claude Code sessions with CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1.
       {}
       Survives `tokevo auth`. Environment logins (TOKEVO_API_KEY with
-      TOKEVO_BASE_URL) do not read the saved file and keep the default.",
+      TOKEVO_BASE_URL) do not read the saved file and keep the default.
+  repo_tag true|false
+      Whether a launch from a git repository also sends the tag repo:<owner>/<name>.
+      On by default. TOKEVO_REPO_TAG=on or off overrides it for one shell.",
                             crate::commands::config_cmd::NONESSENTIAL_OPT_IN_COST
                         ))
                         .arg(

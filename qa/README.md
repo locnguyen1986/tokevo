@@ -81,6 +81,7 @@ browser selection; a zero or absent ID falls back to the server-resolved
 | `guardrails.spec.ts` | blocked and allowed tool calls on every API, masking, events, history |
 | `routing.spec.ts` | `tokevo admin apply`, tiers, rules, escalation, suggestions and evals |
 | `spending.spec.ts` | prices, tags, limits that stop a person, keys limited by address, metrics, prompts |
+| `projects.spec.ts` | cost by project, requests in two projects, the member view, the weekly summary, the repository tag of `tokevo launch` |
 | `people.spec.ts` | invitations, roles, teams, disabled people, sessions |
 | `second-factor.spec.ts` | authenticator codes, recovery codes, their reset, the requirement for platform administrators |
 | `cli.spec.ts` | every command's help, `up`, `doctor`, `admin`, `launch`, `connect`, `usage`, outcomes |

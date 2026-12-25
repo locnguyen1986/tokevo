@@ -11,6 +11,7 @@ import (
 	"tokevo/core/internal/domain/insights/insightsaccess"
 	"tokevo/core/internal/domain/insights/mcpactivity"
 	"tokevo/core/internal/domain/insights/outcome"
+	"tokevo/core/internal/domain/insights/projectcost"
 	"tokevo/core/internal/domain/people/authsync"
 	"tokevo/core/internal/domain/people/domainmapping"
 	"tokevo/core/internal/domain/people/organization"
@@ -32,6 +33,7 @@ import (
 	"tokevo/core/internal/infra/database/repository/insights/insightsaccessrepo"
 	"tokevo/core/internal/infra/database/repository/insights/mcpactivityrepo"
 	"tokevo/core/internal/infra/database/repository/insights/outcomerepo"
+	"tokevo/core/internal/infra/database/repository/insights/projectrepo"
 	"tokevo/core/internal/infra/database/repository/limits/usagelimitsrepo"
 	"tokevo/core/internal/infra/database/repository/people/authsyncoutboxrepo"
 	"tokevo/core/internal/infra/database/repository/people/domainmappingrepo"
@@ -92,6 +94,8 @@ var RepositoryProvider = wire.NewSet(
 
 	promptrepo.NewPostgresRepository,
 	wire.Bind(new(promptregistry.Repository), new(*promptrepo.PostgresRepository)),
+	projectrepo.NewPostgresRepository,
+	wire.Bind(new(projectcost.Repository), new(*projectrepo.PostgresRepository)),
 	computerrepo.NewPostgresRepository,
 	wire.Bind(new(computer.Repository), new(*computerrepo.PostgresRepository)),
 	evalrunrepo.NewPostgresRepository,

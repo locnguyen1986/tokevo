@@ -71,3 +71,21 @@ MarkNotified records a claimed attempt's outcome and releases the lease, fenced 
 ### `recipientRoles`
 
 recipientRoles are the roles holding org.admin in the fixed role catalog.
+
+## weekly.go
+
+### `Repository.SetWeeklyEmail`
+
+Writes only its own column, so it cannot undo a change of the monthly settings, nor they this one.
+
+### `Repository.QueueWeekly`
+
+Only organizations that used something in the week: an email about nothing is noise. Dates travel as text, so the session's time zone cannot move them.
+
+### `Repository.ClaimWeekly`
+
+Checks the switch again, so turning the email off also stops one that is waiting.
+
+### `Repository.FinishWeekly`
+
+After a failure `lease_until` holds the time of the next try instead of a lease.

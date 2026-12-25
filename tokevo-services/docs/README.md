@@ -68,6 +68,7 @@ See the [configuration contract](reference/configuration-contract.md) for the ty
 7. [reference/workload-class.md](./reference/workload-class.md) — `X-Tokevo-Workload-Class`: an open workload tag on the usage fact, grouped in every breakdown, ready for the Big-T taxonomy
 8. [reference/tags.md](./reference/tags.md) — `X-Tokevo-Tag`: free caller labels on the usage fact (many per request), the `tag` analytics dimension
 9. [reference/value-outcomes.md](./reference/value-outcomes.md) — `POST /v1/outcomes` and the analytics value view: link spend to what it produced (spend per outcome, cost per KLOC, attributed share), with the GitHub Action reporter
+10. [reference/projects.md](./reference/projects.md) — projects: cost by a named set of tags and API keys, the member view, the weekly summary and its email
 10. [reference/usage-partitioning.md](./reference/usage-partitioning.md) — monthly `token_usage` partitions, the maintenance and retention job, and the shape consequences
 11. [reference/usage-reports.md](./reference/usage-reports.md) — monthly usage reports: a frozen snapshot of one organization month, HTML and CSV downloads, the schedule on the 1st and the admin email (feature `usage_reports`)
 

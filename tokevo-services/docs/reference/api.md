@@ -151,6 +151,7 @@ organization the server pinned; on personal and platform endpoints it may echo t
 | POST | `/v1/connect/computers`, `/v1/connect/computers/:id/jobs/:jobId` ([connected computers](connected-computers.md)) |
 | GET | `/v1/connect/computers/:id/next` |
 | GET | `/v1/prompts`, `/v1/prompts/:name`, `/v1/prompts/:name/versions` ([prompts](prompts.md)) |
+| GET | `/v1/usage/active-org/projects` ([projects](projects.md)): the projects the caller used |
 | GET | `/v1/outcomes`, `/v1/workload-runs/`, `/v1/workload-experiments` (management-class) |
 
 Core filters rows by the caller's active organization. The generation reads do not need
@@ -498,6 +499,7 @@ hierarchy. Paths are under `/v1/admin/active-org`.
 | POST | `/teams/:teamId/archive`, `/unarchive`, `/move`, `/transfer-ownership` |
 | * | `/guardrails*`, `/guardrail-settings*` ([guardrails.md](guardrails.md)) |
 | * | `/prompts*` ([prompts.md](prompts.md)) |
+| * | `/projects*`, `/weekly-summary*` ([projects.md](projects.md)) |
 | * | `/capture-settings`, `/capture-destination*`, `/captures*` ([data-capture.md](data-capture.md)) |
 | * | `/provider-credentials*`, `/byok*`, `/model-prices*` ([byok.md](byok.md#api)) |
 | GET | `/mcp-activity` ([mcp-observability.md](mcp-observability.md)) |

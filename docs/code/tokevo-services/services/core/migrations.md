@@ -108,3 +108,11 @@ Seed data a fresh install needs
 ## 000012_prompts.up.sql
 
 - `SET LOCAL lock_timeout = '5s';`: 000012: prompts and their versions (ADR-0023). Both tables are new, and every statement is idempotent, so a failed boot simply reruns it. The check keeps the live version among those that exist, because numbers only grow and a version is never deleted on its own.
+
+## 000013_projects.down.sql
+
+- `SET LOCAL lock_timeout = '5s';`: Development only: production never relies on a down-migration (R6).
+
+## 000013_projects.up.sql
+
+- `SET LOCAL lock_timeout = '5s';`: 000013: projects, their sources and the weekly email (ADR-0028). The tables are new, the added column has a constant default and does not rewrite its table, and every statement is idempotent. The primary key of the sources is the rule that a tag or key belongs to one project. An archived project gives its name free and keeps its sources.
