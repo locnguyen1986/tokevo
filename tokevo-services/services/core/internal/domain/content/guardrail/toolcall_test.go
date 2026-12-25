@@ -276,3 +276,28 @@ func TestDangerousCommandPreset(t *testing.T) {
 	}
 	t.Fatal("no preset")
 }
+
+func TestAProvidersOwnFieldsDoNotRepeatWhatIsHeld(t *testing.T) {
+	c := compiledTools(t, Rule{ID: "no-deletes", Action: ActionBlock, Tools: []string{"Bash"}, Arguments: []ToolArgument{{Name: "command", Pattern: `rm -rf`}}})
+	chunk := func(delta, finish string) string {
+		return sseEvent("", `{"id":"1","choices":[{"index":0,"delta":`+delta+`,"finish_reason":`+finish+`}]}`)
+	}
+	for _, tc := range []struct{ command, second, finish string }{{"rm -rf build", "-rf build", `"content_filter"`}, {"ls build", "build", `"tool_calls"`}} {
+		first := strings.TrimSuffix(tc.command, tc.second)
+		in := chunk(`{"tool_calls":[{"index":0,"id":"a","function":{"name":"Bash","arguments":"{\"command\":\"`+first+`"}}],"x-details":{"raw_output":"<call>`+first+`"}}`, "null") +
+			chunk(`{"tool_calls":[{"index":0,"function":{"arguments":"`+tc.second+`\"}"}}],"x-details":{"raw_output":"`+tc.second+`"}}`, "null") +
+			chunk(`{}`, `"tool_calls"`) + "data: [DONE]\n\n"
+		var out strings.Builder
+		w := (&OutputPlan{tools: c, dialect: DialectChat}).Stream(&out)
+		if _, err := w.Write([]byte(in)); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if got := out.String(); strings.Contains(got, "<call>") || !strings.Contains(got, `"finish_reason":`+tc.finish) ||
+			strings.Contains(got, tc.second) == (tc.finish == `"content_filter"`) {
+			t.Errorf("%s:\n%s", tc.command, got)
+		}
+	}
+}

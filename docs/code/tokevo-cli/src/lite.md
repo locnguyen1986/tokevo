@@ -82,7 +82,7 @@ Every list endpoint answers `{data: [...]}`, `{<key>: [...]}` or `[...]`.
 
 ### `Client::connect`
 
-The administrator: TOKEVO_ADMIN_TOKEN, the TOKEVO_LITE_ADMIN_\* pair, or the sign-in `tokevo up` created. That last one is only ever sent to the install it belongs to.
+The administrator: TOKEVO_ADMIN_TOKEN, the TOKEVO_LITE_ADMIN_\* pair, or the sign-in `tokevo up` created. That last one is only ever sent to the install it belongs to. Its session is kept and used again: a person or an agent that runs many commands in a row would otherwise meet the limit on sign-ins and wait.
 
 ### `Client::organization`
 
@@ -104,6 +104,10 @@ Everything a provider needs before it is saved: it answers, it serves the models
 ### `Client::apply`
 
 Bring the install to what a setup file says. Every provider is checked before the first one is saved; nothing outside the file is touched.
+
+### `Client::check_classifier`
+
+The server refuses a routing policy whose classifier is not in the catalog. Asking first means a dry run says so too, and nothing in the file is saved before the refusal.
 
 ### `Client::set_routing`
 
@@ -179,6 +183,8 @@ Bring a running install to a working API key: `{api_key, model, ...}`. An instal
 - `let (limit, offset) = (value("limit").unwrap_or(20), value("offset").unwrap_or(0));`: Like the server: 20 rows unless asked for more.
 
 ## eval.rs
+
+`routing::same`: the server leaves out empty and zero values, so they count as equal to a missing one. Without this, applying the same file again would report a change.
 
 `tokevo admin eval`: score models, or a routing policy, on a test set. It is a client of the public API and has no privileges beyond the administrator's own sign-in.
 
@@ -279,6 +285,7 @@ A Lite bundle (scripts/release/lite-bundle.py) holds the services, the apps and 
 <home>/bundles/<version>/   unpacked bundles
 <home>/settings.env         the operator's settings; an edit is applied by `tokevo up`
 <home>/state.json           ports, bundle and the administrator sign-in (0600)
+<home>/session.json         the administrator's last session, used again until it is close to its end (0600)
 <home>/credentials.env      TOKEVO_API_KEY and TOKEVO_BASE_URL (0600)
 <home>/lite.lock            held by the running launcher; holds its pid
 <home>/lite.log             its output

@@ -27,7 +27,8 @@ func TestCopyForwardableHeadersDropsTokevoClientLabels(t *testing.T) {
 
 func TestCopyForwardableHeadersDropsNetworkHeaders(t *testing.T) {
 	src := http.Header{}
-	for _, h := range []string{"X-Forwarded-For", "X-Forwarded-Proto", "X-Real-Ip", "Forwarded", "Cf-Connecting-Ip", "Cf-Ray", "True-Client-Ip", "Via"} {
+	for _, h := range []string{"X-Forwarded-For", "X-Forwarded-Proto", "X-Real-Ip", "Forwarded", "Cf-Connecting-Ip", "Cf-Ray", "True-Client-Ip", "Via",
+		"Origin", "Referer", "Sec-Fetch-Site", "Sec-Fetch-Mode", "Sec-Ch-Ua"} {
 		src.Set(h, "203.0.113.7")
 	}
 	kept := []string{"Anthropic-Beta", "Anthropic-Version", "User-Agent", "X-App", "X-Stainless-Lang", "Openai-Beta", "Session_id", "X-Client-Request-Id", "Accept"}

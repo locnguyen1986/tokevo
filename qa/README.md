@@ -70,6 +70,31 @@ Node 20 without native TypeScript support. A nonzero key-bound `organization_id`
 browser selection; a zero or absent ID falls back to the server-resolved
 `active_organization_id` for sessions with an implicit default organization.
 
+## Every feature on a real install
+
+`install/run.sh` starts a new Tokevo Lite from a release bundle on its own data, with a scripted provider (`install/provider.ts`) that needs no account and costs nothing. It adds an owner and an invited member, runs the suites in `install/`, then the eleven flows above, then the same install with billing on, and removes everything. CI runs it for every change to the product.
+
+| Suite | Covers |
+| --- | --- |
+| `inference.spec.ts` | the three APIs, plain and streamed, fallback, fusion, errors, and what a provider may learn about the caller |
+| `guardrails.spec.ts` | blocked and allowed tool calls on every API, masking, events, history |
+| `routing.spec.ts` | `tokevo admin apply`, tiers, rules, escalation, suggestions and evals |
+| `spending.spec.ts` | prices, tags, limits that stop a person, keys limited by address, metrics, prompts |
+| `people.spec.ts` | invitations, roles, teams, disabled people, sessions |
+| `cli.spec.ts` | every command's help, `up`, `doctor`, `admin`, `launch`, `connect`, `usage`, outcomes |
+| `billing/billing.spec.ts` | the same install with billing on: the wallet, who may see it, and an empty wallet that stops requests |
+| `pages.spec.ts` | every page of the app and of the console |
+| `contract.spec.ts` | every operation in the OpenAPI documents: refused without a credential, refused to a member where it is administration, and no server error on a read |
+
+```sh
+bash qa/install/run.sh <tokevo binary> dist            # everything
+bash qa/install/run.sh <tokevo binary> dist routing    # one suite
+```
+
+`dist` holds `tokevo-lite-linux-x64.tar.gz` from `scripts/release/lite-bundle.py`. Set `QA_CHROMIUM` to use a browser that is already installed. Stop another Tokevo Lite on this machine first: both use the same internal ports.
+
+`contract.spec.ts` fails when the API gets a part no suite covers: write the test, then name its suite there.
+
 ## Suites with synthetic responses
 
 These start their own Vite server on loopback and intercept every API call, so they need no stack, login or

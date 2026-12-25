@@ -14,6 +14,7 @@ export default defineConfig({
     baseURL: BASE_URL,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
+    launchOptions: { executablePath: process.env.QA_CHROMIUM || undefined },
     ignoreHTTPSErrors: isLocalTarget(BASE_URL),
   },
   projects: [

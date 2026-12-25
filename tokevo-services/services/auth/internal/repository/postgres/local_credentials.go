@@ -130,6 +130,7 @@ type LocalPasswordInput struct {
 	CreateIfMissing bool
 	OnlyIfMissing   bool
 	bootstrap       bool
+	onlyNew         bool
 }
 
 var (
@@ -327,6 +328,10 @@ func setLocalPasswordTx(ctx context.Context, tx *sql.Tx, email string, in LocalP
 	ids, err := localAccountIDs(ctx, tx, email, rowLockUpdate)
 	if err != nil {
 		return identity.User{}, 0, err
+	}
+
+	if in.onlyNew && len(ids) > 0 {
+		return identity.User{}, 0, localpassword.ErrAccountExists
 	}
 
 	var user identity.User

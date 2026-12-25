@@ -199,9 +199,17 @@ pub(super) fn run(
         )?;
         result["id"] = saved["id"].clone();
     }
-    result["ok"] = json!(passed);
+    let unanswered = scores
+        .iter()
+        .find(|c| c["errors"].as_u64() == Some(set.cases.len() as u64));
+    result["ok"] = json!(passed && unanswered.is_none());
     result["tag"] = json!(tag);
-    if !passed {
+    if let Some(candidate) = unanswered {
+        result["error"] = json!(format!(
+            "{} answered none of the cases; \"results\" says why",
+            plain(&candidate["model"])
+        ));
+    } else if !passed {
         result["error"] = json!("a candidate scored under --min-score");
     }
     Ok(result)
@@ -468,7 +476,9 @@ fn read_verdict(text: &str) -> Option<(bool, String)> {
 }
 
 fn sum<'a>(amounts: impl Iterator<Item = &'a String>) -> f64 {
-    amounts.filter_map(|a| a.parse::<f64>().ok()).sum()
+    amounts
+        .filter_map(|a| a.parse::<f64>().ok())
+        .fold(0.0, |total, amount| total + amount)
 }
 
 fn usd(amount: f64) -> String {
@@ -595,8 +605,12 @@ fn line(score: &Value, cases: usize) -> String {
         true => " (draft)",
         false => "",
     };
+    let errors = match score["errors"].as_u64() {
+        Some(n) if n > 0 => format!(", {n} not answered"),
+        _ => String::new(),
+    };
     format!(
-        "{}{draft}: {}/{cases} passed, ${}, {} ms",
+        "{}{draft}: {}/{cases} passed{errors}, ${}, {} ms",
         plain(&score["model"]),
         score["passed"],
         plain(&score["cost_usd"]),
@@ -714,6 +728,20 @@ cases:
         assert_eq!(result["results"][1]["outcomes"][0]["reason"], "contains");
         assert_eq!(result["results"][1]["outcomes"][0]["answer"], "no idea");
         assert_eq!(result["ok"], false);
+    }
+
+    #[test]
+    fn a_candidate_that_never_answers_is_a_failure() {
+        let options = EvalOptions {
+            models: vec!["a/large".into(), "a/broken".into()],
+            ..Default::default()
+        };
+        let (result, _) = evaluate(options, false);
+        assert_eq!(result["ok"], false);
+        assert!(plain(&result["error"]).starts_with("a/broken answered none"));
+        assert_eq!(result["candidates"][1]["cost_usd"], "0");
+        let said = line(&result["candidates"][1], 2);
+        assert_eq!(said, "a/broken: 0/2 passed, 2 not answered, $0, 0 ms");
     }
 
     #[test]

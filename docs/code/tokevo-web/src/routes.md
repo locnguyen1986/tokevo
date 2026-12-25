@@ -145,7 +145,13 @@ Insights: the page, its gate and its URL shape are documented in components/insi
 
 ## invites.$token.tsx
 
+### `Guest`
+
+A signed-out person with an invitation. When the link can create the account (ADR-0026) the page is one form; the root route sends everyone else to sign in. `justRegisteredFor` carries the agreement given in that form to the page that follows, so nobody is asked to accept twice.
+
 ### `openOrganization`
+
+Runs by itself after an acceptance, unless a selected team is gone: then the person reads that first.
 
 - `else await switchOrganization(preview.organization_id, { retryOnPendingMembership: true, returnTo: "/setup"...`: A membership accepted a moment ago takes a few seconds to arrive everywhere.
 

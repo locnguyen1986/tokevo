@@ -345,6 +345,9 @@ func NewRouter(ctx context.Context, cfg Config) (*gin.Engine, error) {
 	}
 	dir, dirReason := newKeycloakDirectory(cfg)
 	passwordSvc, emailCodeSvc, signInPolicy := newSignInServices(cfg, store, tokenSvc, mailSender, dir, dirReason)
+	if inviteSvc != nil {
+		passwordSvc.SetInvitedAccounts(inviteSvc, store)
+	}
 	idpSyncSvc := newIdPSyncService(cfg, store, dir, dirReason)
 	startIdPSync(ctx, idpSyncSvc, cfg.IdPSync.Interval, cfg.IdPSync.RunTimeout)
 	if store != nil {

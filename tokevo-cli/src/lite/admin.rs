@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::time::Duration;
 
 use serde_json::{json, Map, Value};
@@ -13,6 +14,7 @@ const PRESETS: &str = include_str!("../../../scripts/onboard/presets.json");
 const DEMO_URL: &str = "http://127.0.0.1:18876/v1";
 const TIMEOUT: Duration = Duration::from_secs(90);
 const MAX_WAIT: Duration = Duration::from_secs(90);
+const SESSION_MARGIN: i64 = 20 * 60;
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(600);
 
 #[derive(Debug, Clone, PartialEq)]
@@ -480,6 +482,24 @@ impl Client {
         }
     }
 
+    fn resume(base: &str, email: &str, file: &Path) -> Option<Self> {
+        let saved: Value = serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()?;
+        if saved["base"] != base || saved["email"] != email {
+            return None;
+        }
+        let token = saved["token"].as_str()?.to_string();
+        let expires = crate::login::decode_jwt_payload(&token).ok()?["exp"].as_i64()?;
+        if expires < chrono::Utc::now().timestamp() + SESSION_MARGIN {
+            return None;
+        }
+        let client = Self {
+            base: base.to_string(),
+            token,
+        };
+        let known = client.raw("GET", "/v1/me/identity", None).ok()?.ok();
+        known.then_some(client)
+    }
+
     pub fn connect(url: Option<&str>, install: &Install) -> Result<Self, Failure> {
         let env = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
         let own = install.web_url();
@@ -498,7 +518,15 @@ impl Client {
             return Self::sign_in(&base, &email, &password);
         }
         match install.admin_login() {
-            Some((email, password)) if base == own => Self::sign_in(&base, &email, &password),
+            Some((email, password)) if base == own => {
+                if let Some(client) = Self::resume(&base, &email, &install.session_file()) {
+                    return Ok(client);
+                }
+                let client = Self::sign_in(&base, &email, &password)?;
+                let session = json!({"base": base, "email": email, "token": client.token});
+                let _ = super::write_private(&install.session_file(), &session.to_string());
+                Ok(client)
+            }
             _ => Err(Failure::new(
                 format!("no administrator sign-in for {base}"),
                 "Run `tokevo up`, or set TOKEVO_ADMIN_TOKEN, or TOKEVO_LITE_ADMIN_EMAIL and TOKEVO_LITE_ADMIN_PASSWORD",
@@ -831,6 +859,9 @@ impl Client {
             .iter()
             .map(|plan| self.check_provider(plan))
             .collect::<Result<_, _>>()?;
+        if let Some(routing) = &file.routing {
+            self.check_classifier(organization, routing)?;
+        }
         let mut changed = checked.iter().any(Checked::changes);
         let mut providers = Vec::new();
         for provider in &checked {
@@ -878,6 +909,28 @@ impl Client {
             false => Vec::new(),
         };
         routing.policy(stored, &teams)
+    }
+
+    fn check_classifier(&self, organization: &Value, routing: &Routing) -> Result<(), Failure> {
+        let stored = self.call(
+            "read the routing policy",
+            "GET",
+            "/v1/admin/models/router",
+            None,
+        )?;
+        let policy = self.routing_policy(organization, routing, &stored)?;
+        let classifier = plain(&policy["classifier_model"]);
+        if self
+            .provider_rows()?
+            .iter()
+            .any(|row| row["model_public_id"] == classifier.as_str())
+        {
+            return Ok(());
+        }
+        Err(Failure::new(
+            format!("routing needs the classifier {classifier}, and no provider serves it"),
+            "Add a provider of kind jev in the platform console, or name another classifier under routing",
+        ))
     }
 
     fn set_routing(
@@ -1560,6 +1613,42 @@ mod tests {
     }
 
     #[test]
+    fn the_install_signs_in_once_until_its_session_ends() {
+        use base64::Engine;
+        let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(json!({"exp": chrono::Utc::now().timestamp() + 3600}).to_string());
+        let token = format!("h.{payload}.s");
+        let sign_ins = Arc::new(Mutex::new(0));
+        let alive = Arc::new(Mutex::new(true));
+        let (count, valid, issued) = (sign_ins.clone(), alive.clone(), token.clone());
+        let server = serve(move |request| match request.path.as_str() {
+            "/auth/password/login" => {
+                *count.lock().unwrap() += 1;
+                reply(200, json!({"access_token": issued}))
+            }
+            _ if *valid.lock().unwrap() => reply(200, json!({})),
+            _ => reply(401, json!({})),
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let mut install = Install::open(dir.path().to_path_buf()).unwrap();
+        let port: u16 = server.url.rsplit(':').next().unwrap().parse().unwrap();
+        install.state.insert("web_port".into(), json!(port));
+        install.state.insert("admin_email".into(), json!("a@b.c"));
+        install.state.insert("admin_password".into(), json!("p"));
+        for _ in 0..3 {
+            assert_eq!(Client::connect(None, &install).unwrap().token, token);
+        }
+        assert_eq!(*sign_ins.lock().unwrap(), 1);
+        *alive.lock().unwrap() = false;
+        Client::connect(None, &install).unwrap();
+        assert_eq!(
+            *sign_ins.lock().unwrap(),
+            2,
+            "a refused session is replaced"
+        );
+    }
+
+    #[test]
     fn prices_convert_exactly() {
         for (usd, micro) in [
             ("2.5", 2500),
@@ -1926,6 +2015,10 @@ limits: {each_person: 50}
                 json!({"platform": *stored.lock().unwrap(), "defaults": {
                     "classifier_model": "jev/jev-latest", "tiers": [{"name": "fast", "description": "Easy"}]}}),
             ),
+            ("GET", "/v1/admin/models/provider-models") => reply(
+                200,
+                json!({"data": [{"model_public_id": "jev/jev-latest"}], "total": 1}),
+            ),
             ("PUT", "/v1/admin/models/router/platform") => {
                 let policy: Value = serde_json::from_str(&r.body).unwrap();
                 *stored.lock().unwrap() = policy.clone();
@@ -1933,17 +2026,18 @@ limits: {each_person: 50}
             }
             other => panic!("unexpected {other:?}"),
         });
-        let set = |tier: &str, dry_run: bool| {
-            let file = setup_file::parse(
-                &format!("routing: {{tiers: {{fast: [{tier}]}}, rules: [{{name: r, mode: shadow, use: {{tier: fast}}}}]}}"),
-                &no_env,
-            )
-            .unwrap();
-            client(&server.url)
-                .apply(&file, &json!({"id": 5, "name": "Acme"}), dry_run)
-                .unwrap()["routing"]["change"]
-                .clone()
+        let apply = |routing: &str, dry_run: bool| {
+            let file = setup_file::parse(&format!("routing: {{{routing}}}"), &no_env).unwrap();
+            client(&server.url).apply(&file, &json!({"id": 5, "name": "Acme"}), dry_run)
         };
+        let set = |tier: &str, dry_run: bool| {
+            let routing = format!(
+                "tiers: {{fast: [{tier}]}}, rules: [{{name: r, mode: shadow, use: {{tier: fast}}}}]"
+            );
+            apply(&routing, dry_run).unwrap()["routing"]["change"].clone()
+        };
+        let refused = apply("classifier: jev/none, tiers: {fast: [a/b]}", true).unwrap_err();
+        assert!(refused.message.contains("jev/none"));
         assert_eq!(set("a/b", true), "added");
         assert!(saved.lock().unwrap().is_null(), "a dry run writes nothing");
         assert_eq!(set("a/b", false), "added");

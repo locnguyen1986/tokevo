@@ -79,7 +79,9 @@ printf '%s\n' "$TOKEVO_LOCAL_USER_PASSWORD" | \
 unset TOKEVO_LOCAL_USER_PASSWORD
 ```
 
-To add a person, add `--create`. Use it only when you mean to create an account. The new account gets the platform Member role, the baseline every account has:
+The easy way to add a person is an invitation: on the setup page or under **People**, invite their email address and send them the link. They choose a name and a password, and are in your organization. This works for invitations from a platform administrator, such as the first account.
+
+Without an invitation, add `--create`. Use it only when you mean to create an account. The new account gets the platform Member role, the baseline every account has:
 
 ```bash
 IFS= read -rs -p 'New password: ' TOKEVO_LOCAL_USER_PASSWORD; echo

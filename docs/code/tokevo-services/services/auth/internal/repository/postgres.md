@@ -660,6 +660,10 @@ EnsureApprovedInviteTx is EnsureApprovedInvite inside the caller's transaction: 
 
 ensureApprovedInviteTx is the single implementation behind both: email is already normalised.
 
+## local_invited.go
+
+Accounts that an invitation creates (ADR-0026). `InvitedAccountAllowed` reads the inviter's role and state when the link is used; `CreateInvitedAccount` checks again and never touches an account that exists (`onlyNew`), also when two people use one link at once.
+
 ## local_credentials.go
 
 Local password credentials (Tokevo Lite): the auth service runs with TOKEVO_AUTH_PASSWORD_DIRECTORY=local (config key PASSWORD_DIRECTORY). The account is the ordinary users row; local_credentials holds only the argon2id hash and the lockout counters.

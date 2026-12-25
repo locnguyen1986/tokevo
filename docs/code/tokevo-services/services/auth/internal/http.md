@@ -1093,6 +1093,8 @@ TeamIDs are core's ids of every team of the organization, sent with a state fact
 
 ## password_handlers.go
 
+The invitation routes use the limit of the other links (`passwordLinkIPLimiter`), not that of sign-up: a whole office can share one address.
+
 Tokevo's own email-and-password sign-in. Every route is public — the caller holds no credential yet — and reaches this service through the gateway's plain /auth mount, which IP-limits it and counts a 401 from here toward its brute-force gate. The limiters below add per-account bounds that an IP limit cannot express.
 
 Error bodies carry a stable `code` the clients branch on, and never echo a password or say whether an address has an account.

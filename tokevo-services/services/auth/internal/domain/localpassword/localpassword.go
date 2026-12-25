@@ -45,6 +45,11 @@ const (
 
 var ErrMalformedHash = errors.New("malformed password hash")
 
+var (
+	ErrAccountExists      = errors.New("this address already has an account")
+	ErrInviterNotOperator = errors.New("only an invitation from a platform administrator creates an account")
+)
+
 var ErrAmbiguousEmail = errors.New("more than one account uses this email address")
 
 type Credential struct {

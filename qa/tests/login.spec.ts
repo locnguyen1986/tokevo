@@ -10,20 +10,24 @@ import {
   watchServerErrors,
 } from './fixtures';
 
+const authConfig = async () => (await (await fetch(`${API_URL}/v1/auth-config`)).json()) as { auth_url: string };
+
 test.describe('Login', () => {
   test('an unauthenticated visitor is sent to the sign-in page', async ({ page }) => {
     const state = loadState();
     test.skip(state.deploymentAuth === 'preview_local', 'a preview stack signs every visitor in by itself (scenario 3 covers it)');
     await page.goto('/admin/organization/settings');
     await expect(page).toHaveURL(/\/login\?redirect=%2Fadmin%2Forganization%2Fsettings$/);
-    await expect(page.getByRole('button', { name: /continue with google/i })).toBeVisible();
+    if ((await authConfig()).auth_url) await expect(page.getByRole('button', { name: /continue with google/i })).toBeVisible();
+    else await expect(page.locator('input[type="password"]')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Members' })).toHaveCount(0);
   });
 
   test('the sign-in button hands off to the identity provider', async ({ page }) => {
     const state = loadState();
     test.skip(state.deploymentAuth === 'preview_local', 'a preview stack has no identity provider');
-    const cfg = (await (await fetch(`${API_URL}/v1/auth-config`)).json()) as { auth_url: string };
+    const cfg = await authConfig();
+    test.skip(!cfg.auth_url, 'this install signs people in with a password and has no identity provider');
     const idp = new URL(cfg.auth_url).host;
     const handoff = page.waitForRequest((req) => new URL(req.url()).host === idp, { timeout: 30_000 });
     const apiPath = (suffix: string) => (res: { url(): string }) => new URL(res.url()).pathname.endsWith(suffix);

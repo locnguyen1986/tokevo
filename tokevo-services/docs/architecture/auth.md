@@ -161,7 +161,9 @@ Password registration preserves a supplied surname. When the name has no surname
 | `POST /auth/password/verify-email` `{token,password}` | Confirms the address and signs in. The password is required as well as the link, so a stranger who registers someone else's address cannot have the owner confirm it for them |
 | `POST /auth/password/verify-email/resend`, `POST /auth/password/forgot` `{email}` | 202 for every address |
 | `POST /auth/password/reset` `{token,password}` | Sets the password, marks the address verified, ends every other Keycloak session, signs in; 400 `invalid_link` when spent or expired |
-| `GET /auth/password/capabilities` | Which parts this replica serves (`login`, `signup`, `email`) |
+| `POST /auth/password/invitation/lookup` `{token}` | Local passwords only: 200 `{email, account}`, where `account` is `new`, `exists` or `ask_administrator`; 400 `invalid_link` |
+| `POST /auth/password/invitation` `{token,name,password}` | Local passwords only: 201 with a session. Creates the account of the invited address when a platform administrator sent the invitation ([ADR-0026](../../../docs/adr/0026-an-administrators-invitation-creates-the-account.md)); 409 `account_exists`, 403 `administrator_required` |
+| `GET /auth/password/capabilities` | Which parts this replica serves (`login`, `signup`, `email`, `invitation`) |
 
 Properties worth preserving:
 

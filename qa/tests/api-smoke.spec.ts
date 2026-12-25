@@ -36,7 +36,9 @@ test.describe('API smoke', () => {
     };
     expect(['oauth', 'preview_local']).toContain(cfg.auth_mode);
     if (cfg.auth_mode === 'oauth') {
-      for (const field of ['auth_url', 'auth_realm', 'auth_client_id', 'oauth_redirect_uri'] as const) {
+      const provider = ['auth_url', 'auth_realm', 'auth_client_id'] as const;
+      expect(new Set(provider.map((field) => Boolean(cfg[field]))).size, 'the identity provider is set completely, or not at all').toBe(1);
+      for (const field of cfg.auth_url ? [...provider, 'oauth_redirect_uri' as const] : ['oauth_redirect_uri' as const]) {
         expect(cfg[field], `${field} is set under oauth`).toBeTruthy();
       }
       expect(new URL(cfg.oauth_redirect_uri as string).origin, 'the OAuth callback returns to the web app under test').toBe(

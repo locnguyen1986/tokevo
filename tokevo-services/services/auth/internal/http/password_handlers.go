@@ -11,6 +11,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"tokevo/auth/internal/application"
+	"tokevo/auth/internal/domain/localpassword"
 	"tokevo/auth/internal/domain/passwordauth"
 )
 
@@ -47,6 +48,10 @@ func handlePasswordRoutes(c *gin.Context, svc *application.PasswordAuthService) 
 		handlePasswordEmailRequest(c, svc.ForgotPassword)
 	case method == http.MethodPost && path == "/auth/password/reset":
 		handlePasswordReset(c, svc)
+	case method == http.MethodPost && path == "/auth/password/invitation":
+		handleInvitedAccount(c, svc)
+	case method == http.MethodPost && path == "/auth/password/invitation/lookup":
+		handleInvitedAccountLookup(c, svc)
 	default:
 		return false
 	}
@@ -66,6 +71,12 @@ type passwordRegisterRequest struct {
 
 type passwordLinkRequest struct {
 	Token    string `json:"token"`
+	Password string `json:"password"`
+}
+
+type passwordInvitationRequest struct {
+	Token    string `json:"token"`
+	Name     string `json:"name"`
 	Password string `json:"password"`
 }
 
@@ -195,6 +206,44 @@ func handlePasswordReset(c *gin.Context, svc *application.PasswordAuthService) {
 	writeTokenSet(c, http.StatusOK, *result.Tokens, "password_updated", gin.H{"sessions_ended": result.SessionsEnded})
 }
 
+func bindInvitation(c *gin.Context) (passwordInvitationRequest, bool) {
+	var req passwordInvitationRequest
+	if !bindPasswordRequest(c, &req) {
+		return req, false
+	}
+	if !passwordLinkIPLimiter.allow(c.ClientIP()) {
+		rateLimited(c)
+		return req, false
+	}
+	return req, true
+}
+
+func handleInvitedAccountLookup(c *gin.Context, svc *application.PasswordAuthService) {
+	req, ok := bindInvitation(c)
+	if !ok {
+		return
+	}
+	email, state, err := svc.InvitedAccount(c.Request.Context(), req.Token)
+	if err != nil {
+		writePasswordServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"email": email, "account": state})
+}
+
+func handleInvitedAccount(c *gin.Context, svc *application.PasswordAuthService) {
+	req, ok := bindInvitation(c)
+	if !ok {
+		return
+	}
+	tokens, err := svc.RegisterInvited(c.Request.Context(), req.Token, req.Name, req.Password)
+	if err != nil {
+		writePasswordServiceError(c, err)
+		return
+	}
+	writeTokenSet(c, http.StatusCreated, tokens, "account_created")
+}
+
 func writeTokenSet(c *gin.Context, status int, t passwordauth.TokenSet, outcome string, extra ...gin.H) {
 	c.Header("Cache-Control", "no-store")
 	c.Header("Pragma", "no-cache")
@@ -232,6 +281,10 @@ func writePasswordServiceError(c *gin.Context, err error) {
 		writePasswordError(c, http.StatusNotFound, "password_login_disabled", "Email and password sign-in is not enabled here.")
 	case errors.Is(err, passwordauth.ErrSignupDisabled):
 		writePasswordError(c, http.StatusForbidden, "signup_disabled", "New accounts are by invitation. Request an invite instead.")
+	case errors.Is(err, localpassword.ErrAccountExists):
+		writePasswordError(c, http.StatusConflict, "account_exists", "You already have an account with this address. Sign in to accept the invitation.")
+	case errors.Is(err, localpassword.ErrInviterNotOperator):
+		writePasswordError(c, http.StatusForbidden, "administrator_required", "Ask the administrator of this Tokevo to invite you.")
 	case errors.Is(err, passwordauth.ErrMailUnavailable):
 		writePasswordError(c, http.StatusServiceUnavailable, "email_unavailable", "Account emails are not configured on this deployment.")
 	case errors.Is(err, passwordauth.ErrInvalidCredentials):

@@ -25,6 +25,7 @@ import { accessAfterFailure, isPlatformAdminPath, type AccessResult } from "@/li
 import { legacyRedirect } from "@/lib/legacy-redirects";
 import { loginReturnTarget } from "@/lib/mcp-consent-redirect";
 import { userManagementService } from "@/services/admin-service";
+import { invitedAccount, needsNoSignIn } from "@/services/invite-service";
 import { getAuthConfig } from "@tokevo/session/auth-config";
 import { Button } from "@tokevo/ui";
 import {
@@ -189,7 +190,16 @@ function RootLayout() {
       if (authMode === "preview_local" && previewBootstrap !== "failed") {
         return;
       }
-      redirectToLogin();
+      const invitation = /^\/invites\/([^/]+)$/.exec(location.pathname)?.[1];
+      if (!invitation) {
+        redirectToLogin();
+        return;
+      }
+      let cancelled = false;
+      void invitedAccount(decodeURIComponent(invitation)).then((invited) => {
+        if (!cancelled && !needsNoSignIn(invited)) redirectToLogin();
+      });
+      return () => { cancelled = true; };
     }
   }, [authMode, isAuthenticated, location.pathname, previewBootstrap]);
 

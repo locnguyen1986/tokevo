@@ -122,6 +122,10 @@ var networkHeaders = []string{
 
 var networkHeaderPrefixes = []string{"X-Forwarded-", "Cf-"}
 
+var browserHeaders = []string{"Origin", "Referer"}
+
+var browserHeaderPrefixes = []string{"Sec-Fetch-", "Sec-Ch-"}
+
 var tokevoClientHeaders = []string{
 	"X-Tokevo-Launch-Id",
 	"X-Tokevo-Run-Id",
@@ -641,8 +645,8 @@ func (ip *InferenceProvider) ForwardPassthrough(
 }
 
 func copyForwardableHeaders(src, dst http.Header) {
-	skip := make(map[string]struct{}, len(hopByHopHeaders)+len(callerAuthHeaders)+len(callerIdentityHeaders)+len(networkHeaders)+len(tokevoClientHeaders))
-	for _, list := range [][]string{hopByHopHeaders, callerAuthHeaders, callerIdentityHeaders, networkHeaders, tokevoClientHeaders} {
+	skip := make(map[string]struct{}, len(hopByHopHeaders)+len(callerAuthHeaders)+len(callerIdentityHeaders)+len(networkHeaders)+len(browserHeaders)+len(tokevoClientHeaders))
+	for _, list := range [][]string{hopByHopHeaders, callerAuthHeaders, callerIdentityHeaders, networkHeaders, browserHeaders, tokevoClientHeaders} {
 		for _, h := range list {
 			skip[http.CanonicalHeaderKey(h)] = struct{}{}
 		}
@@ -653,7 +657,7 @@ func copyForwardableHeaders(src, dst http.Header) {
 			continue
 		}
 		if strings.HasPrefix(canonical, internalHeaderPrefix) ||
-			slices.ContainsFunc(networkHeaderPrefixes, func(p string) bool { return strings.HasPrefix(canonical, p) }) {
+			hasAnyPrefix(canonical, networkHeaderPrefixes) || hasAnyPrefix(canonical, browserHeaderPrefixes) {
 			continue
 		}
 		if http.CanonicalHeaderKey(name) == "Content-Length" {
@@ -663,6 +667,10 @@ func copyForwardableHeaders(src, dst http.Header) {
 			dst.Add(name, v)
 		}
 	}
+}
+
+func hasAnyPrefix(name string, prefixes []string) bool {
+	return slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(name, p) })
 }
 
 func copyResponseHeaders(src, dst http.Header, pooled bool) {
