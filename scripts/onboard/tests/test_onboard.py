@@ -493,6 +493,15 @@ class LiteTest(unittest.TestCase):
         self.assertNotIn("preview", stream.getvalue())
         self.assertNotIn("lite-admin-password", stream.getvalue() + json.dumps(ob.result) + (tmp / "state" / "summary.txt").read_text())
 
+    def test_an_administrator_with_an_authenticator_uses_a_token(self):
+        for status in ("second_factor", "second_factor_setup"):
+            gw = FakeGateway()
+            gw.login_answer = {"status": status, "challenge": "c", "expires_in": 300}
+            ob, _, _ = self.lite(["--yes"], gw)
+            with self.assertRaises(onboard.OnboardError) as cm:
+                ob.sign_in()
+            self.assertIn("TOKEVO_ADMIN_TOKEN", cm.exception.hint)
+
     def test_missing_or_wrong_password(self):
         ob, _, _ = self.lite(["--yes"], FakeGateway(), env_text="TOKEVO_LITE_ADMIN_EMAIL=admin@tokevo.local\n")
         with self.assertRaises(onboard.OnboardError) as cm:

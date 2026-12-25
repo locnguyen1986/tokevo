@@ -13,6 +13,7 @@ import (
 	"tokevo/auth/internal/application"
 	"tokevo/auth/internal/domain/localpassword"
 	"tokevo/auth/internal/domain/passwordauth"
+	"tokevo/auth/internal/domain/secondfactor"
 )
 
 const passwordRequestMaxBytes = 8 << 10
@@ -272,6 +273,11 @@ func writePasswordError(c *gin.Context, status int, code, message string) {
 }
 
 func writePasswordServiceError(c *gin.Context, err error) {
+	var pending *secondfactor.Pending
+	if errors.As(err, &pending) {
+		writeSecondFactorPending(c, pending)
+		return
+	}
 	if msg, ok := passwordauth.IsWeakPassword(err); ok {
 		writePasswordError(c, http.StatusBadRequest, "weak_password", msg)
 		return

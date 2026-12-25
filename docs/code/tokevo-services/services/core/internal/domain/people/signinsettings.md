@@ -10,7 +10,7 @@ Switches is one value per Tokevo-served switch.
 
 ### `Switches.Get`
 
-Get reads a switch by its name: password, email_code or self_signup.
+Get reads a switch by its name: password, email_code, self_signup or admin_second_factor. The last one is a requirement for platform administrators and never a way in.
 
 ### `State`
 

@@ -79,6 +79,18 @@ Composition rules:
 
 Heading level for the title. Default `h2` for section-level use.
 
+## second-factor.tsx
+
+Shared by the sign-in pages of both apps and the account settings. It holds no API calls: the caller passes them in, and an Error they throw is shown as its message. The key is text, because the workspace has no QR code library; `otpauth_uri` opens an app on the same device.
+
+### `SecondFactorForm`
+
+The code is emptied after every attempt, because no code works twice.
+
+### `SecondFactorSignIn`
+
+The set-up starts with a button and not when the page opens: every start replaces the key, and React may run an effect twice.
+
 ## sidebar.tsx
 
 ### `SidebarProvider`

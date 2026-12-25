@@ -1,5 +1,11 @@
 # tokevo-web/src/components/settings
 
+## authenticator-settings.tsx
+
+### `AuthenticatorSettings`
+
+A 404 means that another directory checks the passwords. The page then explains that, because the entry in the account menu is the same on every deployment.
+
 ## preferences-settings.tsx
 
 ### `PreferencesSettings`

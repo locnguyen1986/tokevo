@@ -92,6 +92,20 @@ unset TOKEVO_LOCAL_USER_PASSWORD
 
 These commands work only after Lite has started once.
 
+### Reset an authenticator
+
+A person who lost their [authenticator](/getting-started/authenticator) and their recovery codes gets back in when you remove it. Their password stays as it is. A platform administrator does this in the console; from the machine Lite runs on, with Lite running:
+
+```bash
+# Docker
+docker compose exec -T tokevo-lite tokevo-lite user reset-second-factor --email person@example.com
+
+# tokevo up: the program is in the bundle of the version you run
+~/.tokevo/lite/bundles/VERSION/app/tokevo-lite user --home ~/.tokevo/lite reset-second-factor --email person@example.com
+```
+
+`ls ~/.tokevo/lite/bundles` shows the version. Use your own directory if you set `TOKEVO_LITE_HOME`.
+
 ### Add another platform owner
 
 To add an owner, for example to replace the first administrator, add `--platform-owner`. It additionally grants the platform Owner role to that one account:
@@ -105,7 +119,7 @@ unset TOKEVO_LOCAL_USER_PASSWORD
 
 Sign in to the console as the new owner and confirm it has the platform Owner role before you retire the original administrator.
 
-Setting a password ends that person's existing sessions. After 10 wrong passwords an account is locked for 15 minutes.
+Setting a password ends that person's existing sessions. After 10 wrong passwords or codes an account is locked for 15 minutes.
 
 ## Settings
 

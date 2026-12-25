@@ -84,6 +84,10 @@ Every list endpoint answers `{data: [...]}`, `{<key>: [...]}` or `[...]`.
 
 The administrator: TOKEVO_ADMIN_TOKEN, the TOKEVO_LITE_ADMIN_\* pair, or the sign-in `tokevo up` created. That last one is only ever sent to the install it belongs to. Its session is kept and used again: a person or an agent that runs many commands in a row would otherwise meet the limit on sign-ins and wait.
 
+### `Client::sign_in`
+
+An authenticator code has no place in a command that agents and scripts run, so the command stops and names the token to use. Asking for a code would leave them waiting.
+
 ### `Client::organization`
 
 The organization to act in: the oldest shared one, else the person's own. A new install gets a shared one, so that people can be invited to it: the personal one appears a moment after the first sign-in.

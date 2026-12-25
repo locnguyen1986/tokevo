@@ -1,0 +1,41 @@
+---
+title: Authenticator codes
+description: Confirm your password sign-in with a code from an authenticator app, keep recovery codes, and get back in when you lose your phone.
+---
+
+If you sign in to Tokevo with an email and password that Tokevo checks itself, as on Tokevo Lite, you can add an authenticator app. Sign-in then also asks for a 6-digit code that changes every 30 seconds. Any app for time-based codes works, and so do most password managers.
+
+If you sign in with Google or your company's provider, turn on two-step sign-in there. **Account › Security** then says that there is nothing to set up in Tokevo.
+
+## Turn it on
+
+1. Open the account menu at the foot of the sidebar and choose **Security**.
+2. Choose **Set up an authenticator** and enter your password.
+3. Copy the key into your authenticator app as a time-based account, or choose **Open in an authenticator app** on a device that has one. The key is shown only now.
+4. Enter the code the app shows.
+5. Save the ten recovery codes somewhere safe, away from the device with the app. They are shown only now.
+
+## Sign in
+
+Enter your email and password as before, then the code. Each code works once, so after a sign-in wait for the next one. After 10 wrong passwords or codes your account is locked for 15 minutes.
+
+If a correct code is refused, check that the clock of your phone is set automatically.
+
+Coding tools, API keys and sessions you already have are not affected.
+
+## Without your phone
+
+Enter a recovery code in place of the code. Each one works once, and **Security** shows how many are left. **New recovery codes** replaces them all.
+
+If you have no recovery code either, ask a platform administrator to reset your authenticator. Your password alone signs you in after that, so set up a new authenticator soon.
+
+## Turn it off
+
+In **Security**, choose **Turn off** and enter your password and a code or recovery code. A new password does not turn it off.
+
+## For platform administrators
+
+- **Require it:** in the platform console, **Sign-in methods › Authenticator for administrators**. From then on every platform administrator who signs in with a password needs an authenticator, and one who has none sets it up at the next sign-in. They cannot turn it off while the setting is on. Set up your own first. The setting does not cover other people, or sign-in through a provider.
+- **Reset it for someone:** open the person under **People** and choose **Reset authenticator**. Make sure that the request really comes from them. The reset is in the audit log. You cannot reset your own there.
+- **Commands:** `tokevo admin` and `make onboard` cannot enter a code. While you are signed in, create a [management key](/developers/developer-guide/authentication) and set it as `TOKEVO_ADMIN_TOKEN`.
+- **Locked out of Tokevo Lite:** the operator of the machine [resets it there](/self-hosting/lite#reset-an-authenticator).

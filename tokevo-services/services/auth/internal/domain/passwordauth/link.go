@@ -16,6 +16,9 @@ type LinkPurpose string
 const (
 	PurposeVerifyEmail   LinkPurpose = "verify_email"
 	PurposePasswordReset LinkPurpose = "password_reset"
+
+	PurposeSecondFactor      LinkPurpose = "second_factor"
+	PurposeSecondFactorSetup LinkPurpose = "second_factor_setup"
 )
 
 const (

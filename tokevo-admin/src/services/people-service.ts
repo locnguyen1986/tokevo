@@ -182,6 +182,7 @@ export interface PersonSessionsResponse {
   live: number;
   cli_logins: PersonCliLogin[];
   cli_ephemeral: boolean;
+  second_factor: boolean;
   login_history: PersonLoginEvent[];
 }
 
@@ -367,6 +368,15 @@ export const peopleService = {
     const res = await fetchJsonWithAuth<{ revoked: number }>(
       `${TOKEVO_API_BASE_URL}v1/admin/users/${userId}/sessions/revoke`,
       { method: "POST" },
+    );
+    notifyAdminWriteOccurred();
+    return res;
+  },
+
+  resetSecondFactor: async (userId: string): Promise<{ reset: boolean }> => {
+    const res = await fetchJsonWithAuth<{ reset: boolean }>(
+      `${TOKEVO_API_BASE_URL}v1/admin/users/${userId}/second-factor`,
+      { method: "DELETE" },
     );
     notifyAdminWriteOccurred();
     return res;

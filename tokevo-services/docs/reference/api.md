@@ -412,6 +412,7 @@ checks the permission on the `router` routes.
 | GET | `/v1/admin/users/:id/api-keys` | From auth; never a hash |
 | GET | `/v1/admin/users/:id/sessions` | Credential leases, CLI device logins, login history |
 | POST | `/v1/admin/users/:id/sessions/revoke` | Every session, with its access tokens; audited; refuses yourself. API keys keep working: deactivate the account for those |
+| DELETE | `/v1/admin/users/:id/second-factor` | Removes the authenticator and recovery codes; audited; refuses yourself. `sessions` says whether there is one |
 | GET | `/v1/admin/users/:id/usage` | Metered usage (`basis: "metered"`), never mixed with client-reported figures |
 | GET | `/v1/admin/users/:id/activity` | One timeline of logins, requests, sessions, audit entries and memberships; `kinds` narrows it |
 | POST | `/v1/admin/users/:id/activate`, `/deactivate`, `/v1/admin/users/impersonate` | |

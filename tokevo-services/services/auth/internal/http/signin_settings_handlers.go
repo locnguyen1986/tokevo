@@ -66,7 +66,7 @@ func putSignInSettings(c *gin.Context, policy *application.SignInPolicy, store *
 	capable := policy.Capable()
 	for key, enabled := range req.Settings {
 		switch key {
-		case "password", "email_code", "self_signup":
+		case "password", "email_code", "self_signup", authpostgres.AdminSecondFactorKey:
 		default:
 			c.JSON(http.StatusBadRequest, gin.H{"error": "unknown sign-in setting", "code": "unknown_setting", "setting": key})
 			return

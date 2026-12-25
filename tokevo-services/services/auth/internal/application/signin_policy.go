@@ -10,6 +10,8 @@ type SignInSwitches struct {
 	Password   bool `json:"password"`
 	EmailCode  bool `json:"email_code"`
 	SelfSignup bool `json:"self_signup"`
+
+	AdminSecondFactor bool `json:"admin_second_factor"`
 }
 
 func (s SignInSwitches) Get(key string) bool {
@@ -20,6 +22,8 @@ func (s SignInSwitches) Get(key string) bool {
 		return s.EmailCode
 	case "self_signup":
 		return s.SelfSignup
+	case "admin_second_factor":
+		return s.AdminSecondFactor
 	}
 	return false
 }
@@ -76,7 +80,7 @@ func (p *SignInPolicy) State(ctx context.Context) SignInState {
 		Overrides: overrides,
 		NotConfigured: func() map[string]string {
 			out := map[string]string{}
-			for _, key := range []string{"password", "email_code", "self_signup"} {
+			for _, key := range []string{"password", "email_code", "self_signup", "admin_second_factor"} {
 				if !p.capable.Get(key) && p.reasons[key] != "" {
 					out[key] = p.reasons[key]
 				}
@@ -123,6 +127,8 @@ func (p *SignInPolicy) resolve(overrides map[string]bool) SignInSwitches {
 		Password:   pick("password", p.defaults.Password, p.capable.Password),
 		EmailCode:  pick("email_code", p.defaults.EmailCode, p.capable.EmailCode),
 		SelfSignup: pick("self_signup", p.defaults.SelfSignup, p.capable.SelfSignup),
+
+		AdminSecondFactor: pick("admin_second_factor", p.defaults.AdminSecondFactor, p.capable.AdminSecondFactor),
 	}
 }
 

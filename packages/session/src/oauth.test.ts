@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
-import { exchangeCodeForTokens, refreshKeycloakToken } from "./oauth";
+import { GoogleLinkError, exchangeCodeForTokens, linkGoogleAccount, refreshKeycloakToken } from "./oauth";
 
 const okJson = (body: unknown) =>
   ({
@@ -113,5 +113,29 @@ describe("refreshKeycloakToken", () => {
     await expect(refreshKeycloakToken("rt")).rejects.toThrow(
       "Token refresh failed (401)",
     );
+  });
+});
+
+describe("linkGoogleAccount", () => {
+  it("asks for the authenticator code when the password alone is not enough", async () => {
+    fetchMock.mockResolvedValue(okJson({ status: "second_factor", challenge: "c1", expires_in: 300 }));
+    const held = await linkGoogleAccount("pw").catch((e) => e);
+    expect(held).toBeInstanceOf(GoogleLinkError);
+    expect(held.codeRequired).toBe(true);
+    expect(lastCall().body).toEqual({ password: "pw" });
+
+    fetchMock.mockResolvedValue({ ok: false, status: 400, json: async () => ({ code: "invalid_code" }) } as Response);
+    expect((await linkGoogleAccount("pw", "000000").catch((e) => e)).codeRequired).toBe(true);
+
+    fetchMock.mockResolvedValue(okJson({ access_token: "at" }));
+    expect(await linkGoogleAccount("pw", "123456")).toEqual({ access_token: "at" });
+    expect(lastCall().body).toEqual({ password: "pw", code: "123456" });
+  });
+
+  it("sends an administrator who must set one up back to the password sign-in", async () => {
+    fetchMock.mockResolvedValue(okJson({ status: "second_factor_setup", challenge: "s1", expires_in: 900 }));
+    const held = await linkGoogleAccount("pw").catch((e) => e);
+    expect(held).toBeInstanceOf(GoogleLinkError);
+    expect(held.codeRequired).toBe(false);
   });
 });

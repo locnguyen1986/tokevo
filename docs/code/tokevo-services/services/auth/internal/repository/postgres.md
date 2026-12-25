@@ -1790,6 +1790,28 @@ sweepOwnerFloorGuard matches expired assignment rows the sweep must keep: an 'ow
 
 SweepExpiredGrants hard-deletes expired assignments and scope grants. Expired rows are already inert (every read filters them); the sweep is hygiene so the tables don't accrete forever. Expired last-owner assignments are skipped (see sweepOwnerFloorGuard) and reported so the caller can surface them to operators. Returns (removed, skipped).
 
+## second_factors.go
+
+### `Store.StartSecondFactor`
+
+Replaces an unconfirmed secret, so a person who lost the key can start again. A confirmed one is never replaced: that would let a session remove the factor without a code.
+
+### `Store.ConfirmSecondFactor`
+
+Takes the sealed secret the code was checked against. If another tab started again meanwhile, nothing is confirmed and the caller is told to start again.
+
+### `Store.UseSecondFactorStep`
+
+One conditional UPDATE. Of two requests with the same code, only one changes the row.
+
+### `Store.RemoveSecondFactor`
+
+`actorID` is the account's own id, the id of an administrator, or 0 for the command on the host. The audit row is written in the same transaction.
+
+### `Store.recoveryCodeHash`
+
+An HMAC, not Argon2id: a code has 80 random bits, so there is nothing to guess, and a slow hash would have to run once per stored code.
+
 ## service_accounts.go
 
 Agents on service accounts.

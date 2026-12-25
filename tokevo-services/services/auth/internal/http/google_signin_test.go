@@ -19,6 +19,7 @@ import (
 	"tokevo/auth/internal/application"
 	"tokevo/auth/internal/domain/identity"
 	"tokevo/auth/internal/domain/localpassword"
+	"tokevo/auth/internal/domain/secondfactor"
 	authdatabase "tokevo/auth/internal/infrastructure/database"
 	"tokevo/auth/internal/infrastructure/oidc"
 	authpostgres "tokevo/auth/internal/repository/postgres"
@@ -132,7 +133,7 @@ func TestGoogleCallbackLinksExistingPasswordOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	passwords, _, _ := newLocalSignInServices(Config{}, store, tokens)
+	passwords, _, _ := newLocalSignInServices(Config{EncryptionSecret: "0123456789abcdef0123456789abcdef"}, store, tokens)
 	provider := googleLinkTestProvider{Google: &oidc.Google{}, identity: identity.ExternalIdentity{
 		Subject: "google-owner", Issuer: oidc.GoogleIssuer, Email: email, EmailVerified: true,
 	}}
@@ -170,7 +171,25 @@ func TestGoogleCallbackLinksExistingPasswordOwner(t *testing.T) {
 	if wrong.Code != http.StatusUnauthorized || !strings.Contains(wrong.Body.String(), "invalid_credentials") {
 		t.Fatalf("wrong password: status %d, body %s", wrong.Code, wrong.Body.String())
 	}
-	linked := tokenRequest(t, handler, http.MethodPost, "/auth/google/link", `{"password":"`+password+`"}`, proof, []string{admin})
+	recovery, err := secondfactor.NewRecoveryCodes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.StartSecondFactor(ctx, owner.ID, "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"); err != nil {
+		t.Fatal(err)
+	}
+	factor, _, err := store.SecondFactor(ctx, owner.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ConfirmSecondFactor(ctx, owner.ID, factor.Sealed, 1, recovery); err != nil {
+		t.Fatal(err)
+	}
+	held := tokenRequest(t, handler, http.MethodPost, "/auth/google/link", `{"password":"`+password+`"}`, proof, []string{admin})
+	if held.Code != http.StatusOK || !strings.Contains(held.Body.String(), `"status":"second_factor"`) || strings.Contains(held.Body.String(), "access_token") {
+		t.Fatalf("linking with a password must need the code too: %d %s", held.Code, held.Body)
+	}
+	linked := tokenRequest(t, handler, http.MethodPost, "/auth/google/link", `{"password":"`+password+`","code":"`+recovery[0]+`"}`, proof, []string{admin})
 	again := tokenRequest(t, handler, http.MethodPost, "/auth/google/token", exchangeBody, start(app), []string{app})
 	for _, result := range []struct {
 		name   string

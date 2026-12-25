@@ -28,6 +28,8 @@ type fakeAuthDir struct {
 	revoked      int64
 	revokeErr    error
 	revokeCalls  []uint
+	resetErr     error
+	resetCalls   [][2]uint
 }
 
 func (f *fakeAuthDir) UserAPIKeys(context.Context, uint) ([]persondirectory.AuthAPIKey, error) {
@@ -48,6 +50,11 @@ func (f *fakeAuthDir) AllDisabledUserIDs(context.Context) (map[uint]bool, error)
 func (f *fakeAuthDir) RevokeUserSessions(_ context.Context, id uint) (int64, error) {
 	f.revokeCalls = append(f.revokeCalls, id)
 	return f.revoked, f.revokeErr
+}
+
+func (f *fakeAuthDir) ResetSecondFactor(_ context.Context, id, actor uint) (bool, error) {
+	f.resetCalls = append(f.resetCalls, [2]uint{id, actor})
+	return f.resetErr == nil, f.resetErr
 }
 
 type stubRepo struct {
@@ -493,6 +500,35 @@ func TestRevokeUserSessionsDoesNotClaimSuccessWhenAuthFailed(t *testing.T) {
 		http.MethodPost, "/users/4/sessions/revoke", gin.Params{{Key: "id", Value: "4"}})
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("expected 502, got %d", rec.Code)
+	}
+}
+
+func TestResetSecondFactorNamesTheOperatorAndRefusesTheirOwn(t *testing.T) {
+	for name, tc := range map[string]struct {
+		target, caller string
+		resetErr       error
+		status, calls  int
+	}{
+		"another person":  {"4", "11", nil, http.StatusOK, 1},
+		"the operator":    {"11", "11", nil, http.StatusBadRequest, 0},
+		"no caller":       {"4", "", nil, http.StatusForbidden, 0},
+		"auth is offline": {"4", "11", errors.New("down"), http.StatusBadGateway, 1},
+	} {
+		authDir := &fakeAuthDir{resetErr: tc.resetErr}
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodDelete, "/users/"+tc.target+"/second-factor", nil)
+		c.Params = gin.Params{{Key: "id", Value: tc.target}}
+		if tc.caller != "" {
+			setTestPrincipal(c, tc.caller)
+		}
+		newTestHandler(&stubRepo{}, authDir).ResetSecondFactor(c)
+		if rec.Code != tc.status || len(authDir.resetCalls) != tc.calls {
+			t.Errorf("%s: %d %v", name, rec.Code, authDir.resetCalls)
+		}
+		if tc.calls == 1 && authDir.resetCalls[0] != [2]uint{4, 11} {
+			t.Errorf("%s: auth was told %v", name, authDir.resetCalls)
+		}
 	}
 }
 

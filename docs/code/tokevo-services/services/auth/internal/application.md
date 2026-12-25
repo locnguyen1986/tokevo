@@ -735,9 +735,16 @@ accountingContext detaches from the request's cancellation with its own short bo
 
 ### `LocalPasswordVerifier.Login`
 
-Login checks email (already normalized) and password and returns a session.
+Login checks email (already normalized) and password and returns a session, or a `secondfactor.Pending` error when the account has an authenticator or must set one up.
 
-- `actx, cancel := v.accountingContext(ctx)`: Finalize atomically: the hash must still be the one verified and no lock may be active NOW (a concurrent wrong password may have locked the account since it was read). Success clears only an expired lock.
+- `if err := v.holdForSecondFactor(ctx, cred, email); err != nil {`: Before finalize, so a correct password alone does not reset the count of failed attempts. Otherwise someone who knows the password could try codes without end.
+
+### `LocalPasswordVerifier.finalize`
+
+Finalize atomically: the hash must still be the one verified and no lock may be active NOW (a concurrent wrong password may have locked the account since it was read). Success clears only an expired lock.
+
+### `LocalPasswordVerifier.issue`
+
 - `if err := v.confirmStillCurrent(ctx, cred, resp); err != nil {`: An operator may have replaced the password after finalization. Its revocation covers a session stored before it; this recheck, which waits for the replacement to commit, covers one stored after.
 
 ### `LocalPasswordVerifier.verify`
@@ -1202,11 +1209,43 @@ Revoke marks the token as revoked. Returns servicetoken.ErrNotFound when no matc
 
 Validate looks up a presented plaintext token, returning the canonical row when it is active.
 
+## second_factor_service.go
+
+The authenticator part of `LocalPasswordVerifier` ([ADR-0030](../../../../../adr/0030-authenticator-codes.md)).
+
+### `LocalPasswordVerifier.SetSecondFactors`
+
+A nil signer (no encryption secret) means nobody can enrol. An account that already has an authenticator is refused, never let through on the password alone.
+
+### `LocalPasswordVerifier.holdForSecondFactor`
+
+A store or setting that cannot be read refuses the sign-in as an outage. It never lets the password alone through.
+
+### `LocalPasswordVerifier.PendingAccount`
+
+The address a challenge belongs to, for the rate limit. An invalid challenge gives an empty address and is limited by the caller's address alone.
+
+### `LocalPasswordVerifier.CompleteSecondFactor`
+
+A wrong code is charged to the same counter as a wrong password, so both share one lock. The account is checked again here: it may have been disabled or locked after the challenge was issued.
+
+### `LocalPasswordVerifier.CompleteRequiredSetup`
+
+It can return recovery codes together with an error: the authenticator is on, but no session could be issued. The codes must reach the person anyway, because they are never shown again.
+
+### `LocalPasswordVerifier.DisableSecondFactor`
+
+Refused while the deployment requires an authenticator of this account. The next sign-in would only ask for a new one.
+
+### `PasswordAuthService.SecondFactors`
+
+Nil when another directory checks the passwords. Every method of a nil verifier answers `ErrNotSupported`, so the handlers need no check of their own.
+
 ## signin_policy.go
 
 ### `SignInSwitches`
 
-SignInSwitches is one value per Tokevo-served sign-in switch.
+SignInSwitches is one value per Tokevo-served sign-in switch. `admin_second_factor` is a requirement and not a way in; it is stored and resolved like the others.
 
 ### `SignInSwitches.Get`
 

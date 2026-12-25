@@ -98,6 +98,35 @@ func (c *RBACAdminClient) RevokeUserSessions(ctx context.Context, userID uint) (
 	return body.Revoked, nil
 }
 
+func (c *RBACAdminClient) ResetSecondFactor(ctx context.Context, userID, actorID uint) (bool, error) {
+	if c == nil || c.authServiceURL == "" || c.authServiceToken == "" {
+		return false, fmt.Errorf("auth directory client not configured (AUTH_SERVICE_URL / AUTH_SERVICE_TOKEN)")
+	}
+	endpoint := fmt.Sprintf("%s/api/auth/internal/users/%d/second-factor?actor_id=%d", c.authServiceURL, userID, actorID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, endpoint, nil)
+	if err != nil {
+		return false, fmt.Errorf("build reset-second-factor request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.authServiceToken)
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return false, fmt.Errorf("reset-second-factor request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return false, fmt.Errorf("reset-second-factor returned %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
+	}
+	var body struct {
+		Reset bool `json:"reset"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&body); err != nil {
+		return false, fmt.Errorf("decode reset-second-factor response: %w", err)
+	}
+	return body.Reset, nil
+}
+
 func (c *RBACAdminClient) directoryGet(ctx context.Context, suffix string, into any) error {
 	return c.directoryGetLimit(ctx, suffix, into, 4<<20)
 }

@@ -201,14 +201,17 @@ func (s *TokenService) issuePair(ctx context.Context, user identity.User, sessio
 }
 
 func (s *TokenService) rolesForUser(ctx context.Context, user identity.User) []string {
-	if _, ok := s.adminEmails[strings.ToLower(user.Email)]; ok && user.Email != "" && user.EmailVerified {
-		return []string{"admin"}
-	}
-	isAdmin, err := s.identityRepo.IsPlatformAdmin(ctx, user.ID)
-	if err == nil && isAdmin {
+	if isAdmin, err := s.IsAdministrator(ctx, user); err == nil && isAdmin {
 		return []string{"admin"}
 	}
 	return nil
+}
+
+func (s *TokenService) IsAdministrator(ctx context.Context, user identity.User) (bool, error) {
+	if _, ok := s.adminEmails[strings.ToLower(user.Email)]; ok && user.Email != "" && user.EmailVerified {
+		return true, nil
+	}
+	return s.identityRepo.IsPlatformAdmin(ctx, user.ID)
 }
 
 func defaultString(value, fallback string) string {

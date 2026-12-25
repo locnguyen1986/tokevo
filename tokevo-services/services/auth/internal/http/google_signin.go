@@ -16,6 +16,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 
 	"tokevo/auth/internal/domain/identity"
+	"tokevo/auth/internal/domain/secondfactor"
 	"tokevo/auth/internal/infrastructure/oidc"
 	authpostgres "tokevo/auth/internal/repository/postgres"
 )
@@ -216,6 +217,7 @@ func (g *googleSignIn) link(c *gin.Context, deps authProxyDeps) {
 	}
 	var req struct {
 		Password string `json:"password"`
+		Code     string `json:"code"`
 	}
 	if !bindPasswordRequest(c, &req) {
 		return
@@ -226,6 +228,13 @@ func (g *googleSignIn) link(c *gin.Context, deps authProxyDeps) {
 	}
 	ctx := c.Request.Context()
 	session, err := deps.passwordSvc.Login(ctx, flow.Email, req.Password, c.ClientIP())
+	var pending *secondfactor.Pending
+	if errors.As(err, &pending) && !pending.Setup && req.Code != "" {
+		if session, err = deps.passwordSvc.SecondFactors(ctx).CompleteSecondFactor(ctx, pending.Token, req.Code); err != nil {
+			writeSecondFactorError(c, err)
+			return
+		}
+	}
 	if err != nil {
 		writePasswordServiceError(c, err)
 		return

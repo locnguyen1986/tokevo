@@ -837,6 +837,10 @@ Returned keyed by numeric user id so the caller can merge without parsing; ids a
 
 RevokeUserSessions revokes every live lease the user holds and reports how many were touched. Unlike the reads, a failure here IS propagated: an operator told the console to sign someone out, and reporting success without having done it would be a lie about a security action.
 
+### `RBACAdminClient.ResetSecondFactor`
+
+Reports whether there was an authenticator to remove. A failure is propagated, as for RevokeUserSessions.
+
 ### `RBACAdminClient.directoryGet`
 
 directoryGet is the shared read path: service token in, JSON out, body bounded so a misbehaving peer cannot exhaust core's memory.

@@ -97,6 +97,8 @@ Sign-in is split across two services, and this page is where an operator stops n
 
 A save writes whichever halves it touches. The env switches stay the defaults and the deployment's configuration stays the ceiling: a method whose Keycloak client, SMTP or signing secret is missing is reported as not available and cannot be turned on from here. Secrets never pass through.
 
+`admin_second_factor` travels with the other auth switches but does not count as a way to sign in.
+
 The one rule this surface adds is that a save may not leave nobody able to sign in. It cannot know whether a provider button is backed by a working realm, so "at least one method on" is the strongest guard it can honestly give; the page says so.
 
 ### `signInConfigStore`

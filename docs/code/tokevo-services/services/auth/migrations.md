@@ -60,6 +60,18 @@ Forgets which refresh tokens belong together, because the constraint it restores
 
 `refresh_tokens.session_id` now holds the id shared by all refresh tokens of one sign-in. The column came with the baseline and was never written; its foreign key pointed at `sessions`, a table nothing writes. The index serves the check on every request that carries an access token.
 
+## 000007_second_factors.down.sql
+
+DESTRUCTIVE: every authenticator and recovery code is lost, and the override of the administrator requirement with them. Passwords alone sign people in again.
+
+## 000007_second_factors.up.sql
+
+One row per account that started to set up an authenticator, and one row per recovery code. `confirmed_at` is null until the person has entered a code, and such a row changes nothing at sign-in. `secret` is encrypted with the auth encryption secret, because a code cannot be computed from a hash. `code_hash` is an HMAC with a key derived from the same secret.
+
+`last_step` is the last time step that was accepted. It only grows, which is what makes a code work once.
+
+`signin_settings` gets the key `admin_second_factor`. The CHECK is replaced under the lock timeout; the table has a handful of rows.
+
 ## migrations.go
 
 ### `FS`

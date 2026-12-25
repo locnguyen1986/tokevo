@@ -18,7 +18,7 @@ import (
 func main() {
 	logger := log.New(os.Stderr, "tokevo-lite: ", log.LstdFlags|log.LUTC)
 	if len(os.Args) > 1 && os.Args[1] == "user" {
-		if err := user(os.Args[2:]); err != nil {
+		if err := user(logger, os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "tokevo-lite user:", err)
 			os.Exit(1)
 		}
@@ -32,7 +32,7 @@ func main() {
 		return
 	}
 	if len(os.Args) > 1 && os.Args[1] != "run" {
-		fmt.Fprintln(os.Stderr, "usage: tokevo-lite [run] | tokevo-lite local --home DIR | tokevo-lite user set-password --email EMAIL [--name NAME] [--create] [--platform-owner]")
+		fmt.Fprintln(os.Stderr, "usage: tokevo-lite [run] | tokevo-lite local --home DIR | "+userUsage)
 		os.Exit(2)
 	}
 	if err := run(logger, launcher.Getenv, nil, nil); err != nil {
@@ -76,20 +76,30 @@ const (
 	httpDrain      = 25 * time.Second
 )
 
-func loadForUser() (launcher.Config, launcher.Secrets, error) {
-	cfg, err := launcher.LoadConfig(launcher.Getenv)
+const userUsage = "tokevo-lite user [--home DIR] set-password --email EMAIL [--name NAME] [--create] [--platform-owner] | tokevo-lite user [--home DIR] reset-second-factor --email EMAIL"
+
+func loadForUser(getenv func(string) string) (launcher.Config, launcher.Secrets, error) {
+	cfg, err := launcher.LoadConfig(getenv)
 	if err != nil {
 		return launcher.Config{}, launcher.Secrets{}, err
 	}
-	sec, err := launcher.ReadSecrets(cfg.SecretsPath(), launcher.Getenv)
+	sec, err := launcher.ReadSecrets(cfg.SecretsPath(), getenv)
 	return cfg, sec, err
 }
 
-func user(args []string) error {
-	if len(args) == 0 || args[0] != "set-password" {
-		return errors.New("usage: tokevo-lite user set-password --email EMAIL [--name NAME] [--create] [--platform-owner]")
+func user(logger *log.Logger, args []string) error {
+	getenv := launcher.Getenv
+	if len(args) > 1 && args[0] == "--home" {
+		l, err := launcher.AttachLocal(args[1], logger)
+		if err != nil {
+			return err
+		}
+		getenv, args = l.Getenv, args[2:]
 	}
-	cfg, sec, err := loadForUser()
+	if len(args) == 0 || (args[0] != "set-password" && args[0] != "reset-second-factor") {
+		return errors.New("usage: " + userUsage)
+	}
+	cfg, sec, err := loadForUser(getenv)
 	if err != nil {
 		return err
 	}

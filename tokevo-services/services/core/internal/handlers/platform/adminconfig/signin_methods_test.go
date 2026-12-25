@@ -59,6 +59,21 @@ func TestPlanWritesOnlyWhatChanges(t *testing.T) {
 	}
 }
 
+func TestPlanRequiresAnAuthenticatorOnlyWhereTokevoChecksPasswords(t *testing.T) {
+	v := fullView()
+	if _, refusal := planSignInChange(v, signInChange{AdminSecondFactor: boolp(true)}); refusal == nil || refusal.Code != "not_configured" || refusal.Setting != "admin_second_factor" {
+		t.Fatalf("%+v", refusal)
+	}
+	v.auth.Capable.AdminSecondFactor = true
+	plan, refusal := planSignInChange(v, signInChange{AdminSecondFactor: boolp(true)})
+	if refusal != nil || len(plan.Auth) != 1 || !plan.Auth["admin_second_factor"] {
+		t.Fatalf("%+v %+v", plan, refusal)
+	}
+	if dto := v.response(true).AdminFactor; dto.ID != "admin_second_factor" || !dto.Available || dto.Enabled {
+		t.Fatalf("%+v", dto)
+	}
+}
+
 func TestPlanNeverLeavesNobodyAbleToSignIn(t *testing.T) {
 	v := fullView()
 	if _, refusal := planSignInChange(v, signInChange{Google: boolp(false), Password: boolp(false)}); refusal == nil || refusal.Code != "no_sign_in_method" || refusal.Status != http.StatusConflict {

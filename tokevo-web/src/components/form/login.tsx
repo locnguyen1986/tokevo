@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import { Button, Input, Label } from "@tokevo/ui";
+import { Button, Input, Label, SecondFactorSignIn } from "@tokevo/ui";
 import {
   DialogDescription,
   DialogHeader,
@@ -9,7 +9,7 @@ import { Google, Microsoft } from "@interfaces/svgs";
 import { buildIdpAuthUrl } from "@tokevo/session/oauth";
 import { isInternalPath } from "@tokevo/session/redirects";
 import { bootstrapLogin } from "@/lib/post-login";
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "@tanstack/react-router";
 import { URL_PARAM, URL_PARAM_VALUE, ROUTE } from "@/constants";
 import { useAuth } from "@/stores/auth-store";
@@ -24,18 +24,23 @@ import { emailActionsAllowed, emailKnownOff, usePasswordEmail } from "@tokevo/se
 import {
   MIN_PASSWORD_LENGTH,
   PasswordAuthError,
+  completeSecondFactor,
+  confirmRequiredSecondFactor,
   discoverSSO,
+  isSecondFactorStep,
   passwordLogin,
   registerWithPassword,
   requestPasswordReset,
   resendVerificationEmail,
   startEmailCode,
+  startRequiredSecondFactor,
   verifyEmailCode,
   type PasswordSession,
+  type SecondFactorStep,
 } from "@tokevo/session/password-auth";
 import { ArrowLeft, Building2, Loader2, Mail } from "lucide-react";
 
-type View = "signin" | "signup" | "forgot" | "sent" | "code" | "sso";
+type View = "signin" | "signup" | "forgot" | "sent" | "code" | "sso" | "factor";
 
 type SentKind = "verify" | "reset";
 
@@ -74,6 +79,8 @@ export function LoginForm({
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [challengeId, setChallengeId] = useState<string | null>(null);
+  const [factorStep, setFactorStep] = useState<SecondFactorStep | null>(null);
+  const setupSession = useRef<PasswordSession | null>(null);
 
   const [busy, setBusy] = useState<"password" | "code" | IdentityProvider | "resend" | "sso" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -138,6 +145,7 @@ export function LoginForm({
   const switchView = (next: View) => {
     clearMessages();
     setPassword("");
+    setFactorStep(null);
     setView(next);
   };
 
@@ -201,8 +209,15 @@ export function LoginForm({
     clearMessages();
     setBusy("password");
     try {
-      const session = await passwordLogin(email.trim(), password);
-      await completeSignIn(session);
+      const answer = await passwordLogin(email.trim(), password);
+      if (isSecondFactorStep(answer)) {
+        setPassword("");
+        setFactorStep(answer);
+        setView("factor");
+        setBusy(null);
+        return;
+      }
+      await completeSignIn(answer);
     } catch (err) {
       showError(err, "Sign-in failed. Please try again.");
       setBusy(null);
@@ -304,13 +319,17 @@ export function LoginForm({
   const isBusy = busy !== null;
 
   const title =
-    view === "code" ? "Check your email"
+    view === "factor" ? "Confirm it is you"
+    : view === "code" ? "Check your email"
     : view === "signup" ? "Create your account"
     : view === "forgot" ? "Reset your password"
     : view === "sent" ? "Check your email"
     : "Welcome to Tokevo";
   const description =
-    view === "code" ? `We sent a 6-digit code to ${email.trim()}. Enter it here, or open the link in the email. Both expire in 10 minutes.`
+    view === "factor" ? (factorStep?.status === "second_factor_setup"
+      ? "Your password is right. One more step before you are signed in."
+      : "Your password is right. Enter the code your authenticator app shows.")
+    : view === "code" ? `We sent a 6-digit code to ${email.trim()}. Enter it here, or open the link in the email. Both expire in 10 minutes.`
     : view === "signup" ? "Use your work email. We will send a link to confirm it."
     : view === "forgot" ? "Enter your account email and we will send you a link to choose a new password."
     : view === "sent" ? (sentKind === "verify"
@@ -380,6 +399,22 @@ export function LoginForm({
         </div>
       ) : methods.length === 0 ? (
         <p role="status" className="text-sm text-muted-foreground">Sign-in is currently unavailable. Contact your administrator.</p>
+      ) : view === "factor" && factorStep ? (
+        <SecondFactorSignIn
+          setupRequired={factorStep.status === "second_factor_setup"}
+          onVerify={async (value) => completeSignIn(await completeSecondFactor(factorStep.challenge, value))}
+          onStartSetup={() => startRequiredSecondFactor(factorStep.challenge)}
+          onConfirmSetup={async (value) => {
+            const { recoveryCodes, session } = await confirmRequiredSecondFactor(factorStep.challenge, value);
+            setupSession.current = session;
+            return recoveryCodes;
+          }}
+          onSetupDone={async () => {
+            if (setupSession.current) await completeSignIn(setupSession.current);
+            else switchView("signin");
+          }}
+          onCancel={() => switchView("signin")}
+        />
       ) : view === "code" ? (
         <form onSubmit={handleCodeSignIn} className="flex flex-col gap-3">
           <div className="flex flex-col gap-1.5">

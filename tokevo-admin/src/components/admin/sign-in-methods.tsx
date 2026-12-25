@@ -228,6 +228,25 @@ export function SignInMethods() {
         </CardContent>
       </Card>
 
+      <Card>
+        <CardHeader>
+          <CardTitle>Authenticator for administrators</CardTitle>
+          <CardDescription>
+            When on, a platform administrator who signs in with a password also enters a code from an authenticator app.
+            One who has not set it up is taken through it at the next sign-in. Sessions that exist continue, and
+            sign-in through Google or another provider is not affected.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <MethodRow
+            method={state.admin_second_factor}
+            checked={draft.admin_second_factor}
+            disabled={saving}
+            onChange={(v) => set("admin_second_factor", v)}
+          />
+        </CardContent>
+      </Card>
+
       {problem && (
         <div role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
           {problem}

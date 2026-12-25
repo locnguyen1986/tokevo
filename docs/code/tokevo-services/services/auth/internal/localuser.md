@@ -76,6 +76,7 @@ Package localuser is the `auth local-user` command. It manages passwords Tokevo 
 auth local-user migrate
 auth local-user set-password --email a@b.c [--name "Ann"] [--create] [--if-missing] [--platform-owner]
 auth local-user bootstrap-admin --email a@b.c [--name "Ann"]
+auth local-user reset-second-factor --email a@b.c
 auth local-user bootstrap-status
 auth local-user install-status
 auth local-user claim-keyring --fingerprint F
@@ -91,6 +92,8 @@ The password is read from TOKEVO_LOCAL_USER_PASSWORD when set, otherwise from th
 \--if-missing keeps the PASSWORD of an account that already has one (decided in the store under the provisioning lock); the address is still approved and any requested --platform-owner grant is still made.
 
 bootstrap-admin is the installer's one-time first-administrator setup: the local account and password (recorded as a pending bootstrap in the same transaction), the approval of its address and the platform Owner role, then the bootstrap is marked complete. Once complete it does nothing at all, even if every local account was later removed, so a first owner an operator has removed is never recreated on restart. An interrupted run is resumed only for the same address, keeping the password it set and reading none. While it is pending, set-password will not replace that account's password. It refuses an address that already has a local password it did not set.
+
+reset-second-factor removes the authenticator and the recovery codes of one account, for a person who lost both. It is audited with actor 0, because the operator of the host has no account here. It reads no password.
 
 bootstrap-status prints exactly one line, "complete", "pending \<email>" or "none", and exits 0, so the installer can decide whether and for which address to run bootstrap-admin.
 

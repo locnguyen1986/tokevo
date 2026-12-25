@@ -24,6 +24,7 @@ type AuthDirectory interface {
 	DirectorySummaries(ctx context.Context, userIDs []uint) (map[uint]persondirectory.AuthSummary, error)
 	AllDisabledUserIDs(ctx context.Context) (map[uint]bool, error)
 	RevokeUserSessions(ctx context.Context, userID uint) (int64, error)
+	ResetSecondFactor(ctx context.Context, userID, actorID uint) (bool, error)
 }
 
 type PersonHandler struct {
@@ -409,6 +410,7 @@ func (h *PersonHandler) ListUserSessions(c *gin.Context) {
 		"live":          sessions.Live,
 		"cli_logins":    sessions.CLILogins,
 		"cli_ephemeral": true,
+		"second_factor": sessions.SecondFactor,
 		"login_history": history,
 	})
 }

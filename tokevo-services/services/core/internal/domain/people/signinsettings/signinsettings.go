@@ -5,10 +5,14 @@ import (
 	"fmt"
 )
 
+const AdminSecondFactor = "admin_second_factor"
+
 type Switches struct {
 	Password   bool `json:"password"`
 	EmailCode  bool `json:"email_code"`
 	SelfSignup bool `json:"self_signup"`
+
+	AdminSecondFactor bool `json:"admin_second_factor"`
 }
 
 func (s Switches) Get(key string) bool {
@@ -19,6 +23,8 @@ func (s Switches) Get(key string) bool {
 		return s.EmailCode
 	case "self_signup":
 		return s.SelfSignup
+	case AdminSecondFactor:
+		return s.AdminSecondFactor
 	}
 	return false
 }

@@ -5,7 +5,7 @@ declare const TOKEVO_API_BASE_URL: string;
 
 const BASE = `${TOKEVO_API_BASE_URL}v1/admin/sign-in-methods`;
 
-export type SignInMethodId = "google" | "microsoft" | "password" | "email_code" | "self_signup";
+export type SignInMethodId = "google" | "microsoft" | "password" | "email_code" | "self_signup" | "admin_second_factor";
 
 export interface SignInMethod {
   id: SignInMethodId;
@@ -22,6 +22,7 @@ export interface SignInMethod {
 export interface SignInMethodsResponse {
   methods: SignInMethod[];
   self_signup: SignInMethod;
+  admin_second_factor: SignInMethod;
   auth_reachable: boolean;
   hot: boolean;
 }

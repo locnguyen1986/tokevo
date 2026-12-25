@@ -28,7 +28,9 @@ const (
 	sessionsDown         = "000006_sessions_end_access.down.sql"
 	googleLinksUp        = "000003_google_signin_links.up.sql"
 	googleLinksDown      = "000003_google_signin_links.down.sql"
-	allMigrationTables   = baselineTables + 4
+	secondFactorsUp      = "000007_second_factors.up.sql"
+	secondFactorsDown    = "000007_second_factors.down.sql"
+	allMigrationTables   = baselineTables + 6
 )
 
 func openMigrationTestDB(t *testing.T) (*sql.DB, string, string) {

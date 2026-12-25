@@ -33,6 +33,7 @@ function response(overrides: Partial<Record<SignInMethod["id"], Partial<SignInMe
       m("email_code", { available: false, reason: "Email delivery is not configured." }),
     ],
     self_signup: m("self_signup", {}),
+    admin_second_factor: m("admin_second_factor", {}),
     auth_reachable: true,
     hot: true,
   };
@@ -49,6 +50,17 @@ describe("stateToDraft / changedIds / buildPatch", () => {
     draft.password = false;
     expect(buildPatch(resp, draft)).toEqual({ microsoft: true, password: false });
     expect(describeChanges(resp, draft)).toEqual(["Turn on: microsoft", "Turn off: password"]);
+  });
+});
+
+describe("the authenticator requirement", () => {
+  it("is sent like any switch, is never a way in, and is not a risky change", () => {
+    const resp = response({ admin_second_factor: { enabled: true } });
+    const draft = { ...stateToDraft(resp), admin_second_factor: false };
+    expect(buildPatch(resp, draft)).toEqual({ admin_second_factor: false });
+    expect(isRisky(resp, draft)).toBe(false);
+    const only = { ...stateToDraft(resp), google: false, password: false };
+    expect(draftProblem(resp, only)).toMatch(/At least one way/);
   });
 });
 

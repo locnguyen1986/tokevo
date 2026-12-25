@@ -95,6 +95,33 @@ func OpenLocal(home string, logger *log.Logger, out io.Writer) (*Local, error) {
 	return l, nil
 }
 
+func AttachLocal(home string, logger *log.Logger) (*Local, error) {
+	home, err := filepath.Abs(home)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := os.Stat(filepath.Join(home, "local.env")); err != nil {
+		return nil, fmt.Errorf("%s is not the home of a Tokevo Lite install that has started: %w", home, err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	if exe, err = filepath.EvalSymlinks(exe); err != nil {
+		return nil, err
+	}
+	l := &Local{Home: home, Bundle: filepath.Dir(filepath.Dir(exe)), logger: logger, dbPort: LocalDBPort}
+	if err := l.loadSettings(); err != nil {
+		return nil, err
+	}
+	if raw := strings.TrimSpace(os.Getenv("TOKEVO_LITE_DB_PORT")); raw != "" {
+		if l.dbPort, err = port(raw); err != nil {
+			return nil, fmt.Errorf("TOKEVO_LITE_DB_PORT: %w", err)
+		}
+	}
+	return l, l.loadPasswords()
+}
+
 func (l *Local) pgBin(name string) string { return filepath.Join(l.Bundle, "postgres", "bin", name) }
 func (l *Local) pgData() string           { return filepath.Join(l.Home, "pg", "data") }
 

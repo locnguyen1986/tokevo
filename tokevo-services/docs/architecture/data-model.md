@@ -90,6 +90,7 @@ Full reference: [rbac.md](./rbac.md) and [auth-single-source-of-truth.md](./auth
 | `service_accounts` | [Agents](../reference/agents.md) and their backing principals. |
 | `provider_api_keys` | Encrypted provider keys. |
 | `sso_*`, `signin_settings`, `email_login_challenges`, `idp_sync_runs`, `local_*` | Sign-in methods and directory sync. |
+| `second_factors`, `second_factor_recovery_codes` | [Authenticators](./auth.md#authenticator-codes): encrypted secret, last accepted time step, hashed recovery codes. |
 | `mcp_*`, `application_delegations`, `directory_tokens`, `identity_events` | MCP access and [connected applications](../reference/connected-applications.md). |
 | `rbac_role_definitions` | Roles at `platform`, `org` or `team` scope. |
 | `rbac_permission_catalog` | Permission names, `scope.resource.action`. |

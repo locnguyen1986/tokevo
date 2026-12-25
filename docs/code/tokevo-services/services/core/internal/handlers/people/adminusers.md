@@ -538,6 +538,12 @@ applyDirectoryFilters reads org_id, team_id, include_descendants, org_role and p
 
 filterOrganizations narrows the organization list for the People directory's Organization picker: a case-insensitive substring of the name, slug or public id, capped at limit (\<= 0: no cap). Personal organizations sort after companies so the picker leads with the tenants an operator usually means.
 
+## person_second_factor.go
+
+### `PersonHandler.ResetSecondFactor`
+
+DELETE /v1/admin/users/:id/second-factor. The caller must be a person, because auth records who did it. An operator's own authenticator is refused: their account settings turn it off with the password and a code, and a session alone must not.
+
 ## users.go
 
 ListUsers and GetUser moved to person.go (PersonHandler). The list is the same contract plus the directory columns; GetUser used to answer 501 and now returns the person page's payload. They are gone from this file rather than kept as thin shims so there is one implementation of each route.

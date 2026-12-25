@@ -30,7 +30,7 @@ func TestExistingServiceTokenMustMatchTheRequestedGrant(t *testing.T) {
 }
 
 func TestUsageDocumentsTheBootstrapFlag(t *testing.T) {
-	if u := usage().Error(); !strings.Contains(u, "bootstrap-admin") || !strings.Contains(u, "bootstrap-status") || !strings.Contains(u, "install-status") || !strings.Contains(u, "claim-keyring") || !strings.Contains(u, "check-keyring") || !strings.Contains(u, "migrate-and-claim") {
+	if u := usage().Error(); !strings.Contains(u, "bootstrap-admin") || !strings.Contains(u, "reset-second-factor") || !strings.Contains(u, "bootstrap-status") || !strings.Contains(u, "install-status") || !strings.Contains(u, "claim-keyring") || !strings.Contains(u, "check-keyring") || !strings.Contains(u, "migrate-and-claim") {
 		t.Fatal("usage must document every subcommand")
 	}
 }
