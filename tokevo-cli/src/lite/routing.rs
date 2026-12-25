@@ -231,23 +231,51 @@ impl Rule {
 }
 
 pub(super) fn ignored(policy: &Value, saved: &Value) -> Vec<String> {
-    let unset = [json!(null), json!(false), json!(0), json!(""), json!([])];
     policy
         .as_object()
         .into_iter()
         .flatten()
-        .filter(|(field, value)| saved.get(field).is_none() && !unset.contains(value))
+        .filter(|(field, value)| saved.get(field).is_none() && !is_unset(value))
         .map(|(field, _)| field.clone())
         .collect()
 }
 
 pub(super) fn differs(policy: &Value, platform: &Value) -> bool {
     policy.as_object().is_none_or(|fields| {
-        fields.iter().any(|(field, value)| {
-            let now = platform.get(field).unwrap_or(&Value::Null);
-            now != value && !(now.is_null() && *value == json!(""))
-        })
+        fields
+            .iter()
+            .any(|(field, value)| !same(value, platform.get(field).unwrap_or(&Value::Null)))
     })
+}
+
+fn is_unset(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::Bool(on) => !on,
+        Value::Number(n) => n.as_f64() == Some(0.0),
+        Value::String(text) => text.is_empty(),
+        Value::Array(items) => items.is_empty(),
+        Value::Object(fields) => fields.values().all(is_unset),
+    }
+}
+
+fn same(a: &Value, b: &Value) -> bool {
+    if is_unset(a) && is_unset(b) {
+        return true;
+    }
+    match (a, b) {
+        (Value::Number(a), Value::Number(b)) => a.as_f64() == b.as_f64(),
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b))
+        }
+        (Value::Object(a), Value::Object(b)) => a.keys().chain(b.keys()).all(|key| {
+            same(
+                a.get(key).unwrap_or(&Value::Null),
+                b.get(key).unwrap_or(&Value::Null),
+            )
+        }),
+        _ => a == b,
+    }
 }
 
 fn lower(text: &str) -> String {
@@ -281,6 +309,21 @@ mod tests {
 
     fn read(text: &str) -> Routing {
         serde_yaml::from_str(text).unwrap()
+    }
+
+    #[test]
+    fn a_policy_the_server_stored_without_its_empty_values_is_unchanged() {
+        let ours = json!({"escalate": {"failures": 3, "max_spend_share": 0, "off": false},
+            "rules": [{"name": "nightly", "when": {"tag": ["job:nightly"], "team": []}}]});
+        let stored = json!({"id": 1, "escalate": {"failures": 3.0},
+            "rules": [{"name": "nightly", "when": {"tag": ["job:nightly"]}}]});
+        assert!(!differs(&ours, &stored));
+        let mut other = stored.clone();
+        other["rules"][0]["percent"] = json!(10);
+        assert!(differs(&ours, &other));
+        other = stored.clone();
+        other["escalate"]["failures"] = json!(4);
+        assert!(differs(&ours, &other));
     }
 
     #[test]

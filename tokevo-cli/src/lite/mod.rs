@@ -147,6 +147,10 @@ impl Install {
         ))
     }
 
+    fn session_file(&self) -> PathBuf {
+        self.home.join("session.json")
+    }
+
     pub fn credentials_file(&self) -> PathBuf {
         self.home.join("credentials.env")
     }
