@@ -267,20 +267,20 @@ INSERT INTO capture_records (execution_id, organization_id, user_id, team_id, ap
     status, upstream_status, error_class, finish_reason, stream, partial, truncated, content_omitted, reassembly_error,
     prompt_tokens, completion_tokens, cache_read_tokens, cache_creation_tokens, duration_ms, ttft_ms, request_bytes,
     response_bytes, redactions, block_count, storage_provider, bucket, object_key, stored_bytes, preview_text, preview,
-    created_at, uploaded_at, expires_at)
+    created_at, uploaded_at, expires_at, source)
 VALUES (?, ?, NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''),
     ?, ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), ?, ?, ?,
     ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, ?, ?, ?, NULLIF(?, ''),
     ?, ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), to_tsvector('simple', ?),
-    ?, now(), LEAST(?::timestamptz, ?::timestamptz + ((SELECT retention_days FROM org_capture_settings WHERE organization_id = ?) * interval '1 day')))
+    ?, now(), LEAST(?::timestamptz, ?::timestamptz + ((SELECT retention_days FROM org_capture_settings WHERE organization_id = ?) * interval '1 day')), COALESCE(NULLIF(?, ''), 'tokevo'))
 ON CONFLICT (execution_id) DO NOTHING`,
 			i.ExecutionID, i.OrganizationID, i.UserID, i.TeamID, i.APIKeyID, i.LaunchID, i.ClientSessionID, i.RunID,
 			i.Route, i.Dialect, i.ModelRequested, i.ModelUpstream, i.Provider, i.ClientName, i.WorkloadClass, pq.StringArray(i.Tags), i.TagsRejected, string(i.CaptureMode),
 			i.Status, i.UpstreamStatus, i.ErrorClass, i.FinishReason, i.Stream, i.Partial, i.Truncated, i.ContentOmitted, i.ReassemblyError,
 			i.PromptTokens, i.CompletionTokens, i.CacheReadTokens, i.CacheCreationTokens, i.DurationMS, i.TTFTMS, i.RequestBytes,
 			i.ResponseBytes, i.Redactions, i.BlockCount, i.StorageProvider, i.Bucket, i.ObjectKey, i.StoredBytes, i.PreviewText, i.PreviewText,
-			i.CreatedAt, i.ExpiresAt, i.CreatedAt, i.OrganizationID).Error
+			i.CreatedAt, i.ExpiresAt, i.CreatedAt, i.OrganizationID, i.Source).Error
 		if err != nil {
 			return err
 		}

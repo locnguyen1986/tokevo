@@ -115,6 +115,20 @@ previewSelfExport counts a member's own export: the sessions they wrote to and, 
 
 IsMember reports whether userID holds a seat in orgID as a live user (a soft-deleted account keeps none).
 
+## imports.go
+
+### `Repository.CreateImport`
+
+The partial unique index allows one running import per organization, across replicas.
+
+### `Repository.InterruptStaleImports`
+
+A replica that dies cannot end its import. Reading or creating an import ends one whose heartbeat stopped, so no sweep is needed.
+
+### `Repository.SaveImportProgress`
+
+It also runs once after an import was cancelled, to keep the last counts. It must not bring back `waiting_until`.
+
 ## repository.go
 
 Package capturerepo is the Postgres store behind domain/content/capture: settings, destinations, the staging outbox, the search index and the block index. It runs on the capture pool (ProvideCaptureDB), never on settlement's.

@@ -127,8 +127,52 @@ function classify(body: Json): Json {
   return { model: 'jev-latest', answers, usage: { input_tokens: 90, output_tokens: 0 } };
 }
 
+const LANGFUSE_AUTH = `Basic ${Buffer.from('pk-lf-install:sk-lf-install').toString('base64')}`;
+let langfuseAsked = 0;
+
+function recorded(id: string, daysAgo: number, input: unknown, output: unknown): Json {
+  const at = Date.now() - daysAgo * 86_400_000;
+  return {
+    id, traceId: 'trace-1', projectId: 'project-1', type: 'GENERATION', name: 'answer', traceName: 'support', level: 'DEFAULT', model: 'some-model',
+    startTime: new Date(at).toISOString(), endTime: new Date(at + 2000).toISOString(), sessionId: 'langfuse-session', userId: 'visitor-9', tags: ['imported'],
+    input: JSON.stringify(input), output: JSON.stringify(output), usageDetails: { input: 11, output: 7 }, totalCost: 0.00125,
+  };
+}
+
+const RECORDED = [
+  recorded('obs-chat', 3, { messages: [{ role: 'user', content: 'Where is the old lighthouse?' }] }, { role: 'assistant', content: 'On the northern cape.' }),
+  recorded('obs-other', 2, { question: 'Which harbour is deepest?' }, { harbour: 'the eastern one' }),
+  recorded('obs-expired', 2000, 'long ago', 'gone'),
+];
+
+function langfuse(req: IncomingMessage, res: ServerResponse): void {
+  const url = new URL(req.url ?? '/', 'http://localhost');
+  if (url.pathname.startsWith('/langfuse-moved/')) {
+    res.writeHead(302, { location: url.pathname.replace('/langfuse-moved/', '/langfuse/') });
+    res.end();
+    return;
+  }
+  if (url.pathname !== '/langfuse/api/public/v2/observations') return send(res, 404, { message: 'not found' });
+  if (req.headers.authorization !== LANGFUSE_AUTH) return send(res, 401, { message: 'invalid credentials' });
+  const q = url.searchParams;
+  if (q.get('type') !== 'GENERATION' || !q.get('fromStartTime') || !q.get('toStartTime')) return send(res, 400, { message: 'bad query' });
+  if (++langfuseAsked === 7) {
+    res.setHeader('retry-after', '1');
+    return send(res, 429, { message: 'rate limit' });
+  }
+  const text = (q.get('fields') ?? '').split(',').includes('io');
+  const rows = RECORDED
+    .filter((o) => String(o.startTime) >= q.get('fromStartTime')! && String(o.startTime) < q.get('toStartTime')!)
+    .map((o) => (text ? o : { ...o, input: undefined, output: undefined }));
+  const step = Number(q.get('cursor') ?? 0);
+  if (step === 1) return send(res, 200, { data: [], meta: { cursor: '2' } });
+  const part = step === 0 ? rows.slice(0, 1) : rows.slice(1);
+  return send(res, 200, { data: part, meta: step === 0 && rows.length > 1 ? { cursor: '1' } : {} });
+}
+
 function reply(req: IncomingMessage, res: ServerResponse, raw: string): void {
   const path = (req.url ?? '/').replace(/\?.*$/, '');
+  if (path.startsWith('/langfuse')) return langfuse(req, res);
   if (req.method === 'GET') {
     if (path === '/seen') return send(res, 200, seen);
     return send(res, 200, { object: 'list', data: MODELS.map((id) => ({ id, object: 'model' })) });

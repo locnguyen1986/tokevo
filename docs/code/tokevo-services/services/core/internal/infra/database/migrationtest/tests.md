@@ -1280,7 +1280,7 @@ memStore is an in-memory bucket that can be told to fail.
 
 the schema adds the capture tables; the pipeline stages a record, uploads it with its blocks exactly once, dead-letters a destination that keeps failing, and retention removes rows and objects together.
 
-- `h.MigrateTo(t, baselineVersion)`: the repository writes the schema's member_self_export; 127's tables are asserted below
+- `h.MigrateTo(t, 14)`: the repository writes the schema's member_self_export and import source; 127's tables are asserted below
 - `svc := capture.NewService(capture.Config{Enabled: true, MaxAttempts: 2, UploadWorkers: 2, AllowPrivateEndpo...`: AllowPrivateEndpoints: the organization destination below is a local MinIO (http, private), as on the local stack.
 - `st, on, err := svc.Settings(ctx, 9)`: Settings: defaults until saved; the CHECK refuses an unknown mode.
 - `now := time.Now().UTC().Truncate(time.Second)`: Two turns of one session share the system prompt and tools.
@@ -1308,7 +1308,7 @@ anthropicTurn builds one request of a growing Claude-style conversation and its 
 
 the schema: sessions fold from records, browse/search pages, labels land on the session, and every export format writes its parts, card and manifest last.
 
-- `h.MigrateTo(t, baselineVersion)`: the repository writes the member self-export and capture columns; 128's shapes are asserted below
+- `h.MigrateTo(t, 14)`: the repository writes the member self-export and capture columns; 128's shapes are asserted below
 - `man := capture.NewManifester(svc, time.Hour, zerolog.Nop())`: Sessions fold, and the manifest job writes one manifest per session.
 - `rows, next, sum, err := svc.List(ctx, 9, capture.Filter{Limit: 2})`: Browse: filters, search, paging.
 - `d, err := svc.Record(ctx, 9, turns[1].ExecutionID, time.Minute)`: Detail rehydrates the request from its blocks.
@@ -1328,7 +1328,7 @@ brokenStore accepts writes and refuses every read.
 
 the schema: objects are stored without Content-Encoding, a record that comes back decoded by a proxy still reads, and an export counts the records it could not read instead of finishing clean and empty.
 
-- `h.MigrateTo(t, baselineVersion)`: the repository writes the schema's columns
+- `h.MigrateTo(t, 14)`: the repository writes the schema's columns
 - `bucket.mu.Lock()`: Every stored object is gzip bytes under a .gz key with NO Content-Encoding.
 - `stored, err := bucket.memStore.Get(ctx, key)`: the raw store, under its own lock, not the decoding proxy
 - `d, err := svc.Record(ctx, 9, turns[1].ExecutionID, time.Minute)`: The record view reads through the decoding proxy.

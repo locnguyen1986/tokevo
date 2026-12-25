@@ -352,6 +352,11 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 		coreOrg.Register(http.MethodGet, "/active-org/captures/exports/preview", capturePolicy, ch.PreviewExport, orgAdminRead)
 		coreOrg.Register(http.MethodGet, "/active-org/captures/exports/:exportId", capturePolicy, ch.Export, orgAdminRead)
 		coreOrg.Register(http.MethodGet, "/active-org/captures/exports/:exportId/files/*fileName", capturePolicy, ch.ExportFile, orgAdminRead)
+		coreOrg.Register(http.MethodPost, "/active-org/captures/imports/preview", capturePolicy, ch.PreviewImport, orgAdminRead)
+		coreOrg.Register(http.MethodPost, "/active-org/captures/imports", capturePolicy, ch.CreateImport, orgAdminRead)
+		coreOrg.Register(http.MethodGet, "/active-org/captures/imports", capturePolicy, ch.Imports, orgAdminRead)
+		coreOrg.Register(http.MethodGet, "/active-org/captures/imports/:importId", capturePolicy, ch.Import, orgAdminRead)
+		coreOrg.Register(http.MethodPost, "/active-org/captures/imports/:importId/cancel", capturePolicy, ch.CancelImport, orgAdminRead)
 		coreOrg.Register(http.MethodGet, "/active-org/captures/records/:executionId", capturePolicy, ch.Detail, orgAdminRead)
 		coreOrg.Register(http.MethodGet, "/active-org/captures/records/:executionId/raw", capturePolicy, ch.RecordRaw, orgAdminRead)
 

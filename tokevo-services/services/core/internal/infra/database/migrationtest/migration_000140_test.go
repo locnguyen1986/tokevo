@@ -18,7 +18,7 @@ import (
 
 func Test000140_MemberSelfExportIsLimitedToTheMembersOwnRecords(t *testing.T) {
 	h := New(t)
-	h.MigrateTo(t, baselineVersion)
+	h.MigrateTo(t, 14)
 	require.True(t, h.HasColumn(t, "org_capture_settings", "member_self_export"))
 	require.True(t, h.HasColumn(t, "capture_exports", "scope"))
 	require.True(t, h.HasColumn(t, "capture_exports", "subject_user_id"))

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { captureTimeFormat, clockTime, formatMs, shortDateTime } from "./capture-model";
+import { captureTimeFormat, clockTime, formatMs, parseRange, personLabel, shortDateTime } from "./capture-model";
 
 describe("formatMs", () => {
   it.each([
@@ -16,5 +16,16 @@ describe("captureTimeFormat", () => {
   it("adds the date to every range longer than a day", () => {
     expect(captureTimeFormat("24h")).toBe(clockTime);
     expect(captureTimeFormat("7d")).toBe(shortDateTime);
+  });
+});
+
+describe("imported records", () => {
+  it("are named by their source, not by a person", () => {
+    expect(personLabel({ source: "langfuse", user_id: "" })).toBe("Imported from Langfuse");
+    expect(personLabel({ source: "tokevo", user_id: "7" })).toBe("user 7");
+  });
+  it("can be reached however old they are", () => {
+    expect(parseRange("all")).toBe("all");
+    expect(parseRange("nonsense")).toBe("24h");
   });
 });

@@ -27,7 +27,7 @@ func callAs(h gin.HandlerFunc, p *contract.Principal) *httptest.ResponseRecorder
 
 func TestSelfRoutesRefuseAgentsServicesAndInferenceKeys(t *testing.T) {
 	repo := &handlerRepo{records: map[string]capture.IndexRow{}}
-	h := NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, handlerFactory{&handlerStore{}}, handlerCipher{}, zerolog.Nop()), nil, nil)
+	h := NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, handlerFactory{&handlerStore{}}, handlerCipher{}, zerolog.Nop()), nil, nil, nil)
 	routes := map[string]gin.HandlerFunc{
 		"summary": h.SelfSummary, "preview": h.SelfPreviewExport, "create": h.SelfCreateExport,
 		"list": h.SelfExports, "read": h.SelfExport,

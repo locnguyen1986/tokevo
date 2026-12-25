@@ -126,7 +126,7 @@ func call(t *testing.T, handle gin.HandlerFunc, orgID int64, body string) *httpt
 func TestOrgRoutesRequireAnActiveOrganization(t *testing.T) {
 	store := &handlerStore{}
 	repo := &handlerRepo{dest: &capture.Destination{OrganizationID: 0, Bucket: "b"}, records: map[string]capture.IndexRow{}}
-	h := NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, handlerFactory{store}, handlerCipher{}, zerolog.Nop()), nil, nil)
+	h := NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, handlerFactory{store}, handlerCipher{}, zerolog.Nop()), nil, nil, nil)
 	for name, handle := range map[string]gin.HandlerFunc{
 		"delete destination": h.DeleteDestination,
 		"verify destination": h.VerifyDestination,
@@ -143,7 +143,7 @@ func TestOrgRoutesRequireAnActiveOrganization(t *testing.T) {
 func TestVerifyDestinationAnswersGenerically(t *testing.T) {
 	store := &handlerStore{putErr: errors.New(`operation error S3: PutObject, dial tcp 10.1.2.3:80: <html>internal admin</html>`)}
 	repo := &handlerRepo{dest: &capture.Destination{OrganizationID: 5, Bucket: "b", SecretCiphertext: "s", KeyID: "v1"}}
-	h := NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, handlerFactory{store}, handlerCipher{}, zerolog.Nop()), nil, nil)
+	h := NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, handlerFactory{store}, handlerCipher{}, zerolog.Nop()), nil, nil, nil)
 	w := call(t, h.VerifyDestination, 5, "")
 	require.Equal(t, http.StatusOK, w.Code)
 	var out struct {
@@ -172,7 +172,7 @@ func TestPurgeReportsPartialFailure(t *testing.T) {
 			ObjectKey: "k/" + id, CreatedAt: now}
 	}
 	store := &handlerStore{failKeys: map[string]bool{"k/b": true}}
-	h := NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, handlerFactory{store}, nil, zerolog.Nop()), nil, nil)
+	h := NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, handlerFactory{store}, nil, zerolog.Nop()), nil, nil, nil)
 	w := call(t, h.Purge, 5, `{"from":"2026-01-01T00:00:00Z","to":"2099-01-01T00:00:00Z"}`)
 	require.Equal(t, http.StatusBadGateway, w.Code)
 	var out struct {
@@ -202,7 +202,7 @@ func TestPurgeNarrowedToOnePrincipal(t *testing.T) {
 		repo.records[id] = capture.IndexRow{ExecutionID: id, OrganizationID: 5, UserID: user,
 			StorageProvider: capture.DestinationPlatform, ObjectKey: "k/" + id, CreatedAt: now}
 	}
-	h := NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, handlerFactory{&handlerStore{}}, nil, zerolog.Nop()), nil, nil)
+	h := NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, handlerFactory{&handlerStore{}}, nil, zerolog.Nop()), nil, nil, nil)
 
 	w := call(t, h.Purge, 5, `{"from":"2026-01-01T00:00:00Z","to":"2099-01-01T00:00:00Z","user_id":"not-a-number"}`)
 	require.Equal(t, http.StatusBadRequest, w.Code)

@@ -400,6 +400,7 @@ var InfrastructureProvider = wire.NewSet(
 	ProvideCaptureRetention,
 	ProvideCaptureManifester,
 	ProvideCaptureExporter,
+	ProvideCaptureImporter,
 	guardrailrepo.NewRepository,
 	ProvideGuardrailService,
 	ProvideOrgDomainService,

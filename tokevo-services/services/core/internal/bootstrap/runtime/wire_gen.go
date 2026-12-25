@@ -311,7 +311,8 @@ func CreateApplication() (*Application, error) {
 	}
 	projectsHandler := projects.NewHandler(projectcostService, weeklyService, organizationService, authHandler, adminAuditLogger)
 	orgcredentialsHandler := orgcredentials.NewHandler(orgcredentialService, adminAuditLogger)
-	captureadminHandler := captureadmin.NewHandler(captureService, adminAuditLogger, config)
+	importer := infrastructure.ProvideCaptureImporter(captureService, config, logger)
+	captureadminHandler := captureadmin.NewHandler(captureService, importer, adminAuditLogger, config)
 	usagereportService, err := infrastructure.ProvideUsageReportService(config, usagereportrepoRepository, service, routinginsightsService, organizationService, logger)
 	if err != nil {
 		return nil, err
@@ -431,6 +432,7 @@ func CreateApplication() (*Application, error) {
 		CaptureRetention:               retention,
 		CaptureManifester:              manifester,
 		CaptureExporter:                exporter,
+		CaptureImporter:                importer,
 		UsageReportJob:                 job,
 		GuardrailService:               guardrailService,
 		InsightsSummaryJob:             insightsSummaryJob,

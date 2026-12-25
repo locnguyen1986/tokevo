@@ -439,6 +439,9 @@ func previewOf(dialect string, final json.RawMessage) string {
 			}
 		}
 	}
+	if raw, ok := obj["raw"].(string); ok {
+		parts = append(parts, raw)
+	}
 	return clip(strings.TrimSpace(strings.Join(parts, "\n")), previewBytes)
 }
 

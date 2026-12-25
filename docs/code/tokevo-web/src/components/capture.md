@@ -153,6 +153,18 @@ Post-hoc labels for one captured session: free labels, resolved yes/no/ unknown,
 
 "0.9" → 0.9; "" → null; anything outside 0..1 → undefined (invalid).
 
+## capture-import-dialog.tsx
+
+### `ImportDialog`
+
+The form is unmounted when the dialog closes, so the key is gone from the page with it.
+
+## capture-import.tsx
+
+### `ImportPanel`
+
+It asks for progress only while an import runs. The settings are read again when it ends, so the counts at the top follow.
+
 ## capture-model.ts
 
 Pure helpers the data-capture surfaces share: time windows, byte and duration formatting, status tone and the row markers a table shows. No React here, so the pages and the tests read one definition.

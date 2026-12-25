@@ -76,6 +76,8 @@ export interface CaptureOverview {
   cipher_available: boolean;
 }
 
+export type CaptureSource = "tokevo" | "langfuse";
+
 export interface CaptureRow {
   execution_id: string;
   created_at: string;
@@ -112,6 +114,7 @@ export interface CaptureRow {
   bucket?: string;
   object_key?: string;
   redactions: number;
+  source: CaptureSource;
 }
 
 export interface CaptureSummary {
@@ -160,6 +163,7 @@ export interface SessionRow {
   cost_usd: string | null;
   models: string[];
   title: string;
+  source: CaptureSource;
 }
 
 export interface SessionTelemetry {
@@ -244,6 +248,53 @@ export interface ExportPreview {
   approx_bytes: number;
   upper_bound?: boolean;
   metadata_only?: number;
+}
+
+export interface LangfuseImportInput {
+  base_url: string;
+  public_key?: string;
+  project_id?: string;
+  secret_key: string;
+  from: string;
+  to: string;
+}
+
+export interface CaptureImportPreview {
+  from: string;
+  to: string;
+  read_from: string;
+  count: number;
+  count_complete: boolean;
+  expired: number;
+  expired_complete: boolean;
+  retention_days: number;
+  mode: CaptureMode;
+  redact: boolean;
+  max_records: number;
+}
+
+export type CaptureImportState = "running" | "done" | "failed" | "cancelled" | "interrupted";
+
+export interface CaptureImport {
+  id: string;
+  source: CaptureSource;
+  base_url: string;
+  from: string;
+  to: string;
+  read_from: string;
+  state: CaptureImportState;
+  imported: number;
+  already_stored: number;
+  content_too_large: number;
+  skipped_retention: number;
+  skipped_unreadable: number;
+  limit_reached: boolean;
+  error_code?: string;
+  error?: string;
+  created_by_email?: string;
+  created_at: string;
+  waiting_until?: string | null;
+  finished_at?: string | null;
 }
 
 export interface SelfCaptureCounts {
@@ -469,6 +520,11 @@ export const captureService = {
     return { ...detail, records: detail.records ?? [], telemetry: detail.telemetry ?? null };
   },
   saveLabels: (sessionKey: string, input: SessionLabelsInput) => data<SessionRow>(`${CAPTURES}/sessions/${seg(sessionKey)}/labels`, { method: "POST", body: input }),
+
+  previewImport: (input: LangfuseImportInput) => data<CaptureImportPreview>(`${CAPTURES}/imports/preview`, { method: "POST", body: input }),
+  createImport: (input: LangfuseImportInput) => data<CaptureImport>(`${CAPTURES}/imports`, { method: "POST", body: input }),
+  listImports: async (): Promise<CaptureImport[]> => (await data<CaptureImport[] | null>(`${CAPTURES}/imports`)) ?? [],
+  cancelImport: (id: string) => data<CaptureImport>(`${CAPTURES}/imports/${seg(id)}/cancel`, { method: "POST" }),
 
   createExport: (req: ExportRequest) => data<CaptureExport>(`${CAPTURES}/exports`, { method: "POST", body: req }),
   listExports: async (): Promise<CaptureExport[]> => (await data<CaptureExport[] | null>(`${CAPTURES}/exports`)) ?? [],

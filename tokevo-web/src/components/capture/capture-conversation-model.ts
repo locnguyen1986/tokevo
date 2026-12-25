@@ -196,6 +196,10 @@ function tools(body: Obj): ToolDefinition[] {
 }
 
 function request(b: Builder, dialect: string, body: Obj) {
+  if (typeof body.raw === "string") {
+    b.push({ role: "user", kind: "json", text: body.raw, turn: 1 });
+    return;
+  }
   let turn = 0;
   if (dialect === "openai_responses" || (!("messages" in body) && "input" in body)) {
     if (str(body.instructions)) b.push({ role: "system", kind: "text", text: str(body.instructions), blocks: 1 });
@@ -224,6 +228,10 @@ function request(b: Builder, dialect: string, body: Obj) {
 
 function response(b: Builder, final: unknown) {
   if (!isObj(final)) return;
+  if (typeof final.raw === "string") {
+    b.push({ role: "assistant", kind: "json", text: final.raw });
+    return;
+  }
   if (Array.isArray(final.content)) {
     anthropicContent(b, "assistant", final.content);
     return;

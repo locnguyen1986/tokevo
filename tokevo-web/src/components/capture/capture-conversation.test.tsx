@@ -175,6 +175,12 @@ describe("ConversationView", () => {
     expect(failing).toContain('data-kind="tool_result"');
   });
 
+  it("shows imported content of an unknown shape as it was", () => {
+    const html = render({ routing: { dialect: "unknown" }, request: { body: { raw: "deepest harbour?" } }, response: { final: { raw: "[1,2]" } } });
+    expect(html).toContain("deepest harbour?");
+    expect(html).toContain("[1,2]");
+  });
+
   it("shows the metadata-only notice instead of messages", () => {
     const html = render({ routing: { dialect: "openai_chat" }, request: {}, response: { final: "[OMITTED]" } });
     expect(html).toContain("Content not recorded (metadata only).");

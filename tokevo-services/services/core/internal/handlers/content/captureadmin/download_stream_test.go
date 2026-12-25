@@ -101,7 +101,7 @@ func streamServerAudited(t *testing.T, objects map[string][]byte) (*httptest.Ser
 	ex.Files = files
 	repo.exports[1]["cex_a"] = ex
 	store := brokenStore{&localLikeStore{objects: objects}}
-	h := NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, brokenFactory{store}, nil, zerolog.Nop()), nil, nil)
+	h := NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, brokenFactory{store}, nil, zerolog.Nop()), nil, nil, nil)
 	log := &auditLog{}
 	h.observe = log.add
 	gin.SetMode(gin.TestMode)
@@ -221,7 +221,7 @@ func TestShortEOFIsNeverComplete(t *testing.T) {
 		"captures/org=1/exports/cex_a/data/part-00000.jsonl.gz": big,
 		"captures/org=1/exports/cex_a/manifest.json":            []byte(`{"m":1}`),
 	}}}
-	h := NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, shortFactory{store}, nil, zerolog.Nop()), nil, nil)
+	h := NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, shortFactory{store}, nil, zerolog.Nop()), nil, nil, nil)
 	log := &auditLog{}
 	h.observe = log.add
 	gin.SetMode(gin.TestMode)
