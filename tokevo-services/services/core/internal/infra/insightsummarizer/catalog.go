@@ -109,6 +109,11 @@ func (r *Routed) Complete(ctx context.Context, organizationID uint, system, user
 	return "", "", insightsummary.ErrNoModel
 }
 
+func (r *Routed) Try(ctx context.Context, organizationID uint, model string) error {
+	_, _, err := r.routed(ctx, organizationID, model, "Answer with the single word: ready.", "Are you ready?")
+	return err
+}
+
 func (r *Routed) routed(ctx context.Context, organizationID uint, model, system, user string) (string, string, error) {
 	if r.resolver == nil || r.forwarder == nil {
 		return "", "", fmt.Errorf("summary model %q: provider routing is not available", model)
@@ -164,6 +169,11 @@ func (r *Routed) routed(ctx context.Context, organizationID uint, model, system,
 	}
 
 	status, usage, raw, err := r.forward(ctx, req)
+	if err == nil && status == http.StatusBadRequest && rejectedParameter.MatchString(string(raw)) {
+		if req.Body, err = d.plain(upstream, system, user); err == nil {
+			status, usage, raw, err = r.forward(ctx, req)
+		}
+	}
 	if err != nil {
 		return "", "", fmt.Errorf("summary model %q via %s: %w", model, provider.DisplayName, err)
 	}

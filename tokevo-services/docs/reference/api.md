@@ -376,10 +376,12 @@ The manifest records both as `auth-only`; the gate is the gateway permission abo
 | GET / POST | `/v1/admin/providers` |
 | GET / PATCH / DELETE | `/v1/admin/providers/:providerPublicId` |
 | POST | `/v1/admin/providers/preview-models`, `/:providerPublicId/models/preview`, `/:providerPublicId/sync` |
+| POST | `/v1/admin/providers/check-models`, `/:providerPublicId/models/check` ([automatic setup](models.md#automatic-setup)) |
 
 ## Models (platform, `admin.models.manage`)
 
-Paths are under `/v1/admin/models`. Behaviour is in [models.md](models.md#admin-endpoints). Core also
+Paths are under `/v1/admin/models`. Behaviour is in [models.md](models.md#admin-endpoints). `POST routing-setup`, and
+`POST /v1/admin/organizations/:id/insights-setup` (`admin.workspace.manage`), are the last steps of [automatic setup](models.md#automatic-setup). Core also
 checks the permission on the `router` routes.
 
 | Method | Path |
@@ -395,6 +397,7 @@ checks the permission on the `router` routes.
 | PUT | `/router/platform` |
 | PUT / DELETE | `/router/organizations/:organizationId` |
 | POST | `/router/preview` |
+| POST | `/manage/publish` (price and publish up to 50 models of one provider, [automatic setup](models.md#automatic-setup)) |
 | GET | `/manage/discovery` |
 | POST | `/manage/discovery/:discoveredId/cost-decision`, `/ignore` |
 | GET / POST | `/manage/models`, `/manage/models/:modelId/prices`, `/manage/offerings/:offeringId/costs` |

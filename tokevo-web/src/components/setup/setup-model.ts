@@ -10,6 +10,33 @@ export interface FoundModel {
   lines: PriceLine[] | null;
   priceSource: "current" | "provider" | "public_list" | "none";
   suggested?: boolean;
+  recommended?: boolean;
+  leftOut?: string;
+  listed?: PriceLine[] | null;
+}
+
+export function startingModels(models: FoundModel[], options: { typed?: string[]; free?: boolean } = {}): string[] {
+  const ids = (list: FoundModel[]) => list.map((model) => model.id);
+  const inUse = ids(models.filter((model) => model.priceSource === "current"));
+  if (options.typed?.length) return [...new Set([...inUse, ...options.typed])];
+  const ready = ids(models.filter((model) => model.recommended && (model.lines || options.free)));
+  return [...new Set([...inUse, ...(ready.length > 0 ? ready : inUse.length > 0 ? [] : ids(models.filter((model) => model.suggested)))])];
+}
+
+const REASONS: [string, (n: number) => string][] = [
+  ["not_chat", (n) => `${n} ${n === 1 ? "is" : "are"} not for chat or coding`],
+  ["no_price", (n) => `${n} ${n === 1 ? "has" : "have"} no known price`],
+  ["variant", (n) => `${n} ${n === 1 ? "is a preview or a dated copy" : "are previews or dated copies"}`],
+  ["older", (n) => `${n} ${n === 1 ? "is an older version" : "are older versions"}`],
+  ["more", (n) => `${n} more you can pick yourself`],
+];
+
+export function leftOutSummary(models: FoundModel[]): string {
+  const parts = REASONS.flatMap(([reason, text]) => {
+    const n = models.filter((model) => model.leftOut === reason && model.priceSource !== "current").length;
+    return n > 0 ? [text(n)] : [];
+  });
+  return parts.length === 0 ? "" : `Left out: ${parts.join(", ")}.`;
 }
 
 export const INPUT_UNIT = "per_1k_prompt_tokens";
@@ -67,6 +94,13 @@ export function samePrice(a: PriceLine[] | null | undefined, b: PriceLine[] | nu
   const key = (lines: PriceLine[] | null | undefined) =>
     (lines ?? []).map((line) => `${line.unit}=${line.amount_micro_usd}`).sort().join(",");
   return key(a) === key(b);
+}
+
+export function priceChange(model: FoundModel): { input: string; output: string } | null {
+  if (model.priceSource !== "current" || !model.listed) return null;
+  const now = typedPrice(model.lines);
+  const listed = typedPrice(model.listed);
+  return now.input === listed.input && now.output === listed.output ? null : listed;
 }
 
 interface ProviderPreset {

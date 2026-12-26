@@ -529,25 +529,25 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "auth refused it (code last_team_owner / owner_floor)",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -589,25 +589,25 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "auth refused it (code last_team_owner / owner_floor)",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -675,13 +675,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid name, budget or source",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "The name or a source is taken",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -726,7 +726,7 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid window",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -803,19 +803,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid name, budget or source",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "No such project",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "The name or a source is taken",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -855,7 +855,7 @@ const docTemplate = `{
                     "404": {
                         "description": "No such project",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -907,13 +907,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid window",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "No such project",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -952,13 +952,13 @@ const docTemplate = `{
                     "404": {
                         "description": "No such project",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "The name is taken",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -3496,7 +3496,7 @@ const docTemplate = `{
                     "500": {
                         "description": "Internal server error",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -3548,25 +3548,25 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid alias",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Model not found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Alias collides with a model id or another model's alias",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal server error",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -3601,13 +3601,13 @@ const docTemplate = `{
                     "404": {
                         "description": "The model has no alias",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal server error",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -3670,13 +3670,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid query parameters",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal server error",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -3721,25 +3721,25 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid request - exceeds limits or validation error",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "One or more catalog IDs not found (when catalog_ids provided)",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Some row would change: activation is changed in the Models area",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal server error during bulk operation",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -3779,19 +3779,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid request",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Model catalog not found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal server error",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -3841,25 +3841,25 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid request payload",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Model catalog not found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "active would change the model: use the Models area",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal server error",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -4146,7 +4146,7 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -4198,19 +4198,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Nothing to decide, or the prices changed since the row was read or since the versions sent (reload)",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -4262,13 +4262,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -4319,7 +4319,7 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -4362,19 +4362,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Discovered model not found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Public id is already a model or an alias",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -4414,7 +4414,7 @@ const docTemplate = `{
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -4464,19 +4464,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Public id locked or taken",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -4528,13 +4528,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "409": {
@@ -4592,13 +4592,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Not a permutation of the model's offerings",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -4656,19 +4656,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid body, or offering_id is on another provider",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Already mapped, or the provider already offers this model",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -4708,7 +4708,7 @@ const docTemplate = `{
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -4758,19 +4758,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid price",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "The open sell version is not expected_open_version_id",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -4822,13 +4822,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -4880,19 +4880,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Would pause or deactivate the last eligible offering of a live model",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -4932,7 +4932,7 @@ const docTemplate = `{
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -4982,19 +4982,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid price",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Before PRICE_SOURCE=offerings",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -5046,19 +5046,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "No manual cost, or before PRICE_SOURCE=offerings",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -5110,19 +5110,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid price",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "The offering has a model, its price is not expected_price, or routing would become unbillable",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -5174,19 +5174,64 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "No override, or the open override is not expected_open_version_id",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/models/manage/publish": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "For each model: adds it from the discovery inbox when needed, sets its price, sets its cost when it has none, switches it on and makes it live. One model that fails does not stop the others. Safe to repeat.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Model Catalog API"
+                ],
+                "summary": "Price and publish several models of a provider",
+                "parameters": [
+                    {
+                        "description": "Models and prices",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/requestmodels.PublishModelsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/modelresponses.PublishModelsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid price",
+                        "schema": {
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -5261,13 +5306,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid query parameters",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal server error",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -5312,19 +5357,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid request payload",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Some row would change: activation is changed in the Models area",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal server error",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -5364,19 +5409,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid request",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Provider model not found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal server error",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -5426,25 +5471,25 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid request payload",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Provider model not found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "pricing, active or revert_pricing_to_synced would change the row: use the Models area",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal server error",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -5475,7 +5520,7 @@ const docTemplate = `{
                     "500": {
                         "description": "Internal server error",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -5527,19 +5572,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid policy",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Organization not found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal server error",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -5571,13 +5616,13 @@ const docTemplate = `{
                     "404": {
                         "description": "The organization has no override",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal server error",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -5622,13 +5667,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid policy",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal server error",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -5673,19 +5718,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid prompt or draft policy",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "No policy governs the organization",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal server error",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -5723,6 +5768,50 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "No such policy",
+                        "schema": {
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/models/routing-setup": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Creates ` + "`" + `tokevo/best` + "`" + ` (strongest first) and ` + "`" + `tokevo/fast` + "`" + ` (cheapest first) from the live, priced chat models, and a first ` + "`" + `tokevo/auto` + "`" + ` policy when a classifier model exists. Whatever is already there is kept. Safe to repeat.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Setup API"
+                ],
+                "summary": "Set up fallback models from the catalog",
+                "parameters": [
+                    {
+                        "description": "Set dry_run to see the result without saving",
+                        "name": "payload",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/autosetup.routingRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "What was added, kept or not possible",
+                        "schema": {
+                            "$ref": "#/definitions/autosetup.RoutingResult"
+                        }
+                    },
+                    "403": {
+                        "description": "admin.models.manage is required",
                         "schema": {
                             "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
@@ -5849,7 +5938,7 @@ const docTemplate = `{
                     "404": {
                         "description": "Not found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -5899,13 +5988,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid virtual model",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -5937,7 +6026,7 @@ const docTemplate = `{
                     "404": {
                         "description": "Not found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -5967,6 +6056,63 @@ const docTemplate = `{
                         "schema": {
                             "type": "object",
                             "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/organizations/{id}/insights-setup": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Tries the cheapest live chat models until one writes a summary, makes it the organization's internal model, and turns Insights on. Prompt summaries, which read what people type, turn on only when ` + "`" + `summaries` + "`" + ` is true. A writer already chosen is kept. Never turns anything off. Safe to repeat.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Setup API"
+                ],
+                "summary": "Set up Insights for an organization",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Organization ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Options",
+                        "name": "payload",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/autosetup.InsightsInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The writer and the features that are on",
+                        "schema": {
+                            "$ref": "#/definitions/autosetup.InsightsResult"
+                        }
+                    },
+                    "403": {
+                        "description": "admin.workspace.manage is required",
+                        "schema": {
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such organization",
+                        "schema": {
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -6037,7 +6183,7 @@ const docTemplate = `{
                     "500": {
                         "description": "Failed to retrieve providers",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -6080,13 +6226,58 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid request payload",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Failed to register provider",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/providers/check-models": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Sends each model one very short request, straight to the provider and outside usage records. Saves nothing. At most 30 models a call.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Provider API"
+                ],
+                "summary": "Check that models of an unsaved provider answer",
+                "parameters": [
+                    {
+                        "description": "Provider configuration and model ids",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/requestmodels.CheckModelsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "One result for each model",
+                        "schema": {
+                            "$ref": "#/definitions/modelresponses.ModelCheckListResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request payload",
+                        "schema": {
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -6131,13 +6322,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid request payload",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Failed to preview provider models",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -6177,13 +6368,13 @@ const docTemplate = `{
                     "404": {
                         "description": "Provider not found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Failed to retrieve provider",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -6218,13 +6409,13 @@ const docTemplate = `{
                     "404": {
                         "description": "Provider not found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Failed to delete provider",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -6274,19 +6465,77 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid request payload",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Provider not found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Failed to update provider",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/providers/{provider_public_id}/models/check": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Sends each model one very short request with the saved key, straight to the provider and outside usage records. At most 30 models a call.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Provider API"
+                ],
+                "summary": "Check that models of a saved provider answer",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Provider public ID",
+                        "name": "provider_public_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Model ids",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/requestmodels.CheckModelsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "One result for each model",
+                        "schema": {
+                            "$ref": "#/definitions/modelresponses.ModelCheckListResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request payload",
+                        "schema": {
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Provider not found",
+                        "schema": {
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -6326,13 +6575,13 @@ const docTemplate = `{
                     "404": {
                         "description": "Provider not found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Failed to preview provider models",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -6384,13 +6633,13 @@ const docTemplate = `{
                     "404": {
                         "description": "Provider not found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Failed to sync provider models",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -6949,31 +7198,31 @@ const docTemplate = `{
                     "400": {
                         "description": "Missing body or model, or a body that is not a JSON object",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized - missing or invalid authentication",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Unknown model",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "422": {
                         "description": "The request cannot be bounded for billing",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "502": {
                         "description": "The provider could not be reached",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -7163,13 +7412,13 @@ const docTemplate = `{
                     "400": {
                         "description": "id is missing or is not a UUID",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "no such generation for the caller's organization",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -7210,7 +7459,7 @@ const docTemplate = `{
                     "400": {
                         "description": "client_request_id is missing",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -7468,7 +7717,7 @@ const docTemplate = `{
                     "500": {
                         "description": "Failed to retrieve models",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -7508,19 +7757,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid request",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Model catalog not found",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal server error",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -7554,7 +7803,7 @@ const docTemplate = `{
                     "500": {
                         "description": "Failed to retrieve providers",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -7650,13 +7899,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "No active organization",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -7702,13 +7951,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -8096,25 +8345,25 @@ const docTemplate = `{
                     "400": {
                         "description": "Missing body or model",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/inference_responses.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Unknown model",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/inference_responses.ErrorResponse"
                         }
                     },
                     "422": {
                         "description": "The request cannot be bounded for billing",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/inference_responses.ErrorResponse"
                         }
                     },
                     "502": {
                         "description": "The provider could not be reached",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/inference_responses.ErrorResponse"
                         }
                     }
                 }
@@ -8154,7 +8403,7 @@ const docTemplate = `{
                     "404": {
                         "description": "Unknown response id",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/inference_responses.ErrorResponse"
                         }
                     }
                 }
@@ -8192,7 +8441,7 @@ const docTemplate = `{
                     "404": {
                         "description": "Unknown response id",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/inference_responses.ErrorResponse"
                         }
                     }
                 }
@@ -8232,7 +8481,7 @@ const docTemplate = `{
                     "404": {
                         "description": "Unknown response id",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/inference_responses.ErrorResponse"
                         }
                     }
                 }
@@ -8272,7 +8521,7 @@ const docTemplate = `{
                     "404": {
                         "description": "Unknown response id",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/inference_responses.ErrorResponse"
                         }
                     }
                 }
@@ -8850,7 +9099,7 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid window",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -11142,13 +11391,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -11182,13 +11431,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -11222,13 +11471,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -11267,13 +11516,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -11307,13 +11556,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -11347,13 +11596,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/responses.ErrorResponse"
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
                         }
                     }
                 }
@@ -11484,6 +11733,120 @@ const docTemplate = `{
                 }
             }
         },
+        "autosetup.InsightsInput": {
+            "type": "object",
+            "properties": {
+                "dry_run": {
+                    "type": "boolean"
+                },
+                "summaries": {
+                    "description": "Summaries also turns on prompt summaries, which read what people type.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "autosetup.InsightsResult": {
+            "type": "object",
+            "properties": {
+                "changed": {
+                    "description": "Changed lists the features this call turned on, or would turn on.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "dry_run": {
+                    "type": "boolean"
+                },
+                "insights": {
+                    "type": "boolean"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "summaries": {
+                    "type": "boolean"
+                },
+                "tried": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/autosetup.TriedWriter"
+                    }
+                },
+                "writer": {
+                    "description": "Writer is the model that writes summaries. Empty with writer_change\n\"kept\" means the server's own default writes them.",
+                    "type": "string"
+                },
+                "writer_change": {
+                    "type": "string",
+                    "enum": [
+                        "added",
+                        "kept",
+                        "not_possible"
+                    ]
+                }
+            }
+        },
+        "autosetup.ModelGroup": {
+            "type": "object",
+            "properties": {
+                "change": {
+                    "description": "Change is \"added\", \"kept\" when the id was already there, or\n\"not_possible\" with a reason.",
+                    "type": "string",
+                    "enum": [
+                        "added",
+                        "kept",
+                        "not_possible"
+                    ]
+                },
+                "id": {
+                    "type": "string",
+                    "example": "tokevo/best"
+                },
+                "models": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "reason": {
+                    "type": "string"
+                }
+            }
+        },
+        "autosetup.RoutingResult": {
+            "type": "object",
+            "properties": {
+                "dry_run": {
+                    "type": "boolean"
+                },
+                "groups": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/autosetup.ModelGroup"
+                    }
+                }
+            }
+        },
+        "autosetup.TriedWriter": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string"
+                },
+                "model": {
+                    "type": "string"
+                }
+            }
+        },
+        "autosetup.routingRequest": {
+            "type": "object",
+            "properties": {
+                "dry_run": {
+                    "type": "boolean"
+                }
+            }
+        },
         "clientsessions.ActivitySeries": {
             "type": "object",
             "properties": {
@@ -11581,6 +11944,19 @@ const docTemplate = `{
                 }
             }
         },
+        "clientsessions.Grain": {
+            "type": "string",
+            "enum": [
+                "hour_weekday",
+                "member_hour",
+                "day"
+            ],
+            "x-enum-varnames": [
+                "GrainHourWeekday",
+                "GrainMemberHour",
+                "GrainDay"
+            ]
+        },
         "clientsessions.Heatmap": {
             "type": "object",
             "properties": {
@@ -11592,7 +11968,7 @@ const docTemplate = `{
                     }
                 },
                 "grain": {
-                    "type": "string"
+                    "$ref": "#/definitions/clientsessions.Grain"
                 },
                 "max_active_minutes": {
                     "type": "integer"
@@ -13051,6 +13427,29 @@ const docTemplate = `{
                 "ModelCatalogStatusUpdated"
             ]
         },
+        "model.ModelCheck": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "model_id": {
+                    "type": "string"
+                },
+                "result": {
+                    "description": "Result is \"ready\" when the model answered, \"refused\" when the provider\nturned the request down, and \"unknown\" when it was busy or unreachable.",
+                    "type": "string",
+                    "enum": [
+                        "ready",
+                        "refused",
+                        "unknown"
+                    ]
+                },
+                "status": {
+                    "type": "integer"
+                }
+            }
+        },
         "model.PriceLine": {
             "type": "object",
             "properties": {
@@ -13703,6 +14102,17 @@ const docTemplate = `{
                 }
             }
         },
+        "modelresponses.ModelCheckListResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.ModelCheck"
+                    }
+                }
+            }
+        },
         "modelresponses.ModelPricingResponse": {
             "type": "object",
             "properties": {
@@ -14067,6 +14477,17 @@ const docTemplate = `{
                 "family": {
                     "type": "string"
                 },
+                "left_out": {
+                    "description": "LeftOut says why a model is not recommended: \"not_chat\", \"no_price\",\n\"variant\" (a preview, beta or dated copy), \"older\" or \"more\".",
+                    "type": "string",
+                    "enum": [
+                        "not_chat",
+                        "no_price",
+                        "variant",
+                        "older",
+                        "more"
+                    ]
+                },
                 "model_display_name": {
                     "type": "string"
                 },
@@ -14084,6 +14505,10 @@ const docTemplate = `{
                 },
                 "provider_original_model_id": {
                     "type": "string"
+                },
+                "recommended": {
+                    "description": "Recommended marks every model an automatic setup would add.",
+                    "type": "boolean"
                 },
                 "reference_pricing": {
                     "description": "ReferencePricing is a suggestion for a model whose provider gives no\nprice Tokevo syncs. It is never saved by itself.",
@@ -14365,6 +14790,34 @@ const docTemplate = `{
                     }
                 },
                 "vendor": {
+                    "type": "string"
+                }
+            }
+        },
+        "modelresponses.PublishModelsResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/modelresponses.PublishedModelResponse"
+                    }
+                }
+            }
+        },
+        "modelresponses.PublishedModelResponse": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "description": "Error says why the model was not published.",
+                    "type": "string"
+                },
+                "model_id": {
+                    "description": "ModelID is the id the provider lists.",
+                    "type": "string"
+                },
+                "public_id": {
+                    "description": "PublicID is what requests name. Empty when the model was not published.",
                     "type": "string"
                 }
             }
@@ -16684,6 +17137,30 @@ const docTemplate = `{
                 }
             }
         },
+        "requestmodels.CheckModelsRequest": {
+            "type": "object",
+            "required": [
+                "model_ids"
+            ],
+            "properties": {
+                "model_ids": {
+                    "type": "array",
+                    "maxItems": 30,
+                    "minItems": 1,
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "provider": {
+                    "description": "Provider is the configuration to check before saving it. Leave it out\nfor a saved provider.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/requestmodels.AddProviderRequest"
+                        }
+                    ]
+                }
+            }
+        },
         "requestmodels.CloseSellOverrideRequest": {
             "type": "object",
             "required": [
@@ -16837,6 +17314,46 @@ const docTemplate = `{
                 },
                 "price": {
                     "$ref": "#/definitions/model.Pricing"
+                }
+            }
+        },
+        "requestmodels.PublishModelChoice": {
+            "type": "object",
+            "required": [
+                "model_id",
+                "price"
+            ],
+            "properties": {
+                "model_id": {
+                    "type": "string"
+                },
+                "price": {
+                    "$ref": "#/definitions/model.Pricing"
+                }
+            }
+        },
+        "requestmodels.PublishModelsRequest": {
+            "type": "object",
+            "required": [
+                "models",
+                "provider_id",
+                "reason"
+            ],
+            "properties": {
+                "models": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "minItems": 1,
+                    "items": {
+                        "$ref": "#/definitions/requestmodels.PublishModelChoice"
+                    }
+                },
+                "provider_id": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "reason": {
+                    "type": "string"
                 }
             }
         },
@@ -17202,14 +17719,6 @@ const docTemplate = `{
                 },
                 "type": {
                     "type": "string"
-                }
-            }
-        },
-        "responses.ErrorResponse": {
-            "type": "object",
-            "properties": {
-                "error": {
-                    "$ref": "#/definitions/responses.ErrorBody"
                 }
             }
         },
@@ -18261,10 +18770,10 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "granularity": {
-                    "type": "string"
+                    "$ref": "#/definitions/tokenusage.ActivityGranularity"
                 },
                 "group_by": {
-                    "type": "string"
+                    "$ref": "#/definitions/tokenusage.BreakdownDimension"
                 },
                 "groups": {
                     "type": "array",
@@ -18359,7 +18868,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "dimension": {
-                    "type": "string"
+                    "$ref": "#/definitions/tokenusage.BreakdownDimension"
                 },
                 "limit": {
                     "type": "integer"
@@ -18850,7 +19359,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "granularity": {
-                    "type": "string"
+                    "$ref": "#/definitions/tokenusage.ActivityGranularity"
                 },
                 "points": {
                     "type": "array",

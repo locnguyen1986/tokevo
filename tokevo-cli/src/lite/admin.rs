@@ -81,6 +81,8 @@ pub struct ProviderOptions {
     pub price_in: Option<String>,
     pub price_out: Option<String>,
     pub suggested: bool,
+    pub auto: bool,
+    pub summaries: bool,
 }
 
 impl ProviderOptions {
@@ -93,6 +95,7 @@ impl ProviderOptions {
             || self.price_in.is_some()
             || self.price_out.is_some()
             || self.suggested
+            || self.auto
     }
 }
 
@@ -106,6 +109,9 @@ pub struct Plan {
     price: Option<Price>,
     pub(super) prices: Prices,
     suggested: bool,
+    pub(super) auto: bool,
+    summaries: bool,
+    connected: Option<String>,
     explicit: bool,
     detected: Vec<String>,
 }
@@ -230,7 +236,10 @@ pub fn plan(
         models,
         price,
         prices: Prices::new(),
-        suggested: options.suggested,
+        suggested: options.suggested || options.auto,
+        auto: options.auto,
+        summaries: options.summaries,
+        connected: None,
         explicit: options.any(),
         detected: detected
             .iter()
@@ -303,6 +312,10 @@ fn listed_price(price: &Value) -> Option<Price> {
 
 const REASON: &str = "tokevo CLI";
 
+const TESTED_AT_ONCE: usize = 6;
+
+const SAVED_AT_ONCE: usize = 50;
+
 const UNCHANGED: &str = "none";
 
 struct Checked<'a> {
@@ -313,6 +326,10 @@ struct Checked<'a> {
     public_ids: Vec<String>,
     prices: Vec<(Price, &'static str)>,
     current: Prices,
+    listed: Prices,
+    left_out: BTreeMap<String, usize>,
+    refused: Vec<Value>,
+    untested: Vec<String>,
 }
 
 struct Saved {
@@ -321,6 +338,16 @@ struct Saved {
 }
 
 impl Checked<'_> {
+    fn refuse(&mut self, model: &str, message: &Value) {
+        if let Some(n) = self.models.iter().position(|m| m == model) {
+            self.models.remove(n);
+            self.prices.remove(n);
+            self.public_ids.remove(n);
+        }
+        self.refused
+            .push(json!({"model": model, "message": message}));
+    }
+
     fn change(&self, model: &str, price: &Price) -> &'static str {
         match self.current.get(model) {
             Some(now) if now == price => UNCHANGED,
@@ -353,20 +380,35 @@ impl Checked<'_> {
             .zip(&self.prices)
             .zip(&saved.public_ids)
             .map(|((model, (price, source)), public)| {
-                json!({
+                let mut row = json!({
                     "model": public, "upstream_id": model, "price_source": source,
                     "price_in_per_million": usd_per_million(price[INPUT]),
                     "price_out_per_million": usd_per_million(price[OUTPUT]),
                     "change": self.change(model, price),
-                })
+                });
+                if let Some(listed) = self.listed.get(model).filter(|p| moved(price, p)) {
+                    row["listed_in_per_million"] = json!(usd_per_million(listed[INPUT]));
+                    row["listed_out_per_million"] = json!(usd_per_million(listed[OUTPUT]));
+                }
+                row
             })
             .collect();
-        json!({
+        let mut report = json!({
             "provider": {"id": saved.provider_id, "name": plan.name, "preset": plan.preset.name, "base_url": plan.base_url,
                 "change": if self.existing.is_none() { "added" } else { UNCHANGED }},
             "models": models,
-        })
+        });
+        if plan.auto {
+            report["left_out"] = json!(self.left_out);
+            report["refused"] = json!(self.refused);
+            report["not_tested"] = json!(self.untested);
+        }
+        report
     }
+}
+
+fn moved(price: &Price, listed: &Price) -> bool {
+    price[INPUT] != listed[INPUT] || price[OUTPUT] != listed[OUTPUT]
 }
 
 pub(super) type ProviderAnswer = (String, Result<(), Failure>);
@@ -643,14 +685,190 @@ impl Client {
         Ok(organization)
     }
 
-    fn add_provider(&self, plan: &Plan) -> Result<Value, Failure> {
+    fn add_provider(&self, plan: &Plan, dry_run: bool) -> Result<Value, Failure> {
         let checked = self.check_provider(plan)?;
-        let saved = self.save_provider(&checked)?;
+        let saved = match dry_run {
+            true => checked.expected(),
+            false => self.save_provider(&checked)?,
+        };
         Ok(checked.report(&saved))
     }
 
+    fn test_models(&self, checked: &mut Checked, provider: &Value) -> Result<(), Failure> {
+        let new: Vec<String> = checked
+            .models
+            .iter()
+            .filter(|m| !checked.current.contains_key(*m))
+            .cloned()
+            .collect();
+        for ids in new.chunks(TESTED_AT_ONCE) {
+            let (path, body) = match &checked.plan.connected {
+                Some(id) => (
+                    format!("/v1/admin/providers/{id}/models/check"),
+                    json!({"model_ids": ids}),
+                ),
+                None => (
+                    "/v1/admin/providers/check-models".to_string(),
+                    json!({"provider": provider, "model_ids": ids}),
+                ),
+            };
+            let answer = self.call("test the models", "POST", &path, Some(&body))?;
+            for row in items(&answer, "data") {
+                let model = plain(&row["model_id"]);
+                match row["result"].as_str() {
+                    Some("refused") => checked.refuse(&model, &row["message"]),
+                    Some("unknown") => checked.untested.push(model),
+                    _ => {}
+                }
+            }
+        }
+        if checked.models.is_empty() {
+            let why = checked
+                .refused
+                .first()
+                .map_or(String::new(), |r| plain(&r["message"]));
+            return Err(Failure::new(
+                format!("none of the provider's models answered: {why}"),
+                "Check that the key may use them and has credit. Nothing was saved.",
+            ));
+        }
+        Ok(())
+    }
+
+    fn set_up_rest(
+        &self,
+        organization: &Value,
+        summaries: bool,
+        dry_run: bool,
+    ) -> Result<(Map<String, Value>, bool), Failure> {
+        let ask = |what: &str, path: &str, body: Value| {
+            self.call(what, "POST", path, Some(&body)).map_err(|err| {
+                Failure::new(
+                    err.message,
+                    "The models are saved. Run the same command again to finish.",
+                )
+            })
+        };
+        let groups = ask(
+            "set up fallback models",
+            "/v1/admin/models/routing-setup",
+            json!({"dry_run": dry_run}),
+        )?["groups"]
+            .take();
+        let insights = ask(
+            "set up Insights",
+            &format!(
+                "/v1/admin/organizations/{}/insights-setup",
+                plain(&organization["id"])
+            ),
+            json!({"dry_run": dry_run, "summaries": summaries}),
+        )?;
+        let changed = insights["writer_change"] == "added"
+            || insights["changed"]
+                .as_array()
+                .is_some_and(|c| !c.is_empty())
+            || items(&groups, "groups")
+                .iter()
+                .any(|g| g["change"] == "added");
+        let rest = Map::from_iter([
+            ("model_groups".to_string(), groups),
+            ("insights".to_string(), insights),
+        ]);
+        Ok((rest, changed))
+    }
+
+    fn connected_plans(&self, summaries: bool) -> Result<Vec<Plan>, Failure> {
+        let in_use = self.active_rows()?;
+        let providers = items(
+            &self.call("list providers", "GET", "/v1/admin/providers", None)?,
+            "providers",
+        );
+        let compatible = presets()
+            .into_iter()
+            .find(|p| p.name == "compatible")
+            .expect("preset");
+        Ok(providers
+            .iter()
+            .filter(|p| {
+                let url = p["base_url"].as_str().unwrap_or("").trim_end_matches('/');
+                p["active"] == true && !url.is_empty() && url != DEMO_URL && p["vendor"] != "jev"
+            })
+            .map(|p| {
+                let mut prices = in_use
+                    .iter()
+                    .filter(|r| r["provider_id"] == p["id"])
+                    .filter_map(|r| read_price(&r["pricing"]))
+                    .peekable();
+                let free = prices.peek().is_some() && prices.all(|p| p[INPUT] + p[OUTPUT] == 0);
+                Plan {
+                    preset: Preset {
+                        label: plain(&p["name"]),
+                        ..compatible.clone()
+                    },
+                    base_url: plain(&p["base_url"]).trim_end_matches('/').to_string(),
+                    name: plain(&p["name"]),
+                    api_key: String::new(),
+                    models: Vec::new(),
+                    price: free.then(|| price_of("0", "0").expect("a price")),
+                    prices: Prices::new(),
+                    suggested: true,
+                    auto: true,
+                    summaries,
+                    connected: Some(plain(&p["id"])),
+                    explicit: true,
+                    detected: Vec::new(),
+                }
+            })
+            .collect())
+    }
+
+    fn auto(
+        &self,
+        organization: &Value,
+        summaries: bool,
+        dry_run: bool,
+        say: &dyn Fn(&str),
+    ) -> Result<Value, Failure> {
+        let mut providers = Vec::new();
+        let mut failed = Vec::new();
+        let mut changed = false;
+        for plan in self.connected_plans(summaries)? {
+            say(&format!("Checking every model of {}", plan.name));
+            match self.check_provider(&plan) {
+                Ok(checked) => {
+                    changed |= checked.changes();
+                    providers.push(checked.report(&match dry_run {
+                        true => checked.expected(),
+                        false => self.save_provider(&checked)?,
+                    }));
+                }
+                Err(err) => failed.push(json!({"name": plan.name, "error": err.message})),
+            }
+        }
+        if providers.is_empty() {
+            let why: Vec<String> = failed
+                .iter()
+                .map(|f| format!("{}: {}", plain(&f["name"]), plain(&f["error"])))
+                .collect();
+            return Err(Failure::new(
+                match why.is_empty() {
+                    true => "there is no model provider yet".to_string(),
+                    false => why.join("; "),
+                },
+                "Add one: export OPENAI_API_KEY=... && tokevo admin provider add --preset openai --auto",
+            ));
+        }
+        let (rest, more) = self.set_up_rest(organization, summaries, dry_run)?;
+        let mut result = json!({
+            "ok": true, "organization": organization["name"], "changed": changed || more,
+            "providers": providers, "failed": failed,
+        });
+        result.as_object_mut().expect("object").extend(rest);
+        Ok(result)
+    }
+
     fn check_provider<'a>(&self, plan: &'a Plan) -> Result<Checked<'a>, Failure> {
-        let mut body = json!({
+        let body = json!({
             "name": plan.name, "vendor": plan.preset.vendor, "base_url": plan.base_url,
             "api_key": plan.api_key, "active": true, "category": "llm",
             "auto_enable_new_models": true, "selected_model_ids": plan.models,
@@ -659,7 +877,10 @@ impl Client {
             &self.call("list providers", "GET", "/v1/admin/providers", None)?,
             "providers",
         );
-        let found = existing.iter().find(|p| p["name"] == plan.name.as_str());
+        let found = existing.iter().find(|p| match &plan.connected {
+            Some(id) => p["id"] == id.as_str(),
+            None => p["name"] == plan.name.as_str(),
+        });
         if let Some(url) = found.and_then(|p| p["base_url"].as_str()) {
             if url.trim_end_matches('/') != plan.base_url {
                 return Err(Failure::new(
@@ -669,13 +890,23 @@ impl Client {
             }
         }
 
+        let (preview, about) = match &plan.connected {
+            Some(id) => (
+                format!("/v1/admin/providers/{id}/models/preview"),
+                json!({}),
+            ),
+            None => (
+                "/v1/admin/providers/preview-models".to_string(),
+                body.clone(),
+            ),
+        };
         let offered = items(
             &self
                 .call(
                     "the provider did not answer",
                     "POST",
-                    "/v1/admin/providers/preview-models",
-                    Some(&body),
+                    &preview,
+                    Some(&about),
                 )
                 .map_err(|err| {
                     Failure::new(
@@ -701,8 +932,36 @@ impl Client {
             .iter()
             .filter(|m| m["suggested"] == json!(true))
             .collect();
+        let current: BTreeMap<String, Price> = match found {
+            Some(provider) => self
+                .active_rows()?
+                .iter()
+                .filter(|r| r["provider_id"] == provider["id"])
+                .filter_map(|r| {
+                    Some((
+                        r["provider_original_model_id"].as_str()?.to_string(),
+                        read_price(&r["pricing"])?,
+                    ))
+                })
+                .collect(),
+            None => BTreeMap::new(),
+        };
+        let starting = || -> Vec<String> {
+            let known = |m: &Value| {
+                plan.price.is_some()
+                    || listed_price(&m["pricing"]).is_some()
+                    || listed_price(&m["reference_pricing"]).is_some()
+            };
+            let in_use = |m: &Value| current.contains_key(&id_of(m));
+            offered
+                .iter()
+                .filter(|m| in_use(m) || (m["recommended"] == json!(true) && known(m)))
+                .map(id_of)
+                .collect()
+        };
         let models = match (plan.models.is_empty(), plan.suggested) {
             (false, _) => plan.models.clone(),
+            (true, true) if plan.auto && !starting().is_empty() => starting(),
             (true, true) if !suggestions.is_empty() => {
                 suggestions.iter().map(|m| id_of(m)).collect()
             }
@@ -735,20 +994,6 @@ impl Client {
                 format!("It offers: {}", some(&ids)),
             ));
         }
-        let current: BTreeMap<String, Price> = match found {
-            Some(provider) => self
-                .active_rows()?
-                .iter()
-                .filter(|r| r["provider_id"] == provider["id"])
-                .filter_map(|r| {
-                    Some((
-                        r["provider_original_model_id"].as_str()?.to_string(),
-                        read_price(&r["pricing"])?,
-                    ))
-                })
-                .collect(),
-            None => BTreeMap::new(),
-        };
         let mut prices = Vec::new();
         for model in &models {
             let listed = offered.iter().find(|m| &id_of(m) == model);
@@ -787,8 +1032,23 @@ impl Client {
                 )
             })?);
         }
-        body["selected_model_ids"] = json!(models);
-        Ok(Checked {
+        let listed = models
+            .iter()
+            .filter(|m| current.contains_key(*m))
+            .filter_map(|m| {
+                let row = offered.iter().find(|o| &id_of(o) == m)?;
+                let price = listed_price(&row["pricing"])
+                    .or_else(|| listed_price(&row["reference_pricing"]))?;
+                Some((m.clone(), price))
+            })
+            .collect();
+        let mut left_out = BTreeMap::new();
+        for row in offered.iter().filter(|m| !models.contains(&id_of(m))) {
+            let reason = row["left_out"].as_str().unwrap_or("no_price");
+            *left_out.entry(reason.to_string()).or_insert(0) += 1;
+        }
+        let provider = body.clone();
+        let mut checked = Checked {
             plan,
             body,
             existing: found.map(|p| plain(&p["id"])),
@@ -806,7 +1066,16 @@ impl Client {
             models,
             prices,
             current,
-        })
+            listed,
+            left_out,
+            refused: Vec::new(),
+            untested: Vec::new(),
+        };
+        if plan.auto {
+            self.test_models(&mut checked, &provider)?;
+        }
+        checked.body["selected_model_ids"] = json!(checked.models);
+        Ok(checked)
     }
 
     fn save_provider(&self, checked: &Checked) -> Result<Saved, Failure> {
@@ -819,12 +1088,14 @@ impl Client {
         } = checked;
         let provider_id = match &checked.existing {
             Some(id) => {
-                self.call(
-                    "update provider key",
-                    "PATCH",
-                    &format!("/v1/admin/providers/{id}"),
-                    Some(&json!({"api_key": plan.api_key})),
-                )?;
+                if plan.connected.is_none() {
+                    self.call(
+                        "update provider key",
+                        "PATCH",
+                        &format!("/v1/admin/providers/{id}"),
+                        Some(&json!({"api_key": plan.api_key})),
+                    )?;
+                }
                 self.call(
                     "sync provider models",
                     "POST",
@@ -848,6 +1119,13 @@ impl Client {
             }
         };
 
+        if plan.auto {
+            let public_ids = self.publish_all(&provider_id, models, prices)?;
+            return Ok(Saved {
+                provider_id,
+                public_ids,
+            });
+        }
         self.publish_discovered(&provider_id, models, prices)?;
         let mut public_ids = Vec::new();
         for (model, (price, _)) in models.iter().zip(prices) {
@@ -899,6 +1177,13 @@ impl Client {
             let change = self.set_routing(organization, routing, dry_run)?;
             result["changed"] = json!(changed || change != UNCHANGED);
             result.insert("routing".into(), json!({"change": change}));
+        }
+        if file.providers.iter().any(|p| p.auto) {
+            let (rest, more) = self.set_up_rest(organization, file.summaries, dry_run)?;
+            if more {
+                result["changed"] = json!(true);
+            }
+            result.extend(rest);
         }
         Ok(result)
     }
@@ -1116,6 +1401,56 @@ impl Client {
             .collect())
     }
 
+    fn internal_id(&self, provider_id: &str) -> Result<Value, Failure> {
+        Ok(items(
+            &self.call("list providers", "GET", "/v1/admin/providers", None)?,
+            "providers",
+        )
+        .into_iter()
+        .find(|p| p["id"] == provider_id)
+        .map(|p| p["internal_id"].clone())
+        .unwrap_or_default())
+    }
+
+    fn publish_all(
+        &self,
+        provider_id: &str,
+        models: &[String],
+        prices: &[(Price, &str)],
+    ) -> Result<Vec<String>, Failure> {
+        let choices: Vec<Value> = models
+            .iter()
+            .zip(prices)
+            .map(|(model, (price, _))| json!({"model_id": model, "price": price_body(price)}))
+            .collect();
+        let provider = self.internal_id(provider_id)?;
+        let mut public_ids = Vec::new();
+        for part in choices.chunks(SAVED_AT_ONCE) {
+            let answer = self.call(
+                "price and publish the models",
+                "POST",
+                "/v1/admin/models/manage/publish",
+                Some(&json!({"provider_id": provider, "models": part, "reason": REASON})),
+            )?;
+            for row in items(&answer, "data") {
+                match row["public_id"].as_str() {
+                    Some(public) => public_ids.push(public.to_string()),
+                    None => {
+                        return Err(Failure::new(
+                            format!(
+                                "{} was not saved: {}",
+                                plain(&row["model_id"]),
+                                plain(&row["error"])
+                            ),
+                            "The models before it are saved. Run it again to continue.",
+                        ))
+                    }
+                }
+            }
+        }
+        Ok(public_ids)
+    }
+
     fn publish_discovered(
         &self,
         provider_id: &str,
@@ -1136,14 +1471,7 @@ impl Client {
         if new.is_empty() {
             return Ok(());
         }
-        let provider = items(
-            &self.call("list providers", "GET", "/v1/admin/providers", None)?,
-            "providers",
-        )
-        .into_iter()
-        .find(|p| p["id"] == provider_id)
-        .map(|p| plain(&p["internal_id"]))
-        .unwrap_or_default();
+        let provider = plain(&self.internal_id(provider_id)?);
         let manage = "/v1/admin/models/manage";
         let inbox = items(
             &self.call(
@@ -1416,9 +1744,13 @@ pub fn onboard(
             model = kept;
         } else {
             say(&format!("Setting up {}", plan.preset.label));
-            let added = client.add_provider(plan)?;
+            let added = client.add_provider(plan, false)?;
             model = added["models"][0]["model"].as_str().map(str::to_string);
             result.extend(added.as_object().cloned().unwrap_or_default());
+            if plan.auto {
+                say("Setting up fallback models and Insights");
+                result.extend(client.set_up_rest(&organization, plan.summaries, false)?.0);
+            }
         }
         if key.is_none() {
             let created = client.create_key(&organization, "tokevo-up")?;
@@ -1449,12 +1781,12 @@ pub fn onboard(
     if !plan.explicit && file.is_none() {
         for name in &plan.detected {
             next.push(format!(
-                "A key for '{name}' is set. Add it with the suggested models and prices: tokevo admin provider add --preset {name} --suggested"
+                "A key for '{name}' is set. Add it with its current models at list prices, fallback and Insights: tokevo admin provider add --preset {name} --auto"
             ));
         }
         if next.is_empty() && plan.preset.name == "demo" && result.contains_key("provider") {
             next.push(
-                "Replies are synthetic until you add a provider: export OPENAI_API_KEY=... && tokevo admin provider add --preset openai --suggested"
+                "Replies are synthetic until you add a provider: export OPENAI_API_KEY=... && tokevo admin provider add --preset openai --auto"
                     .to_string(),
             );
         }
@@ -1468,12 +1800,19 @@ pub fn onboard(
 pub fn serve_computer(base: &str, options: &ProviderOptions) -> Result<(), Failure> {
     let plan = plan(options, &|_| None)?;
     let client = Client::connect(Some(base), &Install::open(super::default_home())?)?;
-    client.add_provider(&plan).map(|_| ())
+    client.add_provider(&plan, false).map(|_| ())
 }
 
 pub enum AdminCommand {
     ProviderList,
-    ProviderAdd(ProviderOptions),
+    ProviderAdd {
+        options: ProviderOptions,
+        dry_run: bool,
+    },
+    Auto {
+        summaries: bool,
+        dry_run: bool,
+    },
     Apply {
         file: std::path::PathBuf,
         dry_run: bool,
@@ -1510,11 +1849,11 @@ pub fn run(url: Option<&str>, command: &AdminCommand) -> ! {
 
 fn execute(url: Option<&str>, install: &Install, command: &AdminCommand) -> Result<Value, Failure> {
     let planned = match command {
-        AdminCommand::ProviderAdd(options) => {
+        AdminCommand::ProviderAdd { options, .. } => {
             if !options.any() {
                 return Err(Failure::new(
                     "say which provider to add",
-                    "Pass --preset, for example --preset openai --suggested",
+                    "Pass --preset, for example --preset openai --auto",
                 ));
             }
             Some(plan(options, &|name| std::env::var(name).ok())?)
@@ -1547,7 +1886,22 @@ fn execute(url: Option<&str>, install: &Install, command: &AdminCommand) -> Resu
         AdminCommand::ProviderList => {
             client.call("list providers", "GET", "/v1/admin/providers", None)
         }
-        AdminCommand::ProviderAdd(_) => client.add_provider(planned.as_ref().expect("planned")),
+        AdminCommand::ProviderAdd { dry_run, .. } => {
+            let plan = planned.as_ref().expect("planned");
+            let mut result = client.add_provider(plan, *dry_run)?;
+            if plan.auto {
+                let organization = client.organization(false)?;
+                let (rest, _) = client.set_up_rest(&organization, plan.summaries, *dry_run)?;
+                result.as_object_mut().expect("object").extend(rest);
+            }
+            Ok(result)
+        }
+        AdminCommand::Auto { summaries, dry_run } => {
+            let organization = client.organization(false)?;
+            client.auto(&organization, *summaries, *dry_run, &|line| {
+                eprintln!("{line}")
+            })
+        }
         AdminCommand::Apply { dry_run, .. } => {
             let organization = client.organization(false)?;
             let mut result = Map::from_iter([("ok".to_string(), json!(true))]);
@@ -1807,7 +2161,7 @@ mod tests {
             ..Default::default()
         };
         let err = client(&server.url)
-            .add_provider(&plan(&options, &openai_env).unwrap())
+            .add_provider(&plan(&options, &openai_env).unwrap(), false)
             .unwrap_err();
         assert!(err.message.contains("no price for m"), "{}", err.message);
         assert!(!seen
@@ -1853,7 +2207,7 @@ mod tests {
             ..Default::default()
         };
         let added = client(&server.url)
-            .add_provider(&plan(&options, &openai_env).unwrap())
+            .add_provider(&plan(&options, &openai_env).unwrap(), false)
             .unwrap();
         assert_eq!(added["models"][0]["model"], "openai/m");
         assert_eq!(added["models"][0]["price_source"], "provider");
@@ -1927,7 +2281,7 @@ mod tests {
             ..Default::default()
         };
         let add = |options: &ProviderOptions| {
-            client(&server.url).add_provider(&plan(options, &openai_env).unwrap())
+            client(&server.url).add_provider(&plan(options, &openai_env).unwrap(), false)
         };
         let refused = add(&options).unwrap_err();
         assert!(
@@ -1947,6 +2301,197 @@ mod tests {
             read_price(&stored.lock().unwrap()).unwrap()["per_1k_cache_read_tokens"],
             300
         );
+    }
+
+    fn auto_server(sent: Arc<Mutex<Vec<String>>>, connected: bool) -> crate::testutil::TestServer {
+        let price = |i, o| price_body(&price_of(i, o).unwrap());
+        let on = Arc::new(Mutex::new(BTreeMap::from([(
+            "used".to_string(),
+            price("5", "5"),
+        )])));
+        serve(move |r| {
+            let body: Value = serde_json::from_str(&r.body).unwrap_or_default();
+            if r.method != "GET" {
+                sent.lock()
+                    .unwrap()
+                    .push(format!("{} {} {}", r.method, r.path, r.body));
+            }
+            let mut on = on.lock().unwrap();
+            let ids = ["used", "good", "slow", "gone"];
+            match (r.method.as_str(), r.path.as_str()) {
+                ("GET", "/v1/admin/providers") if connected => reply(
+                    200,
+                    json!({"data": [
+                        {"id": "prov_1", "name": "Mine", "vendor": "openai", "base_url": "https://x/v1", "active": true},
+                        {"id": "prov_2", "name": "Off", "vendor": "openai", "base_url": "https://y/v1", "active": false},
+                        {"id": "prov_3", "name": "jev", "vendor": "jev", "base_url": "https://z/v1", "active": true},
+                    ]}),
+                ),
+                ("GET", "/v1/admin/providers") => reply(200, json!({"data": []})),
+                ("POST", "/v1/admin/providers") => reply(200, json!({"id": "prov_1"})),
+                ("POST", "/v1/admin/providers/prov_1/sync") => reply(200, json!({})),
+                (
+                    "POST",
+                    "/v1/admin/providers/preview-models"
+                    | "/v1/admin/providers/prov_1/models/preview",
+                ) => reply(
+                    200,
+                    json!({"data": [
+                        {"provider_original_model_id": "used", "left_out": "older", "pricing": price("4", "5")},
+                        {"provider_original_model_id": "good", "recommended": true, "suggested": true, "reference_pricing": price("1", "2")},
+                        {"provider_original_model_id": "slow", "recommended": true, "pricing": price("1", "2")},
+                        {"provider_original_model_id": "gone", "recommended": true, "pricing": price("1", "2")},
+                        {"provider_original_model_id": "unpriced", "recommended": true},
+                        {"provider_original_model_id": "voice", "left_out": "not_chat"},
+                    ]}),
+                ),
+                (
+                    "POST",
+                    "/v1/admin/providers/check-models" | "/v1/admin/providers/prov_1/models/check",
+                ) => {
+                    let answers: Vec<Value> = body["model_ids"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|id| match id.as_str().unwrap() {
+                            "slow" => json!({"model_id": id, "result": "unknown"}),
+                            "gone" => {
+                                json!({"model_id": id, "result": "refused", "message": "no access"})
+                            }
+                            _ => json!({"model_id": id, "result": "ready"}),
+                        })
+                        .collect();
+                    reply(200, json!({"data": answers}))
+                }
+                ("GET", "/v1/admin/models/provider-models") => reply(
+                    200,
+                    json!({"data": ids.iter().enumerate().map(|(n, id)| json!({
+                        "id": format!("pm_{n}"), "provider_id": "prov_1", "provider_original_model_id": id,
+                        "model_public_id": format!("openai/{id}"), "active": connected && *id == "used", "pricing": on.get(*id),
+                    })).collect::<Vec<_>>()}),
+                ),
+                ("POST", "/v1/admin/models/manage/publish") => {
+                    let mut saved = Vec::new();
+                    for model in body["models"].as_array().unwrap() {
+                        let id = plain(&model["model_id"]);
+                        saved.push(json!({"model_id": id, "public_id": format!("openai/{id}")}));
+                        on.insert(id, model["price"].clone());
+                    }
+                    reply(200, json!({"data": saved}))
+                }
+                ("POST", "/v1/admin/models/routing-setup") => reply(
+                    200,
+                    json!({"groups": [{"id": "tokevo/best", "change": "added"}]}),
+                ),
+                ("POST", "/v1/admin/organizations/5/insights-setup") => reply(
+                    200,
+                    json!({"writer": "openai/good", "writer_change": "kept", "changed": []}),
+                ),
+                other => panic!("unexpected {other:?}"),
+            }
+        })
+    }
+
+    fn tried(sent: &Arc<Mutex<Vec<String>>>, call: &str) -> bool {
+        sent.lock().unwrap().iter().any(|c| c.starts_with(call))
+    }
+
+    #[test]
+    fn auto_adds_the_models_that_answer_and_sets_up_the_rest() {
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let server = auto_server(sent.clone(), false);
+        let text = "{summaries: true, providers: [{preset: openai, auto: true}]}";
+        let apply = |dry_run| {
+            let file = setup_file::parse(text, &openai_env).unwrap();
+            client(&server.url)
+                .apply(&file, &json!({"id": 5, "name": "Acme"}), dry_run)
+                .unwrap()
+        };
+        let planned = apply(true);
+        assert!(!tried(&sent, "POST /v1/admin/providers {"));
+        assert!(!tried(&sent, "POST /v1/admin/models/manage"));
+        let done = apply(false);
+        let provider = &done["providers"][0];
+        let upstream = |all: &Value| -> Vec<String> {
+            all.as_array()
+                .unwrap()
+                .iter()
+                .map(|m| plain(&m["upstream_id"]))
+                .collect()
+        };
+        assert_eq!(upstream(&provider["models"]), ["good", "slow"]);
+        assert_eq!(
+            upstream(&planned["providers"][0]["models"]),
+            ["good", "slow"]
+        );
+        assert_eq!(provider["models"][0]["price_source"], "public_list");
+        assert_eq!(
+            provider["refused"],
+            json!([{"model": "gone", "message": "no access"}])
+        );
+        assert_eq!(provider["not_tested"], json!(["slow"]));
+        assert_eq!(
+            provider["left_out"],
+            json!({"no_price": 1, "not_chat": 1, "older": 1})
+        );
+        assert_eq!(done["model_groups"][0]["id"], "tokevo/best");
+        assert_eq!(done["insights"]["writer"], "openai/good");
+        let sent = sent.lock().unwrap();
+        let created = sent
+            .iter()
+            .find(|c| c.starts_with("POST /v1/admin/providers {"))
+            .unwrap();
+        assert!(
+            created.contains(r#""selected_model_ids":["good","slow"]"#),
+            "{created}"
+        );
+        let insights: Vec<&String> = sent
+            .iter()
+            .filter(|c| c.contains("insights-setup"))
+            .collect();
+        assert!(insights[0].contains(r#""dry_run":true"#));
+        assert!(
+            insights[1].contains(r#""dry_run":false"#)
+                && insights[1].contains(r#""summaries":true"#)
+        );
+    }
+
+    #[test]
+    fn auto_uses_the_saved_key_of_connected_providers_and_keeps_their_prices() {
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let server = auto_server(sent.clone(), true);
+        let organization = json!({"id": 5, "name": "Acme"});
+        let done = client(&server.url)
+            .auto(&organization, false, false, &|_| {})
+            .unwrap();
+        assert_eq!(done["providers"].as_array().unwrap().len(), 1);
+        let models = &done["providers"][0]["models"];
+        assert_eq!(models[0]["upstream_id"], "used");
+        assert_eq!(models[0]["change"], "none");
+        assert_eq!(models[0]["price_in_per_million"], "5");
+        assert_eq!(
+            models[0]["listed_in_per_million"], "4",
+            "shown, not applied"
+        );
+        assert_eq!(models[1]["change"], "added");
+        assert!(models[1]["listed_in_per_million"].is_null());
+        assert_eq!(done["changed"], true);
+        assert!(!tried(&sent, "PATCH /v1/admin/providers"));
+        assert!(!sent
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.contains("check") && c.contains("used")));
+    }
+
+    #[test]
+    fn auto_without_a_provider_says_how_to_add_one() {
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let server = auto_server(sent, false);
+        let err = client(&server.url)
+            .auto(&json!({"id": 5}), false, false, &|_| {})
+            .unwrap_err();
+        assert!(err.hint.contains("--auto"), "{}", err.hint);
     }
 
     #[test]
@@ -2222,7 +2767,7 @@ limits: {each_person: 50}
             ..Default::default()
         };
         let added = client(&server.url)
-            .add_provider(&plan(&options, &openai_env).unwrap())
+            .add_provider(&plan(&options, &openai_env).unwrap(), false)
             .unwrap();
         assert_eq!(added["models"][0]["model"], "openai/m");
         let state = state.lock().unwrap();

@@ -76,6 +76,10 @@ forward runs the shared passthrough into memory and bounds how long the summaris
 
 providerEndpointURLs lists EVERY URL the provider row could route to — the endpoints list and base_url — because the forward falls back to base_url when the endpoint list is unhealthy, and the pool releases a secret only when all of them pass its host allowlist. Mirrors handlers/inference/messages.
 
+### `Routed.Try`
+
+Asks a model for one word on the same path a summary takes, so a model that passes can write summaries.
+
 ## dialect.go
 
 ### `dialect`
@@ -109,3 +113,7 @@ newChatRequest is the one request shape both generators send: low temperature, b
 ### `parseChatResponse`
 
 parseChatResponse reads an OpenAI-compatible chat completion body and returns the assistant text, turning an error status or an empty answer into an error the caller can log.
+
+### `plain`
+
+Some models refuse a temperature or `max_tokens`. After a 400 that names one of them the request is sent once more without it, with `max_completion_tokens`.

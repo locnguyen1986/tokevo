@@ -41,6 +41,13 @@ type SyncProviderModelsRequest struct {
 	SelectedModelIDs    *[]string `json:"selected_model_ids"`
 }
 
+type CheckModelsRequest struct {
+	// Provider is the configuration to check before saving it. Leave it out
+	// for a saved provider.
+	Provider *AddProviderRequest `json:"provider,omitempty"`
+	ModelIDs []string            `json:"model_ids" binding:"required,min=1,max=30,dive,required,max=255"`
+}
+
 type EndpointDTO struct {
 	URL      string `json:"url"`
 	Weight   int    `json:"weight,omitempty"`

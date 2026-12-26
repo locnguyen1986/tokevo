@@ -10,6 +10,20 @@
 
 - `autoComplete={secret ? "new-password" : "off"}`: "new-password" keeps password managers from filling a sign-in here.
 
+## price-list.tsx
+
+### `PriceList`
+
+The one confirmation of a setup. The models are saved first. A failure after that is reported in the result and does not undo them.
+
+- `const [summaries, setSummaries] = useState(insights?.personal === true);`: A team has to choose this itself: the writer reads what its people type.
+
+## finish-panel.tsx
+
+### `outcomeLines`
+
+`tokevo/auto` is left out when it is not possible: most installs have no classifier, and nothing is wrong.
+
 ## people-step.tsx
 
 ### `PeopleStep`
@@ -46,6 +60,18 @@ The provider's price, or a suggestion to confirm. Null when unknown.
 ### `FoundModel.suggested`
 
 The server recommends starting with it.
+
+### `FoundModel.leftOut`
+
+Why the server does not recommend it.
+
+### `FoundModel.listed`
+
+For a model in use, what the list says now.
+
+### `startingModels`
+
+The models ticked at first: everything in use, and what is recommended with a price. With no price known at all, only the few suggested ones, because someone has to type each price.
 
 ### `microPer1K`
 

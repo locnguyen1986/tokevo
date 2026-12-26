@@ -2,6 +2,7 @@ package infrastructure
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +29,7 @@ import (
 	"tokevo/core/internal/domain/people/team"
 	"tokevo/core/internal/domain/people/user"
 	"tokevo/core/internal/domain/people/userbootstrap"
+	"tokevo/core/internal/domain/platform/autosetup"
 	"tokevo/core/internal/domain/platform/notificationwebhook"
 	"tokevo/core/internal/domain/routing/claudepool"
 	"tokevo/core/internal/domain/routing/modelrouter"
@@ -272,6 +274,14 @@ func ProvideInsightsSummaryGenerator(cfg *config.Config, orgs *organization.Serv
 	return insightsummarizer.NewRouted(orgs, resolver, inferenceProvider, insightsummarizer.ClaudePoolSessions(pool), cfg.InsightsSummaryModel, external, cfg.InsightsSummaryTimeout)
 }
 
+func ProvideAutoSetup(models *models.ModelHandler, virtual *model.VirtualModelService, policies *modelrouter.Service, orgs *organization.Service, generator insightsummary.Generator) (*autosetup.Service, error) {
+	writer, ok := generator.(autosetup.Writer)
+	if !ok {
+		return nil, errors.New("the insights summary generator cannot try a model")
+	}
+	return autosetup.NewService(models, virtual, policies, orgs, writer), nil
+}
+
 func ProvideModelRouterCatalog(resolver *models.ProviderHandler) modelrouter.Catalog {
 	return jevclassifier.NewCatalog(resolver)
 }
@@ -379,6 +389,7 @@ var InfrastructureProvider = wire.NewSet(
 	ProvideBudgetAlertJob,
 	ProvideInsightsSummaryGenerator,
 	ProvideInsightsSummaryJob,
+	ProvideAutoSetup,
 	ProvideModelRouterCatalog,
 	ProvideModelRouterClassifier,
 	ProvideModelRouter,

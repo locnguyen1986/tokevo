@@ -138,7 +138,7 @@ One YAML file can hold the providers, models, prices and monthly limits of an in
 ```yaml
 providers:
   - preset: openai            # its key is read from OPENAI_API_KEY
-    suggested: true           # a few current models at list prices
+    auto: true                # current models at list prices, fallback and Insights
   - name: Local models
     base_url: http://localhost:11434/v1
     key_env: LOCAL_KEY        # optional: the variable that holds the key
@@ -161,8 +161,12 @@ routing:                      # what tokevo/auto may choose, cheapest first
 
 - Applying it again changes only what differs. What the file does not mention stays, and nothing is removed.
 - Every provider is asked for its models before the first one is saved. `--dry-run` stops there and prints the changes.
-- A model written without a price keeps its current one, or takes the provider's own. With `suggested: true` it can
-  also take the public list price. A model with no price is refused.
+- A model written without a price keeps its current one, or takes the provider's own. With `auto: true` or
+  `suggested: true` it can also take the public list price. A model with no price is refused.
+- `auto: true` tests every current model of the provider and adds those that answer. Then it creates `tokevo/best` and
+  `tokevo/fast`, chooses the model that writes Insights and turns Insights on ([what it does](../tokevo-services/docs/reference/models.md#automatic-setup)).
+  `suggested: true` adds only up to four models. `summaries: true` at the top level also lets the writer summarize
+  what people type.
 - `routing` sets the platform policy. It can also hold `enabled`, `classifier` and `fallback_tier`. `escalate_on_tool_failures`
   also takes `true` (the suggested limits) or `false`. Tiers and rules each
   replace the saved list when they are present; the other settings of a saved policy stay. A tier that is already

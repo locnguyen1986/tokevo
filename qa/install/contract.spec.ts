@@ -37,6 +37,7 @@ const COVERED_BY: Record<string, string> = {
   'routing.spec.ts': 'System One API',
   'spending.spec.ts': 'Usage,Prompts API',
   'projects.spec.ts': 'Projects API',
+  'whole-setup.spec.ts': 'Admin Setup API',
   'billing/billing.spec.ts': 'Billing',
   'people.spec.ts': 'Admin,Admin Organization,Admin People,admin,admin-rbac,rbac,auth',
   'cli.spec.ts': 'Connect API,Outcomes,Usage reports',

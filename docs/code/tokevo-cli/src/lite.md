@@ -21,12 +21,15 @@ How long one call waits in all for the request limit to let it through.
 ### `ProviderOptions`
 
 - `pub suggested: bool,`: Accept the models and prices the server suggests where none are given.
+- `pub auto: bool,`: Every recommended model that answers a test, then fallback and Insights. It includes `suggested` for prices.
+- `pub summaries: bool,`: Someone agreed that prompts are summarized.
 
 ### `Plan`
 
 A checked provider choice: everything known before the server is asked.
 
 - `price: Option<Price>,`: One price for every model, and prices for single models.
+- `connected: Option<String>,`: The provider exists and its saved key is used, so no key is sent or changed.
 - `explicit: bool,`: The caller asked for this provider, rather than getting the default.
 - `detected: Vec<String>,`: Presets whose key is set in the environment but were not chosen.
 
@@ -35,6 +38,18 @@ A checked provider choice: everything known before the server is asked.
 Decide the provider from the options and the environment.
 
 Without options: exactly one provider key in the environment together with models means that provider; otherwise the demo, so a first start always ends with a key that works. Keys found and not used are reported, never silently ignored.
+
+### `connected_plans`
+
+The demo and the classifier are left out: neither has models to add. A provider whose models in use are all free is someone's own server, so its new models are free too.
+
+### `publish_all`
+
+One call for many models. The step by step calls of `price_model` would take a long list past the request limit.
+
+### `TESTED_AT_ONCE`
+
+The server tests this many at the same time, so one call stays far below the request timeout.
 
 ### `micro_per_1k`
 

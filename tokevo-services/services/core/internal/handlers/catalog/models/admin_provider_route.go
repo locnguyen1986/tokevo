@@ -37,6 +37,8 @@ func (AdminProviderRoute *AdminProviderRoute) RegisterRouter(router *gin.RouterG
 	reg.Register(http.MethodGet, "", policy, AdminProviderRoute.GetAllProviders)
 	reg.Register(http.MethodPost, "", policy, AdminProviderRoute.RegisterProvider)
 	reg.Register(http.MethodPost, "/preview-models", policy, AdminProviderRoute.PreviewProviderModels)
+	reg.Register(http.MethodPost, "/check-models", policy, AdminProviderRoute.CheckProviderModels)
+	reg.Register(http.MethodPost, "/:providerPublicId/models/check", policy, AdminProviderRoute.CheckExistingProviderModels)
 	reg.Register(http.MethodPost, "/:providerPublicId/models/preview", policy, AdminProviderRoute.PreviewExistingProviderModels)
 	reg.Register(http.MethodPost, "/:providerPublicId/sync", policy, AdminProviderRoute.SyncProviderModels)
 	reg.Register(http.MethodGet, "/:providerPublicId", policy, AdminProviderRoute.GetProvider)
@@ -155,6 +157,55 @@ func (route *AdminProviderRoute) PreviewExistingProviderModels(reqCtx *gin.Conte
 	}
 
 	reqCtx.JSON(http.StatusOK, preview)
+}
+
+// CheckProviderModels
+// @Summary Check that models of an unsaved provider answer
+// @Description Sends each model one very short request, straight to the provider and outside usage records. Saves nothing. At most 30 models a call.
+// @Tags Admin Provider API
+// @Security BearerAuth
+// @Accept json
+// @Produce json
+// @Param payload body requestmodels.CheckModelsRequest true "Provider configuration and model ids"
+// @Success 200 {object} modelresponses.ModelCheckListResponse "One result for each model"
+// @Failure 400 {object} responses.ErrorResponse "Invalid request payload"
+// @Router /v1/admin/providers/check-models [post]
+func (route *AdminProviderRoute) CheckProviderModels(reqCtx *gin.Context) {
+	route.checkModels(reqCtx, "")
+}
+
+// CheckExistingProviderModels
+// @Summary Check that models of a saved provider answer
+// @Description Sends each model one very short request with the saved key, straight to the provider and outside usage records. At most 30 models a call.
+// @Tags Admin Provider API
+// @Security BearerAuth
+// @Accept json
+// @Produce json
+// @Param provider_public_id path string true "Provider public ID"
+// @Param payload body requestmodels.CheckModelsRequest true "Model ids"
+// @Success 200 {object} modelresponses.ModelCheckListResponse "One result for each model"
+// @Failure 400 {object} responses.ErrorResponse "Invalid request payload"
+// @Failure 404 {object} responses.ErrorResponse "Provider not found"
+// @Router /v1/admin/providers/{provider_public_id}/models/check [post]
+func (route *AdminProviderRoute) CheckExistingProviderModels(reqCtx *gin.Context) {
+	route.checkModels(reqCtx, reqCtx.Param("providerPublicId"))
+}
+
+func (route *AdminProviderRoute) checkModels(reqCtx *gin.Context, publicID string) {
+	ctx := reqCtx.Request.Context()
+	var request requestmodels.CheckModelsRequest
+	err := reqCtx.ShouldBindJSON(&request)
+	if err != nil || (publicID == "") != (request.Provider != nil) {
+		responses.HandleErrorWithStatus(reqCtx, http.StatusBadRequest, platformerrors.NewError(ctx, platformerrors.LayerHandler, platformerrors.ErrorTypeValidation,
+			"send 1 to 30 model_ids, and provider only for a provider that is not saved", err, "2f9a7c14-6b3e-4d58-8a07-c15e93b7d201"), "Invalid request body")
+		return
+	}
+	checks, err := route.providerHandler.CheckModels(ctx, publicID, request)
+	if err != nil {
+		responses.HandleError(reqCtx, err, "Failed to check provider models")
+		return
+	}
+	reqCtx.JSON(http.StatusOK, checks)
 }
 
 // SyncProviderModels

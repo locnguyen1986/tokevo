@@ -21,6 +21,7 @@ import (
 	"tokevo/core/internal/handlers/people/orgsso"
 	teamshandler "tokevo/core/internal/handlers/people/teams"
 	adminconfighandler "tokevo/core/internal/handlers/platform/adminconfig"
+	autosetuphandler "tokevo/core/internal/handlers/platform/autosetup"
 	platformstatushandler "tokevo/core/internal/handlers/platform/platformstatus"
 	claudepooladmin "tokevo/core/internal/handlers/routing/claudepooladmin"
 	"tokevo/core/internal/handlers/routing/computers"
@@ -47,6 +48,7 @@ type AdminRoute struct {
 	domainMappingHandler *adminhandler.Handler
 	claudePoolHandler    *claudepooladmin.Handler
 	modelRouterHandler   *modelrouteradmin.Handler
+	autoSetupHandler     *autosetuphandler.Handler
 	evalHandler          *evaladmin.Handler
 	computerHandler      *computers.Handler
 	promptHandler        *prompts.Handler
@@ -81,6 +83,7 @@ func NewAdminRoute(
 	domainMappingHandler *adminhandler.Handler,
 	claudePoolHandler *claudepooladmin.Handler,
 	modelRouterHandler *modelrouteradmin.Handler,
+	autoSetupHandler *autosetuphandler.Handler,
 	evalHandler *evaladmin.Handler,
 	computerHandler *computers.Handler,
 	promptHandler *prompts.Handler,
@@ -113,6 +116,7 @@ func NewAdminRoute(
 		domainMappingHandler: domainMappingHandler,
 		claudePoolHandler:    claudePoolHandler,
 		modelRouterHandler:   modelRouterHandler,
+		autoSetupHandler:     autoSetupHandler,
 		evalHandler:          evalHandler,
 		computerHandler:      computerHandler,
 		promptHandler:        promptHandler,
@@ -185,6 +189,10 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 			ScopeKind:       contract.ScopePlatform,
 			ScopeSource:     contract.ScopeStatic,
 			Permission:      rbac.PermAdminModelsManage,
+		}
+		if r.autoSetupHandler != nil {
+			core.Register(http.MethodPost, "/models/routing-setup", routerPolicy, r.autoSetupHandler.Routing,
+				authMW, r.rbacMW.LoadAccessIntoContext(), r.rbacMW.RequirePermission(rbac.PermAdminModelsManage))
 		}
 		r.modelRouterHandler.RegisterRouter(core, routerPolicy,
 			authMW, r.rbacMW.LoadAccessIntoContext(), r.rbacMW.RequirePermission(rbac.PermAdminModelsManage))
@@ -506,6 +514,9 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 		Permission:      rbac.PermAdminWorkspaceManage,
 	}
 	poolMW := []gin.HandlerFunc{authMW, r.rbacMW.LoadAccessIntoContext(), r.rbacMW.RequirePermission(rbac.PermAdminWorkspaceManage)}
+	if r.autoSetupHandler != nil {
+		core.Register(http.MethodPost, "/organizations/:id/insights-setup", poolPolicy, r.autoSetupHandler.Insights, poolMW...)
+	}
 	core.Register(http.MethodGet, "/organizations/:id/claude-pool", poolPolicy, r.claudePoolHandler.GetSettings, poolMW...)
 	core.Register(http.MethodPut, "/organizations/:id/claude-pool", poolPolicy, r.claudePoolHandler.UpdateSettings, poolMW...)
 	core.Register(http.MethodGet, "/organizations/:id/claude-pool/summary", poolPolicy, r.claudePoolHandler.Summary, poolMW...)

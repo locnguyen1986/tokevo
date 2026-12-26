@@ -92,6 +92,21 @@ type AppendSellPriceRequest struct {
 	Reason                  string              `json:"reason" binding:"required"`
 }
 
+// PublishModelsRequest is POST /manage/publish. provider_id is the provider's
+// internal_id. Every model takes the price given here.
+type PublishModelsRequest struct {
+	ProviderID uint                 `json:"provider_id" binding:"required,min=1"`
+	Models     []PublishModelChoice `json:"models" binding:"required,min=1,max=50,dive"`
+	Reason     string               `json:"reason" binding:"required"`
+}
+
+// PublishModelChoice is one model of PublishModelsRequest, by the id the
+// provider lists.
+type PublishModelChoice struct {
+	ModelID string              `json:"model_id" binding:"required"`
+	Price   domainmodel.Pricing `json:"price" binding:"required"`
+}
+
 // PreviewSellPriceRequest is POST /manage/models/:modelId/prices/preview.
 type PreviewSellPriceRequest struct {
 	OfferingID *uint               `json:"offering_id" binding:"omitempty,min=1"`

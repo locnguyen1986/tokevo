@@ -263,9 +263,29 @@ list. A suggestion is never saved and never bills until an administrator confirm
 
 `suggested` marks the models to start with: every chat model of a list with at most four, otherwise the
 newest priced model of up to four families that coding tools use (`domain/catalog/model/suggested_models.go`).
+`recommended` marks every current one, and `left_out` says why another is not: `not_chat`, `no_price`, `variant`
+(a preview or a dated copy of a listed model), `older` (a list longer than 24 keeps the newest of each family) or `more`.
 
 The customer app's `/setup` page and `tokevo admin provider add` use these calls, for callers with `admin.models.manage` in the
 platform scope.
+
+### Automatic setup
+
+The setup page and `tokevo admin provider add --auto` run these steps after the preview
+([ADR-0031](../../../docs/adr/0031-one-confirmation-sets-up-the-rest.md)). Each is safe to repeat.
+
+| Step | Call | What it does |
+|---|---|---|
+| Test | `POST /v1/admin/providers/check-models` with `provider` and `model_ids`, or `/v1/admin/providers/:providerPublicId/models/check` with `model_ids` | Sends each model (30 at most) one request for up to 16 tokens, in the API format it accepts. Saves nothing |
+| Save | the provider call or a sync, then `POST /v1/admin/models/manage/publish` | Adds the models that were not refused from the discovery inbox, gives each the confirmed price, and makes it live. A model that fails is named and does not stop the others |
+| Fallback | `POST /v1/admin/models/routing-setup` | Creates the [model groups](#virtual-models) `tokevo/best` and `tokevo/fast` from the live models, and a first `tokevo/auto` policy when a classifier is in the catalog and no policy exists |
+| Insights | `POST /v1/admin/organizations/:id/insights-setup` | Tries up to five of the cheapest live chat models until one writes, saves it as the internal model and turns on `insights`. With `summaries: true` it also turns on `insights_prompt_summaries` |
+
+A test answers `ready`, `refused` (with the provider's status and message; anything that looks like a key is removed)
+or `unknown` when the provider was busy, slow or down. The last two calls take `dry_run`. They answer `added`, `kept`
+or `not_possible` with a `reason` for each part, and never change what exists.
+
+These test requests go to the provider and may cost a few tokens there. They are not in Tokevo's usage.
 
 ## Prices and offerings
 

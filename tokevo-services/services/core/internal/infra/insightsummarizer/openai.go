@@ -35,8 +35,9 @@ func (c *Client) Model() string { return c.model }
 type chatRequest struct {
 	Model       string        `json:"model"`
 	Messages    []chatMessage `json:"messages"`
-	Temperature float64       `json:"temperature"`
+	Temperature *float64      `json:"temperature,omitempty"`
 	MaxTokens   int           `json:"max_tokens,omitempty"`
+	Limit       int           `json:"max_completion_tokens,omitempty"`
 	Stream      bool          `json:"stream"`
 }
 
@@ -81,7 +82,14 @@ func (c *Client) Complete(ctx context.Context, system, user string) (string, err
 }
 
 func newChatRequest(model, system, user string) chatRequest {
-	return chatRequest{Model: model, Temperature: 0.2, MaxTokens: summaryMaxTokens, Messages: []chatMessage{{Role: "system", Content: system}, {Role: "user", Content: user}}}
+	temperature := summaryTemperature
+	return chatRequest{Model: model, Temperature: &temperature, MaxTokens: summaryMaxTokens, Messages: []chatMessage{{Role: "system", Content: system}, {Role: "user", Content: user}}}
+}
+
+func newPlainChatRequest(model, system, user string) chatRequest {
+	req := newChatRequest(model, system, user)
+	req.Temperature, req.MaxTokens, req.Limit = nil, 0, summaryMaxTokens
+	return req
 }
 
 func parseChatResponse(raw []byte, status int) (string, error) {

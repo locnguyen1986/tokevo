@@ -12,7 +12,7 @@ After your first sign-in, Tokevo opens **Set up your team**. Everything needed t
 | Step | Who sees it |
 |---|---|
 | **Name your team.** Skip it if you work alone. | Personal accounts |
-| **Add your models.** Paste a provider key. Tokevo recognises the provider and suggests models with their prices; you check and confirm them. | Platform administrators |
+| **Add your models.** Paste a provider key. Tokevo recognises the provider, checks every model it offers and fills in the prices. You confirm once and it sets up the rest. | Platform administrators |
 | **Connect a tool.** One command installs the CLI, signs you in and opens Claude Code, Codex or OpenCode. **Your own code** creates a key; **Let an agent do it** gives you a prompt to paste. | Everyone |
 | **Invite your people.** Paste email addresses and choose a monthly limit for each person. | Organization administrators |
 
@@ -35,6 +35,19 @@ Tokevo counts spending and limits with the prices saved here, so a model needs o
 - **Current price** is what a model you already use costs now. Saving again does not change it unless you edit it.
 
 When no price for cached input is known, cached input counts at the input price rather than as free.
+
+### What is set up for you
+
+Tokevo ticks the current chat models that have a known price, up to 24 for each provider, and says why it left out the others. When you choose **Set up**, it does this in order:
+
+1. **Tests each model** with one very short request to the provider. A model your key cannot use is left out, with the provider's reason. A model that is only busy is still added.
+2. **Saves the models** with the prices you confirmed.
+3. **Fallback models.** `tokevo/best` starts with the strongest models and `tokevo/fast` with the cheapest. When one is busy or down, the next one answers. Use these names like any other model.
+4. **Insights.** The cheapest of your models that can write becomes the writer, and [Insights](/getting-started/insights) is turned on for your organization.
+
+Untick anything you do not want. **Prompt summaries** let the writer turn what people type into short summaries, so it is your choice: for a team it starts unticked. What is already set up stays as it is.
+
+Later, **Check for more models** on the same page looks at your connected providers again. It offers new models, and shows where the listed price differs from the one you saved. Your price changes only when you choose **Use it** and save.
 
 ### Advanced
 

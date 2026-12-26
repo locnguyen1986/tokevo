@@ -36,6 +36,7 @@ export function SetupPage() {
 function Setup({ organizationId, name, personal, canCreateTeam }: { organizationId: number; name: string; personal: boolean; canCreateTeam: boolean }) {
   const navigate = useNavigate();
   const canAddModels = usePlatformRbacStore((s) => s.scopedPermissions["platform:"]?.has(PlatformPermissions.AdminModels) ?? false);
+  const canSetUpInsights = usePlatformRbacStore((s) => s.scopedPermissions["platform:"]?.has(PlatformPermissions.AdminWorkspace) ?? false);
   const canInvite = useOrgPermission(PlatformPermissions.OrgMembersInvite, organizationId) && !personal;
   const canLimit = useOrgPermission(PlatformPermissions.OrgUsageLimits, organizationId) && !personal;
   const managesKeys = useOrgPermission(PlatformPermissions.OrgProvidersManage, organizationId);
@@ -95,7 +96,7 @@ function Setup({ organizationId, name, personal, canCreateTeam }: { organization
           {failed && catalog === null ? (
             <div role="alert" className="space-y-3 border-t py-7 text-sm"><p>The model list could not be loaded.</p><Button variant="outline" onClick={() => void loadCatalog()}>Try again</Button></div>
           ) : (
-            <ModelsStep catalog={demoOnly ? catalog : (catalog?.filter((model) => !isDemoModel(model.id)) ?? null)} demoOnly={demoOnly} canAdd={canAddModels} canBringKeys={canBringKeys} onSaved={loadCatalog} />
+            <ModelsStep catalog={demoOnly ? catalog : (catalog?.filter((model) => !isDemoModel(model.id)) ?? null)} demoOnly={demoOnly} canAdd={canAddModels} canBringKeys={canBringKeys} insights={canSetUpInsights ? { organizationId, personal } : null} onSaved={loadCatalog} />
           )}
           <ConnectStep modelIds={modelIds} connected={latest.request !== null} organizationId={organizationId} />
           {canInvite ? <PeopleStep organizationId={organizationId} canLimit={canLimit} /> : null}

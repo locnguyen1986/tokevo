@@ -2234,6 +2234,34 @@ hasKnownPrice reports whether a preview has an input and an output price. Zero f
 
 compareNumeric orders ids so that a higher version is larger: 4.10 after 4.9.
 
+### `RecommendModels`
+
+Marks every model worth adding and gives the others a reason. A list where nothing has a price is someone's own server, so there a missing price is no reason to leave a model out. A dated or preview id stays when it is the only form of its model.
+
+### `knownFamiliesOnly`
+
+The last cut for a relay with hundreds of models. When no known family is on the list it changes nothing, and the first ones are kept instead.
+
+## ranked_models.go
+
+### `CheapestModels`
+
+One blended price, three parts input to one part output, which is about what coding tools use.
+
+### `StrongestModels`
+
+One model of each strong family first, so that a fallback goes to another provider's model and not to the same one's older version. Then the others by price, and small models last. Price stands for strength only among models of no known family.
+
+### `chainModels`
+
+Leaves out models that answer only one API format (codex and pro models), the demo and anything without a price: a fallback has to serve every request.
+
+## model_check.go
+
+### `ModelUnknown`
+
+Busy, slow or down when it was tested. That says nothing about the key's access, so such a model is still added.
+
 ## sync_exclude.go
 
 ### `ExcludeSyncedModels`

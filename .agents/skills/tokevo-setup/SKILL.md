@@ -34,12 +34,14 @@ Without options the provider is a demo that returns synthetic text. Say so when 
 People can do this on the setup page, `<base_url>/setup`. From a terminal, keys come from the environment, never from an argument:
 
 ```bash
-tokevo admin provider add --preset openai --suggested
+tokevo admin provider add --preset openai --auto --dry-run   # test the models and print the prices
+tokevo admin provider add --preset openai --auto             # everything: models, fallback, Insights
+tokevo admin auto                                            # later: new models of the providers you have
 tokevo admin provider add --preset openai --models <id> --price-in <usd per 1M> --price-out <usd per 1M>
 tokevo admin provider add --base-url http://localhost:11434/v1 --models <id> --price-in 0 --price-out 0
 ```
 
-Presets: `openai`, `anthropic`, `openrouter`, `compatible`. `--suggested` adds a few current models at the provider's own or public list prices. Report the `models` it prints, with `price_source`, so the user can compare them with what they pay; without the flag the command names them and changes nothing. `--api-key-env <VAR>` without `--preset` recognises OpenAI, Anthropic and OpenRouter from the key. Otherwise take prices from the provider's pricing page. Never guess a price: it becomes the cost the user sees. The command also publishes the models; a provider added in the console leaves them in Models > Discovery until someone does.
+Presets: `openai`, `anthropic`, `openrouter`, `compatible`. `--auto` tests every current model, adds those that answer at the provider's own or public list prices, creates `tokevo/best` and `tokevo/fast` with fallback, picks the cheapest model that can write Insights and turns Insights on. It keeps everything that is already set. Report the `models` it prints, with `price_source`, so the user can compare them with what they pay, and `refused` with the reasons. A `listed_in_per_million` next to a model means the list price differs from the saved one: tell the user, and do not change it yourself. Add `--summaries` only when the user agrees that a model reads what people type and writes short summaries of it. `--suggested` instead of `--auto` adds up to four models and nothing else; without either the command names them and changes nothing. `--api-key-env <VAR>` without `--preset` recognises OpenAI, Anthropic and OpenRouter from the key. Otherwise take prices from the provider's pricing page. Never guess a price: it becomes the cost the user sees. The command also publishes the models; a provider added in the console leaves them in Models > Discovery until someone does.
 
 ## A model on a computer Tokevo cannot reach
 

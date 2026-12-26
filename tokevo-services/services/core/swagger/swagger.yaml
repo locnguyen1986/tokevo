@@ -102,6 +102,89 @@ definitions:
       error:
         $ref: '#/definitions/audio.ErrorBody'
     type: object
+  autosetup.InsightsInput:
+    properties:
+      dry_run:
+        type: boolean
+      summaries:
+        description: Summaries also turns on prompt summaries, which read what people
+          type.
+        type: boolean
+    type: object
+  autosetup.InsightsResult:
+    properties:
+      changed:
+        description: Changed lists the features this call turned on, or would turn
+          on.
+        items:
+          type: string
+        type: array
+      dry_run:
+        type: boolean
+      insights:
+        type: boolean
+      reason:
+        type: string
+      summaries:
+        type: boolean
+      tried:
+        items:
+          $ref: '#/definitions/autosetup.TriedWriter'
+        type: array
+      writer:
+        description: |-
+          Writer is the model that writes summaries. Empty with writer_change
+          "kept" means the server's own default writes them.
+        type: string
+      writer_change:
+        enum:
+        - added
+        - kept
+        - not_possible
+        type: string
+    type: object
+  autosetup.ModelGroup:
+    properties:
+      change:
+        description: |-
+          Change is "added", "kept" when the id was already there, or
+          "not_possible" with a reason.
+        enum:
+        - added
+        - kept
+        - not_possible
+        type: string
+      id:
+        example: tokevo/best
+        type: string
+      models:
+        items:
+          type: string
+        type: array
+      reason:
+        type: string
+    type: object
+  autosetup.RoutingResult:
+    properties:
+      dry_run:
+        type: boolean
+      groups:
+        items:
+          $ref: '#/definitions/autosetup.ModelGroup'
+        type: array
+    type: object
+  autosetup.TriedWriter:
+    properties:
+      error:
+        type: string
+      model:
+        type: string
+    type: object
+  autosetup.routingRequest:
+    properties:
+      dry_run:
+        type: boolean
+    type: object
   clientsessions.ActivitySeries:
     properties:
       current:
@@ -165,6 +248,16 @@ definitions:
       sessions:
         type: integer
     type: object
+  clientsessions.Grain:
+    enum:
+    - hour_weekday
+    - member_hour
+    - day
+    type: string
+    x-enum-varnames:
+    - GrainHourWeekday
+    - GrainMemberHour
+    - GrainDay
   clientsessions.Heatmap:
     properties:
       cells:
@@ -173,7 +266,7 @@ definitions:
           $ref: '#/definitions/clientsessions.Cell'
         type: array
       grain:
-        type: string
+        $ref: '#/definitions/clientsessions.Grain'
       max_active_minutes:
         type: integer
       members:
@@ -1259,6 +1352,24 @@ definitions:
     - ModelCatalogStatusInit
     - ModelCatalogStatusFilled
     - ModelCatalogStatusUpdated
+  model.ModelCheck:
+    properties:
+      message:
+        type: string
+      model_id:
+        type: string
+      result:
+        description: |-
+          Result is "ready" when the model answered, "refused" when the provider
+          turned the request down, and "unknown" when it was busy or unreachable.
+        enum:
+        - ready
+        - refused
+        - unknown
+        type: string
+      status:
+        type: integer
+    type: object
   model.PriceLine:
     properties:
       amount_micro_usd:
@@ -1713,6 +1824,13 @@ definitions:
       updated_at:
         type: integer
     type: object
+  modelresponses.ModelCheckListResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/model.ModelCheck'
+        type: array
+    type: object
   modelresponses.ModelPricingResponse:
     properties:
       audio_input:
@@ -1988,6 +2106,17 @@ definitions:
         type: integer
       family:
         type: string
+      left_out:
+        description: |-
+          LeftOut says why a model is not recommended: "not_chat", "no_price",
+          "variant" (a preview, beta or dated copy), "older" or "more".
+        enum:
+        - not_chat
+        - no_price
+        - variant
+        - older
+        - more
+        type: string
       model_display_name:
         type: string
       model_order_number:
@@ -2000,6 +2129,9 @@ definitions:
         type: string
       provider_original_model_id:
         type: string
+      recommended:
+        description: Recommended marks every model an automatic setup would add.
+        type: boolean
       reference_pricing:
         allOf:
         - $ref: '#/definitions/model.Pricing'
@@ -2201,6 +2333,26 @@ definitions:
           type: string
         type: object
       vendor:
+        type: string
+    type: object
+  modelresponses.PublishModelsResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/modelresponses.PublishedModelResponse'
+        type: array
+    type: object
+  modelresponses.PublishedModelResponse:
+    properties:
+      error:
+        description: Error says why the model was not published.
+        type: string
+      model_id:
+        description: ModelID is the id the provider lists.
+        type: string
+      public_id:
+        description: PublicID is what requests name. Empty when the model was not
+          published.
         type: string
     type: object
   modelresponses.ReorderResponse:
@@ -3890,6 +4042,23 @@ definitions:
     - reason
     - to
     type: object
+  requestmodels.CheckModelsRequest:
+    properties:
+      model_ids:
+        items:
+          type: string
+        maxItems: 30
+        minItems: 1
+        type: array
+      provider:
+        allOf:
+        - $ref: '#/definitions/requestmodels.AddProviderRequest'
+        description: |-
+          Provider is the configuration to check before saving it. Leave it out
+          for a saved provider.
+    required:
+    - model_ids
+    type: object
   requestmodels.CloseSellOverrideRequest:
     properties:
       expected_open_version_id:
@@ -3998,6 +4167,34 @@ definitions:
         $ref: '#/definitions/model.Pricing'
     required:
     - price
+    type: object
+  requestmodels.PublishModelChoice:
+    properties:
+      model_id:
+        type: string
+      price:
+        $ref: '#/definitions/model.Pricing'
+    required:
+    - model_id
+    - price
+    type: object
+  requestmodels.PublishModelsRequest:
+    properties:
+      models:
+        items:
+          $ref: '#/definitions/requestmodels.PublishModelChoice'
+        maxItems: 50
+        minItems: 1
+        type: array
+      provider_id:
+        minimum: 1
+        type: integer
+      reason:
+        type: string
+    required:
+    - models
+    - provider_id
+    - reason
     type: object
   requestmodels.ReorderOfferingsRequest:
     properties:
@@ -4257,11 +4454,6 @@ definitions:
         type: string
       type:
         type: string
-    type: object
-  responses.ErrorResponse:
-    properties:
-      error:
-        $ref: '#/definitions/responses.ErrorBody'
     type: object
   routinginsights.ClassifierMetrics:
     properties:
@@ -5039,9 +5231,9 @@ definitions:
   tokenusage.AnalyticsSeries:
     properties:
       granularity:
-        type: string
+        $ref: '#/definitions/tokenusage.ActivityGranularity'
       group_by:
-        type: string
+        $ref: '#/definitions/tokenusage.BreakdownDimension'
       groups:
         items:
           $ref: '#/definitions/tokenusage.GroupedSeriesPoint'
@@ -5113,7 +5305,7 @@ definitions:
   tokenusage.BreakdownPage:
     properties:
       dimension:
-        type: string
+        $ref: '#/definitions/tokenusage.BreakdownDimension'
       limit:
         type: integer
       offset:
@@ -5475,7 +5667,7 @@ definitions:
   tokenusage.ReliabilitySeries:
     properties:
       granularity:
-        type: string
+        $ref: '#/definitions/tokenusage.ActivityGranularity'
       points:
         items:
           $ref: '#/definitions/tokenusage.ReliabilityPoint'
@@ -6890,19 +7082,19 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "409":
           description: auth refused it (code last_team_owner / owner_floor)
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       summary: Disable a member in the active organization
       tags:
       - Admin Organization
@@ -6931,19 +7123,19 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "409":
           description: auth refused it (code last_team_owner / owner_floor)
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       summary: Re-enable a member in the active organization
       tags:
       - Admin Organization
@@ -6985,61 +7177,14 @@ paths:
         "400":
           description: Invalid name, budget or source
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "409":
           description: The name or a source is taken
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Create a project
-      tags:
-      - Projects API
-  /v1/admin/active-org/projects/costs:
-    get:
-      description: The cost and requests of every project in a window of at most 92
-        days, beside the window of the same length before it. A request counts once
-        in a project. A request that matches two projects counts in both, and once
-        in the total.
-      parameters:
-      - description: Start (YYYY-MM-DD or RFC 3339), default 30 days ago
-        in: query
-        name: start_date
-        type: string
-      - description: End (YYYY-MM-DD, inclusive, or RFC 3339), default now
-        in: query
-        name: end_date
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: Costs
-          schema:
-            $ref: '#/definitions/projectcost.Costs'
-        "400":
-          description: Invalid window
-          schema:
-            $ref: '#/definitions/responses.ErrorResponse'
-      security:
-      - BearerAuth: []
-      summary: Cost by project
-      tags:
-      - Projects API
-  /v1/admin/active-org/projects/suggestions:
-    get:
-      description: The dearest `repo:` tags of the last 30 days that no project has.
-        `tokevo launch` sends such a tag from a repository.
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: Tags
-          schema:
-            $ref: '#/definitions/projects.SuggestionsResponse'
-      security:
-      - BearerAuth: []
-      summary: Repositories without a project
       tags:
       - Projects API
   /v1/admin/active-org/projects/{projectId}:
@@ -7070,15 +7215,15 @@ paths:
         "400":
           description: Invalid name, budget or source
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: No such project
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "409":
           description: The name or a source is taken
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Change a project
@@ -7104,7 +7249,7 @@ paths:
         "404":
           description: No such project
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Archive a project
@@ -7138,11 +7283,11 @@ paths:
         "400":
           description: Invalid window
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: No such project
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Cost of one project by team and by model
@@ -7166,14 +7311,61 @@ paths:
         "404":
           description: No such project
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "409":
           description: The name is taken
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Bring an archived project back
+      tags:
+      - Projects API
+  /v1/admin/active-org/projects/costs:
+    get:
+      description: The cost and requests of every project in a window of at most 92
+        days, beside the window of the same length before it. A request counts once
+        in a project. A request that matches two projects counts in both, and once
+        in the total.
+      parameters:
+      - description: Start (YYYY-MM-DD or RFC 3339), default 30 days ago
+        in: query
+        name: start_date
+        type: string
+      - description: End (YYYY-MM-DD, inclusive, or RFC 3339), default now
+        in: query
+        name: end_date
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Costs
+          schema:
+            $ref: '#/definitions/projectcost.Costs'
+        "400":
+          description: Invalid window
+          schema:
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Cost by project
+      tags:
+      - Projects API
+  /v1/admin/active-org/projects/suggestions:
+    get:
+      description: The dearest `repo:` tags of the last 30 days that no project has.
+        `tokevo launch` sends such a tag from a repository.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Tags
+          schema:
+            $ref: '#/definitions/projects.SuggestionsResponse'
+      security:
+      - BearerAuth: []
+      summary: Repositories without a project
       tags:
       - Projects API
   /v1/admin/active-org/prompts:
@@ -8827,7 +9019,7 @@ paths:
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: List model aliases
@@ -8851,11 +9043,11 @@ paths:
         "404":
           description: The model has no alias
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Remove a model's alias
@@ -8890,19 +9082,19 @@ paths:
         "400":
           description: Invalid alias
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: Model not found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "409":
           description: Alias collides with a model id or another model's alias
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Publish or replace a model's alias
@@ -8943,11 +9135,11 @@ paths:
         "400":
           description: Invalid query parameters
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: List all model catalogs
@@ -8973,15 +9165,15 @@ paths:
         "400":
           description: Invalid request
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: Model catalog not found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Get a model catalog entry
@@ -9014,19 +9206,19 @@ paths:
         "400":
           description: Invalid request payload
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: Model catalog not found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "409":
           description: 'active would change the model: use the Models area'
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Update a model catalog entry
@@ -9057,20 +9249,20 @@ paths:
         "400":
           description: Invalid request - exceeds limits or validation error
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: One or more catalog IDs not found (when catalog_ids provided)
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "409":
           description: 'Some row would change: activation is changed in the Models
             area'
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "500":
           description: Internal server error during bulk operation
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Bulk enable/disable provider models by catalog IDs or all catalogs
@@ -9257,7 +9449,7 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: List the discovery inbox
@@ -9293,16 +9485,16 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "409":
           description: Nothing to decide, or the prices changed since the row was
             read or since the versions sent (reload)
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Decide on a synced price change
@@ -9335,11 +9527,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Ignore a discovered model
@@ -9372,7 +9564,7 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: List models
@@ -9400,15 +9592,15 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: Discovered model not found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "409":
           description: Public id is already a model or an alias
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Create a model
@@ -9434,7 +9626,7 @@ paths:
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Get a model
@@ -9467,15 +9659,15 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "409":
           description: Public id locked or taken
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Update a model
@@ -9509,11 +9701,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "409":
           description: Transition not allowed, or go-live checks failed
           schema:
@@ -9552,11 +9744,11 @@ paths:
         "400":
           description: Not a permutation of the model's offerings
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Reorder a model's offerings
@@ -9597,15 +9789,15 @@ paths:
         "400":
           description: Invalid body, or offering_id is on another provider
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "409":
           description: Already mapped, or the provider already offers this model
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Add an offering from a discovered model
@@ -9630,7 +9822,7 @@ paths:
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: List a model's sell prices
@@ -9665,15 +9857,15 @@ paths:
         "400":
           description: Invalid price
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "409":
           description: The open sell version is not expected_open_version_id
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Set a sell price
@@ -9707,11 +9899,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Preview a sell price
@@ -9745,16 +9937,16 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "409":
           description: Would pause or deactivate the last eligible offering of a live
             model
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Update an offering
@@ -9779,7 +9971,7 @@ paths:
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: List an offering's costs
@@ -9812,15 +10004,15 @@ paths:
         "400":
           description: Invalid price
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "409":
           description: Before PRICE_SOURCE=offerings
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Set an offering's cost
@@ -9854,15 +10046,15 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "409":
           description: No manual cost, or before PRICE_SOURCE=offerings
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Revert an offering's cost to the synced one
@@ -9900,16 +10092,16 @@ paths:
         "400":
           description: Invalid price
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "409":
           description: The offering has a model, its price is not expected_price,
             or routing would become unbillable
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Set the price of an offering with no model
@@ -9943,18 +10135,48 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "409":
           description: No override, or the open override is not expected_open_version_id
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Remove an offering's sell price override
+      tags:
+      - Admin Model Catalog API
+  /v1/admin/models/manage/publish:
+    post:
+      consumes:
+      - application/json
+      description: 'For each model: adds it from the discovery inbox when needed,
+        sets its price, sets its cost when it has none, switches it on and makes it
+        live. One model that fails does not stop the others. Safe to repeat.'
+      parameters:
+      - description: Models and prices
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/requestmodels.PublishModelsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/modelresponses.PublishModelsResponse'
+        "400":
+          description: Invalid price
+          schema:
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Price and publish several models of a provider
       tags:
       - Admin Model Catalog API
   /v1/admin/models/provider-models:
@@ -9999,11 +10221,11 @@ paths:
         "400":
           description: Invalid query parameters
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: List all provider models
@@ -10029,15 +10251,15 @@ paths:
         "400":
           description: Invalid request
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: Provider model not found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Get a provider model
@@ -10070,20 +10292,20 @@ paths:
         "400":
           description: Invalid request payload
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: Provider model not found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "409":
           description: 'pricing, active or revert_pricing_to_synced would change the
             row: use the Models area'
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Update a provider model
@@ -10114,16 +10336,16 @@ paths:
         "400":
           description: Invalid request payload
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "409":
           description: 'Some row would change: activation is changed in the Models
             area'
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Bulk enable or disable provider models
@@ -10143,7 +10365,7 @@ paths:
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: List auto-routing policies
@@ -10165,11 +10387,11 @@ paths:
         "404":
           description: The organization has no override
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Remove an organization's auto-routing policy
@@ -10203,15 +10425,15 @@ paths:
         "400":
           description: Invalid policy
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: Organization not found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Save an organization's auto-routing policy
@@ -10241,11 +10463,11 @@ paths:
         "400":
           description: Invalid policy
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Save the platform auto-routing policy
@@ -10278,15 +10500,15 @@ paths:
         "400":
           description: Invalid prompt or draft policy
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: No policy governs the organization
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Preview an auto-routing decision
@@ -10320,6 +10542,36 @@ paths:
       summary: Suggest changes to a routing policy
       tags:
       - Admin Model API
+  /v1/admin/models/routing-setup:
+    post:
+      consumes:
+      - application/json
+      description: Creates `tokevo/best` (strongest first) and `tokevo/fast` (cheapest
+        first) from the live, priced chat models, and a first `tokevo/auto` policy
+        when a classifier model exists. Whatever is already there is kept. Safe to
+        repeat.
+      parameters:
+      - description: Set dry_run to see the result without saving
+        in: body
+        name: payload
+        schema:
+          $ref: '#/definitions/autosetup.routingRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: What was added, kept or not possible
+          schema:
+            $ref: '#/definitions/autosetup.RoutingResult'
+        "403":
+          description: admin.models.manage is required
+          schema:
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Set up fallback models from the catalog
+      tags:
+      - Admin Setup API
   /v1/admin/models/virtual:
     get:
       description: 'Lists every virtual model: a model id that names an ordered chain
@@ -10393,7 +10645,7 @@ paths:
         "404":
           description: Not found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Delete a virtual model
@@ -10416,7 +10668,7 @@ paths:
         "404":
           description: Not found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Get a virtual model
@@ -10449,11 +10701,11 @@ paths:
         "400":
           description: Invalid virtual model
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: Not found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Replace a virtual model
@@ -10478,6 +10730,45 @@ paths:
       summary: One organization's guardrail summary (platform, counts only)
       tags:
       - Guardrails
+  /v1/admin/organizations/{id}/insights-setup:
+    post:
+      consumes:
+      - application/json
+      description: Tries the cheapest live chat models until one writes a summary,
+        makes it the organization's internal model, and turns Insights on. Prompt
+        summaries, which read what people type, turn on only when `summaries` is true.
+        A writer already chosen is kept. Never turns anything off. Safe to repeat.
+      parameters:
+      - description: Organization ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Options
+        in: body
+        name: payload
+        schema:
+          $ref: '#/definitions/autosetup.InsightsInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: The writer and the features that are on
+          schema:
+            $ref: '#/definitions/autosetup.InsightsResult'
+        "403":
+          description: admin.workspace.manage is required
+          schema:
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
+        "404":
+          description: No such organization
+          schema:
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Set up Insights for an organization
+      tags:
+      - Admin Setup API
   /v1/admin/organizations/{id}/teams:
     get:
       description: 'Platform console Team filter: id, public id, name, parent, archived
@@ -10519,7 +10810,7 @@ paths:
         "500":
           description: Failed to retrieve providers
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Get all providers
@@ -10546,11 +10837,11 @@ paths:
         "400":
           description: Invalid request payload
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "500":
           description: Failed to register provider
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Register a provider
@@ -10573,11 +10864,11 @@ paths:
         "404":
           description: Provider not found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "500":
           description: Failed to delete provider
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Delete a provider
@@ -10601,11 +10892,11 @@ paths:
         "404":
           description: Provider not found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "500":
           description: Failed to retrieve provider
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Get a provider
@@ -10637,18 +10928,56 @@ paths:
         "400":
           description: Invalid request payload
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: Provider not found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "500":
           description: Failed to update provider
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Update a provider
+      tags:
+      - Admin Provider API
+  /v1/admin/providers/{provider_public_id}/models/check:
+    post:
+      consumes:
+      - application/json
+      description: Sends each model one very short request with the saved key, straight
+        to the provider and outside usage records. At most 30 models a call.
+      parameters:
+      - description: Provider public ID
+        in: path
+        name: provider_public_id
+        required: true
+        type: string
+      - description: Model ids
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/requestmodels.CheckModelsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: One result for each model
+          schema:
+            $ref: '#/definitions/modelresponses.ModelCheckListResponse'
+        "400":
+          description: Invalid request payload
+          schema:
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
+        "404":
+          description: Provider not found
+          schema:
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Check that models of a saved provider answer
       tags:
       - Admin Provider API
   /v1/admin/providers/{provider_public_id}/models/preview:
@@ -10671,11 +11000,11 @@ paths:
         "404":
           description: Provider not found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "500":
           description: Failed to preview provider models
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Preview models for an existing provider
@@ -10708,14 +11037,43 @@ paths:
         "404":
           description: Provider not found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "500":
           description: Failed to sync provider models
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Sync selected provider models
+      tags:
+      - Admin Provider API
+  /v1/admin/providers/check-models:
+    post:
+      consumes:
+      - application/json
+      description: Sends each model one very short request, straight to the provider
+        and outside usage records. Saves nothing. At most 30 models a call.
+      parameters:
+      - description: Provider configuration and model ids
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/requestmodels.CheckModelsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: One result for each model
+          schema:
+            $ref: '#/definitions/modelresponses.ModelCheckListResponse'
+        "400":
+          description: Invalid request payload
+          schema:
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Check that models of an unsaved provider answer
       tags:
       - Admin Provider API
   /v1/admin/providers/preview-models:
@@ -10741,11 +11099,11 @@ paths:
         "400":
           description: Invalid request payload
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "500":
           description: Failed to preview provider models
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Preview provider models
@@ -11142,23 +11500,23 @@ paths:
         "400":
           description: Missing body or model, or a body that is not a JSON object
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "401":
           description: Unauthorized - missing or invalid authentication
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: Unknown model
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "422":
           description: The request cannot be bounded for billing
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "502":
           description: The provider could not be reached
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Create a chat completion
@@ -11291,11 +11649,11 @@ paths:
         "400":
           description: id is missing or is not a UUID
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: no such generation for the caller's organization
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       summary: Look up one generation
       tags:
       - Billing
@@ -11324,7 +11682,7 @@ paths:
         "400":
           description: client_request_id is missing
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       summary: Search generations by client request id
       tags:
       - Billing
@@ -11502,7 +11860,7 @@ paths:
         "500":
           description: Failed to retrieve models
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: List available models
@@ -11528,15 +11886,15 @@ paths:
         "400":
           description: Invalid request
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "404":
           description: Model catalog not found
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Get a model catalog entry
@@ -11558,7 +11916,7 @@ paths:
         "500":
           description: Failed to retrieve providers
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: List model providers
@@ -11629,11 +11987,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "403":
           description: No active organization
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       summary: Report an outcome
       tags:
       - Outcomes
@@ -11663,11 +12021,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       summary: Verify outcome acceptance
       tags:
       - Outcomes
@@ -11935,19 +12293,19 @@ paths:
         "400":
           description: Missing body or model
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/inference_responses.ErrorResponse'
         "404":
           description: Unknown model
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/inference_responses.ErrorResponse'
         "422":
           description: The request cannot be bounded for billing
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/inference_responses.ErrorResponse'
         "502":
           description: The provider could not be reached
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/inference_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Create a response
@@ -11973,7 +12331,7 @@ paths:
         "404":
           description: Unknown response id
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/inference_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Delete a response
@@ -11998,7 +12356,7 @@ paths:
         "404":
           description: Unknown response id
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/inference_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Retrieve a response
@@ -12024,7 +12382,7 @@ paths:
         "404":
           description: Unknown response id
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/inference_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Cancel a response
@@ -12050,7 +12408,7 @@ paths:
         "404":
           description: Unknown response id
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/inference_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: List a response's input items
@@ -12442,7 +12800,7 @@ paths:
         "400":
           description: Invalid window
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Projects the caller worked on
@@ -13968,11 +14326,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       summary: Predeclare a workload experiment
       tags:
       - Outcomes
@@ -13994,11 +14352,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       summary: Compare workload cohorts
       tags:
       - Outcomes
@@ -14020,11 +14378,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       summary: Promote a verified workload policy
       tags:
       - Outcomes
@@ -14049,11 +14407,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       summary: Declare a workload run
       tags:
       - Outcomes
@@ -14075,11 +14433,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       summary: Read own workload run
       tags:
       - Outcomes
@@ -14101,11 +14459,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/responses.ErrorResponse'
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
       summary: End a workload run
       tags:
       - Outcomes

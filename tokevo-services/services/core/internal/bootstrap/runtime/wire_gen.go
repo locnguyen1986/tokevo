@@ -64,6 +64,7 @@ import (
 	"tokevo/core/internal/handlers/people/rbac"
 	"tokevo/core/internal/handlers/people/teams"
 	adminconfig2 "tokevo/core/internal/handlers/platform/adminconfig"
+	"tokevo/core/internal/handlers/platform/autosetup"
 	"tokevo/core/internal/handlers/platform/internalapi"
 	"tokevo/core/internal/handlers/routing/claudepooladmin"
 	"tokevo/core/internal/handlers/routing/computers"
@@ -295,6 +296,11 @@ func CreateApplication() (*Application, error) {
 	evalrunrepoPostgresRepository := evalrunrepo.NewPostgresRepository(db)
 	routeadviceService := routeadvice.NewService(modelrouterService, routinginsightsService, evalrunrepoPostgresRepository)
 	modelrouteradminHandler := modelrouteradmin.NewHandler(modelrouterService, router, organizationService, routeadviceService)
+	autosetupService, err := infrastructure.ProvideAutoSetup(modelHandler, virtualModelService, modelrouterService, organizationService, generator)
+	if err != nil {
+		return nil, err
+	}
+	autosetupHandler := autosetup.NewHandler(autosetupService, adminAuditLogger, captureService)
 	evaladminHandler := evaladmin.NewHandler(evalrunrepoPostgresRepository)
 	computerrepoPostgresRepository := computerrepo.NewPostgresRepository(db)
 	computerService := computer.NewService(computerrepoPostgresRepository, relay)
@@ -330,7 +336,7 @@ func CreateApplication() (*Application, error) {
 	breakerHandler := infrastructure.ProvidePricingBreakerHandler(breaker, adminAuditLogger, logger)
 	opsClient := infrastructure.ProvideBillingOpsClient(config)
 	billingadminHandler := infrastructure.ProvideBillingAdminHandler(opsClient, logger)
-	adminRoute := admin.NewAdminRoute(config, adminModelRoute, adminProviderRoute, adminUserHandler, personHandler, adminOrganizationHandler, impersonateHandler, orgInviteHandler, teamsHandler, usageHandler, inviteHandler, adminconfigHandler, adminusersHandler, claudepooladminHandler, modelrouteradminHandler, evaladminHandler, computersHandler, promptsHandler, projectsHandler, orgcredentialsHandler, captureadminHandler, usagereportsHandler, guardrailadminHandler, orgdomainsHandler, orgssoHandler, platformstatusHandler, rbacMiddlewares, billingopsHandler, breakerHandler, billingadminHandler, authHandler)
+	adminRoute := admin.NewAdminRoute(config, adminModelRoute, adminProviderRoute, adminUserHandler, personHandler, adminOrganizationHandler, impersonateHandler, orgInviteHandler, teamsHandler, usageHandler, inviteHandler, adminconfigHandler, adminusersHandler, claudepooladminHandler, modelrouteradminHandler, autosetupHandler, evaladminHandler, computersHandler, promptsHandler, projectsHandler, orgcredentialsHandler, captureadminHandler, usagereportsHandler, guardrailadminHandler, orgdomainsHandler, orgssoHandler, platformstatusHandler, rbacMiddlewares, billingopsHandler, breakerHandler, billingadminHandler, authHandler)
 	messagesHandler := messages.NewMessagesHandler(inferenceProvider, providerHandler, usagetrackingService, usagelimitsService, gate, claudepoolService, router, orgcredentialService, virtualModelService)
 	messagesRoute := messages.NewMessagesRoute(messagesHandler, authHandler, logger)
 	systemoneHandler := systemone.NewHandler(inferenceProvider, providerHandler, usagetrackingService, usagelimitsService, gate)

@@ -1,5 +1,5 @@
-import { fetchJsonWithAuth } from "@tokevo/session/api-client";
-import { INPUT_UNIT, OUTPUT_UNIT, samePrice, type FoundModel, type PriceLine } from "@/components/setup/setup-model";
+import { ApiError, fetchJsonWithAuth } from "@tokevo/session/api-client";
+import { INPUT_UNIT, OUTPUT_UNIT, type FoundModel, type PriceLine } from "@/components/setup/setup-model";
 
 declare const TOKEVO_API_BASE_URL: string;
 
@@ -26,6 +26,31 @@ export interface ExistingProvider {
   vendor: string;
   base_url: string;
   metadata?: Record<string, string>;
+  active?: boolean;
+  category?: string;
+}
+
+export type ProviderSource = { draft: ProviderDraft; existing?: ExistingProvider } | { draft?: undefined; existing: ExistingProvider };
+
+export interface SaveResult {
+  saved: string[];
+  refused: { id: string; message: string }[];
+  unchecked: string[];
+}
+
+export interface ModelGroup {
+  id: string;
+  change: "added" | "kept" | "not_possible";
+  models: string[];
+  reason?: string;
+}
+
+export interface InsightsSetup {
+  writer: string;
+  writer_change: "added" | "kept" | "not_possible";
+  reason?: string;
+  insights: boolean;
+  summaries: boolean;
 }
 
 interface ModelChoice {
@@ -43,6 +68,8 @@ interface PreviewRow {
   reference_pricing?: Pricing;
   reference_pricing_source?: string;
   suggested?: boolean;
+  recommended?: boolean;
+  left_out?: string;
 }
 interface OfferingRow {
   id: string;
@@ -52,17 +79,6 @@ interface OfferingRow {
   pricing?: Pricing;
   active?: boolean;
 }
-interface ManagedOffering {
-  id: number;
-  public_id: string;
-  active: boolean;
-  cost?: { price?: Pricing | null; source?: string } | null;
-}
-interface ManagedDetail {
-  model: { id: number; public_id?: string; lifecycle?: string };
-  offerings?: ManagedOffering[] | null;
-}
-
 function rows<T>(answer: unknown, key: string): T[] {
   if (Array.isArray(answer)) return answer as T[];
   const object = (answer ?? {}) as Record<string, unknown>;
@@ -70,9 +86,22 @@ function rows<T>(answer: unknown, key: string): T[] {
   return Array.isArray(list) ? (list as T[]) : [];
 }
 
-const get = (url: string) => fetchJsonWithAuth<unknown>(url);
+const LIMIT_WAITS_MS = [2_000, 4_000, 8_000, 16_000, 30_000];
+
+async function request<T>(url: string, init?: { method: string; body: string }): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fetchJsonWithAuth<T>(url, init);
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 429 || attempt === LIMIT_WAITS_MS.length) throw error;
+      await new Promise((resolve) => setTimeout(resolve, LIMIT_WAITS_MS[attempt]));
+    }
+  }
+}
+
+const get = (url: string) => request<unknown>(url);
 const send = <T = unknown>(method: "POST" | "PATCH", url: string, body: unknown) =>
-  fetchJsonWithAuth<T>(url, { method, body: JSON.stringify(body) });
+  request<T>(url, { method, body: JSON.stringify(body) });
 
 const trimSlash = (url: string) => url.replace(/\/+$/, "");
 
@@ -126,29 +155,63 @@ function body(draft: ProviderDraft, selected: string[] | undefined) {
   };
 }
 
-export async function findModels(draft: ProviderDraft): Promise<{ models: FoundModel[]; existing?: ExistingProvider }> {
-  const existing = existingFor(draft, await listProviders());
-  const answer = await send("POST", `${PROVIDERS}/preview-models`, body(draft, undefined));
+async function describe(answer: unknown, existing: ExistingProvider | undefined): Promise<FoundModel[]> {
   const inUse = new Map((existing ? await offerings(existing.id) : [])
     .filter((row) => row.active && row.pricing?.lines?.length)
     .map((row) => [row.provider_original_model_id, row.pricing?.lines ?? null]));
-  const models = rows<PreviewRow>(answer, "models").map((row): FoundModel => {
+  return rows<PreviewRow>(answer, "models").map((row): FoundModel => {
     const id = row.provider_original_model_id;
-    const current = inUse.get(id);
-    const suggested = row.suggested === true;
-    if (current) return { id, name: row.model_display_name || id, lines: current, priceSource: "current", suggested };
     const own = knownLines(row.pricing);
-    const reference = own ? null : knownLines(row.reference_pricing);
-    return {
-      id,
-      name: row.model_display_name || id,
-      suggested,
-      lines: own ?? reference,
-      priceSource: own ? "provider" : !reference ? "none" : row.reference_pricing_source === "provider" ? "provider" : "public_list",
-    };
+    const listed = own ?? knownLines(row.reference_pricing);
+    const about = { id, name: row.model_display_name || id, suggested: row.suggested === true, recommended: row.recommended === true, leftOut: row.left_out };
+    const current = inUse.get(id);
+    if (current) return { ...about, lines: current, priceSource: "current", listed };
+    return { ...about, lines: listed, priceSource: own ? "provider" : !listed ? "none" : row.reference_pricing_source === "provider" ? "provider" : "public_list" };
   });
-  return { models, existing };
 }
+
+export async function findModels(draft: ProviderDraft): Promise<{ models: FoundModel[]; existing?: ExistingProvider }> {
+  const existing = existingFor(draft, await listProviders());
+  const answer = await send("POST", `${PROVIDERS}/preview-models`, body(draft, undefined));
+  return { models: await describe(answer, existing), existing };
+}
+
+export async function findMoreModels(): Promise<{ found: { existing: ExistingProvider; models: FoundModel[] }[]; failed: string[] }> {
+  const providers = (await listProviders()).filter((provider) =>
+    provider.active !== false && (provider.category ?? "llm") === "llm" && provider.vendor !== "jev" && Boolean(provider.base_url) && !/:18876\//.test(provider.base_url));
+  const failed: string[] = [];
+  const found = await Promise.all(providers.map(async (existing) => {
+    try {
+      return { existing, models: await describe(await send("POST", `${PROVIDERS}/${encodeURIComponent(existing.id)}/models/preview`, {}), existing) };
+    } catch {
+      failed.push(existing.name);
+      return null;
+    }
+  }));
+  return { found: found.filter((entry) => entry !== null), failed };
+}
+
+const CHECKED_AT_ONCE = 6;
+const SAVED_AT_ONCE = 10;
+
+async function checkModels(source: ProviderSource, ids: string[], onProgress: (done: number) => void): Promise<Map<string, { result: string; message?: string }>> {
+  const url = source.draft ? `${PROVIDERS}/check-models` : `${PROVIDERS}/${encodeURIComponent(source.existing.id)}/models/check`;
+  const results = new Map<string, { result: string; message?: string }>();
+  for (let start = 0; start < ids.length; start += CHECKED_AT_ONCE) {
+    const model_ids = ids.slice(start, start + CHECKED_AT_ONCE);
+    const answer = await send("POST", url, { model_ids, ...(source.draft ? { provider: body(source.draft, undefined) } : {}) });
+    for (const row of rows<{ model_id: string; result: string; message?: string }>(answer, "data")) results.set(row.model_id, row);
+    onProgress(start + model_ids.length);
+  }
+  return results;
+}
+
+export async function setUpRouting(): Promise<ModelGroup[]> {
+  return rows<ModelGroup>(await send("POST", `${TOKEVO_API_BASE_URL}v1/admin/models/routing-setup`, {}), "groups");
+}
+
+export const setUpInsights = (organizationId: number, summaries: boolean) =>
+  send<InsightsSetup>("POST", `${TOKEVO_API_BASE_URL}v1/admin/organizations/${organizationId}/insights-setup`, { summaries });
 
 async function saveProvider(draft: ProviderDraft, selected: string[]): Promise<string> {
   const providers = await listProviders();
@@ -182,71 +245,42 @@ async function offerings(providerId: string): Promise<OfferingRow[]> {
   }
 }
 
-const detailOf = (modelId: number) => fetchJsonWithAuth<ManagedDetail>(`${MANAGE}/models/${modelId}`);
-const search = async (publicId: string) =>
-  rows<{ id: number; public_id?: string }>(await get(`${MANAGE}/models?${new URLSearchParams({ q: publicId })}`), "models");
-
-async function publishDiscovered(providerId: string, choices: ModelChoice[]): Promise<void> {
-  const known = new Set((await offerings(providerId)).map((row) => row.provider_original_model_id));
-  const missing = choices.filter((choice) => !known.has(choice.id));
-  if (missing.length === 0) return;
+async function publish(providerId: string, choices: ModelChoice[]): Promise<{ model_id: string; public_id?: string; error?: string }[]> {
   const internalId = (await listProviders()).find((provider) => provider.id === providerId)?.internal_id;
-  const inbox = rows<{ id: number; upstream_model_id: string; suggested_model_public_id?: string }>(
-    await get(`${MANAGE}/discovery?${new URLSearchParams({ view: "new", provider_id: String(internalId ?? "") })}`), "data");
-  for (const choice of missing) {
-    const found = inbox.find((row) => row.upstream_model_id === choice.id);
-    if (!found) throw new Error(`Tokevo did not find ${choice.id} in the provider’s list any more. Go back and find models again.`);
-    const publicId = found.suggested_model_public_id || choice.id;
-    const model = (await search(publicId)).find((row) => row.public_id === publicId)
-      ?? await send<{ id: number }>("POST", `${MANAGE}/models`, { public_id: publicId, discovered_model_id: found.id, default_price: { lines: choice.lines }, reason: REASON });
-    await send("POST", `${MANAGE}/models/${model.id}/offerings`, { discovered_model_id: found.id, active: false, reason: REASON });
-  }
+  const models = choices.map((choice) => ({ model_id: choice.id, price: { lines: choice.lines } }));
+  return rows(await send("POST", `${MANAGE}/publish`, { provider_id: internalId, models, reason: REASON }), "data");
 }
 
-async function priceAndEnable(row: OfferingRow, lines: PriceLine[]): Promise<void> {
-  let target: { model: ManagedDetail["model"]; offering: ManagedOffering } | undefined;
-  for (const candidate of await search(row.model_public_id)) {
-    const detail = await detailOf(candidate.id);
-    const offering = detail.offerings?.find((item) => item.public_id === row.id);
-    if (offering) {
-      target = { model: detail.model, offering };
-      break;
+async function connect(source: ProviderSource, selected: string[]): Promise<string> {
+  if (source.draft) return saveProvider(source.draft, selected);
+  await send("POST", `${PROVIDERS}/${encodeURIComponent(source.existing.id)}/sync`, { auto_enable_new_models: true, selected_model_ids: selected });
+  return source.existing.id;
+}
+
+export async function saveModels(
+  source: ProviderSource,
+  chosen: (ModelChoice & { inUse?: boolean })[],
+  onProgress: (stage: "testing" | "saving", done: number, total: number) => void,
+): Promise<SaveResult> {
+  const untested = chosen.filter((choice) => !choice.inUse).map((choice) => choice.id);
+  onProgress("testing", 0, untested.length);
+  const checks = await checkModels(source, untested, (done) => onProgress("testing", done, untested.length));
+  const choices = chosen.filter((choice) => checks.get(choice.id)?.result !== "refused");
+  const refused = untested.filter((id) => checks.get(id)?.result === "refused").map((id) => ({ id, message: checks.get(id)?.message ?? "" }));
+  const unchecked = untested.filter((id) => checks.get(id)?.result === "unknown");
+  if (choices.length === 0) {
+    throw new Error(`None of these models answered. ${refused[0]?.message ?? ""} Nothing was saved.`.replace(/ {2}/g, " "));
+  }
+  onProgress("saving", 0, choices.length);
+  const providerId = await connect(source, choices.map((choice) => choice.id));
+  const saved: string[] = [];
+  for (let start = 0; start < choices.length; start += SAVED_AT_ONCE) {
+    for (const row of await publish(providerId, choices.slice(start, start + SAVED_AT_ONCE))) {
+      if (row.public_id) saved.push(row.public_id);
+      else refused.push({ id: row.model_id, message: row.error ?? "" });
     }
+    onProgress("saving", Math.min(start + SAVED_AT_ONCE, choices.length), choices.length);
   }
-  if (!target) throw new Error(`${row.model_public_id} is not in the model catalog yet. Save again to finish.`);
-  const { model, offering } = target;
-  const before = row.pricing?.lines;
-  const changed = !samePrice(before, lines);
-  if (changed) {
-    await send("POST", `${MANAGE}/models/${model.id}/prices`, { offering_id: offering.id, price: { lines }, reason: REASON });
-  }
-  const cost = (await detailOf(model.id)).offerings?.find((item) => item.id === offering.id)?.cost;
-  const uncosted = !cost?.price && !offering.active;
-  const follows = changed && cost?.source !== "synced" && Boolean(before?.length) && samePrice(cost?.price?.lines, before);
-  if (uncosted || follows) {
-    await send("POST", `${MANAGE}/offerings/${offering.id}/costs`, { price: { lines }, reason: REASON });
-  }
-  if (!offering.active) await send("PATCH", `${MANAGE}/offerings/${offering.id}`, { active: true, reason: REASON });
-  if (model.lifecycle && model.lifecycle !== "live") {
-    await send("POST", `${MANAGE}/models/${model.id}/lifecycle`, { to: "live", reason: REASON });
-  }
-}
-
-export async function saveModels(draft: ProviderDraft, choices: ModelChoice[], onProgress: (done: number) => void): Promise<string[]> {
-  const providerId = await saveProvider(draft, choices.map((choice) => choice.id));
-  await publishDiscovered(providerId, choices);
-  const saved = await offerings(providerId);
-  let done = 0;
-  for (const choice of choices) {
-    const row = saved.find((candidate) => candidate.provider_original_model_id === choice.id);
-    if (!row) throw new Error(`${choice.id} is not in the model catalog yet. Save again to finish.`);
-    await priceAndEnable(row, choice.lines);
-    onProgress(++done);
-  }
-  const after = await offerings(providerId);
-  return choices.map((choice) => {
-    const row = after.find((candidate) => candidate.provider_original_model_id === choice.id);
-    if (!row || !samePrice(row.pricing?.lines, choice.lines)) throw new Error(`${choice.id} did not take its price. Set it in the platform console under Models.`);
-    return row.model_public_id;
-  });
+  if (saved.length === 0) throw new Error(`The models could not be saved. ${refused[0]?.message ?? ""}`);
+  return { saved, refused, unchecked };
 }

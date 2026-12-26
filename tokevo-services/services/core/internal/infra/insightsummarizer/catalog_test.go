@@ -366,3 +366,37 @@ func TestParseAnthropicResponseShapes(t *testing.T) {
 		t.Fatalf("non-JSON error: %v", err)
 	}
 }
+
+func TestRoutedRetriesWithoutParametersTheModelRejects(t *testing.T) {
+	fwd := &rejectingForwarder{}
+	r := NewRouted(orgs(nil), &fakeResolver{upstream: "small"}, fwd, nil, "", nil, time.Second)
+	if err := r.Try(t.Context(), 1, "openai/small"); err != nil {
+		t.Fatalf("try: %v", err)
+	}
+	if len(fwd.bodies) != 2 {
+		t.Fatalf("asked %d times", len(fwd.bodies))
+	}
+	last := fwd.bodies[1]
+	if _, found := last["temperature"]; found || last["max_tokens"] != nil || last["max_completion_tokens"] == nil {
+		t.Errorf("second request: %v", last)
+	}
+	if err := r.Try(t.Context(), 1, "openai/small"); err != nil {
+		t.Fatalf("again: %v", err)
+	}
+}
+
+type rejectingForwarder struct{ bodies []map[string]any }
+
+func (f *rejectingForwarder) ForwardPassthrough(_ context.Context, w http.ResponseWriter, req inference.PassthroughRequest) (int, *inference.PassthroughUsage, error) {
+	var body map[string]any
+	if err := json.Unmarshal(req.Body, &body); err != nil {
+		return 0, nil, err
+	}
+	f.bodies = append(f.bodies, body)
+	if body["temperature"] != nil {
+		_, _ = w.Write([]byte(`{"error":{"message":"Unsupported value: 'temperature'"}}`))
+		return http.StatusBadRequest, &inference.PassthroughUsage{}, nil
+	}
+	_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"ready"}}]}`))
+	return http.StatusOK, &inference.PassthroughUsage{}, nil
+}

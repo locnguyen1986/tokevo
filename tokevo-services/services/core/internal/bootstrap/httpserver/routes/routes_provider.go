@@ -13,6 +13,7 @@ import (
 	"tokevo/core/internal/handlers/insights/projects"
 	"tokevo/core/internal/handlers/people/orgdomains"
 	"tokevo/core/internal/handlers/people/orgsso"
+	autosetuphandler "tokevo/core/internal/handlers/platform/autosetup"
 	platformstatushandler "tokevo/core/internal/handlers/platform/platformstatus"
 	"tokevo/core/internal/handlers/usage/usagereports"
 
@@ -101,6 +102,7 @@ var RouteProvider = wire.NewSet(
 	projects.NewHandler,
 	evaladmin.NewHandler,
 	modelrouteradmin.NewHandler,
+	autosetuphandler.NewHandler,
 
 	adminconfighandler.NewHandler,
 	adminhandler.NewHandler,

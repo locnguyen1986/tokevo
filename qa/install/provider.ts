@@ -170,11 +170,31 @@ function langfuse(req: IncomingMessage, res: ServerResponse): void {
   return send(res, 200, { data: part, meta: step === 0 && rows.length > 1 ? { cursor: '1' } : {} });
 }
 
+const dollars = (input: number, output: number) => ({ prompt: String(input / 1e6), completion: String(output / 1e6) });
+let miniPrice = 0.2;
+const shop = () => [
+  { id: 'shop-large', pricing: dollars(3, 15) },
+  { id: 'shop-mini', pricing: dollars(miniPrice, 0.8) },
+  { id: 'shop-nano', pricing: dollars(0.05, 0.1) },
+  { id: 'shop-closed', pricing: dollars(1, 2) },
+  { id: 'shop-large-preview', pricing: dollars(1, 2) },
+  { id: 'shop-embedding', pricing: dollars(1, 0) },
+  { id: 'shop-secret' },
+];
+
+function refusal(model: string, body: Json): string | null {
+  if (model === 'shop-nano' && JSON.stringify(body).includes('Are you ready')) return 'this model only plays chess';
+  if (model === 'shop-mini' && ('temperature' in body || 'max_tokens' in body)) return "Unsupported parameter: 'max_tokens' or 'temperature' is not supported with this model.";
+  return null;
+}
+
 function reply(req: IncomingMessage, res: ServerResponse, raw: string): void {
   const path = (req.url ?? '/').replace(/\?.*$/, '');
   if (path.startsWith('/langfuse')) return langfuse(req, res);
   if (req.method === 'GET') {
     if (path === '/seen') return send(res, 200, seen);
+    if (path === '/shop/raise') miniPrice = 0.4;
+    if (path.startsWith('/shop/')) return send(res, 200, { object: 'list', data: shop() });
     return send(res, 200, { object: 'list', data: MODELS.map((id) => ({ id, object: 'model' })) });
   }
   const body = JSON.parse(raw || '{}') as Json;
@@ -184,6 +204,9 @@ function reply(req: IncomingMessage, res: ServerResponse, raw: string): void {
   if (path.endsWith('/systemone')) return send(res, 200, classify(body));
   if (model === 'fails') return send(res, 503, { error: { message: 'no capacity', type: 'overloaded_error' } });
   if (model === 'busy') return send(res, 429, { error: { message: 'slow down', type: 'rate_limit_error' } });
+  if (model === 'shop-closed') return send(res, 403, { error: { message: 'your plan does not include shop-closed', type: 'permission_error' } });
+  const wrong = refusal(model, body);
+  if (wrong) return send(res, 400, { error: { message: wrong, type: 'invalid_request_error' } });
   if (path.endsWith('/count_tokens')) return send(res, 200, { input_tokens: 12 });
   const a = answer(model, body);
   const make = path.endsWith('/messages') ? messages : path.endsWith('/responses') ? responses : chat;

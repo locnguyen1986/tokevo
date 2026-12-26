@@ -1038,3 +1038,11 @@ continuable distinguishes truncated JSON from a malformed completed prefix. SSE 
 ### `computerTransport`
 
 Hosts under `.connect.tokevo.internal` go to the relay and every other host to the shared pool. The suffix is decided here, so such a name is never looked up in DNS.
+
+## model_check.go
+
+### `CheckModels`
+
+One very short request for each model, before a provider is saved. The formats are tried in the order chat completions, chat completions without a token limit, Responses, Messages: a model that only speaks one of them is usable. An answer about access (401, 402, 403) ends the tries of that model. A 404 does not, because it can mean that the format is missing.
+
+The provider's message goes to the administrator. The key, and any text that looks like one, is replaced, because some providers repeat the key they got.

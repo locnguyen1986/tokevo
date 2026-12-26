@@ -1,11 +1,14 @@
 package modelresponses
 
 import (
+	"errors"
 	"time"
 
 	"tokevo/core/internal/domain/catalog/catalogadmin"
 	domainmodel "tokevo/core/internal/domain/catalog/model"
 	"tokevo/core/internal/domain/catalog/offeringprice"
+
+	"tokevo/contract/utils/platformerrors"
 )
 
 // CatalogModelResponse is a model.
@@ -430,6 +433,37 @@ func BuildDiscoveryListResponse(rows []domainmodel.InboxRow) DiscoveryListRespon
 		r.MissedSyncs, r.PausedAt = row.MissedSyncs, row.PausedAt
 		r.EffectiveCost, r.NewestSyncedCost = buildCostPtr(row.EffectiveCost), buildCostPtr(row.NewestSyncedCost)
 		out.Data = append(out.Data, r)
+	}
+	return out
+}
+
+// PublishModelsResponse is POST /manage/publish, in the order of the request.
+type PublishModelsResponse struct {
+	Data []PublishedModelResponse `json:"data"`
+}
+
+// PublishedModelResponse is one model of PublishModelsResponse.
+type PublishedModelResponse struct {
+	// ModelID is the id the provider lists.
+	ModelID string `json:"model_id"`
+	// PublicID is what requests name. Empty when the model was not published.
+	PublicID string `json:"public_id,omitempty"`
+	// Error says why the model was not published.
+	Error string `json:"error,omitempty"`
+}
+
+func BuildPublishModelsResponse(published []catalogadmin.PublishedModel) PublishModelsResponse {
+	out := PublishModelsResponse{Data: make([]PublishedModelResponse, 0, len(published))}
+	for _, m := range published {
+		row := PublishedModelResponse{ModelID: m.UpstreamID, PublicID: m.PublicID}
+		if m.Err != nil {
+			row.Error = "the model could not be saved"
+			var known *platformerrors.PlatformError
+			if errors.As(m.Err, &known) && known.Type != platformerrors.ErrorTypeDatabaseError {
+				row.Error = known.Message
+			}
+		}
+		out.Data = append(out.Data, row)
 	}
 	return out
 }

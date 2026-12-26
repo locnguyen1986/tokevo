@@ -120,7 +120,12 @@ type ProviderModelPreviewResponse struct {
 	// token) or "public_list" (the configured public price list).
 	ReferencePricingSource string `json:"reference_pricing_source,omitempty"`
 	// Suggested marks the models to start with.
-	Suggested             bool                     `json:"suggested"`
+	Suggested bool `json:"suggested"`
+	// Recommended marks every model an automatic setup would add.
+	Recommended bool `json:"recommended"`
+	// LeftOut says why a model is not recommended: "not_chat", "no_price",
+	// "variant" (a preview, beta or dated copy), "older" or "more".
+	LeftOut               string                   `json:"left_out,omitempty" enums:"not_chat,no_price,variant,older,more"`
 	TokenLimits           *domainmodel.TokenLimits `json:"token_limits,omitempty"`
 	Family                *string                  `json:"family,omitempty"`
 	SupportsImages        bool                     `json:"supports_images"`
@@ -139,6 +144,10 @@ type ProviderModelPreviewResponse struct {
 type ProviderModelPreviewListResponse struct {
 	Data  []ProviderModelPreviewResponse `json:"data"`
 	Total int                            `json:"total"`
+}
+
+type ModelCheckListResponse struct {
+	Data []domainmodel.ModelCheck `json:"data"`
 }
 
 type SyncProviderModelsResponse struct {
@@ -415,6 +424,8 @@ func BuildProviderModelPreviewListResponse(previews []domainmodel.ProviderModelP
 			ReferencePricing:        preview.ReferencePricing,
 			ReferencePricingSource:  preview.ReferencePricingSource,
 			Suggested:               preview.Suggested,
+			Recommended:             preview.Recommended,
+			LeftOut:                 preview.LeftOut,
 			TokenLimits:             preview.TokenLimits,
 			Family:                  preview.Family,
 			SupportsImages:          preview.SupportsImages,
