@@ -1,0 +1,198 @@
+---
+title: Trace with Langfuse
+description: Send traces of your Tokevo requests to Langfuse from your own application, with the OpenAI or Anthropic SDK.
+---
+
+[Langfuse](https://langfuse.com) records the prompts, answers and steps of an AI application so you can debug and evaluate them. Your application sends each model request to Tokevo and the trace of it to Langfuse:
+
+- Tokevo does not connect to Langfuse and never holds your Langfuse keys.
+- Nothing needs to be turned on in Tokevo.
+- Only applications you add this code to are traced. For coding tools and other clients you cannot change, use [data capture](/getting-started/data-capture).
+
+## Before you start
+
+You need a [Tokevo API key](/developers/developer-guide/authentication), a model ID from [your deployment](/integrations/bring-your-own-client#list-available-models), and the public and secret key of a Langfuse project.
+
+```bash
+export TOKEVO_BASE_URL=https://gateway.example.com
+export TOKEVO_API_KEY=sk_live_your_tokevo_api_key
+
+export LANGFUSE_PUBLIC_KEY=pk-lf-...
+export LANGFUSE_SECRET_KEY=sk-lf-...
+export LANGFUSE_BASE_URL=https://cloud.langfuse.com   # your Langfuse region or your own server
+```
+
+## OpenAI SDK
+
+### Python
+
+```bash
+pip install langfuse openai
+```
+
+Import `OpenAI` from `langfuse.openai` and point it at Tokevo:
+
+```python
+import os
+from langfuse import get_client
+from langfuse.openai import OpenAI
+
+client = OpenAI(
+    base_url=os.environ["TOKEVO_BASE_URL"] + "/v1",
+    api_key=os.environ["TOKEVO_API_KEY"],
+)
+
+response = client.chat.completions.create(
+    model="YOUR_MODEL_ID",
+    messages=[{"role": "user", "content": "Hello"}],
+)
+print(response.choices[0].message.content)
+
+get_client().flush()  # needed in scripts and short-lived jobs
+```
+
+Chat Completions, streaming and the Responses API are traced the same way.
+
+### TypeScript
+
+```bash
+npm install openai @langfuse/openai @langfuse/otel "@opentelemetry/sdk-node@<0.300.0"
+```
+
+Keep the version limit: Langfuse 6.2 packages do not install beside newer `@opentelemetry/sdk-node` releases.
+
+Start tracing in its own file:
+
+```typescript title="instrumentation.ts"
+import { NodeSDK } from "@opentelemetry/sdk-node";
+import { LangfuseSpanProcessor } from "@langfuse/otel";
+
+export const langfuseSpanProcessor = new LangfuseSpanProcessor();
+
+new NodeSDK({ spanProcessors: [langfuseSpanProcessor] }).start();
+```
+
+Import it first, then wrap the client:
+
+```typescript title="app.ts"
+import { langfuseSpanProcessor } from "./instrumentation";
+import OpenAI from "openai";
+import { observeOpenAI } from "@langfuse/openai";
+
+const client = observeOpenAI(
+  new OpenAI({
+    baseURL: `${process.env.TOKEVO_BASE_URL}/v1`,
+    apiKey: process.env.TOKEVO_API_KEY,
+  }),
+  { userId: "user-123", sessionId: "chat-456" },
+);
+
+const response = await client.chat.completions.create({
+  model: "YOUR_MODEL_ID",
+  messages: [{ role: "user", content: "Hello" }],
+});
+console.log(response.choices[0].message.content);
+
+await langfuseSpanProcessor.forceFlush(); // needed in scripts and short-lived jobs
+```
+
+## Anthropic SDK
+
+The Anthropic SDK creates traces itself, from version 1.14 for Python and 0.134 for TypeScript. It leaves out prompts and answers unless you ask for them:
+
+```bash
+export ANTHROPIC_OPEN_TELEMETRY_TRACES_CONTENT_MODE=content
+```
+
+Leave this unset to send only the model, token counts and timing.
+
+```bash
+pip install langfuse "anthropic>=1.14"
+```
+
+```python
+import os
+from anthropic import Anthropic
+from langfuse import get_client
+
+langfuse = get_client()  # starts tracing
+
+client = Anthropic(
+    base_url=os.environ["TOKEVO_BASE_URL"],  # no /v1
+    api_key=os.environ["TOKEVO_API_KEY"],
+)
+
+message = client.messages.create(
+    model="YOUR_MODEL_ID",
+    max_tokens=1024,
+    messages=[{"role": "user", "content": "Hello"}],
+)
+print(message.content[0].text)
+
+langfuse.flush()
+```
+
+In TypeScript, use the same `instrumentation.ts` as above with a plain `new Anthropic({ baseURL, apiKey })`. No wrapper is needed.
+
+<Callout type="warn">
+Do not also add `AnthropicInstrumentor` or another Anthropic instrumentation package. Langfuse would then record every request twice. If you must keep one, set `ANTHROPIC_OPEN_TELEMETRY=false` to turn off the SDK's own traces.
+</Callout>
+
+## Link a trace to its Tokevo request
+
+Save Tokevo's execution ID on the trace to look up the exact request later. Send the same label to both systems to compare them by experiment or feature:
+
+```python
+import os
+from langfuse import get_client, observe, propagate_attributes
+from langfuse.openai import OpenAI
+
+langfuse = get_client()
+client = OpenAI(
+    base_url=os.environ["TOKEVO_BASE_URL"] + "/v1",
+    api_key=os.environ["TOKEVO_API_KEY"],
+    default_headers={"X-Tokevo-Tag": "exp-42"},
+)
+
+@observe()
+def answer(question: str) -> str:
+    with propagate_attributes(user_id="user-123", session_id="chat-456", tags=["exp-42"]):
+        raw = client.chat.completions.with_raw_response.create(
+            model="YOUR_MODEL_ID",
+            messages=[{"role": "user", "content": question}],
+        )
+        langfuse.update_current_span(
+            metadata={"tokevo_execution_id": raw.headers.get("X-Tokevo-Execution-Id")}
+        )
+        return raw.parse().choices[0].message.content
+```
+
+Pass the ID to [`GET /v1/generation`](/developers/api-reference/usage#inspect-one-generation) to read what Tokevo recorded. Use this form for non-streaming requests: Langfuse does not trace raw streaming calls.
+
+Langfuse tags and Tokevo tags are separate. Setting one does not set the other. See [Request tags](/getting-started/tags) for the format Tokevo accepts.
+
+## Cost and tokens
+
+Use Tokevo for spending. Langfuse calculates its own cost estimate from its own price list, which does not know your deployment's prices and may not recognize its model IDs. Its figures never affect Tokevo budgets, limits or credit.
+
+Token counts can also look different, because tools differ on whether cached input is part of the input count.
+
+## Privacy
+
+Your application sends prompts and answers to Langfuse directly, so Tokevo's controls do not apply to that copy:
+
+- [Guardrail](/admin/guardrails) masking changes what the model provider receives. Langfuse receives the original text. Use [Langfuse masking](https://langfuse.com/docs/observability/features/masking) in your application.
+- Data capture settings, opt-outs, retention and purges do not reach Langfuse. Delete traces there separately.
+
+Check that your organization allows this content to be stored in Langfuse before you turn it on.
+
+## Troubleshooting
+
+| Problem | What to check |
+|---|---|
+| No traces | The three `LANGFUSE_*` variables, and that a short script flushes before it exits |
+| Anthropic traces have no prompt or answer | `ANTHROPIC_OPEN_TELEMETRY_TRACES_CONTENT_MODE=content` was set before the client was created |
+| Every Anthropic request appears twice | Remove the extra instrumentation package |
+| Anthropic requests return 404 | `base_url` must not end in `/v1` |
+| `npm install` fails with `ERESOLVE` | Keep `@opentelemetry/sdk-node` below 0.300.0 |
+| The trace shows an error from the model | See [Errors and debugging](/developers/developer-guide/observability) |
