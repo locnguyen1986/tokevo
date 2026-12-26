@@ -3328,6 +3328,317 @@ definitions:
       start:
         type: string
     type: object
+  projectcost.Breakdown:
+    properties:
+      models:
+        items:
+          $ref: '#/definitions/projectcost.BreakdownRow'
+        type: array
+      project:
+        $ref: '#/definitions/projectcost.Project'
+      teams:
+        items:
+          $ref: '#/definitions/projectcost.BreakdownRow'
+        type: array
+      total:
+        $ref: '#/definitions/projectcost.Figures'
+    type: object
+  projectcost.BreakdownRow:
+    properties:
+      cost_usd:
+        example: "184.22"
+        type: string
+      name:
+        example: Platform team
+        type: string
+      previous_cost_usd:
+        example: "120.5"
+        type: string
+      previous_requests:
+        type: integer
+      requests:
+        type: integer
+    type: object
+  projectcost.BudgetStatus:
+    properties:
+      id:
+        example: prj_3f0c8f0e5f6b4b0f
+        type: string
+      month_cost_usd:
+        example: "430"
+        type: string
+      monthly_budget_usd:
+        example: "500"
+        type: string
+      name:
+        example: Web shop
+        type: string
+      state:
+        example: near
+        type: string
+    type: object
+  projectcost.Change:
+    properties:
+      change_usd:
+        example: "63.72"
+        type: string
+      cost_usd:
+        example: "184.22"
+        type: string
+      explained:
+        allOf:
+        - $ref: '#/definitions/projectcost.Explanation'
+        description: Explained is null when there is nothing in one of the two weeks
+          to compare with.
+      id:
+        example: prj_3f0c8f0e5f6b4b0f
+        type: string
+      name:
+        example: Web shop
+        type: string
+      previous_cost_usd:
+        example: "120.5"
+        type: string
+      previous_requests:
+        type: integer
+      requests:
+        type: integer
+    type: object
+  projectcost.Costs:
+    properties:
+      end:
+        type: string
+      previous_start:
+        type: string
+      projects:
+        items:
+          $ref: '#/definitions/projectcost.ProjectCost'
+        type: array
+      start:
+        type: string
+      total:
+        allOf:
+        - $ref: '#/definitions/projectcost.Figures'
+        description: Total counts every request once, also when it belongs to two
+          projects.
+      unassigned:
+        $ref: '#/definitions/projectcost.Figures'
+    type: object
+  projectcost.Explanation:
+    properties:
+      models_usd:
+        description: ModelsUSD is the change from using dearer or cheaper models.
+        example: "20"
+        type: string
+      other_usd:
+        description: 'OtherUSD is the rest: longer or shorter requests, cache use
+          and prices.'
+        example: "3.72"
+        type: string
+      requests_usd:
+        description: RequestsUSD is the change from sending more or fewer requests.
+        example: "40"
+        type: string
+    type: object
+  projectcost.Figures:
+    properties:
+      cost_usd:
+        example: "184.22"
+        type: string
+      previous_cost_usd:
+        example: "120.5"
+        type: string
+      previous_requests:
+        type: integer
+      requests:
+        type: integer
+    type: object
+  projectcost.MemberProject:
+    properties:
+      cost_usd:
+        example: "184.22"
+        type: string
+      id:
+        example: prj_3f0c8f0e5f6b4b0f
+        type: string
+      name:
+        example: Web shop
+        type: string
+      own_cost_usd:
+        example: "20.4"
+        type: string
+      own_requests:
+        type: integer
+      requests:
+        type: integer
+    type: object
+  projectcost.MemberProjects:
+    properties:
+      end:
+        type: string
+      projects:
+        items:
+          $ref: '#/definitions/projectcost.MemberProject'
+        type: array
+      start:
+        type: string
+    type: object
+  projectcost.Outcomes:
+    properties:
+      closed_tickets:
+        type: integer
+      merged_pull_requests:
+        type: integer
+    type: object
+  projectcost.Project:
+    properties:
+      archived_at:
+        type: string
+      created_at:
+        type: string
+      id:
+        example: prj_3f0c8f0e5f6b4b0f
+        type: string
+      monthly_budget_usd:
+        description: MonthlyBudgetUSD is only compared with the cost. It never stops
+          a request.
+        example: "500"
+        type: string
+      name:
+        example: Web shop
+        type: string
+      sources:
+        items:
+          $ref: '#/definitions/projectcost.Source'
+        type: array
+      updated_at:
+        type: string
+    type: object
+  projectcost.ProjectCost:
+    properties:
+      budget_state:
+        description: 'BudgetState compares the month so far with the monthly budget:
+          `none`, `under`, `near` (from 80%) or `over`.'
+        example: near
+        type: string
+      cost_usd:
+        example: "184.22"
+        type: string
+      month_cost_usd:
+        description: MonthCostUSD is the cost of this calendar month so far, in UTC.
+        example: "310.75"
+        type: string
+      outcomes:
+        $ref: '#/definitions/projectcost.Outcomes'
+      previous_cost_usd:
+        example: "120.5"
+        type: string
+      previous_requests:
+        type: integer
+      project:
+        $ref: '#/definitions/projectcost.Project'
+      requests:
+        type: integer
+    type: object
+  projectcost.Source:
+    properties:
+      kind:
+        description: Kind is `tag` or `api_key`.
+        example: tag
+        type: string
+      label:
+        description: Label is the name shown for an API key.
+        type: string
+      value:
+        description: Value is the request tag, or the id of the API key.
+        example: repo:acme/web
+        type: string
+    type: object
+  projectcost.Suggestion:
+    properties:
+      cost_usd:
+        example: "12.5"
+        type: string
+      requests:
+        type: integer
+      tag:
+        example: repo:acme/web
+        type: string
+    type: object
+  projects.ListResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/projectcost.Project'
+        type: array
+    type: object
+  projects.ProjectRequest:
+    properties:
+      monthly_budget_usd:
+        description: MonthlyBudgetUSD is only compared with the cost. Leave it out
+          for no budget.
+        example: "500"
+        type: string
+      name:
+        example: Web shop
+        type: string
+      sources:
+        items:
+          $ref: '#/definitions/projectcost.Source'
+        type: array
+    type: object
+  projects.SuggestionsResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/projectcost.Suggestion'
+        type: array
+    type: object
+  projects.WeekResponse:
+    properties:
+      budgets:
+        description: Budgets are the projects at 80% or more of their budget, for
+          the calendar month in which the week ends, up to the end of the week.
+        items:
+          $ref: '#/definitions/projectcost.BudgetStatus'
+        type: array
+      change_usd:
+        example: "63.72"
+        type: string
+      email_admins:
+        type: boolean
+      email_configured:
+        description: EmailConfigured says whether this server can send email.
+        type: boolean
+      end:
+        type: string
+      explained:
+        $ref: '#/definitions/projectcost.Explanation'
+      grew:
+        items:
+          $ref: '#/definitions/projectcost.Change'
+        type: array
+      projects:
+        description: Projects is how many projects are not archived.
+        type: integer
+      shrank:
+        items:
+          $ref: '#/definitions/projectcost.Change'
+        type: array
+      start:
+        type: string
+      total:
+        $ref: '#/definitions/projectcost.Figures'
+      unassigned:
+        $ref: '#/definitions/projectcost.Figures'
+    type: object
+  projects.WeekSettings:
+    properties:
+      email_admins:
+        description: EmailAdmins sends owners and admins a link to the summary every
+          Monday. The email has no figures.
+        type: boolean
+    type: object
   promptregistry.Prompt:
     properties:
       created_at:
@@ -6636,6 +6947,235 @@ paths:
       summary: Re-enable a member in the active organization
       tags:
       - Admin Organization
+  /v1/admin/active-org/projects:
+    get:
+      description: Every project of the active organization, archived ones included,
+        without costs.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Projects
+          schema:
+            $ref: '#/definitions/projects.ListResponse'
+      security:
+      - BearerAuth: []
+      summary: List projects
+      tags:
+      - Projects API
+    post:
+      consumes:
+      - application/json
+      description: A project is a name for some request tags and API keys. A tag or
+        key belongs to one project at most.
+      parameters:
+      - description: Project
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/projects.ProjectRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/projectcost.Project'
+        "400":
+          description: Invalid name, budget or source
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
+        "409":
+          description: The name or a source is taken
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Create a project
+      tags:
+      - Projects API
+  /v1/admin/active-org/projects/costs:
+    get:
+      description: The cost and requests of every project in a window of at most 92
+        days, beside the window of the same length before it. A request counts once
+        in a project. A request that matches two projects counts in both, and once
+        in the total.
+      parameters:
+      - description: Start (YYYY-MM-DD or RFC 3339), default 30 days ago
+        in: query
+        name: start_date
+        type: string
+      - description: End (YYYY-MM-DD, inclusive, or RFC 3339), default now
+        in: query
+        name: end_date
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Costs
+          schema:
+            $ref: '#/definitions/projectcost.Costs'
+        "400":
+          description: Invalid window
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Cost by project
+      tags:
+      - Projects API
+  /v1/admin/active-org/projects/suggestions:
+    get:
+      description: The dearest `repo:` tags of the last 30 days that no project has.
+        `tokevo launch` sends such a tag from a repository.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Tags
+          schema:
+            $ref: '#/definitions/projects.SuggestionsResponse'
+      security:
+      - BearerAuth: []
+      summary: Repositories without a project
+      tags:
+      - Projects API
+  /v1/admin/active-org/projects/{projectId}:
+    put:
+      consumes:
+      - application/json
+      description: Replaces the name, the budget and the sources. Costs of earlier
+        requests follow the new sources.
+      parameters:
+      - description: Project id
+        in: path
+        name: projectId
+        required: true
+        type: string
+      - description: Project
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/projects.ProjectRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: The project after the change
+          schema:
+            $ref: '#/definitions/projectcost.Project'
+        "400":
+          description: Invalid name, budget or source
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
+        "404":
+          description: No such project
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
+        "409":
+          description: The name or a source is taken
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Change a project
+      tags:
+      - Projects API
+  /v1/admin/active-org/projects/{projectId}/archive:
+    post:
+      description: It keeps its sources and its past costs, and is listed only for
+        a window in which it has requests.
+      parameters:
+      - description: Project id
+        in: path
+        name: projectId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: The project after the change
+          schema:
+            $ref: '#/definitions/projectcost.Project'
+        "404":
+          description: No such project
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Archive a project
+      tags:
+      - Projects API
+  /v1/admin/active-org/projects/{projectId}/costs:
+    get:
+      description: The team is that of the API key. Requests of a key without a team
+        have an empty team name. There is no split by person.
+      parameters:
+      - description: Project id
+        in: path
+        name: projectId
+        required: true
+        type: string
+      - description: Start (YYYY-MM-DD or RFC 3339), default 30 days ago
+        in: query
+        name: start_date
+        type: string
+      - description: End (YYYY-MM-DD, inclusive, or RFC 3339), default now
+        in: query
+        name: end_date
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Costs
+          schema:
+            $ref: '#/definitions/projectcost.Breakdown'
+        "400":
+          description: Invalid window
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
+        "404":
+          description: No such project
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Cost of one project by team and by model
+      tags:
+      - Projects API
+  /v1/admin/active-org/projects/{projectId}/unarchive:
+    post:
+      parameters:
+      - description: Project id
+        in: path
+        name: projectId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: The project after the change
+          schema:
+            $ref: '#/definitions/projectcost.Project'
+        "404":
+          description: No such project
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
+        "409":
+          description: The name is taken
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Bring an archived project back
+      tags:
+      - Projects API
   /v1/admin/active-org/prompts:
     post:
       consumes:
@@ -7637,6 +8177,46 @@ paths:
       summary: Usage of the active organization for Prometheus and Grafana
       tags:
       - Usage
+  /v1/admin/active-org/weekly-summary:
+    get:
+      description: 'Monday to Monday in UTC: the total and its change, the projects
+        that changed most, the projects near or over their budget and the cost in
+        no project.'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Summary
+          schema:
+            $ref: '#/definitions/projects.WeekResponse'
+      security:
+      - BearerAuth: []
+      summary: Summary of the last complete week
+      tags:
+      - Projects API
+  /v1/admin/active-org/weekly-summary/settings:
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Settings
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/projects.WeekSettings'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Saved
+          schema:
+            $ref: '#/definitions/projects.WeekSettings'
+      security:
+      - BearerAuth: []
+      summary: Turn the weekly email on or off
+      tags:
+      - Projects API
   /v1/admin/analytics/breakdown:
     get:
       parameters:
@@ -11838,6 +12418,36 @@ paths:
       summary: Outcome value and attributed usage costs
       tags:
       - Usage
+  /v1/usage/active-org/projects:
+    get:
+      description: Only projects in which the caller has requests in the window, with
+        the caller's own part. The cost of the whole project is included only where
+        the organization shows usage to its members.
+      parameters:
+      - description: Start (YYYY-MM-DD or RFC 3339), default 30 days ago
+        in: query
+        name: start_date
+        type: string
+      - description: End (YYYY-MM-DD, inclusive, or RFC 3339), default now
+        in: query
+        name: end_date
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Projects
+          schema:
+            $ref: '#/definitions/projectcost.MemberProjects'
+        "400":
+          description: Invalid window
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Projects the caller worked on
+      tags:
+      - Projects API
   /v1/usage/by-organization:
     get:
       description: Returns token usage aggregated per owning organization within a

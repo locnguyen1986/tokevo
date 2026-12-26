@@ -257,6 +257,18 @@ pub fn run_config_show() {
     println!(
         "{}",
         panel::row(
+            "Repository tag",
+            &style::dim(if crate::launch::repo_tag::enabled_here(Some(&cfg)) {
+                "on: a launch from a git repository also sends repo:<owner>/<name>"
+            } else {
+                "off"
+            }),
+            W
+        )
+    );
+    println!(
+        "{}",
+        panel::row(
             "Capture",
             &match effective.capture {
                 Some(mode) => style::cyan(&format!("{} (TOKEVO_CAPTURE)", mode.as_str())),
@@ -348,7 +360,7 @@ fn cache_opt_in_notes(cfg: &crate::config::TokevoConfig) -> Vec<&'static str> {
     notes
 }
 
-pub const SETTABLE_KEYS: [&str; 1] = ["claude_disable_nonessential_traffic"];
+pub const SETTABLE_KEYS: [&str; 2] = ["claude_disable_nonessential_traffic", "repo_tag"];
 
 pub const NO_SAVED_CONFIG: &str = "No saved config; run `tokevo auth` first.";
 
@@ -371,7 +383,10 @@ pub fn set_saved_setting(key: &str, value: &str) -> Result<bool, String> {
         return Err(NO_SAVED_CONFIG.into());
     }
     let mut config = load_saved_tokevo_config()?;
-    config.claude_disable_nonessential_traffic = Some(enabled);
+    match key {
+        "repo_tag" => config.repo_tag = Some(enabled),
+        _ => config.claude_disable_nonessential_traffic = Some(enabled),
+    }
     save_tokevo_config(&config)?;
     Ok(enabled)
 }
@@ -382,13 +397,18 @@ pub fn run_config_set(key: &str, value: &str) {
         std::process::exit(1);
     });
     log_success(&format!("Saved {key} = {enabled}"));
-    if enabled {
+    let nonessential = key == SETTABLE_KEYS[0];
+    if nonessential && enabled {
         log_info(NONESSENTIAL_OPT_IN_COST);
     }
     if std::env::var_os("TOKEVO_API_KEY").is_some_and(|v| !v.is_empty())
         && std::env::var_os("TOKEVO_BASE_URL").is_some_and(|v| !v.is_empty())
     {
         log_warning("TOKEVO_API_KEY and TOKEVO_BASE_URL are set, so this shell ignores the saved config and keeps the default.");
+    }
+    if !nonessential {
+        log_info("Every `tokevo launch` uses the new value. TOKEVO_REPO_TAG=on or off overrides it for one shell.");
+        return;
     }
     log_info("Launched Claude Code sessions use the new value. If `tokevo config claude` wrote Tokevo into your shell profile, rerun it so a plain `claude` uses it too.");
 }
@@ -773,6 +793,17 @@ mod set_tests {
             after.iter().any(|line| line.contains(&format!("{FLAG}="))),
             "{after:?}"
         );
+    }
+
+    #[test]
+    fn the_repository_tag_is_a_saved_setting_of_its_own() {
+        let _home = isolated_home();
+        write_saved();
+        assert_eq!(set_saved_setting("repo_tag", "false"), Ok(false));
+        let saved = load_saved_tokevo_config().unwrap();
+        assert_eq!(saved.repo_tag, Some(false));
+        assert_ne!(saved.claude_disable_nonessential_traffic, Some(true));
+        assert!(set_saved_setting("repo_tags", "false").is_err());
     }
 
     #[test]

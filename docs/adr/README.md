@@ -31,6 +31,7 @@ One record per decision that later work must respect. The [architecture document
 | [0025](0025-metrics-per-organization.md) | An organization's metrics are pulled in the Prometheus format, from usage already recorded | IMPLEMENTED |
 | [0026](0026-an-administrators-invitation-creates-the-account.md) | A platform administrator's invitation creates the account | IMPLEMENTED |
 | [0027](0027-model-keys-do-not-administer.md) | An inference key calls models and never administers | IMPLEMENTED |
+| [0028](0028-projects-are-names-for-tags-and-keys.md) | A project is a name for some tags and keys, and its cost is read from usage already recorded | IMPLEMENTED |
 | [0030](0030-authenticator-codes.md) | An authenticator code confirms a password that Tokevo checks | IMPLEMENTED |
 
 Billing decisions live in [`ee/docs/adr/`](../../ee/docs/adr); numbers are shared. The billing code is checked against ADR-0001 to

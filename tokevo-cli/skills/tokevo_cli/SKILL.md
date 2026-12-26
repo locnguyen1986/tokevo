@@ -56,6 +56,7 @@ are independent of inference keys and require deployment enablement.
 |---------|-------------|
 | `tokevo config show` | Display current configuration including Claude tier models and runtime settings. |
 | `tokevo config set claude_disable_nonessential_traffic true\|false` | Save the Claude Code nonessential-traffic opt-in (off by default). Opting in drops release notes, auto-titles and usage metrics. Survives `tokevo auth`; environment logins keep the default. |
+| `tokevo config set repo_tag true\|false` | Whether a launch from a git repository also sends `repo:<owner>/<name>`, read from the remote `origin` (on by default; `TOKEVO_REPO_TAG=off` for one shell). Survives `tokevo auth`. |
 | `tokevo config set-tag <tag>...` | Save default tags every launch sends as `X-Tokevo-Tag` (comma lists allowed; replaces the saved set; kept across `tokevo auth`). |
 | `tokevo config clear-tag` | Remove the saved default launch tags. |
 | `tokevo config claude` | Persist the Tokevo Claude env vars into the shell profile so a plain `claude` routes through Tokevo. Options: `--remove` (undo), `--model-selection` (interactively pick models per tier). |
@@ -82,7 +83,7 @@ Claude auth and strips every Tokevo env var.
 | `tokevo launch claude --claude-version <v>` | Override the pinned Claude Code version for this run (also via `TOKEVO_CLAUDE_VERSION`). |
 | `tokevo launch claude --no-pin-claude` | Skip Claude Code version pinning; launch whatever `claude` is installed. |
 | `tokevo launch claude --no-install-skills` | Skip installing the global `tokevo-cli` Claude skill (`~/.claude/skills/tokevo-cli/`). |
-| `tokevo launch <agent> --tag <tag>` | Label every request and OTLP export of this launch (`X-Tokevo-Tag`), for any agent; repeatable or a comma list. Without it `TOKEVO_TAG`, then the saved `default_tags`, apply. Lower-cased; values not matching `[a-z0-9][a-z0-9._:/@-]{0,63}` are dropped with a warning; at most 16. |
+| `tokevo launch <agent> --tag <tag>` | Label every request and OTLP export of this launch (`X-Tokevo-Tag`), for any agent; repeatable or a comma list. Without it `TOKEVO_TAG`, then the saved `default_tags`, apply. Lower-cased; values not matching `[a-z0-9][a-z0-9._:/@-]{0,63}` are dropped with a warning; at most 16. From a git repository the launch adds `repo:<owner>/<name>` unless a `repo:` tag is already there. |
 | `tokevo launch <agent> --no-capture` | Ask the organization's data capture to skip this launch; honoured only when it allows member opt-out. `--capture=metadata` keeps the usage row and omits content. |
 | `tokevo launch codex` | Launch Codex using per-run Tokevo provider overrides, preserving the existing home, sessions, MCP and skills; credentials stay in the child environment and out of the commands Codex runs. Warns if the installed Codex is older than the supported floor (never blocks). |
 | `tokevo launch opencode` | Launch OpenCode against the router using a process-local `OPENCODE_CONFIG_CONTENT` overlay; preserve project files and inline JSON/JSONC settings. |

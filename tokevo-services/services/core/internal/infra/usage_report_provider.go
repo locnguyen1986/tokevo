@@ -21,19 +21,23 @@ func (m reportMailer) Notify(ctx context.Context, to, subject, body string) erro
 	return m.sender.Send(ctx, budgetalerts.Message{To: to, Subject: subject, Body: body})
 }
 
-func ProvideUsageReportService(cfg *config.Config, repo *usagereportrepo.Repository, usage *tokenusage.Service,
-	routing *routinginsights.Service, orgs *organization.Service, log zerolog.Logger) (*usagereport.Service, error) {
+func usageReportNotifier(cfg *config.Config) (usagereport.Notifier, error) {
 	sender, err := notifymail.New(notifymail.Config{
 		Host: cfg.NotificationSMTPHost, Port: cfg.NotificationSMTPPort,
 		Username: cfg.NotificationSMTPUsername, Password: cfg.NotificationSMTPPassword,
 		From: cfg.NotificationSMTPFrom, RequireTLS: cfg.NotificationSMTPRequireTLS,
 	})
-	if err != nil {
+	if err != nil || sender == nil {
 		return nil, err
 	}
-	var notifier usagereport.Notifier
-	if sender != nil {
-		notifier = reportMailer{sender: sender}
+	return reportMailer{sender: sender}, nil
+}
+
+func ProvideUsageReportService(cfg *config.Config, repo *usagereportrepo.Repository, usage *tokenusage.Service,
+	routing *routinginsights.Service, orgs *organization.Service, log zerolog.Logger) (*usagereport.Service, error) {
+	notifier, err := usageReportNotifier(cfg)
+	if err != nil {
+		return nil, err
 	}
 	var routingReader usagereport.RoutingReader
 	if routing != nil {
@@ -43,6 +47,14 @@ func ProvideUsageReportService(cfg *config.Config, repo *usagereportrepo.Reposit
 	return usagereport.NewService(repo, builder, repo, notifier, cfg.NotificationAppURL, log), nil
 }
 
-func ProvideUsageReportJob(svc *usagereport.Service) *usagereport.Job {
-	return usagereport.NewJob(svc, 0, 0)
+func ProvideWeeklySummaryService(cfg *config.Config, repo *usagereportrepo.Repository, log zerolog.Logger) (*usagereport.WeeklyService, error) {
+	notifier, err := usageReportNotifier(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return usagereport.NewWeeklyService(repo, repo, notifier, cfg.NotificationAppURL, log), nil
+}
+
+func ProvideUsageReportJob(svc *usagereport.Service, weekly *usagereport.WeeklyService) *usagereport.Job {
+	return usagereport.NewJob(svc, 0, 0).WithWeekly(weekly)
 }

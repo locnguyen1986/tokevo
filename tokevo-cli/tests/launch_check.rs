@@ -602,7 +602,9 @@ fn tags_are_accepted_for_every_agent_and_shown_by_the_check() {
                 .env("TOKEVO_API_KEY", "fixture-secret-never-print")
                 .env("TOKEVO_BASE_URL", "http://127.0.0.1:1")
                 .env("TOKEVO_DISABLE_AUTO_UPDATE", "1")
+                .current_dir(home.path())
                 .env_remove("TOKEVO_TAG")
+                .env_remove("TOKEVO_REPO_TAG")
                 .env_remove("TOKEVO_CAPTURE");
             if let Some(tag) = env_tag {
                 command.env("TOKEVO_TAG", tag);
@@ -617,6 +619,59 @@ fn tags_are_accepted_for_every_agent_and_shown_by_the_check() {
             }
         }
     }
+}
+
+#[test]
+fn a_launch_from_a_repository_names_it_without_its_credentials() {
+    let home = tempfile::tempdir().unwrap();
+    for args in [
+        vec!["init"],
+        vec![
+            "remote",
+            "add",
+            "origin",
+            "https://someone:hunter2@git.invalid/Acme/Web.git",
+        ],
+    ] {
+        assert!(Command::new("git")
+            .args(args)
+            .current_dir(home.path())
+            .output()
+            .unwrap()
+            .status
+            .success());
+    }
+    let check = |flags: &[&str], switch: Option<&str>| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_tokevo"));
+        command
+            .args(["launch", "codex", "--check", "--model", "fixture/model"])
+            .args(flags)
+            .current_dir(home.path())
+            .env("HOME", home.path())
+            .env("USERPROFILE", home.path())
+            .env("TOKEVO_API_KEY", "fixture-secret-never-print")
+            .env("TOKEVO_BASE_URL", "http://127.0.0.1:1")
+            .env("TOKEVO_DISABLE_AUTO_UPDATE", "1")
+            .env_remove("TOKEVO_TAG")
+            .env_remove("TOKEVO_REPO_TAG")
+            .env_remove("TOKEVO_CAPTURE");
+        if let Some(value) = switch {
+            command.env("TOKEVO_REPO_TAG", value);
+        }
+        let output = command.output().unwrap();
+        assert!(output.status.success());
+        let text = String::from_utf8_lossy(&output.stdout).to_string()
+            + &String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !text.contains("hunter2") && !text.contains("git.invalid"),
+            "{text}"
+        );
+        text
+    };
+    assert!(check(&[], None).contains("Tags:      repo:acme/web\n"));
+    assert!(check(&["--tag", "exp-42"], None).contains("Tags:      exp-42, repo:acme/web\n"));
+    assert!(check(&["--tag", "repo:mine"], None).contains("Tags:      repo:mine\n"));
+    assert!(!check(&[], Some("off")).contains("Tags:"));
 }
 
 #[test]

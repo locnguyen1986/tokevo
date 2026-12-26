@@ -5,7 +5,7 @@ const items = (permissions: string[]) => visibleSections({ permissions: new Set(
 const group = (permissions: string[], id: string) => visibleSections({ permissions: new Set(permissions) }).find((s) => s.id === id)?.items ?? [];
 describe("customer navigation authority", () => {
   it("keeps personal work available while permissions load", () => {
-    expect(items([]).map((i) => i.title)).toEqual(["Home", "Analytics", "Agents", "Prompts", "Budgets & limits", "Set up your team", "Setup guide", "Documentation"]);
+    expect(items([]).map((i) => i.title)).toEqual(["Home", "Analytics", "Projects", "Agents", "Prompts", "Budgets & limits", "Set up your team", "Setup guide", "Documentation"]);
   });
   it("puts Documentation under the Setup guide, as a link out of the app", () => {
     const help = group([], "help");
@@ -16,7 +16,7 @@ describe("customer navigation authority", () => {
   it("orders the rail by ownership: the organization's activity, then its configuration, then help", () => {
     const sections = visibleSections({ permissions: new Set(["org.members.view"]) });
     expect(sections.map((s) => s.label)).toEqual(["Workspace", "Organization", "Help"]);
-    expect(group(["org.members.view"], "workspace").map((i) => i.title)).toEqual(["Home", "Analytics", "People", "Agents", "Prompts"]);
+    expect(group(["org.members.view"], "workspace").map((i) => i.title)).toEqual(["Home", "Analytics", "Projects", "People", "Agents", "Prompts"]);
     const nav = items(["org.members.view"]);
     expect(nav.some((i) => i.id === "insights")).toBe(false);
     expect(nav.find((i) => i.id === "people")?.href).toBe(PEOPLE_HREF);
@@ -25,7 +25,7 @@ describe("customer navigation authority", () => {
   it("shows Insights and Activities only to an organization administrator of an organization that switched it on", () => {
     const perms = new Set(["org.admin", "org.usage_limits.manage"]);
     const on = visibleSections({ permissions: perms, features: { insights: true } }).flatMap((s) => s.items);
-    expect(on.map((i) => i.title)).toEqual(["Home", "Analytics", "Insights", "Activities", "Agents", "Prompts", "Budgets & limits", "Settings", "Set up your team", "Setup guide", "Documentation"]);
+    expect(on.map((i) => i.title)).toEqual(["Home", "Analytics", "Insights", "Activities", "Projects", "Agents", "Prompts", "Budgets & limits", "Settings", "Set up your team", "Setup guide", "Documentation"]);
     expect(on.find((i) => i.id === "insights")?.href).toBe("/insights");
     expect(on.find((i) => i.id === "activities")?.href).toBe("/activities");
     const off = visibleSections({ permissions: perms, features: { insights: false } }).flatMap((s) => s.items);
@@ -48,6 +48,7 @@ describe("customer navigation authority", () => {
     expect(breadcrumbsFor(PROVIDERS_HREF, "Acme", all, { tab: "prices" })).toEqual([
       { label: "Acme", href: "/" }, { label: "Providers", href: PROVIDERS_HREF }, { label: "Models & prices" },
     ]);
+    expect(breadcrumbsFor("/projects/week", "Acme", all)).toEqual([{ label: "Acme", href: "/" }, { label: "Projects", href: "/projects" }, { label: "Weekly summary" }]);
     expect(breadcrumbsFor(PROVIDERS_HREF, "Acme", all)).toEqual([{ label: "Acme", href: "/" }, { label: "Providers" }]);
   });
   it("lets a billing administrator reach budgets and credit without people or organization settings", () => {

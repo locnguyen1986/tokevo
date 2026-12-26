@@ -23,6 +23,7 @@ import (
 	"tokevo/core/internal/domain/insights/insightlink"
 	"tokevo/core/internal/domain/insights/insightsummary"
 	"tokevo/core/internal/domain/insights/outcome"
+	"tokevo/core/internal/domain/insights/projectcost"
 	"tokevo/core/internal/domain/insights/routinginsights"
 	"tokevo/core/internal/domain/insights/toolinsights"
 	"tokevo/core/internal/domain/limits/usagelimits"
@@ -57,6 +58,7 @@ import (
 	"tokevo/core/internal/handlers/insights/insightsmcp"
 	"tokevo/core/internal/handlers/insights/otlpingest"
 	"tokevo/core/internal/handlers/insights/outcomes"
+	"tokevo/core/internal/handlers/insights/projects"
 	"tokevo/core/internal/handlers/people/adminusers"
 	"tokevo/core/internal/handlers/people/mebootstrap"
 	"tokevo/core/internal/handlers/people/rbac"
@@ -87,6 +89,7 @@ import (
 	"tokevo/core/internal/infra/database/repository/insights/insightsummaryrepo"
 	"tokevo/core/internal/infra/database/repository/insights/mcpactivityrepo"
 	"tokevo/core/internal/infra/database/repository/insights/outcomerepo"
+	"tokevo/core/internal/infra/database/repository/insights/projectrepo"
 	"tokevo/core/internal/infra/database/repository/limits/budgetalertrepo"
 	"tokevo/core/internal/infra/database/repository/limits/usagelimitsrepo"
 	"tokevo/core/internal/infra/database/repository/people/authsyncoutboxrepo"
@@ -299,9 +302,16 @@ func CreateApplication() (*Application, error) {
 	promptrepoPostgresRepository := promptrepo.NewPostgresRepository(db)
 	promptregistryService := promptregistry.NewService(promptrepoPostgresRepository)
 	promptsHandler := prompts.NewHandler(promptregistryService, authHandler, adminAuditLogger)
+	projectrepoPostgresRepository := projectrepo.NewPostgresRepository(db)
+	projectcostService := projectcost.NewService(projectrepoPostgresRepository)
+	usagereportrepoRepository := usagereportrepo.NewRepository(database)
+	weeklyService, err := infrastructure.ProvideWeeklySummaryService(config, usagereportrepoRepository, logger)
+	if err != nil {
+		return nil, err
+	}
+	projectsHandler := projects.NewHandler(projectcostService, weeklyService, organizationService, authHandler, adminAuditLogger)
 	orgcredentialsHandler := orgcredentials.NewHandler(orgcredentialService, adminAuditLogger)
 	captureadminHandler := captureadmin.NewHandler(captureService, adminAuditLogger, config)
-	usagereportrepoRepository := usagereportrepo.NewRepository(database)
 	usagereportService, err := infrastructure.ProvideUsageReportService(config, usagereportrepoRepository, service, routinginsightsService, organizationService, logger)
 	if err != nil {
 		return nil, err
@@ -319,7 +329,7 @@ func CreateApplication() (*Application, error) {
 	breakerHandler := infrastructure.ProvidePricingBreakerHandler(breaker, adminAuditLogger, logger)
 	opsClient := infrastructure.ProvideBillingOpsClient(config)
 	billingadminHandler := infrastructure.ProvideBillingAdminHandler(opsClient, logger)
-	adminRoute := admin.NewAdminRoute(config, adminModelRoute, adminProviderRoute, adminUserHandler, personHandler, adminOrganizationHandler, impersonateHandler, orgInviteHandler, teamsHandler, usageHandler, inviteHandler, adminconfigHandler, adminusersHandler, claudepooladminHandler, modelrouteradminHandler, evaladminHandler, computersHandler, promptsHandler, orgcredentialsHandler, captureadminHandler, usagereportsHandler, guardrailadminHandler, orgdomainsHandler, orgssoHandler, platformstatusHandler, rbacMiddlewares, billingopsHandler, breakerHandler, billingadminHandler, authHandler)
+	adminRoute := admin.NewAdminRoute(config, adminModelRoute, adminProviderRoute, adminUserHandler, personHandler, adminOrganizationHandler, impersonateHandler, orgInviteHandler, teamsHandler, usageHandler, inviteHandler, adminconfigHandler, adminusersHandler, claudepooladminHandler, modelrouteradminHandler, evaladminHandler, computersHandler, promptsHandler, projectsHandler, orgcredentialsHandler, captureadminHandler, usagereportsHandler, guardrailadminHandler, orgdomainsHandler, orgssoHandler, platformstatusHandler, rbacMiddlewares, billingopsHandler, breakerHandler, billingadminHandler, authHandler)
 	messagesHandler := messages.NewMessagesHandler(inferenceProvider, providerHandler, usagetrackingService, usagelimitsService, gate, claudepoolService, router, orgcredentialService, virtualModelService)
 	messagesRoute := messages.NewMessagesRoute(messagesHandler, authHandler, logger)
 	systemoneHandler := systemone.NewHandler(inferenceProvider, providerHandler, usagetrackingService, usagelimitsService, gate)
@@ -364,7 +374,7 @@ func CreateApplication() (*Application, error) {
 	insightsmcpRoute := insightsmcp.NewRoute(config, service, clientsessionsService, insightsummaryService, toolinsightsService, organizationService, insightsaccessrepoRepository, mcpactivityrepoRepository, authHandler, rbacMiddlewares)
 	modelgateGate := modelgate.NewGate(providerHandler, orgcredentialService, virtualModelService)
 	requestpromptService := infrastructure.ProvideRequestPromptService(db, organizationService, logger)
-	v1Route := v1.NewV1Route(modelRoute, chatRoute, imageRoute, route, realtimeRoute, websearchRoute, adminRoute, messagesRoute, systemoneRoute, usageRoute, generationRoute, outcomesRoute, responseRoute, mediaRoute, otlpIngestRoute, mebootstrapRoute, rbacadminRoute, internalapiRoute, insightsmcpRoute, computersHandler, promptsHandler, config, trafficlimitService, modelgateGate, captureService, guardrailService, requestpromptService, virtualModelService)
+	v1Route := v1.NewV1Route(modelRoute, chatRoute, imageRoute, route, realtimeRoute, websearchRoute, adminRoute, messagesRoute, systemoneRoute, usageRoute, generationRoute, outcomesRoute, responseRoute, mediaRoute, otlpIngestRoute, mebootstrapRoute, rbacadminRoute, internalapiRoute, insightsmcpRoute, computersHandler, promptsHandler, projectsHandler, config, trafficlimitService, modelgateGate, captureService, guardrailService, requestpromptService, virtualModelService)
 	infrastructureInfrastructure := infrastructure.NewInfrastructure(db, logger)
 	dispatcher := infrastructure.ProvideAuthSyncDispatcher(authsyncoutboxrepoPostgresRepository, config)
 	memberFactSync := infrastructure.ProvideMemberFactSync(authsyncoutboxrepoPostgresRepository, dispatcher)
@@ -381,7 +391,7 @@ func CreateApplication() (*Application, error) {
 	retention := infrastructure.ProvideCaptureRetention(captureService, config, logger)
 	manifester := infrastructure.ProvideCaptureManifester(captureService, logger)
 	exporter := infrastructure.ProvideCaptureExporter(captureService, logger)
-	job := infrastructure.ProvideUsageReportJob(usagereportService)
+	job := infrastructure.ProvideUsageReportJob(usagereportService, weeklyService)
 	insightsSummaryJob := infrastructure.ProvideInsightsSummaryJob(insightsummaryService, config, logger)
 	insightlinkRepository := insightlinkrepo.NewRepository(db)
 	insightlinkConfig := infrastructure.ProvideInsightsLinkConfig(config)

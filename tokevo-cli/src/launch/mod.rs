@@ -15,6 +15,7 @@ pub mod external;
 pub mod jan;
 pub mod oh_my_pi;
 pub mod preflight;
+pub mod repo_tag;
 pub mod slug;
 pub mod telemetry;
 pub mod timing;

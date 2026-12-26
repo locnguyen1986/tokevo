@@ -36,6 +36,7 @@ const COVERED_BY: Record<string, string> = {
   'guardrails.spec.ts': 'Guardrails',
   'routing.spec.ts': 'System One API',
   'spending.spec.ts': 'Usage,Prompts API',
+  'projects.spec.ts': 'Projects API',
   'billing/billing.spec.ts': 'Billing',
   'people.spec.ts': 'Admin,Admin Organization,Admin People,admin,admin-rbac,rbac,auth',
   'cli.spec.ts': 'Connect API,Outcomes,Usage reports',

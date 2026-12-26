@@ -62,7 +62,7 @@ impl Attribution {
     }
 }
 
-fn normalize_tag(raw: &str) -> Option<String> {
+pub(super) fn normalize_tag(raw: &str) -> Option<String> {
     let tag = raw.trim().to_lowercase();
     let mut chars = tag.chars();
     let first_ok = chars
@@ -143,7 +143,13 @@ pub fn init_attribution(
     ATTRIBUTION
         .get_or_init(|| {
             let config_tags = config.map(|c| c.default_tags.as_slice()).unwrap_or(&[]);
-            resolve_from_process(flag_tags, flag_capture, config_tags)
+            let mut attribution = resolve_from_process(flag_tags, flag_capture, config_tags);
+            if super::repo_tag::enabled_here(config) {
+                super::repo_tag::add(&mut attribution, || {
+                    super::repo_tag::origin(&std::env::current_dir().ok()?)
+                });
+            }
+            attribution
         })
         .clone()
 }

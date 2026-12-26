@@ -59,6 +59,8 @@ pub struct TokevoConfig {
     pub model_metadata: Option<Map<String, Value>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub default_tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo_tag: Option<bool>,
     #[serde(default)]
     pub email: String,
     #[serde(default)]
@@ -262,6 +264,7 @@ pub fn build_full_config(params: SaveFullConfigParams) -> TokevoConfig {
         auto_compact_pct: Some(80),
         model_metadata: None,
         default_tags: Vec::new(),
+        repo_tag: None,
         email: params.email,
         logging_enabled: true,
         created_at: now_iso(),

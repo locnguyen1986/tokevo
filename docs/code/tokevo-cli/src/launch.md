@@ -1340,6 +1340,26 @@ All case-insensitive. A family match counts when any path segment of the id star
 
 - `let result = probe_tokevo_models("http://127.0.0.1:1", "k", Duration::from_secs(1));`: Network failure → unreachable instead of an error.
 
+## repo_tag.rs
+
+Tags a launch with its repository, so that Projects can say what it costs ([ADR-0028](../../../adr/0028-projects-are-names-for-tags-and-keys.md)). Only `tokevo launch` adds the tag. Shell exports and orchestrated runs do not, because an orchestrator profile's own tag must survive.
+
+### `repository_path`
+
+The owner and name from any remote git accepts, or nothing. A form it does not know gives no tag, because it could hold a path or a secret. A one-letter host is a Windows drive. `name::address` is a remote helper.
+
+### `tag_from_remote`
+
+An `@` in the path means that a user name and password were written without a scheme, as in `me:secret@host/owner/name`. Git reads that as a host and a path, so it is refused here.
+
+### `origin`
+
+Asks git, so that worktrees, submodules and `insteadOf` work. Without git, a repository or a remote there is no tag, and nothing is printed.
+
+### `add`
+
+Does not ask git at all when a `repo:` tag is already there. An agent budget with the key `repo` requires exactly one value, and a second one would make the server refuse the request.
+
 ## telemetry.rs
 
 Launch identity shared by every agent launcher.
@@ -1421,7 +1441,7 @@ Precedence, first present wins: `--tag` flags → `TOKEVO_TAG` → `default_tags
 
 ### `init_attribution`
 
-Resolve this process's attribution from the launch flags, the environment and the config file, print any warning to stderr, and freeze it. Called once by `tokevo launch` before any header is built; later calls return the first answer. `config` is the launch's env-aware config (`load_tokevo_config`), read once by the caller; None when it is missing or unreadable, which contributes no tags.
+Resolve this process's attribution from the launch flags, the environment and the config file, print any warning to stderr, and freeze it. Called once by `tokevo launch` before any header is built; later calls return the first answer. `config` is the launch's env-aware config (`load_tokevo_config`), read once by the caller; None when it is missing or unreadable, which contributes no tags. The repository tag is added here, after the precedence is settled, so it joins whichever source won.
 
 ### `resolve_from_process`
 

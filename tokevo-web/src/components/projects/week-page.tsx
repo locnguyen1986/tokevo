@@ -1,0 +1,133 @@
+import { useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { PageHeader, Switch, toast } from "@tokevo/ui";
+import { EmptyState, ErrorBanner, KpiTile, Panel, deltaOf, formatCount, formatCurrency, formatPercent, parseNumber } from "@tokevo/analytics";
+
+import { useReportsAccess } from "@/components/admin/usage-reports-access";
+import { errorMessage } from "@/components/capture/capture-access";
+import { useLoaded } from "@/components/people/people-data";
+import { projectService, type ProjectChange, type WeekSummary } from "@/services/project-service";
+import { useAuth } from "@/stores/auth-store";
+import { explanationText, signedCurrency, weekLabel } from "./project-model";
+import { BudgetBar, LimitsLink, ProjectsTabs } from "./project-parts";
+
+export function WeekPage() {
+  const userId = useAuth((s) => s.user?.id);
+  const access = useReportsAccess();
+  return (
+    <div className="min-w-0 space-y-6">
+      <PageHeader as="h1" title="Weekly summary" description="What changed in the last complete week, Monday to Monday in UTC." />
+      {access.isAdmin ? <ProjectsTabs active="week" /> : null}
+      {access.rbacError ? <ErrorBanner message="Could not load your permissions." onRetry={access.retryRbac} /> : null}
+      {!access.ready || !access.orgId ? (
+        access.rbacError ? null : <p role="status" className="text-sm text-muted-foreground">Checking access…</p>
+      ) : access.isAdmin ? (
+        <Week key={`${userId}:${access.orgId}`} orgId={access.orgId} />
+      ) : (
+        <EmptyState title="The weekly summary is for administrators" description="Your own projects and your part of them are on the Projects page." />
+      )}
+    </div>
+  );
+}
+
+function Week({ orgId }: { orgId: number }) {
+  const week = useLoaded(() => projectService.week(), [orgId]);
+  if (week.error) return <ErrorBanner message={`Could not load the weekly summary: ${week.error}`} onRetry={week.reload} />;
+  if (!week.data) return <p role="status" className="text-sm text-muted-foreground">Loading the week…</p>;
+  const w = week.data;
+  const total = parseNumber(w.total.cost_usd);
+  const unassigned = total > 0 ? parseNumber(w.unassigned.cost_usd) / total : 0;
+  const why = explanationText(w.explained);
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <KpiTile label={weekLabel(w.start, w.end)} value={formatCurrency(w.total.cost_usd)} delta={deltaOf(parseNumber(w.total.cost_usd), parseNumber(w.total.previous_cost_usd))} hint={formatCount(w.total.requests, "request")} />
+        <KpiTile label="Change" value={signedCurrency(w.change_usd)} hint={`${formatCurrency(w.total.previous_cost_usd)} the week before`} />
+        <KpiTile label="Not in a project" value={formatCurrency(w.unassigned.cost_usd)} hint={`${formatPercent(unassigned, 0)} of the week`} />
+      </div>
+      {why ? <p className="text-sm text-muted-foreground">The change: {why}.</p> : null}
+      {w.projects === 0 ? (
+        <Panel title="No projects yet">
+          <p className="text-sm text-muted-foreground"><Link to="/projects" className="text-primary underline-offset-2 hover:underline">Create one</Link> to see which part of your work changed.</p>
+        </Panel>
+      ) : (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Movers title="Grew most" rows={w.grew} empty="No project cost more than the week before." />
+          <Movers title="Shrank most" rows={w.shrank} empty="No project cost less than the week before." />
+        </div>
+      )}
+      <Budgets week={w} />
+      <EmailSetting week={w} />
+    </div>
+  );
+}
+
+function Movers({ title, rows, empty }: { title: string; rows: ProjectChange[]; empty: string }) {
+  return (
+    <Panel title={title}>
+      {rows.length === 0 ? <p className="text-sm text-muted-foreground">{empty}</p> : (
+        <ul className="divide-y divide-border">
+          {rows.map((r) => {
+            const why = explanationText(r.explained);
+            return (
+              <li key={r.id} className="space-y-0.5 py-2">
+                <div className="flex items-baseline justify-between gap-3 text-sm">
+                  <span className="min-w-0 truncate font-medium">{r.name}</span>
+                  <span className="shrink-0 tabular-nums">{signedCurrency(r.change_usd)}<span className="ml-2 text-xs text-muted-foreground">to {formatCurrency(r.cost_usd)}</span></span>
+                </div>
+                {why ? <p className="text-xs text-muted-foreground">{why}</p> : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
+function Budgets({ week }: { week: WeekSummary }) {
+  return (
+    <Panel title="Near or over budget" description="The calendar month up to the end of the week, against the monthly budget of the project.">
+      {week.budgets.length === 0 ? <p className="text-sm text-muted-foreground">No project has used 80% of its monthly budget.</p> : (
+        <ul className="space-y-3">
+          {week.budgets.map((b) => (
+            <li key={b.id} className="flex flex-wrap items-start justify-between gap-3">
+              <span className="text-sm font-medium">{b.name}</span>
+              <BudgetBar name={b.name} spent={b.month_cost_usd} budget={b.monthly_budget_usd} state={b.state} />
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-3 text-xs text-muted-foreground">A project budget never stops a request. <LimitsLink>Set a usage limit</LimitsLink> for that.</p>
+    </Panel>
+  );
+}
+
+function EmailSetting({ week }: { week: WeekSummary }) {
+  const [on, setOn] = useState(week.email_admins);
+  const [saving, setSaving] = useState(false);
+  const save = async (next: boolean) => {
+    setSaving(true);
+    try {
+      setOn((await projectService.setWeekEmail(next)).email_admins);
+      toast.success(next ? "Owners and admins get a link every Monday" : "The weekly email is off");
+    } catch (err) {
+      toast.error(errorMessage(err, "The setting could not be saved."));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Panel title="Email">
+      <div className="flex items-start justify-between gap-6">
+        <div className="min-w-0">
+          <p className="text-sm font-medium">Email owners and admins every Monday</p>
+          <p className="text-xs text-muted-foreground">
+            {week.email_configured ? "A short email with a link to this page. The figures stay here, behind sign-in." : "Email is not configured on this deployment, so nothing is sent."}
+          </p>
+        </div>
+        <Switch checked={on} disabled={saving} onCheckedChange={(v) => void save(v)} aria-label="Email owners and admins every Monday" />
+      </div>
+    </Panel>
+  );
+}

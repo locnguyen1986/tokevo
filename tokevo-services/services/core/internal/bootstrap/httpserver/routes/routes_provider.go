@@ -10,6 +10,7 @@ import (
 	"tokevo/core/internal/domain/usage/usagereport"
 	"tokevo/core/internal/handlers/content/guardrailadmin"
 	"tokevo/core/internal/handlers/content/prompts"
+	"tokevo/core/internal/handlers/insights/projects"
 	"tokevo/core/internal/handlers/people/orgdomains"
 	"tokevo/core/internal/handlers/people/orgsso"
 	platformstatushandler "tokevo/core/internal/handlers/platform/platformstatus"
@@ -97,6 +98,7 @@ var RouteProvider = wire.NewSet(
 	ProvidePlatformStatusHandler,
 	computers.NewHandler,
 	prompts.NewHandler,
+	projects.NewHandler,
 	evaladmin.NewHandler,
 	modelrouteradmin.NewHandler,
 

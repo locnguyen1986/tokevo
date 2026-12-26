@@ -15,6 +15,7 @@ import (
 	"tokevo/core/internal/handlers/content/captureadmin"
 	"tokevo/core/internal/handlers/content/guardrailadmin"
 	"tokevo/core/internal/handlers/content/prompts"
+	"tokevo/core/internal/handlers/insights/projects"
 	adminhandler "tokevo/core/internal/handlers/people/adminusers"
 	"tokevo/core/internal/handlers/people/orgdomains"
 	"tokevo/core/internal/handlers/people/orgsso"
@@ -49,6 +50,7 @@ type AdminRoute struct {
 	evalHandler          *evaladmin.Handler
 	computerHandler      *computers.Handler
 	promptHandler        *prompts.Handler
+	projectHandler       *projects.Handler
 	byokHandler          *orgcredentials.Handler
 	captureHandler       *captureadmin.Handler
 	usageReportsHandler  *usagereports.Handler
@@ -82,6 +84,7 @@ func NewAdminRoute(
 	evalHandler *evaladmin.Handler,
 	computerHandler *computers.Handler,
 	promptHandler *prompts.Handler,
+	projectHandler *projects.Handler,
 	byokHandler *orgcredentials.Handler,
 	captureHandler *captureadmin.Handler,
 	usageReportsHandler *usagereports.Handler,
@@ -113,6 +116,7 @@ func NewAdminRoute(
 		evalHandler:          evalHandler,
 		computerHandler:      computerHandler,
 		promptHandler:        promptHandler,
+		projectHandler:       projectHandler,
 		byokHandler:          byokHandler,
 		captureHandler:       captureHandler,
 		usageReportsHandler:  usageReportsHandler,
@@ -428,6 +432,13 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 		promptPolicy.AuthzKind = contract.AuthzPermission
 		promptPolicy.Permission = rbac.PermOrgAdmin
 		r.promptHandler.RegisterAdminRouter(coreOrg, promptPolicy, orgAdminRead)
+	}
+
+	if r.projectHandler != nil {
+		projectPolicy := orgPolicy
+		projectPolicy.AuthzKind = contract.AuthzPermission
+		projectPolicy.Permission = rbac.PermOrgAdmin
+		r.projectHandler.RegisterAdminRouter(coreOrg, projectPolicy, orgAdminRead)
 	}
 
 	if r.orgInviteHandler != nil {

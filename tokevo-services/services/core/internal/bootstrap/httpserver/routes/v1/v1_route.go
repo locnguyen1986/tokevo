@@ -36,6 +36,7 @@ import (
 	"tokevo/core/internal/handlers/insights/insightsmcp"
 	otlpingestroute "tokevo/core/internal/handlers/insights/otlpingest"
 	"tokevo/core/internal/handlers/insights/outcomes"
+	"tokevo/core/internal/handlers/insights/projects"
 	"tokevo/core/internal/handlers/people/mebootstrap"
 	rbacadmin "tokevo/core/internal/handlers/people/rbac"
 	"tokevo/core/internal/handlers/platform/internalapi"
@@ -86,6 +87,7 @@ type V1Route struct {
 	insightsMCP *insightsmcp.Route
 	computers   *computers.Handler
 	registry    *prompts.Handler
+	projects    *projects.Handler
 	fusionSet   *domainmodel.VirtualModelService
 	cfg         *config.Config
 }
@@ -112,6 +114,7 @@ func NewV1Route(
 	insightsMCPRoute *insightsmcp.Route,
 	computerHandler *computers.Handler,
 	promptHandler *prompts.Handler,
+	projectHandler *projects.Handler,
 	cfg *config.Config,
 	capacity *trafficlimit.Service,
 	modelGate *modelgate.Gate,
@@ -150,6 +153,7 @@ func NewV1Route(
 		insightsMCP: insightsMCPRoute,
 		computers:   computerHandler,
 		registry:    promptHandler,
+		projects:    projectHandler,
 		fusionSet:   virtualModels,
 		cfg:         cfg,
 	}
@@ -206,6 +210,9 @@ func (v1Route *V1Route) RegisterRouter(router gin.IRouter) {
 	}
 	if v1Route.registry != nil {
 		v1Route.registry.RegisterRouter(v1Router)
+	}
+	if v1Route.projects != nil {
+		v1Route.projects.RegisterRouter(v1Router)
 	}
 	v1Route.generation.RegisterRouter(v1Router)
 	v1Route.outcomes.RegisterRouter(v1Router)

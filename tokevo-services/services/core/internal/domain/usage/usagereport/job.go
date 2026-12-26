@@ -10,6 +10,7 @@ import (
 
 type Job struct {
 	svc      *Service
+	weekly   *WeeklyService
 	interval time.Duration
 	periodic time.Duration
 	stop     chan struct{}
@@ -24,6 +25,11 @@ func NewJob(svc *Service, interval, periodic time.Duration) *Job {
 		periodic = 5 * time.Minute
 	}
 	return &Job{svc: svc, interval: interval, periodic: periodic, stop: make(chan struct{}), done: make(chan struct{})}
+}
+
+func (j *Job) WithWeekly(weekly *WeeklyService) *Job {
+	j.weekly = weekly
+	return j
 }
 
 func (j *Job) Start() {
@@ -66,6 +72,15 @@ func (j *Job) tick(last *time.Time) {
 			}
 			return err
 		})
+		if j.weekly != nil {
+			j.guard("weekly", &failed, func() error {
+				_, err := j.weekly.NotifyOnce(ctx)
+				if err != nil {
+					j.svc.log.Warn().Err(err).Msg("weekly summary emails failed")
+				}
+				return err
+			})
+		}
 	}
 	j.guard("generate", &failed, func() error {
 		for j.svc.RunOnce(ctx) {

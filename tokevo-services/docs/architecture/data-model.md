@@ -30,6 +30,8 @@ GORM schema structs live in `services/core/internal/infra/database/dbschema/` an
 | `eval_runs` | Saved scores and costs of [evaluations](../reference/models.md#evaluations), without prompts or answers. |
 | `connected_computers` | [Computers](../reference/connected-computers.md) that share a local model: owner, models and a hash of the secret. |
 | `prompts`, `prompt_versions` | An organization's [prompts](../reference/prompts.md) and their versions. A version is never updated. |
+| `org_projects`, `org_project_sources` | An organization's [projects](../reference/projects.md) and their tags and API keys. A source belongs to one project. |
+| `org_weekly_emails` | One row for each weekly email: attempts, lease and which recipients were reached. |
 | `org_provider_credentials`, `org_credential_models`, `org_model_prices`, `org_byok_settings` | [Bring your own key](../reference/byok.md). |
 | `claude_pool_*` | [Claude Pool](../reference/claude-pool-operations.md) credentials and organization settings. |
 

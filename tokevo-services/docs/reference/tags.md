@@ -23,6 +23,8 @@ inference call the launched agent makes (and on its OTLP exports as the
 resource attribute `tokevo.tags`). `TOKEVO_TAG=a,b` and the config field
 `default_tags` (`tokevo config set-tag`) are the fallbacks, in that order.
 
+From a git repository the launcher also sends `repo:<owner>/<name>`, unless a `repo:` tag is already there or the person turned it off. [Projects](projects.md) builds on it, and [the launch reference](../../../tokevo-cli/docs/launch-command.md#tags-and-data-capture) has the rules.
+
 `Tokevo-Tag` (no `X-` prefix) is accepted as an alias.
 
 ## Rules

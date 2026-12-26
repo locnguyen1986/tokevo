@@ -162,6 +162,9 @@ its own request; Tokevo never inserts it ([ADR-0023](adr/0023-prompt-registry.md
 **Metrics.** An organization can scrape its own usage in the Prometheus format. The answer comes from the records behind Analytics and names no
 person ([ADR-0025](adr/0025-metrics-per-organization.md)).
 
+**Projects.** An organization names a set of request tags and API keys. Core adds up their cost from the usage records and compares weeks;
+a project never stops a request and shows no one's name ([ADR-0028](adr/0028-projects-are-names-for-tags-and-keys.md)).
+
 **Invitations.** Where people sign in with a password, the link of a platform administrator's invitation creates the account for the
 invited address ([ADR-0026](adr/0026-an-administrators-invitation-creates-the-account.md)).
 
