@@ -101,7 +101,7 @@ func (c *Client) Observations(ctx context.Context, access capture.LangfuseAccess
 	} else {
 		req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(access.PublicKey+":"+access.SecretKey)))
 	}
-	res, err := c.http.Do(req) //nolint:gosec // G704: the address is validated by capture.NormalizeLangfuseURL and every dial is guarded
+	res, err := c.http.Do(req)
 	if err != nil {
 		if errors.Is(err, capture.ErrEndpointBlocked) {
 			return capture.LangfusePage{}, fail(capture.LangfuseBlocked)
