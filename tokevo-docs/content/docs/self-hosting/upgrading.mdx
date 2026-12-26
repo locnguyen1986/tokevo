@@ -27,7 +27,7 @@ Deploy the services and the web apps from the same revision: they share internal
 
 ### Check a release file
 
-Every file of a release after 3.1 has a build attestation: signed proof that this repository's release workflow built it, and from which commit. Check one with the [GitHub CLI](https://cli.github.com) before you install it by hand or copy it to a mirror:
+Every file of a release since 3.2 has a build attestation: signed proof that this repository's release workflow built it, and from which commit. Check one with the [GitHub CLI](https://cli.github.com) before you install it by hand or copy it to a mirror:
 
 ```bash
 gh release download --repo locnguyen1986/tokevo --pattern 'tokevo-lite-linux-x64.tar.gz'
@@ -47,11 +47,17 @@ Budget alerts are recorded without any configuration. To email them, set `TOKEVO
 
 Do not downgrade by replacing an image and assuming the schema follows. Some down migrations deliberately refuse destructive loss of live bindings or governance. Preserve billing evidence and restore from a backup instead.
 
-## From 3.1 to the next release
+## From 3.1 to 3.2
+
+**Tokevo Lite:** run `tokevo update`, then `tokevo up --upgrade`. Keys, providers, prices and usage stay. Back up the home directory first, while Tokevo is stopped.
+
+- **There is no quick way back.** The first start changes the database (core 000013 and 000014, auth 000006 and 000007). To return, restore the backup.
+- **Several containers:** deploy auth, core, the gateway and both web apps from the same revision.
 
 - **Signing out ends access at once.** The next request from that browser is refused; other browsers stay signed in. Someone who signed in before the upgrade gets this with their first refresh, within the hour.
 - **Scripts that administer Tokevo with an API key** need a management key. An ordinary key now gets `403` and `inference_key_on_management_route` on administration routes, whoever made it. Create one with `tokevo admin api POST /api/auth/api-keys --data '{"name": "admin-scripts", "kind": "management"}'`.
-- **Authenticator codes** are new for accounts whose password Tokevo checks, and off until a person or an administrator [turns them on](/getting-started/authenticator). The first start changes the auth database (000007).
+- **Authenticator codes** are new for accounts whose password Tokevo checks, and off until a person or an administrator [turns them on](/getting-started/authenticator).
+- **`tokevo launch` names the repository.** It adds the request tag `repo:<owner>/<name>`, taken from the remote `origin`, so that [projects](/getting-started/projects) can show what a repository costs. Turn it off with `tokevo config set repo_tag false`.
 
 ## From 3.0 to 3.1
 
