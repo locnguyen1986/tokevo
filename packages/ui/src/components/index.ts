@@ -21,6 +21,7 @@ export * from "./page-header";
 export * from "./popover";
 export * from "./progress";
 export * from "./radio-group";
+export * from "./second-factor";
 export * from "./section-card";
 export * from "./select";
 export * from "./separator";

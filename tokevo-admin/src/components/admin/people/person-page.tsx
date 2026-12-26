@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Key,
   Loader2,
+  KeyRound,
   LogIn,
   ShieldCheck,
   UserCog,
@@ -64,6 +65,7 @@ const WINDOWS = [
 
 export function PersonPage({ userId }: { userId: string }) {
   const startImpersonation = useAuth((s) => s.startImpersonation);
+  const isSelf = useAuth((s) => String(s.user?.id) === String(userId));
 
   const [detail, setDetail] = useState<PersonDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -167,6 +169,24 @@ export function PersonPage({ userId }: { userId: string }) {
     }
   }
 
+  async function handleResetSecondFactor() {
+    if (
+      !confirm(
+        "Remove this person's authenticator and recovery codes? Their password alone signs them in until they set up a new one. Check who is asking before you continue.",
+      )
+    ) {
+      return;
+    }
+    try {
+      const { reset } = await peopleService.resetSecondFactor(userId);
+      toast.success(reset ? "Authenticator reset" : "No authenticator to reset");
+      setSessions(await peopleService.sessions(userId, windowKey));
+    } catch (err) {
+      console.error("Failed to reset the authenticator:", err);
+      toast.error("Could not reset the authenticator");
+    }
+  }
+
   async function handleToggleEnabled() {
     if (!detail) return;
     const isEnabled = detail.user.enabled;
@@ -265,6 +285,7 @@ export function PersonPage({ userId }: { userId: string }) {
                   Platform admin
                 </Pill>
               )}
+              {sessions?.second_factor && <Pill tone="ok">Authenticator on</Pill>}
             </div>
             <p className="mt-1 text-sm text-muted-foreground">
               {[
@@ -319,6 +340,12 @@ export function PersonPage({ userId }: { userId: string }) {
             <LogIn className="size-4" />
             Revoke sessions
           </Button>
+          {sessions?.second_factor && !isSelf && (
+            <Button variant="outline" size="sm" onClick={() => void handleResetSecondFactor()}>
+              <KeyRound className="size-4" />
+              Reset authenticator
+            </Button>
+          )}
           <Button
             variant={person.enabled ? "destructive" : "default"}
             size="sm"

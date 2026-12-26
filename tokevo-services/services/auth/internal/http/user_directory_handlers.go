@@ -171,6 +171,17 @@ func handleUserDirectoryRoutes(c *gin.Context, store *authpostgres.Store, servic
 		handleDirectoryRevokeSessions(c, store, userID)
 		return true
 
+	case c.Request.Method == http.MethodDelete && len(segments) == 1 && segments[0] == "second-factor":
+		if _, ok := requireServiceToken(c, serviceTokens, internalUserAdminAudience); !ok {
+			return true
+		}
+		if store == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "auth store unavailable"})
+			return true
+		}
+		handleDirectoryResetSecondFactor(c, store, userID)
+		return true
+
 	case c.Request.Method == http.MethodGet && len(segments) == 1 && segments[0] == "organizations":
 		if _, ok := requireServiceToken(c, serviceTokens, internalUserAdminAudience); !ok {
 			return true
@@ -265,7 +276,14 @@ func handleDirectorySessions(c *gin.Context, store *authpostgres.Store, userID i
 		})
 	}
 
+	secondFactor, err := store.SecondFactorEnabled(ctx, userID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to read the authenticator"})
+		return
+	}
+
 	c.JSON(http.StatusOK, gin.H{
+		"second_factor": secondFactor,
 		"data":          data,
 		"live":          live,
 		"total":         len(data),
@@ -284,6 +302,20 @@ func handleDirectoryRevokeSessions(c *gin.Context, store *authpostgres.Store, us
 		"user_id": strconv.FormatInt(userID, 10),
 		"revoked": revoked,
 	})
+}
+
+func handleDirectoryResetSecondFactor(c *gin.Context, store *authpostgres.Store, userID int64) {
+	actorID, err := strconv.ParseInt(c.Query("actor_id"), 10, 64)
+	if err != nil || actorID <= 0 || actorID == userID {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "actor_id must name another administrator"})
+		return
+	}
+	reset, err := store.RemoveSecondFactor(c.Request.Context(), userID, actorID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to reset the authenticator"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"user_id": strconv.FormatInt(userID, 10), "reset": reset})
 }
 
 func handleDirectoryOrganizations(c *gin.Context, store *authpostgres.Store, userID int64) {

@@ -38,6 +38,7 @@ type signInMethodDTO struct {
 type signInMethodsResponse struct {
 	Methods       []signInMethodDTO `json:"methods"`
 	SelfSignup    signInMethodDTO   `json:"self_signup"`
+	AdminFactor   signInMethodDTO   `json:"admin_second_factor"`
 	AuthReachable bool              `json:"auth_reachable"`
 	Hot           bool              `json:"hot"`
 }
@@ -83,6 +84,7 @@ func (v signInView) response(hot bool) signInMethodsResponse {
 			tokevo("email_code", "Emailed sign-in code", "email_code", v.auth.Effective.EmailCode, v.auth.Defaults.EmailCode),
 		},
 		SelfSignup:    tokevo("self_signup", "Let new people create an account", "self_signup", v.auth.Effective.SelfSignup, v.auth.Defaults.SelfSignup),
+		AdminFactor:   tokevo(signinsettings.AdminSecondFactor, "Require an authenticator for platform administrators", signinsettings.AdminSecondFactor, v.auth.Effective.AdminSecondFactor, v.auth.Defaults.AdminSecondFactor),
 		AuthReachable: v.authOK,
 		Hot:           hot,
 	}
@@ -95,10 +97,12 @@ type signInChange struct {
 	Password   *bool `json:"password"`
 	EmailCode  *bool `json:"email_code"`
 	SelfSignup *bool `json:"self_signup"`
+
+	AdminSecondFactor *bool `json:"admin_second_factor"`
 }
 
 func (c signInChange) none() bool {
-	return c.Google == nil && c.Microsoft == nil && c.Password == nil && c.EmailCode == nil && c.SelfSignup == nil
+	return c.Google == nil && c.Microsoft == nil && c.Password == nil && c.EmailCode == nil && c.SelfSignup == nil && c.AdminSecondFactor == nil
 }
 
 type signInRefusal struct {
@@ -136,6 +140,7 @@ func planSignInChange(v signInView, ch signInChange) (signInPlan, *signInRefusal
 		{"password", ch.Password, v.auth.Effective.Password},
 		{"email_code", ch.EmailCode, v.auth.Effective.EmailCode},
 		{"self_signup", ch.SelfSignup, v.auth.Effective.SelfSignup},
+		{signinsettings.AdminSecondFactor, ch.AdminSecondFactor, v.auth.Effective.AdminSecondFactor},
 	}
 	plan := signInPlan{Auth: map[string]bool{}}
 	for _, t := range tokevo {

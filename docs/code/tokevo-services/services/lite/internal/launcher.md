@@ -221,6 +221,10 @@ OpenLocal prepares home and takes its lock.
 
 - `if err := l.loadSettings(); err != nil {`: Before the lock: `tokevo up` takes a settings file newer than the lock as changed since the start.
 
+### `AttachLocal`
+
+AttachLocal reads the settings and passwords of an install that is running, for one command next to it. It takes no lock and starts nothing. `local.env` must exist, so a wrong directory is an error and not a new install.
+
 ### `Local.loadPasswords`
 
 loadPasswords reads the role passwords, generating them on first use. They are hexadecimal, so they need no quoting in SQL.

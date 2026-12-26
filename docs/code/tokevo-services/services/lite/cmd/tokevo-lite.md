@@ -8,9 +8,12 @@ Command tokevo-lite runs Tokevo Lite: one container with the gateway, core and a
 tokevo-lite                       run everything (the container default)
 tokevo-lite local --home DIR      run everything without Docker, from a release bundle
 tokevo-lite user set-password --email a@b.c [--name N] [--create] [--platform-owner]
+tokevo-lite user reset-second-factor --email a@b.c
 ```
 
 The user command sets a local password (read from stdin, or from TOKEVO_LOCAL_USER_PASSWORD) for an existing or new account. Run it inside the running container: docker compose -f compose.yml exec -T tokevo-lite tokevo-lite user ...
+
+`user --home DIR` acts on an install that `tokevo up` runs, from the same bundle. It reads that install's own files, so it needs no environment.
 
 ### `local`
 

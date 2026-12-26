@@ -135,3 +135,33 @@ func TestAnEmptySettingFromComposeIsUnset(t *testing.T) {
 		t.Error("an empty value clears one of Lite's own defaults")
 	}
 }
+
+func TestAttachReadsTheInstallThatIsRunning(t *testing.T) {
+	home := t.TempDir()
+	logger := log.New(io.Discard, "", 0)
+	if _, err := AttachLocal(home, logger); err == nil {
+		t.Fatal("a directory without an install must be refused")
+	}
+	running := &Local{Home: home, logger: logger}
+	if err := running.loadPasswords(); err != nil {
+		t.Fatal(err)
+	}
+	if err := running.takeLock(); err != nil {
+		t.Fatal(err)
+	}
+	defer running.unlock()
+	t.Setenv("TOKEVO_LITE_DB_PORT", "19999")
+	attached, err := AttachLocal(home, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"TOKEVO_LITE_DB_AUTH_PASSWORD": running.passwords[localAuthRole],
+		"TOKEVO_LITE_DB_PORT":          "19999",
+		"TOKEVO_LITE_DATA_DIR":         filepath.Join(home, "data"),
+	} {
+		if got := attached.Getenv(name); got != want || got == "" {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+}

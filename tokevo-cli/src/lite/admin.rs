@@ -469,7 +469,18 @@ impl Client {
         require_private(base, "password")?;
         let body = json!({"email": email, "password": password});
         let response = send(base, "POST", "/auth/password/login", None, Some(&body))?;
-        match response.json_or_empty()["access_token"].as_str() {
+        let answer = response.json_or_empty();
+        if let Some("second_factor" | "second_factor_setup") = answer["status"].as_str() {
+            let what = match answer["status"].as_str() {
+                Some("second_factor") => "uses an authenticator code to sign in",
+                _ => "must set up an authenticator code before signing in",
+            };
+            return Err(Failure::new(
+                format!("the administrator {email} {what}, which this command cannot do"),
+                "Set TOKEVO_ADMIN_TOKEN to an administrator's token, and run the command again",
+            ));
+        }
+        match answer["access_token"].as_str() {
             Some(token) if response.ok() => Ok(Self {
                 base: base.to_string(),
                 token: token.to_string(),
@@ -1744,6 +1755,18 @@ mod tests {
                 && is_loopback_url("http://127.0.0.1")
                 && is_loopback_url("http://[::1]:1")
         );
+    }
+
+    #[test]
+    fn an_administrator_with_an_authenticator_is_told_to_use_a_token() {
+        for status in ["second_factor", "second_factor_setup"] {
+            let server = serve(move |_| reply(200, json!({"status": status, "challenge": "c"})));
+            let err = Client::sign_in(&server.url, "owner@example.com", "p")
+                .err()
+                .unwrap();
+            assert!(err.message.contains("authenticator"), "{}", err.message);
+            assert!(err.hint.contains("TOKEVO_ADMIN_TOKEN"), "{}", err.hint);
+        }
     }
 
     #[test]

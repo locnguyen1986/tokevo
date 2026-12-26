@@ -9,10 +9,10 @@ export type Draft = Record<SignInMethodId, boolean>;
 
 export const WAYS_IN: SignInMethodId[] = ["google", "microsoft", "password", "email_code"];
 
-export const ALL_SWITCHES: SignInMethodId[] = [...WAYS_IN, "self_signup"];
+export const ALL_SWITCHES: SignInMethodId[] = [...WAYS_IN, "self_signup", "admin_second_factor"];
 
 export function allMethods(resp: SignInMethodsResponse): SignInMethod[] {
-  return [...resp.methods, resp.self_signup];
+  return [...resp.methods, resp.self_signup, resp.admin_second_factor];
 }
 
 export function stateToDraft(resp: SignInMethodsResponse): Draft {
@@ -59,5 +59,5 @@ export function hasConsoleOverride(resp: SignInMethodsResponse): boolean {
 }
 
 export function isRisky(resp: SignInMethodsResponse, draft: Draft): boolean {
-  return changedIds(resp, draft).some((id) => !draft[id] && id !== "self_signup");
+  return changedIds(resp, draft).some((id) => !draft[id] && WAYS_IN.includes(id));
 }

@@ -582,7 +582,11 @@ class Onboarder:
         if not is_loopback(self.cfg.gateway) and not self.cfg.gateway.startswith("https://"):
             raise OnboardError(f"refusing to send the administrator password to {self.cfg.gateway} without TLS", "use an https:// gateway")
         r = self.http.request("POST", "/auth/password/login", {"email": email, "password": password}, headers={"Origin": self.cfg.web_url})
-        tok = r.json.get("access_token") if r.ok and isinstance(r.json, dict) else None
+        answer = r.json if r.ok and isinstance(r.json, dict) else {}
+        if answer.get("status") in ("second_factor", "second_factor_setup"):
+            raise OnboardError(f"the administrator {email} needs an authenticator code to sign in, which this script cannot enter",
+                               "pass an administrator's token in TOKEVO_ADMIN_TOKEN")
+        tok = answer.get("access_token")
         if not tok:
             raise OnboardError(f"the administrator sign-in was refused ({r.status})",
                                "the password in .env is only used on the first start; if it changed since, export TOKEVO_LITE_ADMIN_PASSWORD "

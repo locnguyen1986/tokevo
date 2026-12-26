@@ -144,7 +144,7 @@ Core settings: `LOGIN_METHODS` (default `google`; values `google`, `microsoft`, 
 The platform console's **Sign-in methods** page (`/sign-in-methods`, typed `GET`/`PUT`/`DELETE /v1/admin/sign-in-methods`, permission `admin.settings.manage`) turns each method on or off without a restart. Two rules decide what is live:
 
 - **Env is the default and the ceiling.** `PASSWORD_LOGIN_ENABLED`, `EMAIL_CODE_LOGIN_ENABLED` and `SELF_SIGNUP_ENABLED` supply each switch's default. A method is *built* whenever the deployment can serve it (Keycloak and its service client, SMTP, `JWT_SIGNING_SECRET`, the encryption secret), and one it cannot serve is reported `available: false` with the missing piece, and refused with 409 `not_configured` if the console tries to enable it. An env switch that is on while its dependencies are missing is still a boot failure.
-- **Auth owns and enforces the switches.** Overrides live in `tokevo_auth.signin_settings` (one row per switch, a CHECK limits the keys to `password`, `email_code`, `self_signup`, no row means the env default). Core cannot be a source of truth here because tokevo-auth holds no credential to call core, so core writes through auth's service-token-gated `GET`/`PUT`/`DELETE /api/auth/internal/signin-settings`. Both sign-in services consult one `SignInPolicy` on every request (5-second cache, invalidated on write, last-known value on a database error), so turning a method off also stops redemption of codes and links already sent.
+- **Auth owns and enforces the switches.** Overrides live in `tokevo_auth.signin_settings` (one row per switch, a CHECK limits the keys to `password`, `email_code`, `self_signup` and `admin_second_factor`, no row means the env default). Core cannot be a source of truth here because tokevo-auth holds no credential to call core, so core writes through auth's service-token-gated `GET`/`PUT`/`DELETE /api/auth/internal/signin-settings`. Both sign-in services consult one `SignInPolicy` on every request (5-second cache, invalidated on write, last-known value on a database error), so turning a method off also stops redemption of codes and links already sent.
 
 A save writes whichever halves it touches: the auth half first (it can refuse for configuration reasons), then the provider list as `LOGIN_METHODS`. It refuses a result with no way in (409 `no_sign_in_method`); self sign-up alone is not a way in. It cannot know whether a provider button is backed by a working realm, so "at least one on" is the strongest guard it can give. The audit record names the changed switches and their new on/off value; a reset removes every override. If the auth service does not answer, the page shows the email methods as unavailable and the provider buttons remain editable. Timing differs by half: the email switches are read from auth's database on every request (a 5-second cache, dropped on write), so they change at once on every replica; the provider list is a core setting, which the replica that handled the save applies at once and other core replicas pick up on the settings poller's next tick (up to 30 seconds).
 
@@ -163,7 +163,32 @@ Password registration preserves a supplied surname. When the name has no surname
 | `POST /auth/password/reset` `{token,password}` | Sets the password, marks the address verified, ends every other Keycloak session, signs in; 400 `invalid_link` when spent or expired |
 | `POST /auth/password/invitation/lookup` `{token}` | Local passwords only: 200 `{email, account}`, where `account` is `new`, `exists` or `ask_administrator`; 400 `invalid_link` |
 | `POST /auth/password/invitation` `{token,name,password}` | Local passwords only: 201 with a session. Creates the account of the invited address when a platform administrator sent the invitation ([ADR-0026](../../../docs/adr/0026-an-administrators-invitation-creates-the-account.md)); 409 `account_exists`, 403 `administrator_required` |
+| `POST /auth/password/login/second-factor` and `/setup`, `/confirm` under it | Local passwords only: the second step of a sign-in ([below](#authenticator-codes)) |
+| `GET /auth/password/second-factor`; `POST` `/setup`, `/confirm`, `/recovery-codes`, `/disable` under it | Local passwords only, with the account's own session: manage its authenticator |
 | `GET /auth/password/capabilities` | Which parts this replica serves (`login`, `signup`, `email`, `invitation`) |
+
+#### Authenticator codes
+
+With local passwords ([ADR-0030](../../../docs/adr/0030-authenticator-codes.md)), `POST /auth/password/login` answers 200 with `{status, challenge, expires_in}` and no tokens when a correct password is not enough:
+
+| `status` | Next step | Valid for |
+|---|---|---|
+| `second_factor` | `POST /auth/password/login/second-factor` `{challenge, code}`: a session. `code` is a 6-digit code or a recovery code | 5 minutes |
+| `second_factor_setup` | `/setup` `{challenge}`: `{secret, otpauth_uri}`; then `/confirm` `{challenge, code}`: a session with `recovery_codes`. For a platform administrator without an authenticator while `admin_second_factor` is on | 15 minutes |
+
+The challenge is signed, bound to its purpose and to the password that was checked, and kept nowhere. `POST /auth/google/link` answers the same way and takes `code` next to `password`.
+
+A signed-in person reads `{available, enabled, required, recovery_codes_left, confirmed_at}` and changes it with `/setup` `{password}`, `/confirm` `{code}`, `/recovery-codes` `{password, code}` and `/disable` `{password, code}`. A session made from an API key gets 403 `account_login_required`.
+
+| Refusal | Meaning |
+|---|---|
+| 400 `invalid_code` | Wrong, expired or already used |
+| 400 `sign_in_expired` | The challenge expired, or the password changed since |
+| 400 `invalid_password` | Managing the authenticator with a wrong password |
+| 429 `rate_limited` | The password limits, or the account is locked. Wrong passwords and wrong codes share one count |
+| 409 `second_factor_already_enabled`, `second_factor_not_enabled`, `second_factor_restarted`, `second_factor_required_by_policy` | The account's state does not allow it |
+
+A platform administrator resets another person's with `DELETE /v1/admin/users/:id/second-factor`, which core sends to `DELETE /api/auth/internal/users/{id}/second-factor`. Auth records `second_factor.enabled`, `.disabled`, `.reset`, `.recovery_codes_replaced` and `.recovery_code_used` in `rbac_audit_log`.
 
 Properties worth preserving:
 

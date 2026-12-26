@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-var SignInSettingKeys = []string{"password", "email_code", "self_signup"}
+var SignInSettingKeys = []string{"password", "email_code", "self_signup", AdminSecondFactorKey}
 
 func ValidSignInKey(key string) bool {
 	for _, k := range SignInSettingKeys {

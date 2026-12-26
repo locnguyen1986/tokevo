@@ -14,6 +14,7 @@ func TestStrayArgumentsAreRejected(t *testing.T) {
 	for _, args := range [][]string{
 		{"set-password", "--email", "a@b.c", "stray", "--if-missing"},
 		{"bootstrap-admin", "--email", "a@b.c", "stray"},
+		{"reset-second-factor", "--email", "a@b.c", "stray"},
 		{"seed-service-token", "--name", "tokevo-core", "stray", "--scopes", "a"},
 		{"migrate", "stray"},
 		{"install-status", "stray"},

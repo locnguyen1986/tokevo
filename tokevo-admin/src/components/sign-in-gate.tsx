@@ -1,6 +1,6 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Loader2, ShieldAlert } from "lucide-react";
-import { BrandLogo, Button, Input, Label } from "@tokevo/ui";
+import { BrandLogo, Button, Input, Label, SecondFactorSignIn } from "@tokevo/ui";
 
 import { useAuth } from "@/stores/auth-store";
 import { useAdminStore } from "@/stores/admin-store";
@@ -12,7 +12,18 @@ import {
 } from "@tokevo/session/auth-config";
 import { usePasswordEmail, type PasswordEmailProbe } from "@tokevo/session/password-email-probe";
 import { buildIdpAuthUrl, previewLogin } from "@tokevo/session/oauth";
-import { PasswordAuthError, passwordLogin, startEmailCode, verifyEmailCode } from "@tokevo/session/password-auth";
+import {
+  PasswordAuthError,
+  completeSecondFactor,
+  confirmRequiredSecondFactor,
+  isSecondFactorStep,
+  passwordLogin,
+  startEmailCode,
+  startRequiredSecondFactor,
+  verifyEmailCode,
+  type PasswordSession,
+  type SecondFactorStep,
+} from "@tokevo/session/password-auth";
 
 const PROVIDER_LABEL: Record<IdentityProvider, string> = {
   google: "Continue with Google",
@@ -42,6 +53,8 @@ export function SignInGate({ children }: { children: ReactNode }) {
   const [setupRequired, setSetupRequired] = useState(false);
   const [code, setCode] = useState("");
   const [challengeId, setChallengeId] = useState<string | null>(null);
+  const [factorStep, setFactorStep] = useState<SecondFactorStep | null>(null);
+  const setupSession = useRef<PasswordSession | null>(null);
 
   async function sendCode() {
     setError(null);
@@ -125,7 +138,9 @@ export function SignInGate({ children }: { children: ReactNode }) {
     setSetupRequired(false);
     setBusy(true);
     try {
-      loginWithOAuth(await passwordLogin(email.trim(), password));
+      const answer = await passwordLogin(email.trim(), password);
+      if (isSecondFactorStep(answer)) setFactorStep(answer);
+      else loginWithOAuth(answer);
       setPassword("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Sign-in failed");
@@ -243,7 +258,29 @@ export function SignInGate({ children }: { children: ReactNode }) {
           </>
         )}
 
-        <SignInChoices
+        {factorStep ? (
+          <div className="mt-6">
+            <SecondFactorSignIn
+              setupRequired={factorStep.status === "second_factor_setup"}
+              onVerify={async (value) => {
+                loginWithOAuth(await completeSecondFactor(factorStep.challenge, value));
+                setFactorStep(null);
+              }}
+              onStartSetup={() => startRequiredSecondFactor(factorStep.challenge)}
+              onConfirmSetup={async (value) => {
+                const { recoveryCodes, session } = await confirmRequiredSecondFactor(factorStep.challenge, value);
+                setupSession.current = session;
+                return recoveryCodes;
+              }}
+              onSetupDone={() => {
+                if (setupSession.current) loginWithOAuth(setupSession.current);
+                setupSession.current = null;
+                setFactorStep(null);
+              }}
+              onCancel={() => setFactorStep(null)}
+            />
+          </div>
+        ) : <SignInChoices
           options={options}
           emailProbe={emailProbe}
           onRetryEmailProbe={retryEmailProbe}
@@ -267,7 +304,7 @@ export function SignInGate({ children }: { children: ReactNode }) {
             setCode("");
             setError(null);
           }}
-        />
+        />}
       </div>
     </div>
   );

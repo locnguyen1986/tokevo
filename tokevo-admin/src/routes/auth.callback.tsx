@@ -20,6 +20,7 @@ function OAuthCallbackPage() {
   const [linkEmail, setLinkEmail] = useState<string | null>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [linking, setLinking] = useState(false);
+  const [codeRequired, setCodeRequired] = useState(false);
   const startedRef = useRef(false);
 
   const finish = useCallback(async (tokens: OAuthTokenResponse) => {
@@ -72,13 +73,14 @@ function OAuthCallbackPage() {
     event.preventDefault();
     if (linking) return;
     const form = event.currentTarget;
-    const password = new FormData(form).get("password");
+    const fields = new FormData(form);
+    const password = fields.get("password");
+    const code = fields.get("code");
     if (typeof password !== "string" || !password) return;
-    form.reset();
     setLinkError(null);
     setLinking(true);
     try {
-      const tokens = await linkGoogleAccount(password);
+      const tokens = await linkGoogleAccount(password, typeof code === "string" ? code.trim() : undefined);
       setLinkEmail(null);
       try {
         await finish(tokens);
@@ -86,6 +88,9 @@ function OAuthCallbackPage() {
         setError("Sign-in could not finish. Return to sign-in and try again.");
       }
     } catch (err) {
+      const needsCode = err instanceof GoogleLinkError && err.codeRequired;
+      if (!needsCode) form.reset();
+      setCodeRequired(needsCode);
       setLinkError(err instanceof GoogleLinkError ? err.message : "Google sign-in could not finish. Please try again.");
     } finally {
       setLinking(false);
@@ -103,6 +108,12 @@ function OAuthCallbackPage() {
             Password
             <input className="mt-1 w-full rounded-md border bg-background px-3 py-2" name="password" type="password" autoComplete="current-password" required />
           </label>
+          {codeRequired && (
+            <label className="block text-sm">
+              Authenticator code
+              <input className="mt-1 w-full rounded-md border bg-background px-3 py-2 font-mono" name="code" autoComplete="one-time-code" maxLength={24} autoFocus required />
+            </label>
+          )}
           {linkError && <p role="alert" className="text-sm text-destructive">{linkError}</p>}
           <Button type="submit" className="w-full" disabled={linking}>{linking ? "Linking…" : "Link and sign in"}</Button>
           <a className="block text-center text-sm underline" href="/">Return to sign-in</a>

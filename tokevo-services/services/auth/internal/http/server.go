@@ -16,7 +16,6 @@ import (
 	"tokevo/auth/internal/domain/apikey"
 	"tokevo/auth/internal/domain/appaccess"
 	"tokevo/auth/internal/domain/emaillogin"
-	"tokevo/auth/internal/domain/localpassword"
 	"tokevo/auth/internal/domain/passwordauth"
 	authdatabase "tokevo/auth/internal/infrastructure/database"
 	"tokevo/auth/internal/infrastructure/invitemail"
@@ -490,6 +489,9 @@ func newAuthProxy(deps authProxyDeps) gin.HandlerFunc {
 		if handleSSOLoginGuard(c, deps.ssoSvc) {
 			return
 		}
+		if handleSecondFactorRoutes(c, deps.authz, deps.passwordSvc) {
+			return
+		}
 		if deps.passwordSvc != nil && handlePasswordRoutes(c, deps.passwordSvc) {
 			return
 		}
@@ -667,7 +669,9 @@ func newSignInServices(cfg Config, store *authpostgres.Store, tokenSvc *applicat
 	default:
 		log.Fatal().Str("password_directory", cfg.PasswordDirectory).Msg("PASSWORD_DIRECTORY must be keycloak or local")
 	}
-	reasons := map[string]string{}
+	reasons := map[string]string{
+		authpostgres.AdminSecondFactorKey: "The identity provider checks passwords on this deployment, and has its own second factor.",
+	}
 
 	var passwordSvc *application.PasswordAuthService
 	passwordCapable := dir != nil
@@ -734,38 +738,6 @@ func newSignInServices(cfg Config, store *authpostgres.Store, tokenSvc *applicat
 		Bool("password_on", eff.Password).Bool("email_code_on", eff.EmailCode).Bool("signup_on", eff.SelfSignup).
 		Msg("Tokevo sign-in methods")
 	return passwordSvc, emailSvc, policy
-}
-
-func newLocalSignInServices(cfg Config, store *authpostgres.Store, tokenSvc *application.TokenService) (*application.PasswordAuthService, *application.EmailLoginService, *application.SignInPolicy) {
-	switch {
-	case cfg.KeycloakEnabled:
-		log.Fatal().Msg("PASSWORD_DIRECTORY=local cannot be combined with KEYCLOAK_ENABLED")
-	case cfg.EmailCodeLoginEnabled:
-		log.Fatal().Msg("PASSWORD_DIRECTORY=local has no emailed-code sign-in; unset EMAIL_CODE_LOGIN_ENABLED")
-	case cfg.SelfSignupEnabled:
-		log.Fatal().Msg("PASSWORD_DIRECTORY=local has no self-service sign-up; unset SELF_SIGNUP_ENABLED")
-	case store == nil:
-		log.Fatal().Msg("PASSWORD_DIRECTORY=local needs the auth database")
-	case tokenSvc == nil:
-		log.Fatal().Msg("PASSWORD_DIRECTORY=local needs JWT_SIGNING_SECRET: it issues Tokevo sessions")
-	}
-	verifier := application.NewLocalPasswordVerifier(store, tokenSvc)
-	passwordSvc := application.NewLocalPasswordAuthService(verifier, application.PasswordAuthConfig{
-		LoginEnabled: true,
-		Issuer:       localpassword.Issuer,
-	})
-	passwordSvc.SetSessionRevoker(store)
-	policy := application.NewSignInPolicy(nil,
-		application.SignInSwitches{Password: true},
-		application.SignInSwitches{Password: true},
-		0)
-	policy.SetReasons(map[string]string{
-		"email_code":  "This deployment checks passwords itself (PASSWORD_DIRECTORY=local) and sends no email.",
-		"self_signup": "Password accounts are created by an operator on this deployment (PASSWORD_DIRECTORY=local).",
-	})
-	passwordSvc.SetSwitches(policy)
-	log.Info().Str("password_directory", "local").Msg("Tokevo local password sign-in enabled")
-	return passwordSvc, nil, policy
 }
 
 func newPasswordAuthService(cfg Config, store *authpostgres.Store, dir *keycloakdir.Directory, sender *invitemail.Sender) *application.PasswordAuthService {

@@ -47,6 +47,7 @@ type AuthSessions struct {
 	Live         int            `json:"live"`
 	CLILogins    []AuthCLILogin `json:"cli_logins"`
 	CLIEphemeral bool           `json:"cli_ephemeral"`
+	SecondFactor bool           `json:"second_factor"`
 }
 
 type AuthOrg struct {

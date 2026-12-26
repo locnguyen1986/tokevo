@@ -392,6 +392,14 @@ Redeems the emailed link for a session.
 
 Reads `#c=<challenge>&s=<secret>` from an emailed sign-in link.
 
+### `isSecondFactorStep`
+
+A correct password can answer with a challenge in place of a session, with status 200. Callers must ask before they store the answer.
+
+### `confirmRequiredSecondFactor`
+
+`session` is null when the authenticator is on but no session could be issued. The recovery codes must still be shown; the person then signs in again.
+
 ### `SSODiscovery`
 
 Where a work email signs in when its organization uses single sign-on.

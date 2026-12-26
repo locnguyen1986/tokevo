@@ -110,7 +110,7 @@ func TestFreshInstall(t *testing.T) {
 			t.Errorf("%s rows = %d, want %d", table, got, want)
 		}
 	}
-	wantVersions := []string{baselineUp, localCredentialsUp, googleLinksUp, flagsPermissionUp, allowedIPsUp, sessionsUp}
+	wantVersions := []string{baselineUp, localCredentialsUp, googleLinksUp, flagsPermissionUp, allowedIPsUp, sessionsUp, secondFactorsUp}
 	if got := mustStrings(t, db, q, `SELECT version FROM {{S}}.schema_migrations ORDER BY version`); !slices.Equal(got, wantVersions) {
 		t.Errorf("schema_migrations = %v, want %v", got, wantVersions)
 	}
@@ -131,6 +131,11 @@ func TestFreshInstall(t *testing.T) {
 
 func TestBaselineDown(t *testing.T) {
 	db, schema, q := openMigrationTestDB(t)
+	mustExec(t, db, q, `INSERT INTO {{S}}.signin_settings (key, enabled) VALUES ('admin_second_factor', true)`)
+	if err := applyMigrationFile(t, db, q, secondFactorsDown); err != nil {
+		t.Fatalf("apply 000007 down: %v", err)
+	}
+	mustFail(t, db, q, "signin_settings_key_check", `INSERT INTO {{S}}.signin_settings (key, enabled) VALUES ('admin_second_factor', true)`)
 	_, user, _ := seedOrg(t, db, q, "down")
 	mustExec(t, db, q, `INSERT INTO {{S}}.refresh_tokens (user_id, session_id, token_hash, expires_at) VALUES ($1, gen_random_uuid(), 'h', now())`, user)
 	if err := applyMigrationFile(t, db, q, sessionsDown); err != nil {

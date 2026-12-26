@@ -37,6 +37,7 @@ func usage() error {
 const usageText = `usage:
   auth local-user migrate
   auth local-user set-password --email EMAIL [--name NAME] [--create] [--if-missing] [--platform-owner]
+  auth local-user reset-second-factor --email EMAIL
   auth local-user bootstrap-admin --email EMAIL [--name NAME]
   auth local-user bootstrap-status
   auth local-user install-status
@@ -50,6 +51,9 @@ set-password flags:
   --if-missing      keep the password of an account that already has one; the
                     address is still approved and --platform-owner still applies
   --platform-owner  also grant the platform Owner role to that one account
+
+reset-second-factor removes the authenticator and the recovery codes of one
+account, so its password alone signs in again. The password is not changed.
 
 bootstrap-admin creates the deployment's first administrator (account,
 password, approval, platform Owner) exactly once. After it has completed it
@@ -161,6 +165,8 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 		return nil
 	case "set-password":
 		return setPassword(ctx, args[1:], dsn, schema, stdin, stdout)
+	case "reset-second-factor":
+		return resetSecondFactor(ctx, args[1:], dsn, schema, stdout)
 	case "migrate-and-claim":
 		return migrateAndClaimCmd(ctx, args[1:], dsn, schema, stdout)
 	case "check-keyring":
@@ -252,6 +258,39 @@ func setPassword(ctx context.Context, args []string, dsn, schema string, stdin i
 		fmt.Fprintf(stdout, "updated local account %s (user %d)\n", email, user.ID)
 	}
 	return approveAndGrant(ctx, store, email, user.ID, *owner, stdout)
+}
+
+func resetSecondFactor(ctx context.Context, args []string, dsn, schema string, stdout io.Writer) error {
+	fs := flag.NewFlagSet("reset-second-factor", flag.ContinueOnError)
+	rawEmail := fs.String("email", "", "account email address")
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	email, err := passwordauth.NormalizeEmail(*rawEmail)
+	if err != nil {
+		return fmt.Errorf("--email: %w", err)
+	}
+	store, err := openStore(ctx, dsn, schema)
+	if err != nil {
+		return err
+	}
+	user, err := store.ResolveLocalAccount(ctx, email)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("no account uses %s", email)
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %w", email, err)
+	}
+	removed, err := store.RemoveSecondFactor(ctx, user.ID, 0)
+	if err != nil {
+		return err
+	}
+	if !removed {
+		fmt.Fprintf(stdout, "%s has no authenticator; nothing changed\n", email)
+		return nil
+	}
+	fmt.Fprintf(stdout, "removed the authenticator of %s (user %d); the password alone signs in again\n", email, user.ID)
+	return nil
 }
 
 func bootstrapAdmin(ctx context.Context, args []string, dsn, schema string, stdin io.Reader, stdout io.Writer) error {

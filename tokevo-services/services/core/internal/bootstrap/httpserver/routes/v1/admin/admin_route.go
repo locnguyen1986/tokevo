@@ -459,6 +459,7 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 	gw.Register(http.MethodGet, "/users/:id/api-keys", authPolicy, r.personHandler.ListUserAPIKeys)
 	gw.Register(http.MethodGet, "/users/:id/sessions", authPolicy, r.personHandler.ListUserSessions)
 	gw.Register(http.MethodPost, "/users/:id/sessions/revoke", authPolicy, r.personHandler.RevokeUserSessions)
+	gw.Register(http.MethodDelete, "/users/:id/second-factor", authPolicy, r.personHandler.ResetSecondFactor)
 	core.Register(http.MethodGet, "/users/:id/usage", authPolicy, r.personHandler.GetUserUsage)
 	core.Register(http.MethodGet, "/users/:id/activity", authPolicy, r.personHandler.GetUserActivity)
 

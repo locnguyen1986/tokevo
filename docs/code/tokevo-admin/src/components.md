@@ -69,6 +69,10 @@ The backend remains the boundary: every /v1/admin/\* call is authorized server-s
 
 Sign-in mirrors the customer app: the deployment's configured options (identity-provider redirects and/or Tokevo's own email and password form), and the local preview-login when core reports preview_local (sandbox stacks have no identity provider). The admin check below is the same either way.
 
+### `passwordSignIn`
+
+With an authenticator the session arrives from `SecondFactorSignIn`. After a required set-up it is held until the recovery codes are saved: storing it would admit the person and replace the page that shows them.
+
 ### `codeSignIn`
 
 - `setSetupRequired(`: An account with an authenticator, or a pending setup step, has to sign in through the identity provider's own page.

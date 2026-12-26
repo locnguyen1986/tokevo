@@ -81,6 +81,8 @@ regexes = [
   '''^A[K]IAZ7Q4W2E6R3T5Y7UA$''',
   # Invented provider key in scripts/onboard/tests/test_onboard.py.
   '''^pk-ROTATED-SECRET-654321$''',
+  # Published SHA-1 test key of RFC 6238, in base32 (auth secondfactor_test.go).
+  '''^GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ$''',
   # core mebootstrap/org_features.go error reason ID.
   '''^0924ea70-e387-4ea4-a6f7-9a24c528f3ab$''',
 ]

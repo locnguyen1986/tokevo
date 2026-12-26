@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   PasswordAuthError,
+  completeSecondFactor,
+  confirmRequiredSecondFactor,
+  isSecondFactorStep,
   passwordLogin,
   readLinkToken,
   registerWithPassword,
@@ -32,6 +35,25 @@ function lastCall() {
   return { url, init, body: JSON.parse(String(init.body)) };
 }
 
+describe("the second factor at sign-in", () => {
+  it("recognizes both pending answers and completes the challenge with the code", async () => {
+    for (const status of ["second_factor", "second_factor_setup"]) {
+      fetchMock.mockResolvedValueOnce(reply(200, { status, challenge: "c1", expires_in: 300 }));
+      expect(isSecondFactorStep(await passwordLogin("ann@example.com", "pw"))).toBe(true);
+    }
+    fetchMock.mockResolvedValueOnce(reply(200, { access_token: "at" }));
+    await completeSecondFactor("c1", "123456");
+    expect(lastCall()).toMatchObject({ url: "/auth/password/login/second-factor", body: { challenge: "c1", code: "123456" } });
+  });
+
+  it("keeps the recovery codes when the set-up worked but no session was issued", async () => {
+    fetchMock.mockResolvedValueOnce(reply(200, { status: "second_factor_enabled", recovery_codes: ["A"] }));
+    expect(await confirmRequiredSecondFactor("c1", "123456")).toEqual({ recoveryCodes: ["A"], session: null });
+    fetchMock.mockResolvedValueOnce(reply(200, { access_token: "at", recovery_codes: ["A"] }));
+    expect(await confirmRequiredSecondFactor("c1", "123456")).toEqual({ recoveryCodes: ["A"], session: { access_token: "at" } });
+  });
+});
+
 describe("passwordLogin", () => {
   it("posts the credentials to tokevo-auth, never to Keycloak", async () => {
     fetchMock.mockResolvedValue(reply(200, { access_token: "at", refresh_token: "rt", token_type: "Bearer", expires_in: 300 }));
@@ -41,7 +63,8 @@ describe("passwordLogin", () => {
     expect(url).not.toMatch(/openid-connect/);
     expect(init.method).toBe("POST");
     expect(body).toEqual({ email: "ann@example.com", password: "secret pass" });
-    expect(session.refresh_token).toBe("rt");
+    expect(session).toMatchObject({ refresh_token: "rt" });
+    expect(isSecondFactorStep(session)).toBe(false);
   });
 
   it("surfaces the server's stable code so the form can branch on it", async () => {

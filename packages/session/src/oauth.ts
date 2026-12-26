@@ -206,10 +206,17 @@ export async function exchangeGoogleCode(
   return { tokens: await response.json() as OAuthTokenResponse };
 }
 
-export class GoogleLinkError extends Error {}
+export class GoogleLinkError extends Error {
+  readonly codeRequired: boolean;
 
-export async function linkGoogleAccount(password: string): Promise<OAuthTokenResponse> {
-  const response = await postGoogle("link", { password });
+  constructor(message: string, codeRequired = false) {
+    super(message);
+    this.codeRequired = codeRequired;
+  }
+}
+
+export async function linkGoogleAccount(password: string, code?: string): Promise<OAuthTokenResponse> {
+  const response = await postGoogle("link", { password, ...(code ? { code } : {}) });
   if (!response.ok) {
     const details = await response.json().catch(() => null) as { code?: unknown } | null;
     switch (details?.code) {
@@ -217,13 +224,22 @@ export async function linkGoogleAccount(password: string): Promise<OAuthTokenRes
         throw new GoogleLinkError("This Google sign-in has expired. Return to sign-in and start again.");
       case "invalid_credentials":
         throw new GoogleLinkError("That Tokevo password was rejected. Check your password and try again.");
+      case "invalid_code":
+        throw new GoogleLinkError("That code was not accepted. Enter the current code from your authenticator, or a recovery code.", true);
       case "rate_limited":
         throw new GoogleLinkError("Too many attempts. Wait a minute and try again.");
       default:
         throw new GoogleLinkError("Your Google account could not be linked. Return to sign-in and start again.");
     }
   }
-  return response.json();
+  const answer = await response.json() as OAuthTokenResponse & { status?: string };
+  if (answer.status === "second_factor") {
+    throw new GoogleLinkError("Enter the code from your authenticator, or a recovery code.", true);
+  }
+  if (answer.status === "second_factor_setup") {
+    throw new GoogleLinkError("Set up an authenticator first: return to sign-in and use your password.");
+  }
+  return answer;
 }
 
 export async function exchangeCodeForTokens(

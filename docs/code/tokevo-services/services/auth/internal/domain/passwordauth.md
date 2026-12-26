@@ -6,6 +6,10 @@
 
 LinkPurpose separates what a signed link may be used for. A verification link can never be replayed as a reset link, because the purpose is inside the signed payload.
 
+### `PurposeSecondFactor`
+
+The two second-factor purposes sign what a correct password earns while a code is still missing. `PurposeSecondFactor` can only be completed with a code. `PurposeSecondFactorSetup` can only enrol. Neither is an access token, and the purposes are not interchangeable. The fingerprint is that of the password that was checked, so a new password ends every challenge issued before it.
+
 ### `keyLabel`
 
 keyLabel domain-separates the link key from every other use of the auth encryption secret.

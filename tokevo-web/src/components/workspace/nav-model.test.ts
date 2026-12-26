@@ -83,7 +83,7 @@ describe("customer navigation authority", () => {
     const everything = items(["org.admin", "org.billing.view", "org.usage_limits.manage", "org.members.view"]);
     expect(everything.some((i) => i.href.startsWith(ACCOUNT_HREF))).toBe(false);
     expect(accountSections.map((s) => [s.title, s.href])).toEqual([
-      ["Profile", ACCOUNT_HREF], ["API keys", API_KEYS_HREF], ["Preferences", "/account/preferences"],
+      ["Profile", ACCOUNT_HREF], ["API keys", API_KEYS_HREF], ["Security", "/account/security"], ["Preferences", "/account/preferences"],
       ["Connected applications", ACCOUNT_APPLICATIONS_HREF], ["Captured data", CAPTURED_DATA_HREF],
     ]);
     expect(accountSections.every((s) => !("permissions" in s))).toBe(true);

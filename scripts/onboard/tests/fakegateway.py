@@ -28,6 +28,7 @@ class FakeGateway:
         self.prices: dict[int, dict] = {}
         self.active: dict[int, bool] = {}
         self.keys: list[dict] = []
+        self.login_answer: dict = {"access_token": "jwt-lite-token-value"}
         self.valid_keys: set[str] = set()
         self.requests_seen = 0
         self.admin_restarted = False
@@ -56,7 +57,7 @@ class FakeGateway:
             return (200, {"access_token": "jwt-preview-token-value"}) if self.preview else (404, "not enabled")
         if p == "/auth/password/login":
             ok = body.get("email") == "admin@tokevo.local" and body.get("password") == "lite-admin-password"
-            return (200, {"access_token": "jwt-lite-token-value"}) if ok else (401, "invalid credentials")
+            return (200, self.login_answer) if ok else (401, "invalid credentials")
         if token in self.valid_keys:
             return self.key_route(m, p, body)
         if token is None:

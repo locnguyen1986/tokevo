@@ -1,3 +1,4 @@
+import { fetchJsonWithAuth } from "./api-client";
 import type { OAuthTokenResponse } from "./types";
 
 declare const TOKEVO_API_BASE_URL: string;
@@ -20,6 +21,7 @@ type PasswordAuthErrorCode =
   | "invalid_request"
   | "second_factor_required"
   | "invalid_code"
+  | "sign_in_expired"
   | "email_code_disabled"
   | "sso_required"
   | "sso_unavailable"
@@ -80,9 +82,70 @@ async function post<T>(path: string, body: unknown): Promise<{ status: number; d
   return { status: response.status, data: data as T };
 }
 
-export async function passwordLogin(email: string, password: string): Promise<PasswordSession> {
-  return (await post<PasswordSession>("password/login", { email, password })).data;
+export interface SecondFactorStep {
+  status: "second_factor" | "second_factor_setup";
+  challenge: string;
+  expires_in: number;
 }
+
+export function isSecondFactorStep(answer: PasswordSession | SecondFactorStep): answer is SecondFactorStep {
+  return answer.status === "second_factor" || answer.status === "second_factor_setup";
+}
+
+export async function passwordLogin(email: string, password: string): Promise<PasswordSession | SecondFactorStep> {
+  return (await post<PasswordSession | SecondFactorStep>("password/login", { email, password })).data;
+}
+
+export async function completeSecondFactor(challenge: string, code: string): Promise<PasswordSession> {
+  return (await post<PasswordSession>("password/login/second-factor", { challenge, code })).data;
+}
+
+export interface SecondFactorKey {
+  secret: string;
+  otpauth_uri: string;
+}
+
+export async function startRequiredSecondFactor(challenge: string): Promise<SecondFactorKey> {
+  return (await post<SecondFactorKey>("password/login/second-factor/setup", { challenge })).data;
+}
+
+export async function confirmRequiredSecondFactor(
+  challenge: string,
+  code: string,
+): Promise<{ recoveryCodes: string[]; session: PasswordSession | null }> {
+  const { data } = await post<PasswordSession & { recovery_codes: string[] }>(
+    "password/login/second-factor/confirm",
+    { challenge, code },
+  );
+  const { recovery_codes, ...session } = data;
+  return { recoveryCodes: recovery_codes, session: session.access_token ? session : null };
+}
+
+export interface SecondFactorStatus {
+  available: boolean;
+  enabled: boolean;
+  required: boolean;
+  recovery_codes_left: number;
+  confirmed_at?: string | null;
+}
+
+const ownSecondFactor = <T>(path = "", body?: { password?: string; code?: string }) =>
+  fetchJsonWithAuth<T>(
+    `${TOKEVO_API_BASE_URL}auth/password/second-factor${path}`,
+    body && { method: "POST", body: JSON.stringify(body) },
+  );
+
+export const secondFactor = {
+  status: () => ownSecondFactor<SecondFactorStatus>(),
+  setup: (password: string) => ownSecondFactor<SecondFactorKey>("/setup", { password }),
+  confirm: async (code: string) =>
+    (await ownSecondFactor<{ recovery_codes: string[] }>("/confirm", { code })).recovery_codes,
+  newRecoveryCodes: async (password: string, code: string) =>
+    (await ownSecondFactor<{ recovery_codes: string[] }>("/recovery-codes", { password, code })).recovery_codes,
+  disable: async (password: string, code: string): Promise<void> => {
+    await ownSecondFactor("/disable", { password, code });
+  },
+};
 
 export interface InvitedAccount {
   email: string;

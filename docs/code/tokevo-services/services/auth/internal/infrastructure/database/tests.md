@@ -86,6 +86,10 @@ When the session (and with it any session lock its caller holds) is lost, the mi
 
 localCredentialsUp/Down is the first forward migration (Tokevo Lite's local password directory). It adds three tables: local_credentials, local_bootstrap and local_install.
 
+### `secondFactorsUp`
+
+`TestBaselineDown` takes 000007 down first, because its CHECK allows one key more than the baseline knows.
+
 ### `openMigrationTestDB`
 
 openMigrationTestDB provisions a throwaway schema, runs the real auth migrations into it, and returns the handle plus the schema name and its quoted form. Skipped when TOKEVO_AUTH_TEST_DB_DSN is unset, so `go test ./...` needs no infrastructure.

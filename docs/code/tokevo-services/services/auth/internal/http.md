@@ -720,6 +720,19 @@ adminInviteIDFromPath matches /api/auth/admin/invites/:id[/approve|/reject]. Ret
 
 The gateway forwards /auth without looking at the key class, so auth keeps inference keys off its own administration routes. A caller it cannot identify is left to the handler, which answers 401. `managementPath` leaves out /auth/rbac/snapshot, which returns the caller's own permissions, and /auth/service-tokens/validate, which checks the token in its body.
 
+## local_signin.go
+
+### `newLocalSignInServices`
+
+newLocalSignInServices wires sign-in for a deployment where Tokevo checks passwords itself (PASSWORD_DIRECTORY=local, Tokevo Lite). Email and password is the only method; there is no emailed code and no self-service sign-up, because there is no identity provider or mail delivery to back them. Mixing it with Keycloak is a boot failure: two places holding a password for one address is how accounts get confused.
+
+- `policy := application.NewSignInPolicy(localSignInOverrides{store},`: Local password remains available for operators and first-time Google linking, independent of the console's sign-in settings. Only the authenticator requirement is read from them.
+
+
+### `localSignInOverrides`
+
+Passes on the authenticator requirement alone. The other switches have no effect where Tokevo checks the passwords itself, and must not start to have one because a row exists.
+
 ## mcp_handlers.go
 
 ### `mcpRegisterLimiter`
@@ -1197,6 +1210,16 @@ respondMembershipSyncError maps membership-sync domain errors to HTTP. The owner
 
 - `c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error(), "code": "unknown_principal"})`: Pre-consolidation user id with no auth identity: a permanent, recorded skip for the dispatcher — first login mints a fresh id and re-emits enrollment under it.
 
+## second_factor_handlers.go
+
+### `handleSecondFactorRoutes`
+
+Two groups under `/auth/password/`, which the gateway already marks as never cached: `login/second-factor` for someone who is signing in and holds only a challenge, and `second-factor` for a signed-in person. Both take the password limits before any work is done.
+
+### `handleSecondFactorAccount`
+
+A session is needed. A session made from an API key is refused: whoever holds a key must not change how its owner signs in.
+
 ## server.go
 
 ### `Config.RefreshCookieSecure`
@@ -1313,12 +1336,6 @@ A method is BUILT whenever the deployment can serve it (Keycloak, SMTP and the s
 An env switch that is on while its dependencies are missing is still a boot failure: that is a deployment mistake, and answering every sign-in attempt with an outage would hide it.
 
 - `signupCapable := sender != nil && (passwordCapable || emailCodeCapable)`: Sign-up needs a way to email the person back, through either method.
-
-### `newLocalSignInServices`
-
-newLocalSignInServices wires sign-in for a deployment where Tokevo checks passwords itself (PASSWORD_DIRECTORY=local, Tokevo Lite). Email and password is the only method; there is no emailed code and no self-service sign-up, because there is no identity provider or mail delivery to back them. Mixing it with Keycloak is a boot failure: two places holding a password for one address is how accounts get confused.
-
-- `policy := application.NewSignInPolicy(nil,`: Local password remains available for operators and first-time Google linking, independent of the console's sign-in settings.
 
 ### `newPasswordAuthService`
 

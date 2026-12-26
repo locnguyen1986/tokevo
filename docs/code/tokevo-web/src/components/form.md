@@ -18,6 +18,7 @@ What the "check your email" view is about.
 - `url.searchParams.delete(URL_PARAM.MODAL);`: Case 4: Modal opened on another page -> stay on current page (without modal params)
 - `const handleSSOLogin = async (address: string) => {`: Single sign-on: the work email's domain names the organization's provider, and the browser goes straight to it through Keycloak.
 - `const completeSignIn = async (session: PasswordSession) => {`: Finish a password sign-in the same way the redirect callback does. The first-login bootstrap runs BEFORE the session is stored: storing it flips isAuthenticated, and the /login route navigates away on that, so a new account would otherwise race its own provisioning.
+- `setupSession.current = session;`: Held until the person has saved the recovery codes. Completing the sign-in closes the form that shows them.
 - `const sendCode = async (fromView: "signin" | "code") => {`: Emailed one-time code. The same request emails a link as well; the link opens /auth/email-login on whichever device reads the mail.
 - `<p className="text-center text-sm text-muted-foreground">`: No email on this deployment (Tokevo Lite): an approved invite cannot reach anyone, so accounts come from the operator.
 - `<p className="text-center text-sm text-muted-foreground">`: The email capability could not be read: no email-dependent path until it is, and a neutral way to ask again.

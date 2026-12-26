@@ -37,6 +37,9 @@ type LocalPasswordVerifier struct {
 	slots             chan struct{}
 	slotWait          time.Duration
 	accountingTimeout time.Duration
+	factors           SecondFactorStore
+	challenges        *passwordauth.LinkSigner
+	isAdmin           func(ctx context.Context, user identity.User) (bool, error)
 }
 
 func NewLocalPasswordVerifier(store LocalCredentialStore, sessions SessionIssuer) *LocalPasswordVerifier {
@@ -69,18 +72,30 @@ func (v *LocalPasswordVerifier) Login(ctx context.Context, email, password strin
 	if err != nil {
 		return passwordauth.TokenSet{}, err
 	}
+	if err := v.holdForSecondFactor(ctx, cred, email); err != nil {
+		return passwordauth.TokenSet{}, err
+	}
+	if err := v.finalize(ctx, cred); err != nil {
+		return passwordauth.TokenSet{}, err
+	}
+	return v.issue(ctx, cred)
+}
 
+func (v *LocalPasswordVerifier) finalize(ctx context.Context, cred localpassword.Credential) error {
 	actx, cancel := v.accountingContext(ctx)
+	defer cancel()
 	ok, err := v.store.FinalizeLocalLogin(actx, cred.UserID, cred.Hash)
-	cancel()
 	if err != nil {
 		log.Warn().Err(err).Int64("user_id", cred.UserID).Msg("local password sign-in: finalization failed")
-		return passwordauth.TokenSet{}, passwordauth.ErrProviderUnavailable
+		return passwordauth.ErrProviderUnavailable
 	}
 	if !ok {
-		return passwordauth.TokenSet{}, passwordauth.ErrInvalidCredentials
+		return passwordauth.ErrInvalidCredentials
 	}
+	return nil
+}
 
+func (v *LocalPasswordVerifier) issue(ctx context.Context, cred localpassword.Credential) (passwordauth.TokenSet, error) {
 	user, found, err := v.store.FindUserByID(ctx, cred.UserID)
 	if err != nil {
 		return passwordauth.TokenSet{}, passwordauth.ErrProviderUnavailable
@@ -121,28 +136,39 @@ func (v *LocalPasswordVerifier) verify(ctx context.Context, email, password stri
 		localpassword.BurnTime(password)
 		return localpassword.Credential{}, passwordauth.ErrInvalidCredentials
 	}
+	if err := v.checkPassword(ctx, cred, password); err != nil {
+		return localpassword.Credential{}, err
+	}
+	return cred, nil
+}
+
+func (v *LocalPasswordVerifier) checkPassword(ctx context.Context, cred localpassword.Credential, password string) error {
 	if cred.Disabled || cred.Locked(v.now()) {
 		localpassword.BurnTime(password)
-		return localpassword.Credential{}, passwordauth.ErrInvalidCredentials
+		return passwordauth.ErrInvalidCredentials
 	}
 	match, err := localpassword.Verify(cred.Hash, password)
 	if err != nil {
 		log.Error().Err(err).Int64("user_id", cred.UserID).Msg("local password sign-in: stored hash is unusable")
-		return localpassword.Credential{}, passwordauth.ErrInvalidCredentials
+		return passwordauth.ErrInvalidCredentials
 	}
 	if !match {
-		actx, cancel := v.accountingContext(ctx)
-		defer cancel()
-		counted, err := v.store.RecordLocalLoginFailure(actx, cred.UserID, cred.Hash, localpassword.MaxFailedAttempts, localpassword.LockDuration)
-		switch {
-		case err != nil:
-			log.Warn().Err(err).Int64("user_id", cred.UserID).Msg("local password sign-in: failure not recorded")
-		case !counted:
-			log.Debug().Int64("user_id", cred.UserID).Msg("local password sign-in: stale attempt (password replaced or account locked meanwhile) not charged")
-		}
-		return localpassword.Credential{}, passwordauth.ErrInvalidCredentials
+		v.recordFailure(ctx, cred)
+		return passwordauth.ErrInvalidCredentials
 	}
-	return cred, nil
+	return nil
+}
+
+func (v *LocalPasswordVerifier) recordFailure(ctx context.Context, cred localpassword.Credential) {
+	actx, cancel := v.accountingContext(ctx)
+	defer cancel()
+	counted, err := v.store.RecordLocalLoginFailure(actx, cred.UserID, cred.Hash, localpassword.MaxFailedAttempts, localpassword.LockDuration)
+	switch {
+	case err != nil:
+		log.Warn().Err(err).Int64("user_id", cred.UserID).Msg("local password sign-in: failure not recorded")
+	case !counted:
+		log.Debug().Int64("user_id", cred.UserID).Msg("local password sign-in: stale attempt (password replaced or account locked meanwhile) not charged")
+	}
 }
 
 func (v *LocalPasswordVerifier) confirmStillCurrent(ctx context.Context, cred localpassword.Credential, resp *AccessTokenResponse) error {

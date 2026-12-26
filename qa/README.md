@@ -82,6 +82,7 @@ browser selection; a zero or absent ID falls back to the server-resolved
 | `routing.spec.ts` | `tokevo admin apply`, tiers, rules, escalation, suggestions and evals |
 | `spending.spec.ts` | prices, tags, limits that stop a person, keys limited by address, metrics, prompts |
 | `people.spec.ts` | invitations, roles, teams, disabled people, sessions |
+| `second-factor.spec.ts` | authenticator codes, recovery codes, their reset, the requirement for platform administrators |
 | `cli.spec.ts` | every command's help, `up`, `doctor`, `admin`, `launch`, `connect`, `usage`, outcomes |
 | `billing/billing.spec.ts` | the same install with billing on: the wallet, who may see it, and an empty wallet that stops requests |
 | `pages.spec.ts` | every page of the app and of the console |

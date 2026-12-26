@@ -12,6 +12,7 @@ import {
   LayoutGrid,
   Plug,
   Settings,
+  ShieldCheck,
   SlidersHorizontal,
   Terminal,
   UserCircle,
@@ -112,6 +113,7 @@ interface AccountSection {
 export const accountSections: AccountSection[] = [
   { id: "profile", title: "Profile", href: ACCOUNT_HREF, icon: UserCircle, hint: "The account you are signed in with" },
   { id: "api-keys", title: "API keys", href: API_KEYS_HREF, icon: KeyRound, hint: "Your keys in every organization, their payer and their agent" },
+  { id: "security", title: "Security", href: "/account/security", icon: ShieldCheck, hint: "The authenticator that confirms your password sign-in" },
   { id: "preferences", title: "Preferences", href: "/account/preferences", icon: SlidersHorizontal, hint: "Theme and detail level on this device" },
   { id: "applications", title: "Connected applications", href: ACCOUNT_APPLICATIONS_HREF, icon: Plug, hint: "Applications such as Example app that may read Tokevo as you, and your consent to them" },
   { id: "captured-data", title: "Captured data", href: CAPTURED_DATA_HREF, icon: DatabaseZap, hint: "What this organization recorded from your requests, and your own exports", feature: "data_capture" },

@@ -134,6 +134,12 @@ outbox tables, never through each other's tables.
 **Addresses.** An API key can carry a list of the addresses it may be used from. The gateway tells auth where a request comes from, and auth
 refuses the key anywhere else ([ADR-0024](adr/0024-api-keys-limited-by-address.md)).
 
+**Administration.** An inference key calls models and never administers, whoever owns it. Administration needs a signed-in session or a
+management key ([ADR-0027](adr/0027-model-keys-do-not-administer.md)).
+
+**Sessions.** Auth accepts an access token only while its session lives, so signing out ends access at once. Where Tokevo checks the
+password, a person can add an authenticator code to it ([ADR-0030](adr/0030-authenticator-codes.md)).
+
 **Evidence.** Captured content, request tags, guardrail events and client telemetry never grant access and never set a price
 ([ADR-0013](adr/0013-labels-are-not-evidence.md)).
 
