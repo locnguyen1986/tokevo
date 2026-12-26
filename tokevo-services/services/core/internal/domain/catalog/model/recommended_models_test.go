@@ -56,6 +56,25 @@ func TestRecommendModelsKeepsALongListShort(t *testing.T) {
 	require.Len(t, ids, maxRecommendedModels, "no known family")
 }
 
+func TestRecommendModelsTakesTurnsBetweenMakers(t *testing.T) {
+	var previews []ProviderModelPreview
+	for i := range 30 {
+		previews = append(previews, priced(fmt.Sprintf("qwen%d-size%c", i, 'a'+i%26), 1, 2))
+	}
+	for _, id := range []string{"claude-opus-5", "gpt-6-luna", "gpt-6.1-sol", "glm-5.4", "glm-5.4-highspeed", "kimi-k3", "minimax-m4", "unlimited-svg", "qwen3-vl-plus"} {
+		previews = append(previews, priced(id, 1, 2))
+	}
+	video := priced("minimax-h3", 1, 2)
+	video.NoTextAnswer = true
+	ids, left := recommended(append(previews, video))
+	require.Len(t, ids, maxRecommendedModels)
+	require.Subset(t, ids, []string{"claude-opus-5", "gpt-6-luna", "gpt-6.1-sol", "glm-5.4", "kimi-k3", "minimax-m4", "qwen29-sized"})
+	require.Equal(t, LeftOutMore, left["glm-5.4-highspeed"], "another edition of a listed model")
+	require.Equal(t, LeftOutMore, left["qwen3-vl-plus"])
+	require.Equal(t, LeftOutMore, left["unlimited-svg"])
+	require.Equal(t, LeftOutNotChat, left["minimax-h3"])
+}
+
 func live(id string, input, output MicroUSD) *ProviderModel {
 	return &ProviderModel{ModelPublicID: id, Pricing: priced(id, input, output).Pricing}
 }

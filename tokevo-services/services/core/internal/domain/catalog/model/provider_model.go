@@ -305,6 +305,7 @@ type ProviderModelPreview struct {
 	Suggested               bool         `json:"suggested"`
 	Recommended             bool         `json:"recommended"`
 	LeftOut                 string       `json:"left_out,omitempty"`
+	NoTextAnswer            bool         `json:"-"`
 	TokenLimits             *TokenLimits `json:"token_limits,omitempty"`
 	Family                  *string      `json:"family,omitempty"`
 	SupportsImages          bool         `json:"supports_images"`

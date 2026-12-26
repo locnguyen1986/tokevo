@@ -312,7 +312,7 @@ fn listed_price(price: &Value) -> Option<Price> {
 
 const REASON: &str = "tokevo CLI";
 
-const TESTED_AT_ONCE: usize = 6;
+const TESTED_AT_ONCE: usize = 4;
 
 const SAVED_AT_ONCE: usize = 50;
 

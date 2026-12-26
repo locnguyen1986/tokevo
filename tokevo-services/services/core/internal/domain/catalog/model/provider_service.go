@@ -809,6 +809,7 @@ func (s *ProviderService) PreviewProviderModels(ctx context.Context, provider *P
 			Pricing:                 providerModel.Pricing,
 			TokenLimits:             providerModel.TokenLimits,
 			Family:                  family,
+			NoTextAnswer:            !answersInText(rawModel.Raw),
 			SupportsImages:          catalog.SupportsImages,
 			SupportsEmbeddings:      catalog.SupportsEmbeddings,
 			SupportsReasoning:       catalog.SupportsReasoning,

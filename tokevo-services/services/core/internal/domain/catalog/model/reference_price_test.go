@@ -1,6 +1,7 @@
 package model
 
 import (
+	"slices"
 	"testing"
 
 	"tokevo/core/internal/utils/httpclients/chat"
@@ -100,5 +101,28 @@ func TestListedUSDPerToken(t *testing.T) {
 		if got := listedUSDPerToken(bad); got != nil {
 			t.Errorf("%s: got %v", name, got)
 		}
+	}
+}
+
+func TestListedUSDPerTokenPrefersTheListInDollars(t *testing.T) {
+	got := listedUSDPerToken(map[string]any{
+		"pricing":     map[string]any{"prompt": "142857142857143", "completion": "714285714285715"},
+		"pricing_usd": map[string]any{"prompt": "0.00001", "completion": "0.00005", "cache_write": "0.0000125", "cache_write_1h": "0.00002"},
+	})
+	want := []PriceLine{
+		{Unit: Per1KPromptTokens, Amount: 10000, Currency: "USD"}, {Unit: Per1KCompletionTokens, Amount: 50000, Currency: "USD"},
+		{Unit: Per1KCacheCreationTokens, Amount: 12500, Currency: "USD"}, {Unit: Per1KCacheCreation1hTokens, Amount: 20000, Currency: "USD"},
+	}
+	if got == nil || !slices.Equal(got.Lines, want) {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestAnswersInText(t *testing.T) {
+	outputs := func(names ...any) map[string]any {
+		return map[string]any{"architecture": map[string]any{"output_modalities": names}}
+	}
+	if !answersInText(map[string]any{}) || !answersInText(outputs("image", "text")) || answersInText(outputs("video")) {
+		t.Fatal("only a model whose listed answers leave out text is not for chat")
 	}
 }

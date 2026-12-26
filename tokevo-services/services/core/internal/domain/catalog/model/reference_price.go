@@ -1,6 +1,7 @@
 package model
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/shopspring/decimal"
@@ -93,19 +94,31 @@ func PricingFromUSDPerToken(prompt, completion, cacheWrite, cacheRead string) (P
 var maxUSDPerToken = decimal.New(1, -2)
 
 func listedUSDPerToken(raw map[string]any) *Pricing {
-	pricing, ok := raw["pricing"].(map[string]any)
-	if !ok {
-		return nil
+	for _, list := range []string{"pricing_usd", "pricing"} {
+		pricing, _ := raw[list].(map[string]any)
+		text := func(keys ...string) string {
+			for _, key := range keys {
+				if value, ok := pricing[key].(string); ok {
+					return value
+				}
+			}
+			return ""
+		}
+		found, ok := PricingFromUSDPerToken(text("prompt"), text("completion"), text("input_cache_write", "cache_write"), text("input_cache_read", "cache_read"))
+		if !ok {
+			continue
+		}
+		if amount, ok := microUSDPer1K(text("input_cache_write_1h", "cache_write_1h")); ok {
+			found.Lines = append(found.Lines, PriceLine{Unit: Per1KCacheCreation1hTokens, Amount: amount, Currency: "USD"})
+		}
+		return &found
 	}
-	text := func(key string) string {
-		value, _ := pricing[key].(string)
-		return value
-	}
-	found, ok := PricingFromUSDPerToken(text("prompt"), text("completion"), text("input_cache_write"), text("input_cache_read"))
-	if !ok {
-		return nil
-	}
-	return &found
+	return nil
+}
+
+func answersInText(raw map[string]any) bool {
+	outputs := extractStringSliceFromMap(raw, "architecture", "output_modalities")
+	return len(outputs) == 0 || slices.Contains(outputs, "text")
 }
 
 func microUSDPer1K(usdPerToken string) (MicroUSD, bool) {

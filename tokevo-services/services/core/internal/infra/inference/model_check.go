@@ -3,6 +3,7 @@ package inference
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"regexp"
 	"strings"
@@ -10,13 +11,15 @@ import (
 	"time"
 
 	domainmodel "tokevo/core/internal/domain/catalog/model"
+	"tokevo/core/internal/domain/limits/trafficlimit"
 	"tokevo/core/internal/domain/routing/credentialsource"
 )
 
 const (
 	modelCheckLimit    = 16
-	modelCheckParallel = 6
-	modelCheckTimeout  = 30 * time.Second
+	modelCheckParallel = 4
+	modelCheckTimeout  = 20 * time.Second
+	modelCheckAgain    = 1500 * time.Millisecond
 	modelCheckMaxBytes = 64 << 10
 	modelCheckMessage  = 300
 )
@@ -53,6 +56,8 @@ func (ip *InferenceProvider) CheckModels(ctx context.Context, provider *domainmo
 		check.Message = clip(withoutKey(check.Message, key))
 		return check
 	}
+	ctx, cancel := context.WithTimeout(ctx, modelCheckTimeout)
+	defer cancel()
 	out := make([]domainmodel.ModelCheck, len(models))
 	slots := make(chan struct{}, modelCheckParallel)
 	var wg sync.WaitGroup
@@ -68,11 +73,14 @@ func (ip *InferenceProvider) CheckModels(ctx context.Context, provider *domainmo
 }
 
 func (ip *InferenceProvider) checkModel(ctx context.Context, provider *domainmodel.Provider, credential *credentialsource.Credential, model string) domainmodel.ModelCheck {
-	ctx, cancel := context.WithTimeout(ctx, modelCheckTimeout)
-	defer cancel()
 	var first *domainmodel.ModelCheck
 	for _, request := range modelCheckRequests(provider.Kind, model) {
 		check := ip.askModel(ctx, provider, credential, model, request)
+		for check.Status == http.StatusTooManyRequests && waited(ctx, modelCheckAgain) {
+			if again := ip.askModel(ctx, provider, credential, model, request); ctx.Err() == nil {
+				check = again
+			}
+		}
 		if check.Result == domainmodel.ModelReady || check.Result == domainmodel.ModelUnknown {
 			return check
 		}
@@ -84,6 +92,15 @@ func (ip *InferenceProvider) checkModel(ctx context.Context, provider *domainmod
 		}
 	}
 	return *first
+}
+
+func waited(ctx context.Context, pause time.Duration) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(pause):
+		return true
+	}
 }
 
 func (ip *InferenceProvider) askModel(ctx context.Context, provider *domainmodel.Provider, credential *credentialsource.Credential, model string, request modelCheckRequest) domainmodel.ModelCheck {
@@ -113,6 +130,10 @@ func (ip *InferenceProvider) askModel(ctx context.Context, provider *domainmodel
 	case got := <-done:
 		if got.err != nil {
 			check.Message = got.err.Error()
+			var refusal *trafficlimit.Refusal
+			if errors.As(got.err, &refusal) {
+				check.Status = http.StatusTooManyRequests
+			}
 			return check
 		}
 		check.Status = got.status

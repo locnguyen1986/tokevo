@@ -2,6 +2,7 @@ package insightsummarizer
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -16,6 +17,10 @@ import (
 	"tokevo/core/internal/domain/routing/credentialsource"
 	"tokevo/core/internal/infra/inference"
 )
+
+var errBusy = errors.New("the provider is busy")
+
+const busyPause = 1500 * time.Millisecond
 
 type ModelResolver interface {
 	SelectProviderModelForModelPublicID(ctx context.Context, modelPublicID string) (*domainmodel.ProviderModel, *domainmodel.Provider, error)
@@ -110,8 +115,17 @@ func (r *Routed) Complete(ctx context.Context, organizationID uint, system, user
 }
 
 func (r *Routed) Try(ctx context.Context, organizationID uint, model string) error {
-	_, _, err := r.routed(ctx, organizationID, model, "Answer with the single word: ready.", "Are you ready?")
-	return err
+	for {
+		_, _, err := r.routed(ctx, organizationID, model, "Answer with the single word: ready.", "Are you ready?")
+		if !errors.Is(err, errBusy) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(busyPause):
+		}
+	}
 }
 
 func (r *Routed) routed(ctx context.Context, organizationID uint, model, system, user string) (string, string, error) {
@@ -175,12 +189,19 @@ func (r *Routed) routed(ctx context.Context, organizationID uint, model, system,
 		}
 	}
 	if err != nil {
+		var refusal *trafficlimit.Refusal
+		if errors.As(err, &refusal) {
+			err = fmt.Errorf("%w: %w", errBusy, err)
+		}
 		return "", "", fmt.Errorf("summary model %q via %s: %w", model, provider.DisplayName, err)
 	}
 	if sess != nil && !observedFinal {
 		sess.Observe(ctx, claudepool.ObservationFromResponse(status, usage.ResponseHeader, usage.ErrorBody))
 	}
 	text, err := d.parse(raw, status)
+	if err != nil && status == http.StatusTooManyRequests {
+		err = fmt.Errorf("%w: %w", errBusy, err)
+	}
 	if err != nil {
 		return "", "", fmt.Errorf("summary model %q via %s: %w", model, provider.DisplayName, err)
 	}

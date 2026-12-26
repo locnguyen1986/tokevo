@@ -1342,6 +1342,9 @@ definitions:
     - init
     - filled
     - updated
+    - init
+    - filled
+    - updated
     type: string
     x-enum-comments:
       ModelCatalogStatusFilled: may update from Provider like OpenRouter
@@ -1349,6 +1352,9 @@ definitions:
       ModelCatalogStatusUpdated: manually updated by admin (cannot be auto-updated
         anymore
     x-enum-varnames:
+    - ModelCatalogStatusInit
+    - ModelCatalogStatusFilled
+    - ModelCatalogStatusUpdated
     - ModelCatalogStatusInit
     - ModelCatalogStatusFilled
     - ModelCatalogStatusUpdated
@@ -1398,6 +1404,21 @@ definitions:
     - per_1k_image_input_tokens
     - per_1k_image_cache_read_tokens
     - per_1k_audio_input_seconds
+    - per_1k_prompt_tokens
+    - per_1k_completion_tokens
+    - per_1k_cache_creation_tokens
+    - per_1k_cache_creation_1h_tokens
+    - per_1k_cache_read_tokens
+    - per_request
+    - per_image
+    - per_web_search
+    - per_internal_reasoning
+    - per_1k_audio_input_tokens
+    - per_1k_audio_output_tokens
+    - per_1k_audio_cache_read_tokens
+    - per_1k_image_input_tokens
+    - per_1k_image_cache_read_tokens
+    - per_1k_audio_input_seconds
     type: string
     x-enum-comments:
       Per1KAudioCacheReadTokens: 'nolint:gosec // G101: price unit identifier, not
@@ -1416,6 +1437,21 @@ definitions:
       Per1KImageInputTokens: 'nolint:gosec // G101: price unit identifier, not a credential'
       Per1KPromptTokens: 'nolint:gosec // G101: price unit identifier, not a credential'
     x-enum-varnames:
+    - Per1KPromptTokens
+    - Per1KCompletionTokens
+    - Per1KCacheCreationTokens
+    - Per1KCacheCreation1hTokens
+    - Per1KCacheReadTokens
+    - PerRequest
+    - PerImage
+    - PerWebSearch
+    - PerInternalReasoning
+    - Per1KAudioInputTokens
+    - Per1KAudioOutputTokens
+    - Per1KAudioCacheReadTokens
+    - Per1KImageInputTokens
+    - Per1KImageCacheReadTokens
+    - Per1KAudioInputSeconds
     - Per1KPromptTokens
     - Per1KCompletionTokens
     - Per1KCacheCreationTokens

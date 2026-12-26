@@ -76,6 +76,10 @@ forward runs the shared passthrough into memory and bounds how long the summaris
 
 providerEndpointURLs lists EVERY URL the provider row could route to — the endpoints list and base_url — because the forward falls back to base_url when the endpoint list is unhealthy, and the pool releases a secret only when all of them pass its host allowlist. Mirrors handlers/inference/messages.
 
+### `errBusy`
+
+The provider answered 429, or Tokevo's own limit for the provider key did. `Routed.Try` asks again until its caller's time is over, because a relay's limit on requests at the same time must not rule out the cheapest writer.
+
 ### `Routed.Try`
 
 Asks a model for one word on the same path a summary takes, so a model that passes can write summaries.

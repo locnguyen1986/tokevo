@@ -1,12 +1,14 @@
 package inference
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -23,7 +25,7 @@ func TestCheckModels(t *testing.T) {
 		_, limited := body["max_tokens"]
 		mu.Lock()
 		asked[model] = append(asked[model], r.URL.Path)
-		mu.Unlock()
+		defer mu.Unlock()
 		if r.Header.Get("Authorization") != "Bearer fixture-key-value" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
@@ -35,7 +37,9 @@ func TestCheckModels(t *testing.T) {
 		switch {
 		case model == "plain", model == "no-limit" && !limited, model == "responses-only" && strings.HasSuffix(r.URL.Path, "/responses"):
 			_, _ = w.Write([]byte(`{}`))
-		case model == "busy":
+		case model == "busy-once" && len(asked[model]) > 1:
+			_, _ = w.Write([]byte(`{}`))
+		case strings.HasPrefix(model, "busy"):
 			refuse(http.StatusTooManyRequests, "slow down")
 		case model == "broke":
 			refuse(http.StatusPaymentRequired, "no credit for fixture-key-value")
@@ -46,13 +50,16 @@ func TestCheckModels(t *testing.T) {
 	defer upstream.Close()
 	provider := &domainmodel.Provider{PublicID: "p", Kind: domainmodel.ProviderCustom, BaseURL: upstream.URL + "/v1"}
 	key := "fixture-key-value"
-	checks := NewInferenceProvider(nil).CheckModels(t.Context(), provider, &key, []string{"plain", "no-limit", "responses-only", "busy", "broke", "gone"})
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	checks := NewInferenceProvider(nil).CheckModels(ctx, provider, &key, []string{"plain", "no-limit", "responses-only", "busy", "busy-once", "broke", "gone"})
 
 	require.Equal(t, []domainmodel.ModelCheck{
 		{ModelID: "plain", Result: "ready", Status: 200},
 		{ModelID: "no-limit", Result: "ready", Status: 200},
 		{ModelID: "responses-only", Result: "ready", Status: 200},
 		{ModelID: "busy", Result: "unknown", Status: 429, Message: "slow down"},
+		{ModelID: "busy-once", Result: "ready", Status: 200},
 		{ModelID: "broke", Result: "refused", Status: 402, Message: "no credit for [key]"},
 		{ModelID: "gone", Result: "refused", Status: 400, Message: "not this way"},
 	}, checks)

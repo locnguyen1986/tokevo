@@ -37,7 +37,7 @@ func SuggestModels(previews []ProviderModelPreview) {
 	for i := range previews {
 		preview := &previews[i]
 		id := preview.ProviderOriginalModelID
-		if notForChat.MatchString(id) {
+		if preview.NoTextAnswer || notForChat.MatchString(id) {
 			continue
 		}
 		chat = append(chat, preview)
@@ -116,6 +116,21 @@ var (
 	variantOnly   = regexp.MustCompile(`(?i)preview|beta|-exp\b|:free|:extended|:thinking|latest$|base$|gpt-.*instruct`)
 	releaseSuffix = regexp.MustCompile(`-(?:\d{8}|\d{4}-\d{2}-\d{2}|\d{4})$`)
 	digits        = regexp.MustCompile(`\d+`)
+	forOneTask    = regexp.MustCompile(`ocr|character|-vl\b|vision|omni|translat|abliterated|uncensored|roleplay`)
+	knownMakers   = []*regexp.Regexp{
+		regexp.MustCompile(`(?:^|/)(?:gpt-|o\d)`),
+		regexp.MustCompile(`(?:^|/)deepseek-`),
+		regexp.MustCompile(`(?:^|/)gemini-`),
+		regexp.MustCompile(`(?:^|/)glm-`),
+		regexp.MustCompile(`(?:^|/)kimi-`),
+		regexp.MustCompile(`(?:^|/)minimax-`),
+		regexp.MustCompile(`(?:^|/)qwen`),
+		regexp.MustCompile(`(?:^|/)grok-`),
+		regexp.MustCompile(`(?:^|/)(?:mistral|ministral|magistral)-`),
+		regexp.MustCompile(`(?:^|/)llama-`),
+		regexp.MustCompile(`(?:^|/)command-`),
+		regexp.MustCompile(`(?:^|/)claude-`),
+	}
 )
 
 func RecommendModels(previews []ProviderModelPreview) {
@@ -125,7 +140,7 @@ func RecommendModels(previews []ProviderModelPreview) {
 		preview := &previews[i]
 		preview.Recommended, preview.LeftOut = false, ""
 		listed[strings.ToLower(preview.ProviderOriginalModelID)] = true
-		if notForChat.MatchString(preview.ProviderOriginalModelID) {
+		if preview.NoTextAnswer || notForChat.MatchString(preview.ProviderOriginalModelID) {
 			preview.LeftOut = LeftOutNotChat
 			continue
 		}
@@ -149,7 +164,7 @@ func RecommendModels(previews []ProviderModelPreview) {
 		usable = newestOfEachFamily(usable)
 	}
 	if len(usable) > maxRecommendedModels {
-		usable = knownFamiliesOnly(usable)
+		usable = bestKnown(usable)
 	}
 	for _, preview := range usable {
 		preview.Recommended = true
@@ -171,20 +186,49 @@ func newestOfEachFamily(models []*ProviderModelPreview) []*ProviderModelPreview 
 	return keepOnly(models, LeftOutOlder, func(preview *ProviderModelPreview) bool { return newest[family(preview)] == preview })
 }
 
-func knownFamiliesOnly(models []*ProviderModelPreview) []*ProviderModelPreview {
-	known := func(preview *ProviderModelPreview) bool {
-		return slices.ContainsFunc(suggestedFamilies, func(family *regexp.Regexp) bool {
-			return family.MatchString(preview.ProviderOriginalModelID)
+func bestKnown(models []*ProviderModelPreview) []*ProviderModelPreview {
+	picked := map[*ProviderModelPreview]bool{}
+	pick := func(preview *ProviderModelPreview) {
+		if len(picked) < maxRecommendedModels {
+			picked[preview] = true
+		}
+	}
+	for _, preview := range models {
+		if slices.ContainsFunc(suggestedFamilies, func(family *regexp.Regexp) bool { return family.MatchString(preview.ProviderOriginalModelID) }) {
+			pick(preview)
+		}
+	}
+	makers := make([][]*ProviderModelPreview, len(knownMakers))
+	for _, preview := range models {
+		name := strings.ToLower(preview.ProviderOriginalModelID)
+		maker := slices.IndexFunc(knownMakers, func(re *regexp.Regexp) bool { return re.MatchString(name) })
+		editionOf := func(other *ProviderModelPreview) bool {
+			return strings.HasPrefix(name, strings.ToLower(other.ProviderOriginalModelID)+"-")
+		}
+		if maker >= 0 && !picked[preview] && !forOneTask.MatchString(name) && !slices.ContainsFunc(models, editionOf) {
+			makers[maker] = append(makers[maker], preview)
+		}
+	}
+	longest := 0
+	for _, list := range makers {
+		slices.SortStableFunc(list, func(a, b *ProviderModelPreview) int {
+			return compareNumeric(b.ProviderOriginalModelID, a.ProviderOriginalModelID)
 		})
+		longest = max(longest, len(list))
 	}
-	picked := models
-	if slices.ContainsFunc(models, known) {
-		picked = keepOnly(models, LeftOutMore, known)
+	for turn := range longest {
+		for _, list := range makers {
+			if turn < len(list) {
+				pick(list[turn])
+			}
+		}
 	}
-	for _, preview := range picked[min(maxRecommendedModels, len(picked)):] {
-		preview.LeftOut = LeftOutMore
+	if len(picked) == 0 {
+		for _, preview := range models {
+			pick(preview)
+		}
 	}
-	return picked[:min(maxRecommendedModels, len(picked))]
+	return keepOnly(models, LeftOutMore, func(preview *ProviderModelPreview) bool { return picked[preview] })
 }
 
 func keepOnly(models []*ProviderModelPreview, reason string, keep func(*ProviderModelPreview) bool) []*ProviderModelPreview {

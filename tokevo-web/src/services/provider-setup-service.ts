@@ -191,7 +191,7 @@ export async function findMoreModels(): Promise<{ found: { existing: ExistingPro
   return { found: found.filter((entry) => entry !== null), failed };
 }
 
-const CHECKED_AT_ONCE = 6;
+const CHECKED_AT_ONCE = 4;
 const SAVED_AT_ONCE = 10;
 
 async function checkModels(source: ProviderSource, ids: string[], onProgress: (done: number) => void): Promise<Map<string, { result: string; message?: string }>> {

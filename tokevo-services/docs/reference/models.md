@@ -257,14 +257,16 @@ checked before it is created.
 
 A model without a readable price may carry a suggestion: `reference_pricing`, with
 `reference_pricing_source` `provider` (per-token prices in the provider's list, in OpenRouter's
-format) or `public_list` (the list at `TOKEVO_CORE_REFERENCE_PRICES_URL`, read at most once an hour,
+format; `pricing_usd` is read before `pricing`) or `public_list` (the list at `TOKEVO_CORE_REFERENCE_PRICES_URL`, read at most once an hour,
 for OpenAI, Anthropic, Google, Mistral, Cohere and Perplexity). No key or model id is sent to that
 list. A suggestion is never saved and never bills until an administrator confirms it as a price.
 
 `suggested` marks the models to start with: every chat model of a list with at most four, otherwise the
 newest priced model of up to four families that coding tools use (`domain/catalog/model/suggested_models.go`).
 `recommended` marks every current one, and `left_out` says why another is not: `not_chat`, `no_price`, `variant`
-(a preview or a dated copy of a listed model), `older` (a list longer than 24 keeps the newest of each family) or `more`.
+(a preview or a dated copy of a listed model), `older` (a list longer than 24 keeps the newest of each family) or `more`
+(past 24, the families above come first, then the other well-known makers in turns). A model whose listed
+`output_modalities` have no `text` is `not_chat`.
 
 The customer app's `/setup` page and `tokevo admin provider add` use these calls, for callers with `admin.models.manage` in the
 platform scope.

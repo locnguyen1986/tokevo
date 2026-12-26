@@ -15,7 +15,7 @@ Doing all of it without asking is not acceptable either. A price decides what pe
 
 Tokevo looks at every model a provider lists, tests the good ones, and shows one list with prices. One confirmation saves the models and sets up what depends on them. The setup page and the command line do the same through the same endpoints.
 
-- **Recommendation.** The server marks the current chat models that have a known price, at most 24 for each provider. Every other model carries the reason it is left out.
+- **Recommendation.** The server marks the current chat models that have a known price, at most 24 for each provider, taking turns between the well-known makers when there are more. Every other model carries the reason it is left out.
 - **Test.** Each new model gets one very short request with the provider's key, before anything is saved. A refused model is left out and named. A model that was only busy or slow is added and named.
 - **Confirmation.** On the page it is the button under the visible prices. On the command line it is the command itself, which prints every price; `--dry-run` prints them first.
 - **Save.** The server prices and publishes the confirmed models in one call. A model that fails is named, and the others stay.

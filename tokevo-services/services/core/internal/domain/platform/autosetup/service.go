@@ -3,6 +3,7 @@ package autosetup
 import (
 	"context"
 	"slices"
+	"sync"
 	"time"
 
 	"tokevo/contract/utils/platformerrors"
@@ -246,12 +247,16 @@ func (s *Service) chooseWriter(ctx context.Context, org *organization.Organizati
 		return err
 	}
 	cheapest := domainmodel.CheapestModels(live)
-	for _, model := range cheapest[:min(maxWritersTried, len(cheapest))] {
+	cheapest = cheapest[:min(maxWritersTried, len(cheapest))]
+	var failures []error
+	if !dryRun {
+		if failures = s.tryAll(ctx, org.ID, cheapest); ctx.Err() != nil {
+			return ctx.Err()
+		}
+	}
+	for i, model := range cheapest {
 		if !dryRun {
-			if err := s.try(ctx, org.ID, model); err != nil {
-				if ctx.Err() != nil {
-					return ctx.Err()
-				}
+			if err := failures[i]; err != nil {
 				out.Tried = append(out.Tried, TriedWriter{Model: model, Error: err.Error()})
 				continue
 			}
@@ -267,6 +272,16 @@ func (s *Service) chooseWriter(ctx context.Context, org *organization.Organizati
 		out.Reason = "None of the cheapest models could write a summary."
 	}
 	return nil
+}
+
+func (s *Service) tryAll(ctx context.Context, organizationID uint, models []string) []error {
+	failures := make([]error, len(models))
+	var wait sync.WaitGroup
+	for i, model := range models {
+		wait.Go(func() { failures[i] = s.try(ctx, organizationID, model) })
+	}
+	wait.Wait()
+	return failures
 }
 
 func (s *Service) try(ctx context.Context, organizationID uint, model string) error {

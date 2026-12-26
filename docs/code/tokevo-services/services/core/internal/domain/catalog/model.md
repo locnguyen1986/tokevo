@@ -2079,7 +2079,11 @@ maxUSDPerToken ($10,000 per million) is far above any real price: a larger figur
 
 ### `listedUSDPerToken`
 
-listedUSDPerToken reads a price from a provider's own model list in the OpenRouter format: {"pricing": {"prompt": "0.000003", "completion": ...}}, strings in USD per token. A sync does not read this format, so it is only ever a suggestion.
+listedUSDPerToken reads a price from a provider's own model list in the OpenRouter format: {"pricing": {"prompt": "0.000003", "completion": ...}}, strings in USD per token. A sync does not read this format, so it is only ever a suggestion. Some lists give `pricing` in another currency and the dollars in `pricing_usd`, which is therefore read first.
+
+### `answersInText`
+
+False only when the provider's list names a model's outputs and text is not one of them, such as a video model whose name does not say so.
 
 ### `microUSDPer1K`
 
@@ -2238,9 +2242,13 @@ compareNumeric orders ids so that a higher version is larger: 4.10 after 4.9.
 
 Marks every model worth adding and gives the others a reason. A list where nothing has a price is someone's own server, so there a missing price is no reason to leave a model out. A dated or preview id stays when it is the only form of its model.
 
-### `knownFamiliesOnly`
+### `bestKnown`
 
-The last cut for a relay with hundreds of models. When no known family is on the list it changes nothing, and the first ones are kept instead.
+The last cut for a relay with hundreds of models. The families coding tools use come first. The free places go to the other well-known makers in turns, newest first, so one maker with many sizes does not take them all. A name that adds a word to another listed one is another edition of it, and is left out. With no known name on the list, the first ones are kept.
+
+### `forOneTask`
+
+Models that answer in text but are made for one task. They would surprise someone who picked them for chat or coding.
 
 ## ranked_models.go
 

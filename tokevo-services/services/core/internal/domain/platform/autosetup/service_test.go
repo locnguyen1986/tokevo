@@ -3,6 +3,7 @@ package autosetup
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -22,6 +23,7 @@ type fake struct {
 	refuses    map[string]bool
 	platform   bool
 	tried      []string
+	trying     sync.Mutex
 }
 
 func (f *fake) LiveModels(context.Context) ([]*domainmodel.ProviderModel, error) { return f.live, nil }
@@ -71,7 +73,9 @@ func (f *fake) UpdateOrganizationFeatures(_ context.Context, _ uint, on map[stri
 
 func (f *fake) RequiresOrganizationModel() bool { return !f.platform }
 func (f *fake) Try(_ context.Context, _ uint, model string) error {
+	f.trying.Lock()
 	f.tried = append(f.tried, model)
+	f.trying.Unlock()
 	if f.refuses[model] {
 		return errors.New("cannot write")
 	}
@@ -154,7 +158,7 @@ func TestInsightsPicksTheCheapestModelThatCanWrite(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, Kept, got.WriterChange)
 	require.Equal(t, []string{organization.FeatureInsightsPromptSummaries}, got.Changed)
-	require.Len(t, f.tried, 2)
+	require.Len(t, f.tried, 3, "a writer that was kept is not tried again")
 
 	got, err = s.Insights(t.Context(), 7, InsightsInput{})
 	require.NoError(t, err)

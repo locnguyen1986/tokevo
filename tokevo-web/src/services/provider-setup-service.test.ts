@@ -105,7 +105,7 @@ describe("saving models", () => {
     const { sent, live } = server({ models: ids });
     await saveModels({ draft }, ids.map((id) => ({ id, lines: price(1, 2) })), () => {});
     expect(live.size).toBe(24);
-    expect(sent).toHaveLength(8);
+    expect(sent).toHaveLength(10);
   });
   it("keeps the models that were saved when one was not", async () => {
     server({ models: ["a", "b"], broken: "b" });
