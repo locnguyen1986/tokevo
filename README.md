@@ -4,9 +4,9 @@
 
 # Tokevo
 
-**The AI router with the token economics built in.**
+**See what your AI work costs, and what it's for.**
 
-One endpoint in front of every model provider, with every token metered, priced, attributed and capped.
+The open source AI router you host: one endpoint for every model, with spending by person, team and tag, and limits that stop it.
 
 [Website](https://tokevo.dev) · [Quickstart](#quickstart) · [Ways to run it](#ways-to-run-it) · [Documentation](#documentation) · [Contributing](CONTRIBUTING.md)
 
@@ -17,7 +17,14 @@ One endpoint in front of every model provider, with every token metered, priced,
 
 Point an OpenAI or Anthropic SDK, or a coding agent, at Tokevo and use any model you have configured.
 Tokevo picks the provider, forwards the request, records what it cost and who spent it, and stops
-requests at the limits you set. You host it yourself.
+requests at the limits you set.
+
+- **See the cost** of each person, team, key, agent, model and tag. Tag requests with a project, and you see what the
+  project cost.
+- **See what it was for.** Optional [insights](tokevo-docs/content/docs/getting-started/insights.mdx) sum up what each
+  team worked on from its coding sessions, and you can report merged pull requests or closed tickets to
+  [see what each one cost](tokevo-services/docs/reference/value-outcomes.md).
+- **Stay in control.** Limits stop requests before the money is gone. Prompts are stored only if you turn that on.
 
 ## Quickstart
 
