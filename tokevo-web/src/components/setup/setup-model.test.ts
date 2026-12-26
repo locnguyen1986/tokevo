@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  agentPrompt, defaultTool, envSnippet, isDemoModel, launchCommand, microPer1K, normalizeAddress, orderModels, parseEmails, parseModelIds,
-  perPersonLimit, presetOfKey, priceLines, providerProblem, requestCost, samePrice, suggestedTeamName, toolWarning, typedPrice, usdPerMillion,
+  agentPrompt, defaultTool, envSnippet, isDemoModel, launchCommand, leftOutSummary, microPer1K, normalizeAddress, orderModels, parseEmails, parseModelIds,
+  perPersonLimit, presetOfKey, priceChange, priceLines, providerProblem, requestCost, samePrice, startingModels, suggestedTeamName, toolWarning, typedPrice, usdPerMillion,
   type FoundModel, type PriceLine,
 } from "./setup-model";
 
@@ -111,5 +111,32 @@ describe("people", () => {
     for (const other of [{ window_kind: "calendar_week" }, { window_kind: "rolling" }, { enforcement_mode: "observe" }, { exclude_org_key: true }]) {
       expect(perPersonLimit([{ ...policy, ...other } as UsageLimitPolicy], 5)).toBeUndefined();
     }
+  });
+});
+
+describe("checking every model", () => {
+  const models: FoundModel[] = [
+    { ...found("ready"), recommended: true, suggested: true },
+    { ...found("ready-2"), recommended: true },
+    { ...found("unpriced", null), recommended: true, leftOut: "no_price" },
+    { ...found("dated"), leftOut: "variant" },
+    { ...found("used"), priceSource: "current", leftOut: "older" },
+  ];
+  it("ticks what is recommended with a price, and everything in use", () => {
+    expect(startingModels(models)).toEqual(["used", "ready", "ready-2"]);
+    expect(startingModels(models, { free: true })).toEqual(["used", "ready", "ready-2", "unpriced"]);
+    expect(startingModels(models, { typed: ["dated"] })).toEqual(["used", "dated"]);
+  });
+  it("falls back to a few suggestions when no price is known", () => {
+    expect(startingModels([{ ...found("a", null), recommended: true, suggested: true }, { ...found("b", null), recommended: true }])).toEqual(["a"]);
+  });
+  it("says why the others are left out", () => {
+    expect(leftOutSummary(models)).toBe("Left out: 1 has no known price, 1 is a preview or a dated copy.");
+    expect(leftOutSummary([found("a")])).toBe("");
+  });
+  it("offers a listed price only for a model in use whose price moved", () => {
+    expect(priceChange({ ...found("a"), priceSource: "current", listed: price(1500, 2000) })).toEqual({ input: "1.50", output: "2.00" });
+    expect(priceChange({ ...found("a"), priceSource: "current", listed: price(1000, 2000) })).toBeNull();
+    expect(priceChange({ ...found("a"), listed: price(1500, 2000) })).toBeNull();
   });
 });

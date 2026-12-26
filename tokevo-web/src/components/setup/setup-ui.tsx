@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
+export const count = (n: number) => `${n} model${n === 1 ? "" : "s"}`;
+
 export function Step({ id, title, state, children }: { id: string; title: string; state: string; children: ReactNode }) {
   return (
     <section aria-labelledby={`setup-${id}`} data-testid={`setup-${id}`} className="space-y-4 border-t py-7">

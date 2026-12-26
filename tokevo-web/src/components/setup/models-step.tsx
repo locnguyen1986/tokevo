@@ -1,64 +1,93 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Loader2, Search } from "lucide-react";
-import { Button, Checkbox, Input, Label, Switch } from "@tokevo/ui";
+import { Loader2 } from "lucide-react";
+import { Button, Input, Label, Switch } from "@tokevo/ui";
 import { PROVIDERS_HREF } from "@/components/workspace/nav-model";
 import { UpstreamHeadersEditor } from "@/components/providers/upstream-headers-editor";
 import { headersFromRows, upstreamHeadersError, type UpstreamHeaderRow } from "@/components/providers/upstream-headers";
-import { findModels, saveModels, type ExistingProvider, type ProviderDraft } from "@/services/provider-setup-service";
-import {
-  PROVIDER_PRESETS,
-  microPer1K,
-  normalizeAddress,
-  orderModels,
-  parseModelIds,
-  presetOf,
-  presetOfKey,
-  priceLines,
-  providerProblem,
-  typedPrice,
-  type FoundModel,
-} from "./setup-model";
-import { Choice, FIELD, Note, Problem, Step } from "./setup-ui";
+import { findModels, findMoreModels, type ProviderDraft } from "@/services/provider-setup-service";
+import { FinishPanel, type SetupOutcome } from "./finish-panel";
+import { PriceList, rowsOf, type FoundProvider } from "./price-list";
+import { PROVIDER_PRESETS, normalizeAddress, parseModelIds, presetOf, presetOfKey, providerProblem } from "./setup-model";
+import { Choice, FIELD, Note, Problem, Step, count } from "./setup-ui";
 
 export interface CatalogModel {
   id: string;
   model_display_name?: string;
 }
 
-interface Row {
-  model: FoundModel;
-  on: boolean;
-  input: string;
-  output: string;
+export interface InsightsChoice {
+  organizationId: number;
+  personal: boolean;
 }
 
-const PAGE = 40;
-const count = (n: number) => `${n} model${n === 1 ? "" : "s"}`;
-
-export function ModelsStep({ catalog, demoOnly, canAdd, canBringKeys, onSaved }: {
+export function ModelsStep({ catalog, demoOnly, canAdd, canBringKeys, insights, onSaved }: {
   catalog: CatalogModel[] | null;
   demoOnly: boolean;
   canAdd: boolean;
   canBringKeys: boolean;
+  insights: InsightsChoice | null;
   onSaved: () => Promise<void>;
 }) {
   const [adding, setAdding] = useState(false);
+  const [more, setMore] = useState<FoundProvider[] | null>(null);
+  const [outcome, setOutcome] = useState<SetupOutcome | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
   const ready = catalog !== null && catalog.length > 0 && !demoOnly;
+
+  async function finished(result: SetupOutcome) {
+    await onSaved();
+    setOutcome(result);
+    setMore(null);
+    setAdding(false);
+  }
+
+  async function checkAll() {
+    setChecking(true);
+    setProblem(null);
+    try {
+      const { found, failed } = await findMoreModels();
+      if (found.length === 0) {
+        setProblem(failed.length > 0 ? `${failed.join(", ")} did not answer. Try again, or check its key in the platform console.` : "There is no model provider to check.");
+        return;
+      }
+      setMore(found.map(({ existing, models }) => {
+        const inUse = models.filter((model) => model.priceSource === "current");
+        const free = inUse.length > 0 && inUse.every((model) => model.lines?.every((line) => line.amount_micro_usd === 0));
+        return { source: { existing }, label: existing.name, rows: rowsOf(models, { free }) };
+      }));
+      setOutcome(null);
+    } catch (failure) {
+      setProblem(providerProblem(failure instanceof Error ? failure.message : "The providers could not be checked."));
+    } finally {
+      setChecking(false);
+    }
+  }
 
   if (catalog === null) {
     return <Step id="models" title="Models" state=""><p role="status" className="text-sm text-muted-foreground">Checking which models are ready…</p></Step>;
   }
+  if (more) return <PriceList found={more} insights={insights} backLabel="Cancel" onBack={() => setMore(null)} onFinished={finished} />;
   if (ready && !adding) {
     const names = catalog.slice(0, 5).map((model) => model.id).join(", ");
     return (
       <Step id="models" title="Models" state={`${count(catalog.length)} ready`}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="min-w-0 flex-1 basis-64 break-words text-sm leading-relaxed">
-            {names}{catalog.length > 5 ? ` and ${catalog.length - 5} more` : ""}
-          </p>
-          {canAdd ? <Button variant="outline" size="lg" onClick={() => setAdding(true)}>Add another provider</Button> : null}
-        </div>
+        {outcome ? <FinishPanel outcome={outcome} /> : (
+          <p className="break-words text-sm leading-relaxed">{names}{catalog.length > 5 ? ` and ${catalog.length - 5} more` : ""}</p>
+        )}
+        {problem ? <Problem>{problem}</Problem> : null}
+        {canAdd ? (
+          <>
+            <div className="flex flex-wrap gap-3">
+              <Button variant="outline" size="lg" className="h-11" disabled={checking} onClick={() => void checkAll()}>
+                {checking ? <Loader2 className="animate-spin" aria-hidden /> : null}{checking ? "Checking every model" : "Check for more models"}
+              </Button>
+              <Button variant="outline" size="lg" className="h-11" disabled={checking} onClick={() => { setOutcome(null); setAdding(true); }}>Add another provider</Button>
+            </div>
+            {outcome ? null : <Note>Checking looks at every model your providers offer and their prices, then sets up fallback and Insights. You confirm before anything is saved.</Note>}
+          </>
+        ) : null}
       </Step>
     );
   }
@@ -80,12 +109,15 @@ export function ModelsStep({ catalog, demoOnly, canAdd, canBringKeys, onSaved }:
     <AddProvider
       intro={demoOnly ? "A demo model that returns fixed text is ready for trying things out. Add a real provider for your team." : null}
       onCancel={ready ? () => setAdding(false) : undefined}
-      onSaved={async () => { await onSaved(); setAdding(false); }}
+      insights={insights}
+      onFinished={finished}
     />
   );
 }
 
-function AddProvider({ intro, onCancel, onSaved }: { intro: string | null; onCancel?: () => void; onSaved: () => Promise<void> }) {
+function AddProvider({ intro, insights, onCancel, onFinished }: {
+  intro: string | null; insights: InsightsChoice | null; onCancel?: () => void; onFinished: (outcome: SetupOutcome) => Promise<void>;
+}) {
   const [source, setSource] = useState<"key" | "own">("key");
   const [advanced, setAdvanced] = useState(false);
   const [presetId, setPresetId] = useState("");
@@ -96,7 +128,7 @@ function AddProvider({ intro, onCancel, onSaved }: { intro: string | null; onCan
   const [ids, setIds] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [found, setFound] = useState<{ draft: ProviderDraft; label: string; rows: Row[]; existing?: ExistingProvider } | null>(null);
+  const [found, setFound] = useState<FoundProvider | null>(null);
 
   const own = !advanced && source === "own";
   const recognised = presetOfKey(secret);
@@ -140,14 +172,11 @@ function AddProvider({ intro, onCancel, onSaved }: { intro: string | null; onCan
         setProblem("The provider answered, but listed no models. Turn on Advanced and type the model IDs you want.");
         return;
       }
-      const inUse = models.filter((model) => model.priceSource === "current").map((model) => model.id);
-      const ticked = [...new Set([...inUse, ...(next.modelIds.length > 0 ? next.modelIds : models.filter((model) => model.suggested).map((model) => model.id))])];
-      const rows = orderModels(models, ticked).map((model): Row => {
-        const price = typedPrice(model.lines);
-        const free = own && !model.lines;
-        return { model, on: ticked.includes(model.id), input: free ? "0" : price.input, output: free ? "0" : price.output };
+      setFound({
+        source: { draft: next, existing },
+        label: preset.id === "custom" && !own ? next.name : label,
+        rows: rowsOf(models, { free: own, typed: next.modelIds }),
       });
-      setFound({ draft: next, label: preset.id === "custom" && !own ? next.name : label, rows, existing });
     } catch (failure) {
       setProblem(providerProblem(failure instanceof Error ? failure.message : "The provider could not be checked."));
     } finally {
@@ -165,15 +194,7 @@ function AddProvider({ intro, onCancel, onSaved }: { intro: string | null; onCan
     setPresetId("");
   }
 
-  if (found) {
-    return (
-      <PriceList
-        {...found}
-        onBack={() => setFound(null)}
-        onSaved={onSaved}
-      />
-    );
-  }
+  if (found) return <PriceList found={[found]} insights={insights} backLabel="Change provider" onBack={() => setFound(null)} onFinished={onFinished} />;
 
   return (
     <Step id="models" title="Add your models" state="Everything else needs this">
@@ -220,7 +241,7 @@ function AddProvider({ intro, onCancel, onSaved }: { intro: string | null; onCan
         <Note>
           {own
             ? "Any OpenAI-compatible address the Tokevo server can reach. If Tokevo runs in Docker, localhost means its container; use host.docker.internal or the machine’s address."
-            : "Tokevo asks the provider for its models and suggests a few with their prices. You confirm before anything is saved. The key is stored encrypted and never shown again."}
+            : "Tokevo checks every model the provider offers and looks up the prices. You confirm once, and it sets up the rest. The key is stored encrypted and never shown again."}
         </Note>
         {problem ? <Problem>{problem}</Problem> : null}
         <div className="flex flex-wrap items-center gap-3">
@@ -277,124 +298,5 @@ function Field({ id, label, value, onChange, placeholder, disabled, secret, hint
       />
       {hint ? <p id={`${id}-hint`} className="text-xs text-muted-foreground">{hint}</p> : null}
     </div>
-  );
-}
-
-function PriceList({ draft, label, rows: initial, existing, onBack, onSaved }: {
-  draft: ProviderDraft; label: string; rows: Row[]; existing?: ExistingProvider; onBack: () => void; onSaved: () => Promise<void>;
-}) {
-  const [rows, setRows] = useState(initial);
-  const [query, setQuery] = useState("");
-  const [shown, setShown] = useState(PAGE);
-  const [saving, setSaving] = useState<number | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-
-  const change = (id: string, patch: Partial<Row>) => setRows((all) => all.map((row) => (row.model.id === id ? { ...row, ...patch } : row)));
-  const matches = useMemo(() => {
-    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    return rows.filter((row) => words.every((word) => `${row.model.id} ${row.model.name}`.toLowerCase().includes(word)));
-  }, [rows, query]);
-  const chosen = rows.filter((row) => row.on);
-  const unpriced = chosen.filter((row) => microPer1K(row.input) === null || microPer1K(row.output) === null);
-  const busy = saving !== null;
-  const guessed = rows.some((row) => row.model.priceSource === "public_list");
-  const known = rows.filter((row) => row.model.lines).length;
-
-  async function save() {
-    if (busy || chosen.length === 0 || unpriced.length > 0) return;
-    setSaving(0);
-    setProblem(null);
-    try {
-      await saveModels(draft, chosen.map((row) => ({
-        id: row.model.id,
-        lines: priceLines(row.model.lines, microPer1K(row.input) ?? 0, microPer1K(row.output) ?? 0),
-      })), setSaving);
-      await onSaved();
-    } catch (failure) {
-      setProblem(`${providerProblem(failure instanceof Error ? failure.message : "Saving did not finish.")} What was saved so far is kept; saving again continues from there.`);
-      setSaving(null);
-    }
-  }
-
-  const status = busy
-    ? `Saving ${Math.min(saving + 1, chosen.length)} of ${chosen.length}…`
-    : chosen.length === 0
-      ? "Tick at least one model."
-      : unpriced.length > 0
-        ? `${count(unpriced.length)} still need${unpriced.length === 1 ? "s" : ""} a price.`
-        : "Tokevo counts spending and limits with these prices. You can change them later.";
-
-  return (
-    <Step id="models" title="Choose models and check prices" state="Check the prices">
-      <p className="max-w-prose text-sm leading-relaxed">
-        <strong className="font-semibold">{label} works. {count(rows.length)} found.</strong>{" "}
-        {known === 0
-          ? "It does not report prices, so enter what you pay."
-          : guessed
-            ? "Prices come from a public price list. Check them against what you pay."
-            : known < rows.length ? "Enter a price where there is none." : rows.some((row) => row.model.priceSource === "current") ? "Models you already use keep their current price." : "The prices are the provider’s own."}
-        {existing ? ` ${existing.name} is already connected: saving adds these models${draft.apiKey ? " and replaces its key" : ""}.` : ""}
-      </p>
-      {rows.length > 8 ? (
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-          <Input aria-label="Search models" type="search" value={query} placeholder={`Search ${count(rows.length)}`} disabled={busy}
-            onChange={(event) => { setQuery(event.target.value); setShown(PAGE); }} className={`${FIELD} pl-9`} />
-        </div>
-      ) : null}
-      <ul className="max-h-[32rem] divide-y overflow-y-auto border-y" aria-label="Models" tabIndex={rows.length > 8 ? 0 : undefined}>
-        {matches.slice(0, shown).map((row) => <PriceRow key={row.model.id} row={row} disabled={busy} onChange={(patch) => change(row.model.id, patch)} />)}
-        {matches.length === 0 ? <li className="py-4 text-sm text-muted-foreground">No model matches “{query}”.</li> : null}
-        {matches.length > shown ? <li className="py-3"><Button variant="ghost" onClick={() => setShown((n) => n + PAGE)}>Show more ({matches.length - shown})</Button></li> : null}
-      </ul>
-      {problem ? <Problem>{problem}</Problem> : null}
-      <div className="flex flex-wrap items-center gap-3">
-        <Button size="lg" className="h-11" disabled={busy || chosen.length === 0 || unpriced.length > 0} onClick={() => void save()}>
-          {busy ? <Loader2 className="animate-spin" aria-hidden /> : null}
-          {busy ? "Saving" : chosen.length === 0 ? "Use models" : `Use ${count(chosen.length)}`}
-        </Button>
-        <Button size="lg" variant="outline" className="h-11" disabled={busy} onClick={onBack}>Change provider</Button>
-      </div>
-      <p role="status" className="text-sm text-muted-foreground">{status}</p>
-    </Step>
-  );
-}
-
-function PriceRow({ row, disabled, onChange }: { row: Row; disabled: boolean; onChange: (patch: Partial<Row>) => void }) {
-  const { model, on } = row;
-  const id = `setup-model-${model.id}`;
-  const bad = { input: on && microPer1K(row.input) === null, output: on && microPer1K(row.output) === null };
-  const original = typedPrice(model.lines);
-  const edited = row.input !== original.input || row.output !== original.output;
-  const note = bad.input || bad.output
-    ? row.input || row.output ? "Enter dollars per 1M tokens, with at most 3 decimals" : "No price found. Enter one, or leave this model out"
-    : model.priceSource === "none" || edited ? "Your price" : model.priceSource === "current" ? "Current price" : model.priceSource === "provider" ? "Provider’s price" : "Public list price";
-  const priceField = (side: "input" | "output", title: string) => (
-    <label className="block text-xs text-muted-foreground">
-      <span aria-hidden className="mb-1 block">{title}, $ per 1M</span>
-      <Input
-        aria-label={`${title} price for ${model.id}, dollars per 1M tokens`}
-        inputMode="decimal"
-        value={row[side]}
-        placeholder="0.00"
-        disabled={disabled}
-        aria-invalid={bad[side]}
-        aria-describedby={`${id}-note`}
-        onChange={(event) => onChange({ [side]: event.target.value, on: true })}
-        className="h-10 w-28 bg-card text-base tabular-nums text-foreground md:text-sm"
-      />
-    </label>
-  );
-  return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-1 py-3">
-      <div className="flex min-w-0 flex-1 basis-56 items-center gap-3">
-        <Checkbox id={id} checked={on} disabled={disabled} onCheckedChange={(value) => onChange({ on: value === true })} className="size-5" />
-        <label htmlFor={id} className="min-w-0 cursor-pointer py-1">
-          <span className="block break-all text-sm font-medium">{model.id}</span>
-          <span id={`${id}-note`} className={`block text-xs ${bad.input || bad.output ? "text-destructive" : "text-muted-foreground"}`}>{!on && model.priceSource === "none" && !row.input ? "No price found" : note}</span>
-        </label>
-      </div>
-      <div className="flex gap-2 pl-8 sm:pl-0">{priceField("input", "Input")}{priceField("output", "Output")}</div>
-    </li>
   );
 }

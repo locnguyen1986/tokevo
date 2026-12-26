@@ -2079,7 +2079,11 @@ maxUSDPerToken ($10,000 per million) is far above any real price: a larger figur
 
 ### `listedUSDPerToken`
 
-listedUSDPerToken reads a price from a provider's own model list in the OpenRouter format: {"pricing": {"prompt": "0.000003", "completion": ...}}, strings in USD per token. A sync does not read this format, so it is only ever a suggestion.
+listedUSDPerToken reads a price from a provider's own model list in the OpenRouter format: {"pricing": {"prompt": "0.000003", "completion": ...}}, strings in USD per token. A sync does not read this format, so it is only ever a suggestion. Some lists give `pricing` in another currency and the dollars in `pricing_usd`, which is therefore read first.
+
+### `answersInText`
+
+False only when the provider's list names a model's outputs and text is not one of them, such as a video model whose name does not say so.
 
 ### `microUSDPer1K`
 
@@ -2233,6 +2237,38 @@ hasKnownPrice reports whether a preview has an input and an output price. Zero f
 ### `compareNumeric`
 
 compareNumeric orders ids so that a higher version is larger: 4.10 after 4.9.
+
+### `RecommendModels`
+
+Marks every model worth adding and gives the others a reason. A list where nothing has a price is someone's own server, so there a missing price is no reason to leave a model out. A dated or preview id stays when it is the only form of its model.
+
+### `bestKnown`
+
+The last cut for a relay with hundreds of models. The families coding tools use come first. The free places go to the other well-known makers in turns, newest first, so one maker with many sizes does not take them all. A name that adds a word to another listed one is another edition of it, and is left out. With no known name on the list, the first ones are kept.
+
+### `forOneTask`
+
+Models that answer in text but are made for one task. They would surprise someone who picked them for chat or coding.
+
+## ranked_models.go
+
+### `CheapestModels`
+
+One blended price, three parts input to one part output, which is about what coding tools use.
+
+### `StrongestModels`
+
+One model of each strong family first, so that a fallback goes to another provider's model and not to the same one's older version. Then the others by price, and small models last. Price stands for strength only among models of no known family.
+
+### `chainModels`
+
+Leaves out models that answer only one API format (codex and pro models), the demo and anything without a price: a fallback has to serve every request.
+
+## model_check.go
+
+### `ModelUnknown`
+
+Busy, slow or down when it was tested. That says nothing about the key's access, so such a model is still added.
 
 ## sync_exclude.go
 

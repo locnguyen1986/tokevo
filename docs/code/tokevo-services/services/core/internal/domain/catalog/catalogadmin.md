@@ -594,3 +594,13 @@ legacyModelKeyRates is the model-wide rate admission falls back to before cutove
 ### `maxRate`
 
 maxRate is the model-wide rate of the rows' key (domainmodel.ModelKeyRate, the rate admission falls back to), a row in override priced at price instead of its own.
+
+## publish.go
+
+### `Service.Publish`
+
+The steps a person takes in the Models area, for many models in one call: a setup with 24 models would otherwise be about 200 requests, past the request limit. Each step is its own transaction with its own audit entry, so what was saved before a failure stays, and running it again continues.
+
+### `needsCost`
+
+A new model has no cost, and it cannot serve without one, so it takes the price. A cost that was the same as the price before a change follows it. A cost from the provider or one set by hand stays.

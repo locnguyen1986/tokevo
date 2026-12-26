@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	domainmodel "tokevo/core/internal/domain/catalog/model"
@@ -13,6 +14,7 @@ type dialect struct {
 	kind    string
 	path    string
 	request func(model, system, user string) ([]byte, error)
+	plain   func(model, system, user string) ([]byte, error)
 	parse   func(raw []byte, status int) (string, error)
 }
 
@@ -23,17 +25,30 @@ var (
 		request: func(model, system, user string) ([]byte, error) {
 			return json.Marshal(newChatRequest(model, system, user))
 		},
+		plain: func(model, system, user string) ([]byte, error) {
+			return json.Marshal(newPlainChatRequest(model, system, user))
+		},
 		parse: parseChatResponse,
 	}
 	dialectAnthropic = dialect{
 		kind: "anthropic",
 		path: "/messages",
 		request: func(model, system, user string) ([]byte, error) {
-			return json.Marshal(anthropicRequest{Model: model, MaxTokens: summaryMaxTokens, Temperature: summaryTemperature, System: system, Messages: []anthropicMessage{{Role: "user", Content: user}}})
+			temperature := summaryTemperature
+			return json.Marshal(newAnthropicRequest(model, system, user, &temperature))
+		},
+		plain: func(model, system, user string) ([]byte, error) {
+			return json.Marshal(newAnthropicRequest(model, system, user, nil))
 		},
 		parse: parseAnthropicResponse,
 	}
 )
+
+var rejectedParameter = regexp.MustCompile(`(?i)temperature|max_tokens`)
+
+func newAnthropicRequest(model, system, user string, temperature *float64) anthropicRequest {
+	return anthropicRequest{Model: model, MaxTokens: summaryMaxTokens, Temperature: temperature, System: system, Messages: []anthropicMessage{{Role: "user", Content: user}}}
+}
 
 func dialectFor(provider *domainmodel.Provider) dialect {
 	if provider != nil && provider.Kind == domainmodel.ProviderAnthropic {
@@ -45,7 +60,7 @@ func dialectFor(provider *domainmodel.Provider) dialect {
 type anthropicRequest struct {
 	Model       string             `json:"model"`
 	MaxTokens   int                `json:"max_tokens"`
-	Temperature float64            `json:"temperature"`
+	Temperature *float64           `json:"temperature,omitempty"`
 	System      string             `json:"system,omitempty"`
 	Messages    []anthropicMessage `json:"messages"`
 }

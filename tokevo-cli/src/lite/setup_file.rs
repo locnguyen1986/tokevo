@@ -16,6 +16,8 @@ struct Document {
     #[serde(default)]
     limits: Limits,
     routing: Option<Routing>,
+    #[serde(default)]
+    summaries: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -27,6 +29,8 @@ struct ProviderEntry {
     key_env: Option<String>,
     #[serde(default)]
     suggested: bool,
+    #[serde(default)]
+    auto: bool,
     #[serde(default)]
     models: IndexMap<String, Option<ModelPrice>>,
 }
@@ -67,6 +71,7 @@ pub struct SetupFile {
     pub(super) providers: Vec<Plan>,
     pub(super) limits: Vec<(&'static str, String)>,
     pub(super) routing: Option<Routing>,
+    pub(super) summaries: bool,
 }
 
 pub fn read(path: &Path) -> Result<SetupFile, Failure> {
@@ -103,6 +108,7 @@ pub(super) fn parse(
             api_key_env: entry.key_env.clone(),
             models: entry.models.keys().cloned().collect(),
             suggested: entry.suggested,
+            auto: entry.auto,
             ..Default::default()
         };
         let mut plan = admin::plan(&options, env).map_err(what)?;
@@ -120,6 +126,12 @@ pub(super) fn parse(
         }
         providers.push(plan);
     }
+    if document.summaries && !providers.iter().any(|p| p.auto) {
+        return Err(Failure::new(
+            "summaries needs a provider with auto: true",
+            "The format is described in docs/deployment.md, under \"Setup file\"",
+        ));
+    }
     let mut limits = Vec::new();
     for (allocation, limit) in [
         ("per_user", &document.limits.each_person),
@@ -133,6 +145,7 @@ pub(super) fn parse(
         providers,
         limits,
         routing: document.routing,
+        summaries: document.summaries,
     })
 }
 
@@ -243,6 +256,11 @@ limits:
                 "limits: {each_person: lots}",
                 "'lots' is not a limit",
                 "month",
+            ),
+            (
+                "{summaries: true, providers: [{preset: openai, suggested: true}]}",
+                "summaries needs a provider with auto",
+                "Setup file",
             ),
             ("model: x", "unknown field `model`", "Setup file"),
         ] {

@@ -19,10 +19,10 @@ It downloads Tokevo Lite with its own PostgreSQL (about 90 MB, once), starts it 
 
 ```bash
 export OPENAI_API_KEY=...
-tokevo admin provider add --preset openai --suggested
+tokevo admin provider add --preset openai --auto
 ```
 
-`--suggested` adds a few current models at their public list prices and prints both: compare them with what you pay. To choose yourself, use `--models`, `--price-in` and `--price-out` (US dollars per 1 million tokens). Repeating the command keeps the prices of models already in use.
+`--auto` tests the provider's current models, adds those that answer at list prices, and sets up [fallback and Insights](/getting-started/quick-start#what-is-set-up-for-you). It prints every price: compare them with what you pay, or look first with `--dry-run`. `tokevo admin auto` checks your connected providers for new models later. To choose yourself, use `--models`, `--price-in` and `--price-out` (US dollars per 1 million tokens). Repeating the command keeps the prices of models already in use.
 
 A provider you add in the console instead lists its models under **Models > Discovery**. Give a model a price and publish it there before anyone can use it.
 

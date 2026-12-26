@@ -8,7 +8,7 @@ const usd = (input: number, output: number) => ({ lines: [
 ] });
 
 async function fixture(page: Page, person: Person, models: string[] = []) {
-  const state = { models, requests: [] as object[], sent: [] as { path: string; body: Record<string, unknown> }[], price: null as object | null, active: false };
+  const state = { models, requests: [] as object[], sent: [] as { path: string; body: Record<string, unknown> }[] };
   await page.addInitScript((welcome) => {
     localStorage.setItem('auth-storage', JSON.stringify({ state: { user: { id: '7', name: 'Sam', email: 'sam@acme-labs.invalid', pro: false }, isAuthenticated: true, accessToken: 'synthetic-test-session', refreshToken: null }, version: 0 }));
     if (welcome) localStorage.setItem('organization-welcome', JSON.stringify({ state: { pendingFor: '7' }, version: 0 }));
@@ -30,7 +30,7 @@ async function fixture(page: Page, person: Person, models: string[] = []) {
     if (path === '/v1/me/bootstrap') return send({ ok: true, user_id: 7, onboarding_eligible: true, personal_org: { state: 'active', organization_id: 7 } });
     if (path === '/v1/me/org-features') return send({ organization_id: org.id, features: {} });
     if (path === '/v1/me/permissions') return send({ data: { assignments: [], permissions: person === 'administrator'
-      ? { 'platform:': { 'admin.models.manage': true }, 'org:5': { 'org.admin': true, 'org.members.invite': true, 'org.usage_limits.manage': true } }
+      ? { 'platform:': { 'admin.models.manage': true, 'admin.workspace.manage': true }, 'org:5': { 'org.admin': true, 'org.members.invite': true, 'org.usage_limits.manage': true } }
       : {} } });
     if (path === '/v1/models') return send({ data: state.models.map((id) => ({ id })) });
     if (path === '/v1/usage/me/requests') return send({ data: state.requests });
@@ -38,15 +38,18 @@ async function fixture(page: Page, person: Person, models: string[] = []) {
     if (path === '/v1/admin/providers' && !post) return send({ data: [] });
     if (path === '/v1/admin/providers') return send({ id: 'prov_1' });
     if (path === '/v1/admin/providers/preview-models') return send({ data: [
-      { provider_original_model_id: 'priced', suggested: true, pricing: usd(3000, 15000) },
-      { provider_original_model_id: 'unpriced', suggested: true, pricing: { lines: null } },
+      { provider_original_model_id: 'priced', suggested: true, recommended: true, pricing: usd(3000, 15000) },
+      { provider_original_model_id: 'closed', recommended: true, pricing: usd(1000, 2000) },
+      { provider_original_model_id: 'unpriced', left_out: 'no_price', pricing: { lines: null } },
     ] });
-    if (path === '/v1/admin/models/provider-models') return send({ data: [{ id: 'pm_1', provider_id: 'prov_1', provider_original_model_id: 'priced', model_public_id: 'acme/priced', pricing: state.price ?? { lines: null } }] });
-    if (path === '/v1/admin/models/manage/models') return send({ data: [{ id: 1, public_id: 'acme/priced' }] });
-    if (path === '/v1/admin/models/manage/models/1') return send({ model: { id: 1, lifecycle: 'live' }, offerings: [{ id: 9, public_id: 'pm_1', active: state.active }] });
-    if (path === '/v1/admin/models/manage/models/1/prices') { state.price = body.price as object; return send({}); }
-    if (path === '/v1/admin/models/manage/offerings/9') { state.active = true; state.models = ['acme/priced']; return send({}); }
-    if (path.startsWith('/v1/admin/models/manage/')) return send({});
+    if (path === '/v1/admin/providers/check-models') return send({ data: (body.model_ids as string[]).map((id) => ({ model_id: id, result: id === 'closed' ? 'refused' : 'ready', message: id === 'closed' ? 'Your plan does not include this model.' : undefined })) });
+    if (path === '/v1/admin/models/manage/publish') {
+      const models = body.models as { model_id: string }[];
+      state.models = models.map((model) => `acme/${model.model_id}`);
+      return send({ data: models.map((model) => ({ model_id: model.model_id, public_id: `acme/${model.model_id}` })) });
+    }
+    if (path === '/v1/admin/models/routing-setup') return send({ groups: [{ id: 'tokevo/best', change: 'not_possible', models: [], reason: 'It needs two models.' }] });
+    if (path === '/v1/admin/organizations/5/insights-setup') return send({ writer: 'acme/priced', writer_change: 'added', insights: true, summaries: body.summaries });
     if (path === '/v1/admin/active-org/usage-limits/policies' && !post) return send({ policies: [] });
     if (path === '/v1/admin/active-org/usage-limits/policies') return send({ id: 1, ...body });
     if (path === '/v1/admin/active-org/invites') return send({ data: { id: 3, email: body.email, role: 'member', status: 'pending', delivery_status: 'not_configured', accept_url: '/invites/synthetic' } });
@@ -69,10 +72,16 @@ test('an administrator adds priced models and sees the first request arrive', as
   await expect(models.getByLabel('Provider, recognised from the key')).toHaveValue('openrouter');
   await models.getByRole('button', { name: 'Find models' }).click();
 
-  await expect(models.getByRole('button', { name: 'Use 2 models' })).toBeDisabled();
+  await expect(models.getByText('OpenRouter works. 3 models checked.')).toBeVisible();
   await models.getByRole('checkbox', { name: /unpriced/ }).click();
-  await models.getByRole('button', { name: 'Use 1 model' }).click();
+  await expect(models.getByRole('button', { name: 'Set up 3 models' })).toBeDisabled();
+  await models.getByRole('checkbox', { name: /unpriced/ }).click();
+  await models.getByRole('button', { name: 'Set up 2 models' }).click();
   await expect(models.getByText('1 model ready')).toBeVisible();
+  const outcome = page.getByTestId('setup-outcome');
+  await expect(outcome).toContainText('closed: Your plan does not include this model.');
+  await expect(outcome).toContainText('acme/priced');
+  expect(state.sent.find((call) => call.path.endsWith('/insights-setup'))?.body, 'reading prompts needs its own yes').toEqual({ summaries: false });
   expect(state.sent.find((call) => call.path === '/v1/admin/providers')?.body).toMatchObject({ vendor: 'openrouter', api_key: 'sk-or-synthetic', selected_model_ids: ['priced'] });
 
   const receipt = page.getByTestId('setup-receipt');

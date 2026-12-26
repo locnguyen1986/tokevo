@@ -3,6 +3,7 @@ package models
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -98,6 +99,14 @@ func (f *fakeCatalogAdmin) RevertCostToSynced(context.Context, string, uint, str
 func (f *fakeCatalogAdmin) Discovery(context.Context, domainmodel.InboxView, *uint) ([]domainmodel.InboxRow, error) {
 	return nil, f.err
 }
+func (f *fakeCatalogAdmin) Publish(_ context.Context, actor string, _ uint, models []catalogadmin.PricedModel, _ string) ([]catalogadmin.PublishedModel, error) {
+	f.actor = actor
+	out := []catalogadmin.PublishedModel{}
+	for _, m := range models {
+		out = append(out, catalogadmin.PublishedModel{UpstreamID: m.UpstreamID, PublicID: "acme/" + m.UpstreamID})
+	}
+	return append(out, catalogadmin.PublishedModel{UpstreamID: "broken", Err: errors.New("secret detail")}), f.err
+}
 func (f *fakeCatalogAdmin) IgnoreDiscovered(context.Context, string, uint, string) (*domainmodel.DiscoveredModel, error) {
 	return &domainmodel.DiscoveredModel{ID: 5}, f.err
 }
@@ -154,6 +163,8 @@ var catalogRoutes = []struct {
 	{http.MethodGet, manage + "/models?lifecycle=draft", "", http.StatusOK, []platformerrors.ErrorType{platformerrors.ErrorTypeValidation}},
 	{http.MethodPost, manage + "/models", `{"public_id":"acme/new","reason":"r"}`, http.StatusCreated,
 		[]platformerrors.ErrorType{platformerrors.ErrorTypeValidation, platformerrors.ErrorTypeConflict}},
+	{http.MethodPost, manage + "/publish", `{"provider_id":7,"reason":"r","models":[{"model_id":"m","price":{"lines":[]}}]}`, http.StatusOK,
+		[]platformerrors.ErrorType{platformerrors.ErrorTypeValidation}},
 	{http.MethodGet, manage + "/models/1", "", http.StatusOK, []platformerrors.ErrorType{platformerrors.ErrorTypeNotFound}},
 	{http.MethodPatch, manage + "/models/1", `{"display_name":"M","reason":"r"}`, http.StatusOK,
 		[]platformerrors.ErrorType{platformerrors.ErrorTypeValidation, platformerrors.ErrorTypeNotFound, platformerrors.ErrorTypeConflict}},
@@ -480,5 +491,19 @@ func TestOldAdminEndpointsBindErrorsCarryACode(t *testing.T) {
 		}
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 		require.NotEmpty(t, body.Code, tc.path)
+	}
+}
+
+func TestPublishReportsEachModel(t *testing.T) {
+	svc := &fakeCatalogAdmin{}
+	engine := newCatalogAdminEngine(t, svc)
+	price := `{"lines":[{"unit":"per_1k_prompt_tokens","amount_micro_usd":1}]}`
+	rec := serve(engine, http.MethodPost, "/v1/admin/models/manage/publish", `{"provider_id":7,"reason":"r","models":[{"model_id":"m","price":`+price+`}]}`)
+	want := `{"data":[{"model_id":"m","public_id":"acme/m"},{"model_id":"broken","error":"the model could not be saved"}]}`
+	if rec.Code != http.StatusOK || rec.Body.String() != want || svc.actor != "42" {
+		t.Fatalf("got %d %s, actor %q", rec.Code, rec.Body.String(), svc.actor)
+	}
+	if rec := serve(engine, http.MethodPost, "/v1/admin/models/manage/publish", `{"provider_id":7,"reason":"r","models":[]}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("no models: %d", rec.Code)
 	}
 }

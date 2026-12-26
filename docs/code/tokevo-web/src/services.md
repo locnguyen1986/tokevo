@@ -955,7 +955,7 @@ CreatedOrganization is the shape POST /v1/organizations returns — the caller i
 
 ## provider-setup-service.ts
 
-Adds a model provider with its prices from the customer app's setup page. These are platform administration calls (admin.models.manage): the page shows them only to a platform administrator and the gateway authorizes each one. The sequence is the one `tokevo admin provider add` runs (tokevo-cli/src/lite/admin.rs); every step can be repeated, so a failure in the middle is resolved by saving again.
+Adds a model provider with its prices from the customer app's setup page. These are platform administration calls (admin.models.manage): the page shows them only to a platform administrator and the gateway authorizes each one. The sequence is the one `tokevo admin provider add --auto` runs (tokevo-cli/src/lite/admin.rs); every step can be repeated, so a failure in the middle is resolved by saving again.
 
 ### `ProviderDraft.autoName`
 
@@ -964,6 +964,22 @@ The page chose the name, so a taken one gets a number instead of a refusal.
 ### `ProviderDraft.modelIds`
 
 Ids typed by hand, for a provider that does not list them.
+
+### `CHECKED_AT_ONCE`
+
+As many as the server tests at the same time, so that the page can show progress.
+
+### `findMoreModels`
+
+Uses each provider's saved key. The demo and the classifier have no models to add.
+
+### `LIMIT_WAITS_MS`
+
+The admin API allows 100 requests a minute for each person. A request over it is refused before it does anything, so it is safe to send again. The waits add up to a minute, which refills the whole allowance.
+
+### `saveModels`
+
+New models are tested before the provider is saved, so a key without access leaves nothing behind.
 
 ### `knownLines`
 
@@ -987,14 +1003,6 @@ Asks the provider what it serves. Nothing is saved.
 ### `offerings`
 
 Every offering of a provider: the list answers 20 rows unless asked for more.
-
-### `publishDiscovered`
-
-An install that syncs into the Discovery inbox serves nothing new until it is published: put each chosen model without an offering into the catalog, switched off. priceAndEnable then prices it and makes it live.
-
-### `priceAndEnable`
-
-- `const cost = (await detailOf(model.id)).offerings?.find((item) => item.id === offering.id)?.cost;`: What the provider charges is the same price, unless the provider reported its own cost or an administrator set one. Read after pricing: on an install without versioned prices the cost follows the price.
 
 ### `saveModels`
 

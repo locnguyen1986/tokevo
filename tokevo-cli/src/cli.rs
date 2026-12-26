@@ -598,6 +598,18 @@ fn provider_args(command: Command) -> Command {
             "suggested",
             "Accept suggested models and public list prices where you give none",
         ))
+        .arg(flag(
+            "auto",
+            "Set up everything: test every current model, add those that answer at list prices, then fallback and Insights",
+        ))
+        .arg(summaries_flag().requires("auto"))
+}
+
+fn summaries_flag() -> Arg {
+    flag(
+        "summaries",
+        "Also let the Insights writer summarize what people type; the text is deleted afterwards",
+    )
 }
 
 fn provider_options(matches: &clap::ArgMatches) -> crate::lite::admin::ProviderOptions {
@@ -617,6 +629,8 @@ fn provider_options(matches: &clap::ArgMatches) -> crate::lite::admin::ProviderO
         price_in: text("price-in"),
         price_out: text("price-out"),
         suggested: matches.get_flag("suggested"),
+        auto: matches.get_flag("auto"),
+        summaries: matches.get_flag("summaries"),
     }
 }
 
@@ -634,7 +648,7 @@ again is safe: it starts what is stopped and keeps what exists.
 Examples:
   tokevo up                                # Demo provider, ready to call
   tokevo up --json                         # The same, for scripts and agents
-  OPENAI_API_KEY=... tokevo up --suggested  # With OpenAI, suggested models and list prices
+  OPENAI_API_KEY=... tokevo up --auto      # With OpenAI: its models at list prices, fallback, Insights
   tokevo up --base-url http://localhost:11434/v1 --models <id> --price-in 0 --price-out 0
   tokevo up --file tokevo.yaml             # Providers, models and limits from a file
   tokevo up --billing                      # Add prepaid credit and wallets; kept until --billing=off
@@ -683,6 +697,7 @@ it. TOKEVO_LITE_WEB_PORT and TOKEVO_LITE_ADMIN_PORT change ports 8080 and 8081."
             "price-in",
             "price-out",
             "suggested",
+            "auto",
         ]),
     )
     .arg(flag(
@@ -879,7 +894,9 @@ TOKEVO_LITE_ADMIN_PASSWORD, else the administrator `tokevo up` created.
 
 Examples:
   tokevo admin provider list
-  tokevo admin provider add --preset anthropic --suggested
+  tokevo admin provider add --preset anthropic --auto --dry-run
+  tokevo admin provider add --preset anthropic --auto
+  tokevo admin auto                        # the same for the providers you have
   tokevo admin provider add --preset anthropic --models <id> --price-in 3 --price-out 15
   tokevo admin apply tokevo.yaml --dry-run
   tokevo admin key create ci
@@ -904,9 +921,36 @@ Every endpoint is described at <url>/openapi.json.",
                 .subcommand_required(true)
                 .arg_required_else_help(true)
                 .subcommand(Command::new("list").about("List providers"))
-                .subcommand(provider_args(Command::new("add").about(
-                    "Register a provider (or update it), price its models and switch them on",
-                ))),
+                .subcommand(
+                    provider_args(Command::new("add").about(
+                        "Register a provider (or update it), price its models and switch them on",
+                    ))
+                    .arg(flag(
+                        "dry-run",
+                        "Print the models and prices without saving anything",
+                    )),
+                ),
+        )
+        .subcommand(
+            Command::new("auto")
+                .about("Check every model of every provider and set up the rest; safe to repeat")
+                .after_help(
+                    "
+For each connected provider: finds its current models, sends each new one a very
+short test request, adds those that answer at the provider's price or the public
+list price, and leaves out the rest with the reason. Then it creates tokevo/best
+and tokevo/fast with fallback, picks the cheapest model that can write for
+Insights and turns Insights on.
+
+What is already set stays as it is, prices too: a price that differs from the
+list is shown as listed_in_per_million and listed_out_per_million. Running this
+accepts the prices of the models it adds; --dry-run prints them first.",
+                )
+                .arg(summaries_flag())
+                .arg(flag(
+                    "dry-run",
+                    "Test the models and print what would change, without saving anything",
+                )),
         )
         .subcommand(
             Command::new("apply")
@@ -919,7 +963,7 @@ differs. What the file does not mention stays as it is, and nothing is removed.
   # tokevo.yaml
   providers:
     - preset: openai               # its key is read from OPENAI_API_KEY
-      suggested: true              # a few current models at list prices
+      auto: true                   # current models at list prices, fallback, Insights
     - name: Local models
       base_url: http://localhost:11434/v1
       models:                      # USD per 1M tokens
@@ -938,7 +982,9 @@ differs. What the file does not mention stays as it is, and nothing is removed.
         use: {tier: fast}
         mode: shadow               # shadow, canary (with percent) or on
 
-A provider's key comes from the variable key_env names, else the preset's own.",
+A provider's key comes from the variable key_env names, else the preset's own.
+suggested: true instead of auto adds only a few models. summaries: true at the
+top lets the Insights writer summarize what people type.",
                 )
                 .arg(
                     Arg::new("file")
@@ -1002,8 +1048,15 @@ fn run_admin(matches: &clap::ArgMatches) -> ! {
     let text = |m: &clap::ArgMatches, name: &str| m.get_one::<String>(name).cloned();
     let command = match matches.subcommand() {
         Some(("provider", sub)) => match sub.subcommand() {
-            Some(("add", add)) => AdminCommand::ProviderAdd(provider_options(add)),
+            Some(("add", add)) => AdminCommand::ProviderAdd {
+                options: provider_options(add),
+                dry_run: add.get_flag("dry-run"),
+            },
             _ => AdminCommand::ProviderList,
+        },
+        Some(("auto", sub)) => AdminCommand::Auto {
+            summaries: sub.get_flag("summaries"),
+            dry_run: sub.get_flag("dry-run"),
         },
         Some(("apply", sub)) => AdminCommand::Apply {
             file: text(sub, "file").unwrap_or_default().into(),

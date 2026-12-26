@@ -113,7 +113,7 @@ func registerAutoEnableNewModels(requested *bool) bool {
 	return false
 }
 
-func (providerHandler *ProviderHandler) PreviewProviderModels(addProviderRequest requestmodels.AddProviderRequest, ctx context.Context) (*modelresponses.ProviderModelPreviewListResponse, error) {
+func (providerHandler *ProviderHandler) transientProvider(ctx context.Context, addProviderRequest requestmodels.AddProviderRequest) (*domainmodel.Provider, error) {
 	endpoints, err := addProviderRequest.GetEndpointList()
 	if err != nil {
 		return nil, platformerrors.AsError(ctx, platformerrors.LayerHandler, err, "invalid endpoints")
@@ -139,6 +139,30 @@ func (providerHandler *ProviderHandler) PreviewProviderModels(addProviderRequest
 	if err != nil {
 		return nil, platformerrors.AsError(ctx, platformerrors.LayerHandler, err, "build provider preview failed")
 	}
+	return provider, nil
+}
+
+func (providerHandler *ProviderHandler) CheckModels(ctx context.Context, publicID string, request requestmodels.CheckModelsRequest) (*modelresponses.ModelCheckListResponse, error) {
+	var provider *domainmodel.Provider
+	var apiKey *string
+	var err error
+	if publicID == "" {
+		apiKey = &request.Provider.APIKey
+		provider, err = providerHandler.transientProvider(ctx, *request.Provider)
+	} else if provider, err = providerHandler.providerService.FindByPublicID(ctx, publicID); err == nil && provider == nil {
+		err = platformerrors.NewError(ctx, platformerrors.LayerHandler, platformerrors.ErrorTypeNotFound, "provider not found", nil, "2f9a7c14-6b3e-4d58-8a07-c15e93b7d202")
+	}
+	if err != nil {
+		return nil, platformerrors.AsError(ctx, platformerrors.LayerHandler, err, "failed to find provider")
+	}
+	return &modelresponses.ModelCheckListResponse{Data: providerHandler.inferenceProvider.CheckModels(ctx, provider, apiKey, request.ModelIDs)}, nil
+}
+
+func (providerHandler *ProviderHandler) PreviewProviderModels(addProviderRequest requestmodels.AddProviderRequest, ctx context.Context) (*modelresponses.ProviderModelPreviewListResponse, error) {
+	provider, err := providerHandler.transientProvider(ctx, addProviderRequest)
+	if err != nil {
+		return nil, err
+	}
 
 	if provider.Category != domainmodel.ProviderCategoryLLM {
 		response := modelresponses.BuildProviderModelPreviewListResponse(nil)
@@ -157,6 +181,7 @@ func (providerHandler *ProviderHandler) PreviewProviderModels(addProviderRequest
 
 	providerHandler.inferenceProvider.SuggestReferencePrices(ctx, provider, previews)
 	domainmodel.SuggestModels(previews)
+	domainmodel.RecommendModels(previews)
 	response := modelresponses.BuildProviderModelPreviewListResponse(previews)
 	return &response, nil
 }
@@ -191,6 +216,7 @@ func (providerHandler *ProviderHandler) PreviewProviderModelsForProvider(ctx con
 
 	providerHandler.inferenceProvider.SuggestReferencePrices(ctx, provider, previews)
 	domainmodel.SuggestModels(previews)
+	domainmodel.RecommendModels(previews)
 	response := modelresponses.BuildProviderModelPreviewListResponse(previews)
 	return &response, nil
 }

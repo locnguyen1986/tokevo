@@ -213,6 +213,7 @@ The [decision records](adr/README.md) say what was decided, why, and what was re
 | Tool-call rules match patterns | A command written another way passes | Allow a short list and block the rest; keep the agent's own machine locked down ([ADR-0018](adr/0018-tool-call-rules.md)) |
 | Lite runs on one machine | No failover | Back up the database and data volume; use the multi-container stack to scale |
 | Suggested prices come from a public list | They can differ from a contract price | An administrator confirms every price |
+| "Strongest" in automatic setup is a rule about model families | `tokevo/best` can start with a model that is not the best for a team | The groups are edited in the console, and evals measure models ([ADR-0031](adr/0031-one-confirmation-sets-up-the-rest.md)) |
 
 ## 11. Words used in this repository
 

@@ -531,6 +531,15 @@ func (r discoveryRepo) ListView(_ context.Context, view domainmodel.InboxView, p
 		r.s.afterViewRead = nil
 		defer hook(r.s)
 	}
+	if view == domainmodel.InboxViewNew {
+		var out []domainmodel.InboxRow
+		for _, d := range r.s.discovered {
+			if d.ProviderModelID == nil && d.IgnoredAt == nil && (providerID == nil || d.ProviderID == *providerID) {
+				out = append(out, domainmodel.InboxRow{DiscoveredModel: d})
+			}
+		}
+		return out, nil
+	}
 	if view != domainmodel.InboxViewPriceChanged {
 		return nil, nil
 	}

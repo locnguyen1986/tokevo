@@ -1038,3 +1038,23 @@ continuable distinguishes truncated JSON from a malformed completed prefix. SSE 
 ### `computerTransport`
 
 Hosts under `.connect.tokevo.internal` go to the relay and every other host to the shared pool. The suffix is decided here, so such a name is never looked up in DNS.
+
+## model_check.go
+
+### `CheckModels`
+
+One very short request for each model, before a provider is saved. The formats are tried in the order chat completions, chat completions without a token limit, Responses, Messages: a model that only speaks one of them is usable. An answer about access (401, 402, 403) ends the tries of that model. A 404 does not, because it can mean that the format is missing.
+
+The provider's message goes to the administrator. The key, and any text that looks like one, is replaced, because some providers repeat the key they got.
+
+### `modelCheckAgain`
+
+Some relays allow only a few requests at the same time, and so does Tokevo's own limit for a provider key. That answer says nothing about the model, so it is asked again until the check's time is over.
+
+### `modelCheckParallel`
+
+The number of requests one provider key may have open by default (`trafficlimit.DefaultPolicy`). The setup page and the command send as many models in each call, so every one has the whole time.
+
+### `modelCheckTimeout`
+
+The gateway gives up on an admin request after 30 seconds without an answer. A check that waited as long for one slow model would lose the results of all the others.

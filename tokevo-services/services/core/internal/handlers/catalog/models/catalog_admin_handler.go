@@ -41,6 +41,7 @@ type catalogAdminService interface {
 	CostHistory(ctx context.Context, offeringID uint) ([]domainmodel.CostVersion, error)
 	AppendManualCost(ctx context.Context, actorID string, offeringID uint, price domainmodel.Pricing, reason string) (*domainmodel.CostVersion, error)
 	RevertCostToSynced(ctx context.Context, actorID string, offeringID uint, reason string) (*domainmodel.ProviderModel, error)
+	Publish(ctx context.Context, actorID string, providerID uint, models []catalogadmin.PricedModel, reason string) ([]catalogadmin.PublishedModel, error)
 	Discovery(ctx context.Context, view domainmodel.InboxView, providerID *uint) ([]domainmodel.InboxRow, error)
 	IgnoreDiscovered(ctx context.Context, actorID string, discoveredID uint, reason string) (*domainmodel.DiscoveredModel, error)
 	DecideCost(ctx context.Context, actorID string, discoveredID uint, accept bool, seen catalogadmin.SeenCosts, reason string) (*domainmodel.DiscoveredModel, error)
@@ -75,6 +76,7 @@ func (h *CatalogAdminHandler) registerManageRoutes(reg *contract.Registrar, poli
 	m.Register(http.MethodGet, "/offerings/:offeringId/costs", policy, h.ListCosts)
 	m.Register(http.MethodPost, "/offerings/:offeringId/costs", policy, h.AppendCost)
 	m.Register(http.MethodDelete, "/offerings/:offeringId/costs/manual", policy, h.RevertCostToSynced)
+	m.Register(http.MethodPost, "/publish", policy, h.Publish)
 	m.Register(http.MethodGet, "/discovery", policy, h.ListDiscovery)
 	m.Register(http.MethodPost, "/discovery/:discoveredId/ignore", policy, h.IgnoreDiscovered)
 	m.Register(http.MethodPost, "/discovery/:discoveredId/cost-decision", policy, h.DecideCost)
@@ -742,6 +744,34 @@ func (h *CatalogAdminHandler) RevertCostToSynced(c *gin.Context) {
 		return
 	}
 	h.writeOffering(c, http.StatusOK, pm)
+}
+
+// Publish
+// @Summary Price and publish several models of a provider
+// @Description For each model: adds it from the discovery inbox when needed, sets its price, sets its cost when it has none, switches it on and makes it live. One model that fails does not stop the others. Safe to repeat.
+// @Tags Admin Model Catalog API
+// @Security BearerAuth
+// @Accept json
+// @Produce json
+// @Param payload body requestmodels.PublishModelsRequest true "Models and prices"
+// @Success 200 {object} modelresponses.PublishModelsResponse
+// @Failure 400 {object} responses.ErrorResponse "Invalid price"
+// @Router /v1/admin/models/manage/publish [post]
+func (h *CatalogAdminHandler) Publish(c *gin.Context) {
+	var req requestmodels.PublishModelsRequest
+	if !bindJSON(c, &req) {
+		return
+	}
+	models := make([]catalogadmin.PricedModel, 0, len(req.Models))
+	for _, m := range req.Models {
+		models = append(models, catalogadmin.PricedModel{UpstreamID: m.ModelID, Price: m.Price})
+	}
+	published, err := h.svc.Publish(c.Request.Context(), catalogActor(c), req.ProviderID, models, req.Reason)
+	if err != nil {
+		responses.HandleError(c, err, "Failed to publish the models")
+		return
+	}
+	c.JSON(http.StatusOK, modelresponses.BuildPublishModelsResponse(published))
 }
 
 // ListDiscovery

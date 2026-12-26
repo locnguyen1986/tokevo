@@ -303,6 +303,9 @@ type ProviderModelPreview struct {
 	ReferencePricing        *Pricing     `json:"reference_pricing,omitempty"`
 	ReferencePricingSource  string       `json:"reference_pricing_source,omitempty"`
 	Suggested               bool         `json:"suggested"`
+	Recommended             bool         `json:"recommended"`
+	LeftOut                 string       `json:"left_out,omitempty"`
+	NoTextAnswer            bool         `json:"-"`
 	TokenLimits             *TokenLimits `json:"token_limits,omitempty"`
 	Family                  *string      `json:"family,omitempty"`
 	SupportsImages          bool         `json:"supports_images"`

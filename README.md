@@ -44,8 +44,9 @@ Then open `http://localhost:8080` and sign in with `admin_email` and `admin_pass
 
 1. **Name your team**, or skip it if you are alone.
 2. **Add your models.** Paste an OpenRouter, OpenAI or Anthropic key, or the address of your own server. Tokevo checks
-   it, lists the models and fills in the prices it can find, for you to confirm. **Advanced** takes any other provider,
-   a custom address, extra headers and model IDs typed by hand.
+   every model it offers and fills in the prices it can find. You confirm once. It then tests each model, sets up
+   fallback between them and picks the cheapest one that can write Insights. **Advanced** takes any other provider, a
+   custom address, extra headers and model IDs typed by hand.
 3. **Connect a tool.** Copy one command for Claude Code, Codex or OpenCode. Your first request appears on the page with
    its cost.
 4. **Invite people**, with a monthly limit for each.
@@ -57,11 +58,12 @@ environment:
 
 ```bash
 export OPENAI_API_KEY=...
-tokevo admin provider add --preset openai --suggested
+tokevo admin provider add --preset openai --auto
 ```
 
-`--suggested` adds a few current models at their public list prices and prints both. Give your own with `--models`,
-`--price-in` and `--price-out` (USD per 1M tokens).
+`--auto` does the same as the page: it adds the current models that answer, at list prices, with fallback and Insights,
+and prints everything it did. Add `--dry-run` to see the prices first. `tokevo admin auto` looks for new models later.
+Give your own with `--models`, `--price-in` and `--price-out` (USD per 1M tokens).
 
 The customer app is at `http://localhost:8080` and the platform console at `http://localhost:8081`.
 `tokevo doctor --fix` finds and repairs what is wrong. `tokevo down` stops everything and keeps the data.
