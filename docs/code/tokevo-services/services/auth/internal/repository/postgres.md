@@ -1728,6 +1728,28 @@ ListAuditLog returns a filtered page of audit rows, newest first.
 
 ## refresh_rotation.go
 
+A session is a chain of refresh tokens that share a `session_id`. It is live while one of them is neither revoked nor expired, so every place that revokes refresh tokens (sign-out, a new password, an administrator, a directory suspension) ends the session's access tokens too, and there is no second list to keep in step.
+
+### `liveSessionSQL`
+
+The condition that ties an access token to its session. It runs in the query that loads the person, so it costs no extra round trip. `r.user_id = u.id` keeps a token from borrowing someone else's session.
+
+### `sessionClaim`
+
+The `sid` claim. No claim means a token issued before sessions had an id, or an impersonation token from core: those last until they expire. A claim that is not an id is refused, never treated as missing.
+
+### `Store.RevokeRefreshToken`
+
+Ends the whole session the token belongs to, also when the token was already replaced by a refresh. A refresh token from before sessions had an id ends alone.
+
+### `Store.RevokeUserSessions`
+
+Ends every session of the Tokevo user an identity-provider account maps to. A password reset calls it so sessions minted by emailed-code sign-in (which Keycloak knows nothing about) end with the Keycloak ones.
+
+### `Store.revokeRefreshTokens`
+
+Takes the person's row before it revokes. RotateRefreshToken holds a share lock on that row, so a refresh that is running either commits first, and its new token is revoked here, or finds its token revoked. Without the lock the new token would be invisible to the update and the session would survive the sign-out.
+
 ### `Store.RotateRefreshToken`
 
 - `defer func() { _ = transaction.Rollback() }()`: no-op once committed
@@ -2039,10 +2061,6 @@ ensurePlatformMember grants the platform/member system role when the user holds 
 
 ensurePlatformMemberTx is ensurePlatformMember inside the caller's transaction (AssignTx: the same audited write, version bump and audit row), so a new local account and its baseline commit together on the caller's connection, without borrowing another one from the pool.
 
-### `Store.RevokeUserSessions`
-
-RevokeUserSessions revokes every refresh token of the Tokevo user an identity-provider account maps to. A password reset calls it so sessions minted by emailed-code sign-in (which Keycloak knows nothing about) end with the Keycloak ones. Access tokens already issued still expire on their own (JWT_ACCESS_TOKEN_TTL); what ends at once is the ability to renew them.
-
 ### `Store.CreateAPIKey`
 
 - `defer func() { _ = tx.Rollback() }()`: no-op once committed
@@ -2213,7 +2231,7 @@ AdminListSessions returns the user's credential leases, newest first. Includes e
 
 ### `Store.AdminRevokeSessions`
 
-AdminRevokeSessions revokes every live refresh token the user holds and reports how many it touched. Access tokens already minted keep working until they expire — this cuts the ability to mint new ones, which is the same guarantee the self-serve logout gives.
+AdminRevokeSessions revokes every live refresh token the user holds and reports how many it touched. The sessions' access tokens stop working with them.
 
 Suspending the account (SetUserDisabled) is the stronger tool and gates API keys too; this one is for "sign this person out of that laptop".
 

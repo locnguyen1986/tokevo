@@ -1730,7 +1730,7 @@ func TestSessionBillingSubjectRequiresLiveMembership(t *testing.T) {
 		if err := store.SetActiveOrganization(ctx, uid, orgID); err != nil {
 			t.Fatalf("set active org: %v", err)
 		}
-		ident, err := store.findUserForToken(ctx, "", strconv.FormatInt(uid, 10))
+		ident, err := store.findUserForToken(ctx, "", strconv.FormatInt(uid, 10), "")
 		if err != nil {
 			t.Fatalf("findUserForToken: %v", err)
 		}
@@ -1747,7 +1747,7 @@ func TestSessionBillingSubjectRequiresLiveMembership(t *testing.T) {
 			orgID, uid); err != nil {
 			t.Fatalf("soft-delete membership: %v", err)
 		}
-		after, err := store.findUserForToken(ctx, "", strconv.FormatInt(uid, 10))
+		after, err := store.findUserForToken(ctx, "", strconv.FormatInt(uid, 10), "")
 		if err != nil {
 			t.Fatalf("findUserForToken after removal: %v", err)
 		}

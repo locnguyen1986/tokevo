@@ -47,11 +47,7 @@ func NewIssuer(signingKey []byte, issuer, audience string, accessTTL, refreshTTL
 	return &Issuer{signingKey: signingKey, issuer: issuer, audience: strings.TrimSpace(audience), accessTTL: accessTTL, refreshTTL: refreshTTL}, nil
 }
 
-func (i *Issuer) IssueAccessToken(user identity.User, roles []string, rbacVersion int64) (string, error) {
-	return i.issueAccessToken(user, roles, rbacVersion, time.Now().UTC())
-}
-
-func (i *Issuer) issueAccessToken(user identity.User, roles []string, rbacVersion int64, now time.Time) (string, error) {
+func (i *Issuer) issueAccessToken(user identity.User, roles []string, rbacVersion int64, sessionID string, now time.Time) (string, error) {
 	jti, err := generateJTI()
 	if err != nil {
 		return "", fmt.Errorf("generate jti: %w", err)
@@ -63,6 +59,7 @@ func (i *Issuer) issueAccessToken(user identity.User, roles []string, rbacVersio
 		"iat":                               now.Unix(),
 		"exp":                               now.Add(i.accessTTL).Unix(),
 		"jti":                               jti,
+		"sid":                               sessionID,
 		"tokevo.principal.type":             "user",
 		"tokevo.principal.organization_id":  user.ActiveOrganizationID,
 		"tokevo.rbac_version":               rbacVersion,
@@ -92,10 +89,6 @@ func (i *Issuer) issueAccessToken(user identity.User, roles []string, rbacVersio
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(i.signingKey)
 }
 
-func (i *Issuer) IssueRefreshToken(user identity.User) (string, error) {
-	return i.issueRefreshToken(user, time.Now().UTC())
-}
-
 func (i *Issuer) issueRefreshToken(user identity.User, now time.Time) (string, error) {
 	jti, err := generateJTI()
 	if err != nil {
@@ -112,9 +105,9 @@ func (i *Issuer) issueRefreshToken(user identity.User, now time.Time) (string, e
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(i.signingKey)
 }
 
-func (i *Issuer) IssuePair(user identity.User, roles []string, rbacVersion int64) (*Pair, error) {
+func (i *Issuer) IssuePair(user identity.User, roles []string, rbacVersion int64, sessionID string) (*Pair, error) {
 	now := time.Now().UTC().Truncate(time.Second)
-	accessToken, err := i.issueAccessToken(user, roles, rbacVersion, now)
+	accessToken, err := i.issueAccessToken(user, roles, rbacVersion, sessionID, now)
 	if err != nil {
 		return nil, fmt.Errorf("issue access token: %w", err)
 	}

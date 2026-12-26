@@ -552,68 +552,6 @@ SELECT EXISTS (
 	return err
 }
 
-func (s *Store) StoreRefreshToken(ctx context.Context, userID int64, tokenHash string, expiresAt time.Time) error {
-	if s == nil {
-		return ErrNoCredential
-	}
-	_, err := s.db.ExecContext(ctx, `
-INSERT INTO refresh_tokens (user_id, token_hash, expires_at)
-VALUES ($1, $2, $3)`, userID, tokenHash, expiresAt.UTC())
-	if err != nil {
-		return fmt.Errorf("store auth refresh token: %w", err)
-	}
-	return nil
-}
-
-func (s *Store) ValidateRefreshToken(ctx context.Context, tokenHash string) (int64, error) {
-	if s == nil {
-		return 0, ErrNoCredential
-	}
-	var userID int64
-	err := s.db.QueryRowContext(ctx, `
-SELECT user_id
-FROM refresh_tokens
-WHERE token_hash = $1
-  AND revoked_at IS NULL
-  AND expires_at > now()
-LIMIT 1`, tokenHash).Scan(&userID)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return 0, ErrInvalidCredential
-		}
-		return 0, fmt.Errorf("validate auth refresh token: %w", err)
-	}
-	return userID, nil
-}
-
-func (s *Store) RevokeRefreshToken(ctx context.Context, tokenHash string) error {
-	if s == nil {
-		return ErrNoCredential
-	}
-	_, err := s.db.ExecContext(ctx, `
-UPDATE refresh_tokens
-SET revoked_at = now()
-WHERE token_hash = $1 AND revoked_at IS NULL`, tokenHash)
-	if err != nil {
-		return fmt.Errorf("revoke auth refresh token: %w", err)
-	}
-	return nil
-}
-
-func (s *Store) RevokeUserSessions(ctx context.Context, issuer, subject string) error {
-	if s == nil {
-		return ErrNoCredential
-	}
-	_, err := s.db.ExecContext(ctx, `
-UPDATE refresh_tokens SET revoked_at = now()
-WHERE revoked_at IS NULL
-  AND user_id IN (SELECT id FROM users WHERE issuer = $1 AND subject = $2)`, issuer, subject)
-	if err != nil {
-		return fmt.Errorf("revoke user sessions: %w", err)
-	}
-	return nil
-}
-
 func (s *Store) CreateAPIKey(ctx context.Context, key apikey.Key) (apikey.Key, error) {
 	if s == nil {
 		return apikey.Key{}, ErrNoCredential
@@ -1041,7 +979,11 @@ func (s *Store) IdentityFromBearer(ctx context.Context, rawToken string) (Identi
 		return Identity{}, false, ErrInvalidCredential
 	}
 
-	identity, err := s.findUserForToken(ctx, issuer, subject)
+	session, err := sessionClaim(claims)
+	if err != nil {
+		return Identity{}, false, err
+	}
+	identity, err := s.findUserForToken(ctx, issuer, subject, session)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Identity{}, false, ErrInvalidCredential
@@ -1427,7 +1369,7 @@ const sessionIdentityColumns = `u.id::text, u.subject, COALESCE(u.username, ''),
            AND m.deleted_at IS NULL
        ), '')`
 
-func (s *Store) findUserForToken(ctx context.Context, issuer, subject string) (Identity, error) {
+func (s *Store) findUserForToken(ctx context.Context, issuer, subject, session string) (Identity, error) {
 	var out Identity
 	scan := func(row *sql.Row) error {
 		return row.Scan(
@@ -1439,7 +1381,8 @@ func (s *Store) findUserForToken(ctx context.Context, issuer, subject string) (I
 		err := scan(s.db.QueryRowContext(ctx, `
 SELECT `+sessionIdentityColumns+`
 FROM users u
-WHERE u.id = $1 AND u.deleted_at IS NULL AND u.disabled_at IS NULL`, id))
+WHERE u.id = $1 AND u.deleted_at IS NULL AND u.disabled_at IS NULL
+  AND ($2 = '' OR `+liveSessionSQL("$2")+`)`, id, session))
 		if err == nil {
 			return out, nil
 		}
@@ -1450,7 +1393,8 @@ WHERE u.id = $1 AND u.deleted_at IS NULL AND u.disabled_at IS NULL`, id))
 	err := scan(s.db.QueryRowContext(ctx, `
 SELECT `+sessionIdentityColumns+`
 FROM users u
-WHERE u.issuer = $1 AND u.subject = $2 AND u.deleted_at IS NULL AND u.disabled_at IS NULL`, issuer, subject))
+WHERE u.issuer = $1 AND u.subject = $2 AND u.deleted_at IS NULL AND u.disabled_at IS NULL
+  AND ($3 = '' OR `+liveSessionSQL("$3")+`)`, issuer, subject, session))
 	if err != nil {
 		return Identity{}, err
 	}

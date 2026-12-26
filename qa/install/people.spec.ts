@@ -57,6 +57,25 @@ test('a person can sign out, and the wrong password is refused', async () => {
   const session = await ok('POST', '/auth/password/login', null, { email: member.email, password: member.password });
   const next = await ok('POST', '/api/auth/refresh-token', null, { refresh_token: session.refresh_token });
   expect((await call('GET', '/v1/me/identity', next.access_token)).status).toBe(200);
+
+  const phone = await ok('POST', '/auth/password/login', null, { email: member.email, password: member.password });
+  expect((await call('GET', '/v1/me/identity', session.access_token)).status, 'a refresh does not sign out').toBe(200);
+  await ok('POST', '/api/auth/logout', null, { refresh_token: next.refresh_token });
+  for (const token of [session.access_token, next.access_token]) {
+    for (const path of ['/v1/me/identity', '/api/auth/identity', '/v1/models']) {
+      expect((await call('GET', path, token)).status, `${path} after sign-out`).toBe(401);
+    }
+  }
+  expect((await call('POST', '/api/auth/refresh-token', null, { refresh_token: next.refresh_token })).status).toBe(401);
+  expect((await call('GET', '/v1/me/identity', phone.access_token)).status, 'the other browser stays signed in').toBe(200);
+});
+
+test('an administrator can end a person\'s sessions', async () => {
+  const token = await invite(owner.token, 'visitor@example.com');
+  const session = await ok('POST', '/auth/password/invitation', null, { token, name: 'Visitor', password: 'a long enough password' });
+  const { id } = await ok('GET', '/v1/me/identity', session.access_token);
+  await ok('POST', `/v1/admin/users/${id}/sessions/revoke`, owner.token);
+  expect((await call('GET', '/v1/me/identity', session.access_token)).status).toBe(401);
 });
 
 test('a person who is disabled is locked out until enabled', async () => {

@@ -23,6 +23,7 @@ type cookieSessionRepo struct {
 	hashes                               map[string]int64
 	expiry                               time.Time
 	rotatedUser                          int64
+	session                              string
 	validateErr                          error
 	upserts, validates, rotates, revokes int
 	storeErr, rotateErr, revokeErr       bool
@@ -37,27 +38,29 @@ func (r *cookieSessionRepo) UpsertUser(context.Context, identity.ExternalIdentit
 }
 func (r *cookieSessionRepo) RBACVersion(context.Context) (int64, error)           { return 1, nil }
 func (r *cookieSessionRepo) IsPlatformAdmin(context.Context, int64) (bool, error) { return false, nil }
-func (r *cookieSessionRepo) StoreRefreshToken(_ context.Context, id int64, hash string, expiry time.Time) error {
+func (r *cookieSessionRepo) StoreRefreshToken(_ context.Context, id int64, session, hash string, expiry time.Time) error {
 	if r.storeErr {
 		return errors.New("storage unavailable")
 	}
 	r.hashes[hash] = id
+	r.session = session
 	r.expiry = expiry
 	return nil
 }
-func (r *cookieSessionRepo) ValidateRefreshToken(_ context.Context, hash string) (int64, error) {
+func (r *cookieSessionRepo) ValidateRefreshToken(_ context.Context, hash string) (int64, string, error) {
 	r.validates++
 	if r.validateErr != nil {
-		return 0, r.validateErr
+		return 0, "", r.validateErr
 	}
 	if id, ok := r.hashes[hash]; ok {
-		return id, nil
+		return id, r.session, nil
 	}
-	return 0, authpostgres.ErrInvalidCredential
+	return 0, "", authpostgres.ErrInvalidCredential
 }
-func (r *cookieSessionRepo) RotateRefreshToken(_ context.Context, id int64, oldHash, newHash string, expiry time.Time) error {
+func (r *cookieSessionRepo) RotateRefreshToken(_ context.Context, id int64, session, oldHash, newHash string, expiry time.Time) error {
 	r.rotates++
 	r.rotatedUser = id
+	r.session = session
 	if r.rotateErr {
 		return errors.New("rotation unavailable")
 	}

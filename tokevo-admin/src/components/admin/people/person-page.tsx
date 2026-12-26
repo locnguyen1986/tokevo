@@ -489,8 +489,8 @@ export function PersonPage({ userId }: { userId: string }) {
             <header className="border-b border-border px-4 py-3">
               <h2 className="text-sm font-semibold">Credential leases</h2>
               <p className="text-xs text-muted-foreground">
-                One row per sign-in that produced a refresh token. Revoking
-                stops new access tokens; API keys are unaffected.
+                One row per refresh token. Revoking signs the person out at
+                once; API keys are unaffected.
               </p>
             </header>
             <div className="px-4 py-3">

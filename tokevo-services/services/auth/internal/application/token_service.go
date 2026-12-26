@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"tokevo/auth/internal/domain/identity"
 	"tokevo/auth/internal/domain/token"
 	authpostgres "tokevo/auth/internal/repository/postgres"
@@ -22,10 +24,10 @@ type IdentityRepository interface {
 }
 
 type RefreshTokenRepository interface {
-	StoreRefreshToken(ctx context.Context, userID int64, tokenHash string, expiresAt time.Time) error
-	ValidateRefreshToken(ctx context.Context, tokenHash string) (int64, error)
+	StoreRefreshToken(ctx context.Context, userID int64, sessionID, tokenHash string, expiresAt time.Time) error
+	ValidateRefreshToken(ctx context.Context, tokenHash string) (userID int64, sessionID string, err error)
 	RevokeRefreshToken(ctx context.Context, tokenHash string) error
-	RotateRefreshToken(ctx context.Context, userID int64, oldHash, newHash string, expiresAt time.Time) error
+	RotateRefreshToken(ctx context.Context, userID int64, sessionID, oldHash, newHash string, expiresAt time.Time) error
 }
 
 type TokenService struct {
@@ -126,7 +128,7 @@ func (s *TokenService) Refresh(ctx context.Context, refreshToken string) (*Acces
 		return nil, errors.New("refresh_token required")
 	}
 	hash := token.Hash(refreshToken)
-	userID, err := s.refreshRepo.ValidateRefreshToken(ctx, hash)
+	userID, sessionID, err := s.refreshRepo.ValidateRefreshToken(ctx, hash)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +139,7 @@ func (s *TokenService) Refresh(ctx context.Context, refreshToken string) (*Acces
 	if !ok {
 		return nil, fmt.Errorf("%w: user not found", authpostgres.ErrInvalidCredential)
 	}
-	return s.issuePair(ctx, user, hash)
+	return s.issuePair(ctx, user, sessionID, hash)
 }
 
 func (s *TokenService) Logout(ctx context.Context, refreshToken string) error {
@@ -159,24 +161,31 @@ func (s *TokenService) IssueSession(ctx context.Context, user identity.User) (*A
 }
 
 func (s *TokenService) issueAndStorePair(ctx context.Context, user identity.User) (*AccessTokenResponse, error) {
-	return s.issuePair(ctx, user, "")
+	return s.issuePair(ctx, user, "", "")
 }
 
-func (s *TokenService) issuePair(ctx context.Context, user identity.User, oldHash string) (*AccessTokenResponse, error) {
+func (s *TokenService) issuePair(ctx context.Context, user identity.User, sessionID, oldHash string) (*AccessTokenResponse, error) {
+	if sessionID == "" {
+		id, err := uuid.NewRandom()
+		if err != nil {
+			return nil, fmt.Errorf("generate session id: %w", err)
+		}
+		sessionID = id.String()
+	}
 	rbacVersion, err := s.identityRepo.RBACVersion(ctx)
 	if err != nil {
 		rbacVersion = 1
 	}
 	roles := s.rolesForUser(ctx, user)
-	pair, err := s.issuer.IssuePair(user, roles, rbacVersion)
+	pair, err := s.issuer.IssuePair(user, roles, rbacVersion, sessionID)
 	if err != nil {
 		return nil, err
 	}
 	expiresAt := pair.RefreshExpiresAt
 	if oldHash == "" {
-		err = s.refreshRepo.StoreRefreshToken(ctx, user.ID, token.Hash(pair.RefreshToken), expiresAt)
+		err = s.refreshRepo.StoreRefreshToken(ctx, user.ID, sessionID, token.Hash(pair.RefreshToken), expiresAt)
 	} else {
-		err = s.refreshRepo.RotateRefreshToken(ctx, user.ID, oldHash, token.Hash(pair.RefreshToken), expiresAt)
+		err = s.refreshRepo.RotateRefreshToken(ctx, user.ID, sessionID, oldHash, token.Hash(pair.RefreshToken), expiresAt)
 	}
 	if err != nil {
 		return nil, err

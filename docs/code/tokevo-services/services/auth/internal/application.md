@@ -1356,6 +1356,10 @@ Audience is the aud claim of issued access tokens; empty omits it.
 
 IssueSession mints a Tokevo session for an existing user. It is for sign-in methods this service verifies itself, including local credentials and direct Google sign-in. The pair refreshes through /auth/refresh-token and revokes through /auth/logout like any other self-issued session.
 
+### `TokenService.issuePair`
+
+- `if sessionID == "" {`: A new sign-in, or a refresh of a session that began before sessions had an id. A refresh keeps the id otherwise.
+
 ### `TokenService.rolesForUser`
 
 - `if _, ok := s.adminEmails[strings.ToLower(user.Email)]; ok && user.Email != "" && user.EmailVerified {`: Only a verified address can match the allowlist.

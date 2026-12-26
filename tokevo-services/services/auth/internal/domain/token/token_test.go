@@ -16,7 +16,7 @@ func TestPairExpirationMatchesSignedClaims(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pair, err := issuer.IssuePair(identity.User{ID: 7}, nil, 42)
+	pair, err := issuer.IssuePair(identity.User{ID: 7}, nil, 42, "session")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,6 +33,9 @@ func TestPairExpirationMatchesSignedClaims(t *testing.T) {
 		exp, err := claims.GetExpirationTime()
 		if err != nil || exp == nil || !exp.Equal(tc.expiry) {
 			t.Fatal("internal expiry differs from signed expiry")
+		}
+		if sid := claims["sid"]; (tc.purpose == "access") != (sid == "session") {
+			t.Fatalf("%s token carries sid %v", tc.purpose, sid)
 		}
 		if claims["type"] != tc.purpose {
 			t.Fatal("token purpose changed")

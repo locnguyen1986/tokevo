@@ -13,9 +13,11 @@ import (
 )
 
 type fakeTokenRepo struct {
-	user      identity.User
-	hashes    map[string]int64
-	expiresAt time.Time
+	sessions      []string
+	beforeUpgrade bool
+	user          identity.User
+	hashes        map[string]int64
+	expiresAt     time.Time
 }
 
 func (f *fakeTokenRepo) FindUserByID(_ context.Context, id int64) (identity.User, bool, error) {
@@ -31,21 +33,25 @@ func (f *fakeTokenRepo) RBACVersion(context.Context) (int64, error) { return 42,
 
 func (f *fakeTokenRepo) IsPlatformAdmin(context.Context, int64) (bool, error) { return true, nil }
 
-func (f *fakeTokenRepo) StoreRefreshToken(_ context.Context, _ int64, tokenHash string, expiresAt time.Time) error {
+func (f *fakeTokenRepo) StoreRefreshToken(_ context.Context, _ int64, sessionID, tokenHash string, expiresAt time.Time) error {
 	f.expiresAt = expiresAt
 	if f.hashes == nil {
 		f.hashes = map[string]int64{}
 	}
 	f.hashes[tokenHash] = f.user.ID
+	f.sessions = append(f.sessions, sessionID)
 	return nil
 }
 
-func (f *fakeTokenRepo) ValidateRefreshToken(_ context.Context, tokenHash string) (int64, error) {
+func (f *fakeTokenRepo) ValidateRefreshToken(_ context.Context, tokenHash string) (int64, string, error) {
 	id, ok := f.hashes[tokenHash]
 	if !ok {
-		return 0, context.Canceled
+		return 0, "", context.Canceled
 	}
-	return id, nil
+	if f.beforeUpgrade {
+		return id, "", nil
+	}
+	return id, f.sessions[len(f.sessions)-1], nil
 }
 
 func (f *fakeTokenRepo) RevokeRefreshToken(_ context.Context, tokenHash string) error {
@@ -53,19 +59,20 @@ func (f *fakeTokenRepo) RevokeRefreshToken(_ context.Context, tokenHash string) 
 	return nil
 }
 
-func (f *fakeTokenRepo) RotateRefreshToken(_ context.Context, userID int64, oldHash, newHash string, expiresAt time.Time) error {
+func (f *fakeTokenRepo) RotateRefreshToken(_ context.Context, userID int64, sessionID, oldHash, newHash string, expiresAt time.Time) error {
 	f.expiresAt = expiresAt
 	if f.hashes[oldHash] != userID {
 		return errors.New("invalid refresh token")
 	}
 	delete(f.hashes, oldHash)
 	f.hashes[newHash] = userID
+	f.sessions = append(f.sessions, sessionID)
 	return nil
 }
 
 type failingRotationRepo struct{ *fakeTokenRepo }
 
-func (f failingRotationRepo) RotateRefreshToken(context.Context, int64, string, string, time.Time) error {
+func (f failingRotationRepo) RotateRefreshToken(context.Context, int64, string, string, string, time.Time) error {
 	return errors.New("rotation unavailable")
 }
 
@@ -107,6 +114,34 @@ func TestRefreshCannotReuseConsumedToken(t *testing.T) {
 	}
 	if _, err := service.Refresh(context.Background(), replacement.RefreshToken); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestASessionKeepsItsIdAcrossRefreshes(t *testing.T) {
+	for _, beforeUpgrade := range []bool{false, true} {
+		repo := &fakeTokenRepo{user: identity.User{ID: 7}}
+		service, err := NewTokenService(repo, repo, TokenConfig{SigningSecret: strings.Repeat("x", 32)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		first, err := service.IssueSession(context.Background(), repo.user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		repo.beforeUpgrade = beforeUpgrade
+		second, err := service.Refresh(context.Background(), first.RefreshToken)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if same := repo.sessions[0] == repo.sessions[1]; same == beforeUpgrade || repo.sessions[1] == "" {
+			t.Fatalf("before upgrade=%v: sessions %v", beforeUpgrade, repo.sessions)
+		}
+		for i, raw := range []string{first.AccessToken, second.AccessToken} {
+			claims := jwt.MapClaims{}
+			if _, _, err := jwt.NewParser().ParseUnverified(raw, claims); err != nil || claims["sid"] != repo.sessions[i] {
+				t.Fatalf("token %d names session %v, stored %q (%v)", i, claims["sid"], repo.sessions[i], err)
+			}
+		}
 	}
 }
 
@@ -188,7 +223,7 @@ func TestSessionExpirationsAndPublicJSON(t *testing.T) {
 
 type failingStoreRepo struct{ *fakeTokenRepo }
 
-func (f failingStoreRepo) StoreRefreshToken(context.Context, int64, string, time.Time) error {
+func (f failingStoreRepo) StoreRefreshToken(context.Context, int64, string, string, time.Time) error {
 	return errors.New("store unavailable")
 }
 func TestInitialPersistenceFailureEmitsNoSession(t *testing.T) {
