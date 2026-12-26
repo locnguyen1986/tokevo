@@ -51,7 +51,7 @@ The real fresh-stack run (scripts/onboard/e2e.sh) builds every image and takes a
 
 Publishes the Tokevo CLI and Tokevo Lite as a GitHub Release.
 
-Runs when the version in tokevo-cli/Cargo.toml changes on main and has no tag yet, or when someone pushes a tag `v\<version>` that matches it. The workflow builds the CLI for five platforms and the Lite bundles `tokevo up` runs for four (lite-bundle.yml, which also runs them), generates manifest.json and SHA256SUMS (scripts/release/make-manifest.py) and creates the release with the preinstalled `gh` CLI and the workflow's own GITHUB_TOKEN. Nothing else is trusted: no third-party actions, no secrets.
+Runs when the version in tokevo-cli/Cargo.toml changes on main and has no tag yet, or when someone pushes a tag `v\<version>` that matches it. The workflow builds the CLI for five platforms and the Lite bundles `tokevo up` runs for four (lite-bundle.yml, which also runs them), generates manifest.json and SHA256SUMS (scripts/release/make-manifest.py), attests every file and creates the release with the preinstalled `gh` CLI and the workflow's own GITHUB_TOKEN. It needs no secrets. The one action that is not GitHub's own is Trivy, which writes the SBOM in a job that can only read the repository.
 
 Consumers: tokevo-web/public/install.sh and install.ps1, `tokevo update` and `tokevo up` all read https://github.com/locnguyen1986/tokevo/releases/latest/download/ (override: TOKEVO_RELEASES_URL). A tag with a suffix (v2.7.0-rc.1) is published as a prerelease, which `latest` never points at.
 
@@ -61,7 +61,12 @@ Consumers: tokevo-web/public/install.sh and install.ps1, `tokevo update` and `to
 - `- asset: tokevo-darwin-x64`: Cross-compiled on the arm64 runner with Apple's toolchain.
 - `- name: Check the tag matches Cargo.toml`: The tag names the release; Cargo.toml is the version dev builds report. They must agree, or `tokevo --version` would contradict the manifest.
 - `TOKEVO_CLI_VERSION="$TAG" cargo build --locked --release --target "$TARGET"`: build.rs stamps the version (the leading "v" is stripped) and a build date into the binary; no band is set, so this is plain `tokevo`.
+- `sbom:`: Lists the Go, Rust and npm dependencies from the lock files at the released commit, in SPDX. It covers the source tree, so it also names development dependencies of the Go and Rust projects. It does not name the PostgreSQL inside the Lite bundles: lite-bundle.py pins that one by checksum. The check fails the release when one of the three languages is missing.
+- `cache: "false"`: What a release ships does not depend on a cache another run can write.
 - `contents: write`: create the release and upload its assets
+- `id-token: write`: the identity the attestation is signed with; it names this workflow, the commit and the run
+- `attestations: write`: store the attestation with the repository
+- `- name: Attest where the files were built`: One attestation covers every file of the release, manifest.json, SHA256SUMS and the SBOM included. It comes before the release is created, so a release never appears without one.
 
 ## tokevo-cli-ci.yml
 

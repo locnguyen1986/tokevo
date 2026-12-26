@@ -96,6 +96,20 @@ The installers and the updater read a **release source**: a directory URL servin
 
 `--api-url` chooses the API to sign in to. `install.sh` prints the `export PATH=...` line for the current shell, which `curl | bash` cannot change; `install.ps1` updates the running session. With `TOKEVO_BAND=dev|stag` they install that band's binary from a source that publishes it; the public release has only the plain binaries. The web app also serves both scripts, and a web build can stamp in another default source with `TOKEVO_INSTALLER_RELEASES_URL`.
 
+### Check where a download came from
+
+The checksums show that a file arrived whole. The build attestation shows that this repository's release workflow built it, and from which commit. Check a file from the [release page](https://github.com/locnguyen1986/tokevo/releases) with the [GitHub CLI](https://cli.github.com):
+
+```bash
+gh release download --repo locnguyen1986/tokevo --pattern tokevo-linux-x64
+gh attestation verify tokevo-linux-x64 --repo locnguyen1986/tokevo \
+  --signer-workflow locnguyen1986/tokevo/.github/workflows/release.yml
+```
+
+It exits with an error when the file does not match. The same command works for the Lite bundles, `manifest.json`, `SHA256SUMS` and the SBOM. Releases up to 3.1 have no attestation. The installers, `tokevo update` and `tokevo up` check the checksum only.
+
+`tokevo-sbom.spdx.json` lists the Go, Rust and npm dependencies of the release in SPDX format. It does not list the PostgreSQL inside the Lite bundles.
+
 On Windows a running `tokevo.exe` cannot be overwritten. Each release goes into `%USERPROFILE%\.tokevo\versions\<release>`, and `%USERPROFILE%\.tokevo\bin` (the PATH entry) is a directory junction to the current one (`src/commands/update/windows_layout.rs`). Running sessions keep their version, and a later update removes unused releases. An install that predates this layout is moved into `versions\legacy-*` on its first update; if Windows refuses, the running exe is replaced in place and a later update migrates it.
 
 ## Develop
@@ -115,6 +129,6 @@ The binary names, manifest keys and `config.json` layout are contracts with ever
 
 ### Release
 
-Change `version` in `Cargo.toml` and merge: **merging a new version to `main` publishes it**. `.github/workflows/release.yml` builds the five binaries and the four Lite bundles, runs `tokevo up` from each bundle, and publishes a GitHub Release with `manifest.json` (`scripts/release/make-manifest.py`) and `SHA256SUMS`. It creates the tag `v<version>` last, so a failed build leaves nothing behind and can be run again. A version that already has a tag is not released again. You can also push the tag yourself, for example to sign it: do that before the version reaches `main`. A version with a suffix (`3.1.0-rc.1`) is a prerelease, which `releases/latest` never serves.
+Change `version` in `Cargo.toml` and merge: **merging a new version to `main` publishes it**. `.github/workflows/release.yml` builds the five binaries and the four Lite bundles, runs `tokevo up` from each bundle, and publishes a GitHub Release with `manifest.json` (`scripts/release/make-manifest.py`), `SHA256SUMS`, a list of dependencies (`tokevo-sbom.spdx.json`) and a [build attestation](#check-where-a-download-came-from) for every file. It creates the tag `v<version>` last, so a failed build leaves nothing behind and can be run again. A version that already has a tag is not released again. You can also push the tag yourself, for example to sign it: do that before the version reaches `main`. A version with a suffix (`3.1.0-rc.1`) is a prerelease, which `releases/latest` never serves.
 
 MIT licensed; see [LICENSE](../LICENSE) and [NOTICE](../NOTICE).

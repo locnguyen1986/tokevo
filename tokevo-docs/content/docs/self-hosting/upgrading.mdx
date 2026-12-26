@@ -25,6 +25,18 @@ The reload target rebuilds images and recreates containers. Production environme
 
 Deploy the services and the web apps from the same revision: they share internal contracts. Keep per-organization billing activation under the operator's explicit rollout procedure.
 
+### Check a release file
+
+Every file of a release after 3.1 has a build attestation: signed proof that this repository's release workflow built it, and from which commit. Check one with the [GitHub CLI](https://cli.github.com) before you install it by hand or copy it to a mirror:
+
+```bash
+gh release download --repo locnguyen1986/tokevo --pattern 'tokevo-lite-linux-x64.tar.gz'
+gh attestation verify tokevo-lite-linux-x64.tar.gz --repo locnguyen1986/tokevo \
+  --signer-workflow locnguyen1986/tokevo/.github/workflows/release.yml
+```
+
+`tokevo update` and `tokevo up` compare the download with the release's checksum; they do not check the attestation. `tokevo-sbom.spdx.json` in the same release lists the Go, Rust and npm dependencies.
+
 ## Database migrations
 
 Core auto-migrates when `AUTO_MIGRATE=true`. Auth and billing migrate their own schemas on boot independently of that setting. Files live under `tokevo-services/services/core/migrations/`, `tokevo-services/services/auth/migrations/` and `ee/services/billing/migrations/`.
