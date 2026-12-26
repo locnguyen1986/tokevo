@@ -554,6 +554,88 @@ segments splits a trajectory at compaction boundaries: each segment is one self-
 
 toTRL emits one line per segment: {messages, tools, _tokevo}, with tools and tool-call arguments as JSON strings so Arrow never sees a struct union across rows.
 
+## import.go
+
+Import from Langfuse (ADR-0029): the types, the limits and what a caller may send.
+
+### `LangfuseAccess`
+
+The key lives in this value and nowhere else. Its JSON tags and its String and GoString keep the key out of a log line that prints the value by mistake.
+
+### `importMessages`
+
+Every text an administrator reads about a failed import. Langfuse's own answer is never repeated: the address is user input, so its body could be anything.
+
+### `NormalizeLangfuseURL`
+
+Accepts what people copy: a trailing slash, or the address with /api/public. A base path is allowed because a self-hosted Langfuse can sit under one. The origin follows ValidateEndpoint, the same rule as a capture bucket.
+
+### `langfuseExecutionID`
+
+The same observation always gives the same id, so a repeated import finds it stored. The organization is part of it because an execution id is unique across the deployment.
+
+## import_langfuse.go
+
+One Langfuse generation as a capture event.
+
+### `ImportedFrom`
+
+What Langfuse said, kept inside the record. The cost is a string for display. It must not be copied to the index, whose cost is joined from token_usage.
+
+### `langfuseEvent`
+
+UserID stays empty: a Langfuse user is a label the application chose. The labels are redacted here because Build redacts the bodies only.
+
+### `langfuseSession`
+
+The project is part of the key, so two projects with the same session name stay apart. A name with other characters is hashed because the key goes into a path and an object name.
+
+### `importTags`
+
+The shape the gateway accepts for X-Tokevo-Tag, repeated here because a domain package may not import the handler package that owns it.
+
+### `langfuseValue`
+
+Langfuse sends inputs and outputs as strings that often hold JSON. A string that is only a number or a boolean stays text. NUL is removed because Postgres refuses it in text and jsonb.
+
+### `langfuseContent`
+
+The request and the response are recognised apart, then brought to one dialect, because the drawer and the exports read both with the record's dialect. What is not recognised is kept under `raw`.
+
+## import_run.go
+
+### `Importer`
+
+Runs imports in the replica that accepted them, because only that one has the key. Stop cancels them, and they end as interrupted.
+
+### `importDecision`
+
+Capture mode, redaction and retention apply. The tag rule and a member's opt-out do not: they are choices made while sending a request.
+
+### `Importer.Create`
+
+It asks Langfuse for one row first, so a wrong key or address is an answer to the form and not a failed import. The place in `running` is taken before the row is inserted, so Stop cannot miss an import that is about to start.
+
+### `Importer.Preview`
+
+Counts by reading ids, because Langfuse's metrics API allows too few calls a day on the free plan.
+
+### `Importer.run`
+
+The final writes use their own context, since the import's own is over by then. A cancelled import already has its state, so only the counts are saved.
+
+### `importRun.waitForRoom`
+
+The import shares the outbox with captured requests. Waiting here keeps the outbox small, so captured requests are never dropped because of an import.
+
+### `importRun.fetch`
+
+Langfuse caps an answer at 5 MB, so a page of long prompts needs fewer rows. The page grows again after three good answers. A single row that is still too large is read without its text.
+
+### `importRun.store`
+
+Rows already stored are looked up before they are built. InsertOutbox alone would not notice a record that has already left the outbox.
+
 ## lerobot.go
 
 The LeRobot v3 view (docs §7): episode = session, frame = one request/ response pair. Every frame carries LeRobot's index columns; messages are a JSON string column so Arrow sees one type across rows.
@@ -928,6 +1010,10 @@ Event is everything the request path hands over: buffers that already exist (the
 
 Request is the caller's body as sent. ForwardedModel/IncludeUsageForced are the only two edits a forward may make, recorded as a diff.
 
+### `Event.Dialect`
+
+Set for imported calls, which have no forwarded path to read the dialect from.
+
 ### `Event.ResponseOmitted`
 
 ResponseOmitted is set when the memory budget was exhausted and only a preview head was kept.
@@ -939,6 +1025,10 @@ ReservedBytes is the memory-budget weight this event holds until the writer has 
 ### `IndexRow`
 
 IndexRow is one capture_records row (no body bytes).
+
+### `IndexRow.Source`
+
+Empty in an outbox row staged before migration 000014; CompleteOutbox reads that as tokevo.
 
 ### `IndexRow.UploadedAt`
 

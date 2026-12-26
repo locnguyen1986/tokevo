@@ -1,0 +1,68 @@
+---
+title: Move from Langfuse
+description: Bring the model calls you recorded in Langfuse into Tokevo's captured data, as history you can search, read and export.
+---
+
+If you recorded your model calls in Langfuse, you can bring them into Tokevo's [captured data](/getting-started/data-capture). They appear next to the calls Tokevo records, so your team has one place to search, read sessions and export datasets.
+
+An import only reads from Langfuse. It changes nothing there.
+
+## Before you start
+
+- **Data capture is on.** A platform administrator enables it for your organization, and you choose the mode under **Settings → Data capture**. Use **Full** to import prompts and answers. With **Metadata only**, the import brings models, times and tokens, but no text.
+- **You are an owner or administrator** of the organization in Tokevo.
+- **Retention is long enough.** Calls keep their original date. A call that is older than your retention is left out, because it would be deleted at once. If you want older calls, raise the retention first.
+- **You use Langfuse Cloud, or self-hosted Langfuse 4 or later.** Version 3 does not have the API that the import reads.
+
+## Import your calls
+
+1. In Langfuse, open the project settings and create an API key. You need the public key and the secret key.
+2. In Tokevo, open **Settings → Data capture** and choose **Import from Langfuse…**
+3. Enter the Langfuse address, such as `https://cloud.langfuse.com`, or `https://us.cloud.langfuse.com` for the US region. Then enter the keys. You can use the project ID in place of the public key.
+4. Choose the first and the last day, then **Preview**. Tokevo shows how many calls it found and how many are too old to keep.
+5. Choose **Start import**. The page shows the progress. You can leave it, and you can cancel at any time.
+6. When it is finished, choose **See the imported calls**.
+7. Delete the API key in Langfuse if you do not need it for anything else.
+
+An import covers one Langfuse project. For more projects, run one import for each.
+
+## What happens to your key
+
+Tokevo keeps the secret key in the server's memory while the import runs. It does not save it, show it again or write it to a log. If Tokevo restarts during an import, the import stops and is marked **Interrupted**. Start it again with the key: calls that are already here are skipped.
+
+## What you get
+
+| In Langfuse | In Tokevo |
+|---|---|
+| Generation | One captured record, marked **Imported from Langfuse** |
+| Session, or the trace when there is no session | A session |
+| Input and output | A conversation, when they have the shape of the OpenAI or Anthropic APIs. Other content is shown as it was |
+| Model, tokens, start and end time | The same values |
+| Tags | Tags in lower case. A tag that Tokevo cannot use is left out |
+| User | A label on the record. It is never matched to a person in Tokevo |
+| Cost | Shown on the record as reported by Langfuse |
+
+Spans, events, scores, metadata, datasets and prompts are not imported.
+
+Your redaction setting applies before anything is stored. So does your setting for images.
+
+**The reported cost is information only.** Imported calls do not appear in Analytics, do not count towards budgets or limits, and are never charged.
+
+## Large projects and repeated imports
+
+- One import stores up to 100,000 new calls. If there are more, start another import for the same days. It skips what is already here.
+- You can import the same days again at any time. Nothing is stored twice. A call that changed in Langfuse since then is not updated.
+- The import uses your Langfuse API rate limit. When Langfuse asks it to wait, it waits, and the page says until when. A large project on a small Langfuse plan can take hours.
+- A call that is too large for the Langfuse API is stored without its text. The result says how many.
+- To remove imported calls, cancel a running import first, then use **Purge** for their dates. Purge also deletes the calls Tokevo recorded on those dates.
+
+## When it does not work
+
+| Message | What to do |
+|---|---|
+| Langfuse refused the key | Check both keys, and that they belong to this address. Keys of the EU and the US region are different |
+| No Langfuse observations API version 2 | Check the address. Self-hosted Langfuse must be version 4 or later |
+| Tokevo may not connect to this address | Tokevo connects only to public `https` addresses. If your Langfuse is on a private network, ask the platform operator to allow private addresses |
+| The address answered with a redirect | Enter the address that the redirect leads to. Tokevo never sends your key on to another address |
+| The capture storage stopped accepting records | Check the destination under **Settings → Data capture**, then start the import again |
+| No calls found | Check the dates. Langfuse can show new calls from older SDKs up to 15 minutes late |

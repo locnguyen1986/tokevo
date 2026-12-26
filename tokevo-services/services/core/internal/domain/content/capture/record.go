@@ -31,6 +31,8 @@ type Event struct {
 	TraceID         string
 
 	Route            string
+	Dialect          string
+	Imported         *ImportedFrom
 	Stream           bool
 	ModelRequested   string
 	ModelUpstream    string
@@ -115,6 +117,7 @@ type IndexRow struct {
 	PreviewText         string    `json:"preview_text,omitempty"`
 	CreatedAt           time.Time `json:"created_at"`
 	ExpiresAt           time.Time `json:"expires_at"`
+	Source              string    `json:"source,omitempty"`
 	UploadedAt          time.Time `json:"-"`
 }
 
@@ -164,7 +167,10 @@ func joinKey(prefix, rest string) string {
 }
 
 func Build(ev Event, prefix, bucket string) (Built, error) {
-	dialect := DialectForRoute(ev.Route)
+	dialect := ev.Dialect
+	if dialect == "" {
+		dialect = DialectForRoute(ev.Route)
+	}
 	if ev.ModelRequested == "" {
 		var head struct {
 			Model string `json:"model"`
@@ -258,7 +264,7 @@ func Build(ev Event, prefix, bucket string) (Built, error) {
 		if settings.Redact {
 			p, _ = RedactString(p)
 		}
-		previewText = p
+		previewText = strings.ReplaceAll(p, "\x00", "")
 	}
 
 	requestHash := ev.Request
@@ -332,6 +338,12 @@ func Build(ev Event, prefix, bucket string) (Built, error) {
 		"redaction": map[string]any{"enabled": settings.Redact, "method": "regex", "version": RedactorVersion, "count": redactions},
 		"note":      "Capture records are never billing evidence; cost lives on token_usage (join on execution_id).",
 	}
+	source := SourceTokevo
+	if ev.Imported != nil {
+		source = ev.Imported.Source
+		envelope["imported"] = ev.Imported
+		envelope["note"] = "Imported as history, not a request Tokevo served. The reported cost is what " + source + " recorded; it is never billing evidence."
+	}
 	payload, err := gzipJSON(envelope)
 	if err != nil {
 		return Built{}, err
@@ -368,12 +380,16 @@ func Build(ev Event, prefix, bucket string) (Built, error) {
 		RequestBytes: len(ev.Request), ResponseBytes: len(ev.Response), Redactions: redactions, BlockCount: len(blocks),
 		StorageProvider: ev.Decision.Destination, Bucket: bucket, ObjectKey: key, StoredBytes: len(payload),
 		PreviewText: previewText, CreatedAt: ev.EndedAt.UTC(), ExpiresAt: ev.EndedAt.UTC().AddDate(0, 0, retention),
+		Source: source,
 	}
 	return Built{ExecutionID: ev.ExecutionID, OrganizationID: ev.OrganizationID, Destination: ev.Decision.Destination,
 		ObjectKey: key, Payload: payload, Sidecar: sidecar, Index: idx}, nil
 }
 
 func firstUserText(req map[string]any) string {
+	if raw, ok := req["raw"].(string); ok {
+		return raw
+	}
 	for _, key := range []string{"messages", "input"} {
 		switch v := req[key].(type) {
 		case string:

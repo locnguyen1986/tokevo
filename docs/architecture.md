@@ -141,7 +141,7 @@ management key ([ADR-0027](adr/0027-model-keys-do-not-administer.md)).
 password, a person can add an authenticator code to it ([ADR-0030](adr/0030-authenticator-codes.md)).
 
 **Evidence.** Captured content, request tags, guardrail events and client telemetry never grant access and never set a price
-([ADR-0013](adr/0013-labels-are-not-evidence.md)).
+([ADR-0013](adr/0013-labels-are-not-evidence.md)). Calls imported from Langfuse are history: they never enter usage, limits or billing ([ADR-0029](adr/0029-import-from-langfuse-as-history.md)).
 
 **Agent tools.** A client runs the tools a model asks for; Tokevo never does. An organization's guardrail policy can record or stop
 such a call in the answer ([ADR-0018](adr/0018-tool-call-rules.md)).

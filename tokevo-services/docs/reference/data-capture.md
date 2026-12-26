@@ -451,6 +451,76 @@ like `/v1/usage/me`.
   selects nothing and writes an empty dataset rather than an organization-wide
   one. Current code ignores the placeholder and never returns it.
 
+## Import from Langfuse
+
+An organization administrator can bring model calls recorded in Langfuse into
+data capture (Settings → Data capture → Import from Langfuse). They are
+read-only history: searched, opened, grouped into sessions, exported, purged
+and expired like captured requests, and never written to `token_usage`,
+billing, limits or analytics
+([ADR-0029](../../../docs/adr/0029-import-from-langfuse-as-history.md)).
+
+**What is read.** Generations of one project, from
+`GET {address}/api/public/v2/observations`: Langfuse Cloud and self-hosted
+Langfuse 4 or later. Self-hosted 3 is refused with `unsupported_version`. Spans,
+scores, metadata, datasets and prompts are not read. Langfuse can show calls
+from its older SDKs up to 15 minutes late.
+
+**Sign-in.** The secret key goes with either the public key (HTTP Basic) or the
+project ID (`Authorization: Bearer` and `langfuse-project-id`). The key is held
+only in the memory of the replica that runs the import. It is never written to
+a database, a log, an answer or an audit entry. When that replica stops, the
+import ends as `interrupted`; start it again and stored calls are skipped.
+
+**The address** follows the rules of a capture bucket's endpoint: public https,
+no redirect, and a check of the resolved address on every connection. A Langfuse
+on a private network, or over http, needs
+`TOKEVO_CORE_CAPTURE_DESTINATION_ALLOW_PRIVATE_ENDPOINTS=true`; the cloud
+metadata addresses stay closed. That setting also opens private capture buckets to
+every organization, so it fits only a deployment that one organization uses.
+The client does not use an outbound proxy.
+
+| Rule | Effect on an import |
+|---|---|
+| Feature or mode off | Refused; a running import fails with `capture_off` |
+| `metadata_only` | Prompts and answers are not requested |
+| Redaction, images | Applied before storage, as for a captured request; labels are redacted too |
+| Retention | A call keeps its original time. Calls past retention are not stored; the preview counts them |
+| `require_tag`, default tags, member opt-out | Not applied |
+
+**One record.** `source` is `langfuse`, `client_name` is `langfuse`, the route is
+`import/langfuse` and `user_id` is empty. The execution id is computed from the
+organization, project and observation, so a repeated import stores nothing
+twice; a call that changed in Langfuse is not updated. `created_at` is the end
+of the call. The session is the Langfuse session, or the trace when there is
+none. Inputs and outputs in the shape of Chat Completions, Messages or Responses
+become a conversation; anything else is kept as text under `raw`, which only the
+`native` export carries. The envelope gains `imported`: `source`, `project_id`,
+`trace_id`, `observation_id`, `name`, `trace_name`, `user_label`,
+`session_label`, `environment`, `reported_usage` and `reported_cost_usd`.
+`user_label` is text from Langfuse, never an account, so a purge or export of
+one person does not include imported records.
+
+**Limits.**
+
+| Limit | Value |
+|---|---|
+| Running imports | 1 per organization, 4 per replica |
+| New records per import | 100,000; then `limit_reached`, and another import goes on |
+| Duration | 24 hours |
+| One Langfuse answer | 8 MiB and 60 seconds; a page that is too large is halved, and a single call that is too large is stored without its text (`content_too_large`) |
+| Records waiting for upload | the import pauses at 500 for the organization, and fails with `storage_stalled` after 10 minutes without progress |
+| Preview | 10,000 calls or 25 seconds, then it says "more than" |
+
+A `429` is followed for as long as `Retry-After` says, up to 10 minutes;
+`waiting_until` shows it. The import shares the rate limit of the Langfuse
+organization with everything else that calls its API.
+
+Cancel a running import before you purge its range, or it may add records again.
+Prompt blocks are aged by the day of upload, so after an import they can stay for
+up to one retention period longer than the last record that uses them; a purge
+removes them at once.
+
 ## API
 
 | Method | Path | Gate |
@@ -465,6 +535,10 @@ like `/v1/usage/me`.
 | GET | `/v1/admin/active-org/captures/sessions[/:sessionKey]` | `org.admin`, management key |
 | POST | `/v1/admin/active-org/captures/sessions/:sessionKey/labels` | `org.admin`, management key |
 | POST/GET | `/v1/admin/active-org/captures/exports[/:id]` · `GET …/exports/preview` | `org.admin`, management key |
+| POST | `/v1/admin/active-org/captures/imports/preview` `{base_url, public_key or project_id, secret_key, from, to}` | `org.admin`, management key (audit-logged without the key) |
+| POST | `/v1/admin/active-org/captures/imports`, same body; 202, 409 `import_in_progress`, 422 with a `code` when Langfuse refuses | `org.admin`, management key (audit-logged without the key) |
+| GET | `/v1/admin/active-org/captures/imports[/:importId]` | `org.admin`, management key |
+| POST | `/v1/admin/active-org/captures/imports/:importId/cancel` | `org.admin`, management key (audit-logged) |
 | GET | `/v1/me/captures/summary` | any member (self), management key; mode, switch and the caller's own counts |
 | POST/GET | `/v1/me/captures/exports[/:id]` · `GET …/exports/preview` | any member (self), management key; needs `member_self_export` and mode `full` to create; only the caller's own exports |
 | GET | `/v1/admin/organizations/:id/capture` | `admin.workspace.manage` (counts only) |

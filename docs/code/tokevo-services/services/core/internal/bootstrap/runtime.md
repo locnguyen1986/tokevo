@@ -405,7 +405,7 @@ Data capture: the Stage 1 writer (CaptureService), Stage 2 uploader and the rete
 
 ### `Application.CaptureManifester`
 
-Session manifests and training-data exports.
+Session manifests, training-data exports and imports from Langfuse.
 
 ### `Application.GuardrailService`
 

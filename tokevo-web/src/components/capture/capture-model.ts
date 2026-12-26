@@ -1,16 +1,18 @@
 import type { CaptureExport, CaptureRow, ExportScope, SelfCaptureSummary } from "@/services/capture-service";
 
-export type CaptureRange = "24h" | "7d" | "30d";
+export type CaptureRange = "24h" | "7d" | "30d" | "90d" | "all";
 export const CAPTURE_RANGES: { value: CaptureRange; label: string }[] = [
   { value: "24h", label: "Last 24 hours" },
   { value: "7d", label: "Last 7 days" },
   { value: "30d", label: "Last 30 days" },
+  { value: "90d", label: "Last 90 days" },
+  { value: "all", label: "Everything kept" },
 ];
 
-const RANGE_MS: Record<CaptureRange, number> = { "24h": 86_400_000, "7d": 7 * 86_400_000, "30d": 30 * 86_400_000 };
+const RANGE_MS: Record<CaptureRange, number> = { "24h": 86_400_000, "7d": 7 * 86_400_000, "30d": 30 * 86_400_000, "90d": 90 * 86_400_000, all: 731 * 86_400_000 };
 
 export function parseRange(raw: string | undefined): CaptureRange {
-  return raw === "7d" || raw === "30d" ? raw : "24h";
+  return CAPTURE_RANGES.find((r) => r.value === raw)?.value ?? "24h";
 }
 
 export function rangeWindow(range: CaptureRange, now: number = Date.now()): { from: string; to: string } {
@@ -43,7 +45,8 @@ export function shortDateTime(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+  const year = d.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  return d.toLocaleString("en-US", { year, month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
 export function captureTimeFormat(range: CaptureRange): (iso: string) => string {
@@ -72,7 +75,12 @@ export function rowMarkers(row: Pick<CaptureRow, "partial" | "truncated" | "cont
   return out;
 }
 
-export function personLabel(row: { user_name?: string; user_email?: string; user_id?: string }): string {
+export function isImported(row: { source?: string }): boolean {
+  return row.source === "langfuse";
+}
+
+export function personLabel(row: { user_name?: string; user_email?: string; user_id?: string; source?: string }): string {
+  if (isImported(row)) return "Imported from Langfuse";
   return row.user_email || row.user_name || (row.user_id ? `user ${row.user_id}` : "Unknown");
 }
 
@@ -90,7 +98,7 @@ const DIALECT_LABEL: Record<string, string> = {
 };
 
 export function dialectLabel(dialect: string | undefined): string {
-  return dialect ? DIALECT_LABEL[dialect] ?? dialect : "unknown dialect";
+  return dialect && dialect !== "unknown" ? DIALECT_LABEL[dialect] ?? dialect : "unknown dialect";
 }
 
 export function normalizeTag(raw: string): string {

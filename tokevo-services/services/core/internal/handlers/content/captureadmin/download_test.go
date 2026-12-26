@@ -100,7 +100,7 @@ func downloadFixture(t *testing.T) *Handler {
 		records: map[uint]map[string]capture.Row{1: {"exec_1": {ExecutionID: "exec_1", StorageProvider: "platform", ObjectKey: "captures/org=1/rec.json.gz"}}},
 		members: map[uint]bool{42: true, 43: true},
 	}
-	return NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, localLikeFactory{store}, nil, zerolog.Nop()), nil, nil)
+	return NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, localLikeFactory{store}, nil, zerolog.Nop()), nil, nil, nil)
 }
 
 func get(h gin.HandlerFunc, p contract.Principal, params gin.Params) *httptest.ResponseRecorder {
@@ -202,7 +202,7 @@ func TestServedRoutesRefuseAPresigningStore(t *testing.T) {
 		"captures/org=1/exports/cex_s/manifest.json": []byte(`{"self":1}`),
 		"captures/org=1/rec.json.gz":                 []byte("x"),
 	}}}
-	h := NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, presignFactory{store}, nil, zerolog.Nop()), nil, nil)
+	h := NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, presignFactory{store}, nil, zerolog.Nop()), nil, nil, nil)
 
 	require.Equal(t, http.StatusNotFound, get(h.ExportFile, admin1, fileParams("cex_a", "manifest.json")).Code)
 	require.Equal(t, http.StatusNotFound, get(h.SelfExportFile, contract.Principal{ID: 42, OrgID: 1, Type: contract.PrincipalUser},
@@ -241,7 +241,7 @@ func TestServedDownloadsStreamThroughOpener(t *testing.T) {
 		"captures/org=1/exports/cex_a/data/part-00000.jsonl.gz": []byte("part"),
 		"captures/org=1/rec.json.gz":                            gz.Bytes(),
 	}}}
-	h := NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, openerFactory{store}, nil, zerolog.Nop()), nil, nil)
+	h := NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, openerFactory{store}, nil, zerolog.Nop()), nil, nil, nil)
 
 	w := get(h.ExportFile, admin1, fileParams("cex_a", "data/part-00000.jsonl.gz"))
 	require.Equal(t, http.StatusOK, w.Code)
@@ -261,7 +261,7 @@ func TestExportFileShorterThanRecordedIsRefused(t *testing.T) {
 		"captures/org=1/exports/cex_a/data/part-00000.jsonl.gz": []byte("pa"),
 		"captures/org=1/exports/cex_a/manifest.json":            []byte(`{"m":1}`),
 	}}}
-	h = NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, openerFactory{store}, nil, zerolog.Nop()), nil, nil)
+	h = NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, openerFactory{store}, nil, zerolog.Nop()), nil, nil, nil)
 
 	w := get(h.ExportFile, admin1, fileParams("cex_a", "data/part-00000.jsonl.gz"))
 	require.Equal(t, http.StatusInternalServerError, w.Code)
@@ -284,7 +284,7 @@ func TestRecordRawRefusesNonGzipObjects(t *testing.T) {
 		"plain json":       []byte(`{"request":{}}`),
 	} {
 		store := openerStore{&localLikeStore{objects: map[string][]byte{"captures/org=1/rec.json.gz": body}}}
-		hh := NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, openerFactory{store}, nil, zerolog.Nop()), nil, nil)
+		hh := NewHandler(capture.NewService(capture.Config{Enabled: true}, repo, nil, openerFactory{store}, nil, zerolog.Nop()), nil, nil, nil)
 		w := get(hh.RecordRaw, admin1, gin.Params{{Key: "executionId", Value: "exec_1"}})
 		require.Equal(t, http.StatusInternalServerError, w.Code, name)
 		require.Contains(t, w.Body.String(), "storage_integrity", name)

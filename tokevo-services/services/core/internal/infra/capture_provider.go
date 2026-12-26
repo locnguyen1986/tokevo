@@ -17,6 +17,7 @@ import (
 	claudepoolinfra "tokevo/core/internal/infra/claudepool"
 	"tokevo/core/internal/infra/database"
 	"tokevo/core/internal/infra/database/repository/content/capturerepo"
+	"tokevo/core/internal/infra/langfuse"
 )
 
 func ProvideCaptureService(cfg *config.Config, coreDB *gorm.DB, orgs *organization.Service, log zerolog.Logger) *capture.Service {
@@ -168,6 +169,10 @@ func ProvideCaptureRetention(svc *capture.Service, cfg *config.Config, log zerol
 
 func ProvideCaptureManifester(svc *capture.Service, log zerolog.Logger) *capture.Manifester {
 	return capture.NewManifester(svc, 2*time.Minute, log)
+}
+
+func ProvideCaptureImporter(svc *capture.Service, cfg *config.Config, log zerolog.Logger) *capture.Importer {
+	return capture.NewImporter(svc, langfuse.New(cfg.CaptureDestinationAllowPrivateEndpoints), log)
 }
 
 func ProvideCaptureExporter(svc *capture.Service, log zerolog.Logger) *capture.Exporter {

@@ -353,6 +353,7 @@ func (application *Application) Start(parent context.Context, mode Mode) {
 	defer runJob(mode, ownerCore, "capture-retention", application.CaptureRetention)()
 	defer runJob(mode, ownerCore, "capture-manifest", application.CaptureManifester)()
 	defer runJob(mode, ownerCore, "capture-export", application.CaptureExporter)()
+	defer runJob(mode, ownerCore, "capture-import", application.CaptureImporter)()
 	defer runJob(mode, ownerCore, "usage-reports", application.UsageReportJob)()
 	defer runJob(mode, ownerCore, "guardrail-events", application.GuardrailService)()
 	defer runJob(mode, ownerCore, "insights-summary", application.InsightsSummaryJob)()

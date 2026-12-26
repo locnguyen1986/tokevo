@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { useLoaded } from "@/components/people/people-data";
 import { captureService, type CaptureRow, type SessionDetail, type SessionRow } from "@/services/capture-service";
 import { CaptureGate } from "./capture-gate";
-import { clockTime, formatMs, personLabel, shortDateTime, stopLabel, statusTone } from "./capture-model";
+import { clockTime, formatMs, isImported, personLabel, shortDateTime, stopLabel, statusTone } from "./capture-model";
 import { CaptureRecordDrawer } from "./capture-record-drawer";
 import { ExportDialog } from "./capture-export-dialog";
 import { LabelsForm } from "./capture-labels-form";
@@ -93,7 +93,7 @@ function SessionTiles({ detail }: { detail: SessionDetail }) {
   return (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <StatCard label="Tokens" value={formatCompact(tokens)} hint={s.prompt_tokens ? `${Math.round((cacheRead / s.prompt_tokens) * 100)}% cache read` : undefined} />
-      <StatCard label="Cost" value={s.cost_usd == null ? "—" : formatCurrency(s.cost_usd)} hint="metered" />
+      <StatCard label="Cost" value={s.cost_usd == null ? "—" : formatCurrency(s.cost_usd)} hint={isImported(s) ? "Tokevo did not serve these calls" : "metered"} />
       <StatCard label="Tool decisions" value={t ? formatInt(t.tool_decisions) : "—"} hint={t ? `${formatInt(t.tool_results)} tool results (telemetry)` : "no client telemetry"} />
       <StatCard
         label="Delivered"

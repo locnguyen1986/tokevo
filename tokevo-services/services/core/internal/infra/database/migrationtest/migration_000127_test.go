@@ -109,7 +109,7 @@ func captureEvent(id string, at time.Time, msgs ...string) capture.Event {
 
 func Test000127_DataCapturePipeline(t *testing.T) {
 	h := New(t)
-	h.MigrateTo(t, baselineVersion)
+	h.MigrateTo(t, 14)
 	for _, table := range []string{"org_capture_settings", "org_capture_destinations", "capture_outbox", "capture_records", "capture_blocks"} {
 		require.True(t, h.HasTable(t, table), table)
 	}

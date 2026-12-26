@@ -183,6 +183,16 @@ PlatformGet is the console's view of one organization: settings, where the data 
 
 PlatformUpdateSettings lets a platform admin set an organization's mode and retention (the organization's admins can change them afterwards).
 
+## imports.go
+
+### `failImport`
+
+A refusal by Langfuse is a 422 with a code, never Langfuse's own 401 or 429: the web client treats those as its own session and rate limit.
+
+### `auditedAddress`
+
+The audit entry has the address and the range, not the request body. An address that cannot be read is left out, since it could hold a password.
+
 ## self.go
 
 The member surface (/v1/me/captures/\*): any member of the active organization exports the requests they sent themselves, when the organization's administrators allow it (member_self_export). The subject is always the authenticated caller; a body naming anyone else is refused. The gateway pins the organization to the caller's own and admits management- class keys only; this file re-checks both, and the service confirms the live membership, because these routes carry no RBAC permission.

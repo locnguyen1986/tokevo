@@ -18,6 +18,12 @@ A lease is a fencing token: once reclaimed, the old holder can neither renew nor
 
 The preview aggregate counts exactly what ExportSessions selects (plus max_turns on the folded record count), session_keys included.
 
+## imports_pg_test.go
+
+### `TestImportNeverWritesTheKeyPostgres`
+
+Searches every table of the schema for the key, while the import runs and after it was cancelled and interrupted.
+
 ## platform_backend_pg_test.go
 
 ### `TestClaimPlatformBackendFreshInstall`

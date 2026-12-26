@@ -43,6 +43,14 @@ A renewal error is retried while the held lease is still in the future, and abor
 
 A proxy in front of an organization's bucket (Cloudflare in front of an S3-compatible origin) decodes a gzip object for a client that does not accept gzip, which the AWS SDK declares on GetObject. Both forms must read.
 
+## import_langfuse_test.go
+
+Each shape is checked through StepsFrom, the reader the exports use, so a mapping that only looks right in the envelope fails here.
+
+## import_test.go
+
+A scripted reader and an in-memory repository. `sleep` is replaced, so waits are recorded and not waited for.
+
 ## lerobot_test.go
 
 ### `TestLeRobotWriterStreamsAndRollsDataFiles`

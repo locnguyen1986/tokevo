@@ -48,6 +48,7 @@ type Row struct {
 	ObjectKey           string    `json:"object_key"`
 	Redactions          int       `json:"redactions"`
 	Dialect             string    `json:"dialect"`
+	Source              string    `json:"source"`
 }
 
 type Filter struct {
@@ -94,6 +95,7 @@ type SessionRow struct {
 	CostUSD          *string    `json:"cost_usd"`
 	Models           []string   `json:"models"`
 	Title            string     `json:"title"`
+	Source           string     `json:"source"`
 	StorageProvider  string     `json:"-"`
 	ManifestKey      string     `json:"-"`
 }

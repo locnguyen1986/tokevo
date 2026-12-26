@@ -116,3 +116,11 @@ Seed data a fresh install needs
 ## 000013_projects.up.sql
 
 - `SET LOCAL lock_timeout = '5s';`: 000013: projects, their sources and the weekly email (ADR-0028). The tables are new, the added column has a constant default and does not rewrite its table, and every statement is idempotent. The primary key of the sources is the rule that a tag or key belongs to one project. An archived project gives its name free and keeps its sources.
+
+## 000014_capture_imports.down.sql
+
+- `SET LOCAL lock_timeout = '5s';`: Development only: production never relies on a down-migration (R6). Imported records stay, without their mark.
+
+## 000014_capture_imports.up.sql
+
+- `SET LOCAL lock_timeout = '5s';`: 000014: imports from Langfuse (ADR-0029). A constant default does not rewrite the capture tables. The new table is empty, every statement is idempotent, and the key has no column.

@@ -57,7 +57,7 @@ func gunzipAll(t *testing.T, b []byte) []byte {
 
 func Test000128_CaptureSessionsBrowseAndExport(t *testing.T) {
 	h := New(t)
-	h.MigrateTo(t, baselineVersion)
+	h.MigrateTo(t, 14)
 	require.True(t, h.HasTable(t, "capture_sessions"))
 	require.True(t, h.HasTable(t, "capture_exports"))
 	require.True(t, h.HasColumn(t, "capture_records", "session_key"))

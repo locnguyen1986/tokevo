@@ -298,6 +298,10 @@ logBackendMismatch explains a refused platform store and points to the move proc
 
 backendAdmitted claims the platform backend owner atomically and reports whether it is the configured backend. Any error fails closed. No record source (no database) admits it.
 
+### `ProvideCaptureImporter`
+
+ProvideCaptureImporter runs imports from Langfuse. It shares the operator's switch for private capture endpoints: both are addresses an organization types in.
+
 ### `ProvideCaptureUploader`
 
 ProvideCaptureUploader is Stage 2 of the capture pipeline.

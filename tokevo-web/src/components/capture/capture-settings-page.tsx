@@ -18,6 +18,7 @@ import {
 } from "@/services/capture-service";
 import { errorMessage, useCaptureAccess } from "./capture-access";
 import { DestinationCard } from "./capture-destination-card";
+import { ImportPanel } from "./capture-import";
 import { formatBytes } from "./capture-model";
 import { PurgeDialog } from "./capture-purge-dialog";
 import { Choice, Pill, TagInput } from "./capture-ui";
@@ -91,6 +92,7 @@ function SettingsBody({ overview, orgId, onSettings, onDestination, reload }: {
         <RecordingCard key={`${overview.settings.retention_days}:${(overview.settings.default_tags ?? []).join(",")}`} settings={overview.settings} disabled={disabled} onSaved={onSettings} />
         <div className="space-y-4">
           <DestinationCard overview={overview} orgId={orgId} disabled={disabled} onChanged={onDestination} />
+          <ImportPanel key={orgId} orgId={orgId} overview={overview} disabled={disabled} onFinished={reload} />
           <Panel title="Purge" description="Delete captured records, objects and prompt blocks in a date range. Audit-logged." className="border-destructive/30">
             <Button variant="outline" size="sm" className="text-destructive" onClick={() => setPurging(true)} disabled={disabled}>Purge data…</Button>
           </Panel>

@@ -20,7 +20,7 @@ import { useLoaded } from "@/components/people/people-data";
 import { captureService, downloadLinkKind, downloadServedFile, servedLinkKind, type CaptureDetail, type CaptureRow } from "@/services/capture-service";
 import { buildConversation } from "./capture-conversation-model";
 import { ConversationView, ToolsView } from "./capture-conversation";
-import { dialectLabel, formatMs, personLabel, rowMarkers, shortDateTime, stopLabel } from "./capture-model";
+import { dialectLabel, formatMs, isImported, personLabel, rowMarkers, shortDateTime, stopLabel } from "./capture-model";
 import { KeyValueList, Pill, StatusPill, TagChips } from "./capture-ui";
 
 type Obj = Record<string, unknown>;
@@ -66,6 +66,7 @@ function RecordHeader({ detail, onClose }: { detail: CaptureDetail; onClose: () 
     <div className="mt-2 space-y-2">
       <div className="flex flex-wrap items-center gap-1.5">
         <TagChips tags={r.tags} />
+        {isImported(r) ? <Pill tone="info">Imported from Langfuse</Pill> : null}
         <StatusPill status={r.status} suffix={stopLabel(r)} />
         <Pill tone="info">{dialectLabel(dialect)}{r.stream ? " · stream" : ""}</Pill>
         {rowMarkers(r).map((m) => <Pill key={m} tone="warning">{m}</Pill>)}
@@ -119,6 +120,7 @@ function metadataRows(r: CaptureRow, envelope: Obj, servedRaw: boolean): { label
   const usage = obj(envelope.usage);
   const cache1h = Number(usage.cache_creation_1h_tokens) || 0;
   const keyId = text(identity.api_key_id);
+  if (isImported(r)) return importedRows(r, obj(envelope.imported), redaction, servedRaw);
   return [
     { label: "Person · team · key", value: <>{personLabel(r)}{r.team_id != null ? ` · team ${r.team_id}` : ""}{keyId ? <> · key {mono(keyId)}</> : null}</> },
     { label: "Model", value: mono(`requested ${r.model_requested || "—"} → upstream ${r.model_upstream || "—"}${r.provider ? ` · ${r.provider}` : ""}`) },
@@ -136,6 +138,23 @@ function metadataRows(r: CaptureRow, envelope: Obj, servedRaw: boolean): { label
     { label: "Capture", value: <>{r.capture_mode}{r.content_omitted ? " · content omitted" : ""}{r.truncated ? " · body truncated" : ""}</> },
     { label: "Storage", value: mono(r.object_key ? (servedRaw ? `local disk: ${r.object_key}` : `s3://${r.bucket ?? ""}/${r.object_key}`) : r.storage_provider || "—") },
     { label: "Redaction", value: <>{r.redactions === 1 ? "1 span redacted" : `${formatInt(r.redactions)} spans redacted`}{redaction.enabled === false ? " · redaction off" : text(redaction.version) ? ` · redactor ${text(redaction.version)}` : ""}</> },
+  ];
+}
+
+function importedRows(r: CaptureRow, from: Obj, redaction: Obj, servedRaw: boolean): { label: string; value: ReactNode }[] {
+  const cost = text(from.reported_cost_usd);
+  return [
+    { label: "Source", value: <>Langfuse, imported as history. Tokevo did not serve this call.</> },
+    { label: "Langfuse user", value: <>{text(from.user_label) || "—"}{from.user_label ? <span className="text-muted-foreground"> · a label, not a Tokevo account</span> : null}</> },
+    { label: "Name", value: [text(from.trace_name), text(from.name), text(from.environment)].filter(Boolean).join(" · ") || "—" },
+    { label: "Model", value: mono(r.model_requested || "—") },
+    { label: "Tokens", value: <>in {formatInt(r.prompt_tokens)} (cache read {formatInt(r.cache_read_tokens)} · write {formatInt(r.cache_creation_tokens)}) · out {formatInt(r.completion_tokens)}</> },
+    { label: "Cost", value: <>{cost ? formatCurrency(cost) : "none"} reported by Langfuse. It is not part of your Tokevo usage or bills.</> },
+    { label: "Timing", value: <>TTFT {r.ttft_ms ? formatMs(r.ttft_ms) : "—"} · total {formatMs(r.duration_ms)} · {shortDateTime(r.created_at)}</> },
+    { label: "Langfuse ids", value: mono([from.project_id && `project ${text(from.project_id)}`, from.trace_id && `trace ${text(from.trace_id)}`, `observation ${text(from.observation_id)}`].filter(Boolean).join(" · ")) },
+    { label: "Capture", value: <>{r.capture_mode}{r.content_omitted ? " · content omitted" : ""}</> },
+    { label: "Storage", value: mono(r.object_key ? (servedRaw ? `local disk: ${r.object_key}` : `s3://${r.bucket ?? ""}/${r.object_key}`) : r.storage_provider || "—") },
+    { label: "Redaction", value: <>{r.redactions === 1 ? "1 span redacted" : `${formatInt(r.redactions)} spans redacted`}{redaction.enabled === false ? " · redaction off" : ""}</> },
   ];
 }
 

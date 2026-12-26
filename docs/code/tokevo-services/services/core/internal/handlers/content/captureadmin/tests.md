@@ -111,6 +111,10 @@ openerStore streams through capture.ObjectOpener; Get must not be used.
 
 An agent's captured data can be purged on its own: user_id narrows the purge to that principal, and anything but a numeric id is refused.
 
+## imports_test.go
+
+The answers and the audit entries carry no part of the key.
+
 ## self_test.go
 
 ### `TestSelfRoutesRefuseAgentsServicesAndInferenceKeys`

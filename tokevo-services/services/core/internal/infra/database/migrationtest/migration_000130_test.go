@@ -65,7 +65,7 @@ func (f storeFactory) ForDestination(context.Context, capture.Destination) (capt
 
 func Test000130_CaptureExportSurvivesProxyDecodingAndCountsSkips(t *testing.T) {
 	h := New(t)
-	h.MigrateTo(t, baselineVersion)
+	h.MigrateTo(t, 14)
 	require.True(t, h.HasColumn(t, "capture_exports", "skipped"))
 	_, err := h.DB.Exec(`INSERT INTO users (id, issuer, subject, email, name) VALUES (42, 't', 'u42', 'james@acme.test', 'James')`)
 	require.NoError(t, err)

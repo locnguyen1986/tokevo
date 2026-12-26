@@ -32,7 +32,7 @@ SELECT cr.execution_id, cr.created_at, COALESCE(cr.user_id, '') AS user_id, COAL
        COALESCE(cr.duration_ms, 0) AS duration_ms, COALESCE(cr.ttft_ms, 0) AS ttft_ms,
        tu.estimated_cost_usd::text AS cost_usd, cr.session_key, COALESCE(cr.client_session_id, '') AS client_session_id,
        COALESCE(cr.launch_id, '') AS launch_id, left(COALESCE(cr.preview_text, ''), 300) AS preview, cr.capture_mode,
-       cr.storage_provider, cr.bucket, cr.object_key, cr.redactions, cr.dialect
+       cr.storage_provider, cr.bucket, cr.object_key, cr.redactions, cr.dialect, cr.source
   FROM capture_records cr
   LEFT JOIN users u ON u.id::text = cr.user_id
   LEFT JOIN LATERAL (
@@ -78,6 +78,7 @@ type dbRow struct {
 	ObjectKey           string
 	Redactions          int
 	Dialect             string
+	Source              string
 }
 
 func (r dbRow) domain() capture.Row {
@@ -93,7 +94,7 @@ func (r dbRow) domain() capture.Row {
 		CacheReadTokens: r.CacheReadTokens, CacheCreationTokens: r.CacheCreationTokens, DurationMS: r.DurationMS,
 		TTFTMS: r.TTFTMS, CostUSD: r.CostUSD, SessionKey: r.SessionKey, ClientSessionID: r.ClientSessionID,
 		LaunchID: r.LaunchID, Preview: r.Preview, CaptureMode: r.CaptureMode, StorageProvider: r.StorageProvider,
-		Bucket: r.Bucket, ObjectKey: r.ObjectKey, Redactions: r.Redactions, Dialect: r.Dialect}
+		Bucket: r.Bucket, ObjectKey: r.ObjectKey, Redactions: r.Redactions, Dialect: r.Dialect, Source: r.Source}
 }
 
 func where(orgID uint, f capture.Filter) (string, []any) {
@@ -245,7 +246,7 @@ const sessionSelect = `
 SELECT s.organization_id, s.session_key, COALESCE(s.user_id, '') AS user_id, COALESCE(u.email, '') AS user_email,
        COALESCE(u.name, '') AS user_name, COALESCE(s.client_name, '') AS client_name, s.tags, s.labels, s.resolved,
        s.reward::float8 AS reward, s.label_source, s.note, s.label_time, s.record_count, s.first_at, s.last_at,
-       s.prompt_tokens, s.completion_tokens, s.models, COALESCE(s.title, '') AS title, s.storage_provider,
+       s.prompt_tokens, s.completion_tokens, s.models, COALESCE(s.title, '') AS title, s.source, s.storage_provider,
        COALESCE(s.manifest_key, '') AS manifest_key,
        (SELECT sum(t.estimated_cost_usd)::text FROM capture_records cr
           JOIN token_usage t ON cr.execution_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
@@ -275,6 +276,7 @@ type sessionDB struct {
 	CompletionTokens int64
 	Models           pq.StringArray `gorm:"type:text[]"`
 	Title            string
+	Source           string
 	StorageProvider  string
 	ManifestKey      string
 	CostUSD          *string
@@ -291,7 +293,7 @@ func (s sessionDB) domain() capture.SessionRow {
 		ClientName: s.ClientName, Tags: nn(s.Tags), Labels: nn(s.Labels), Resolved: s.Resolved, Reward: s.Reward,
 		LabelSource: s.LabelSource, Note: s.Note, LabelTime: s.LabelTime, RecordCount: s.RecordCount, FirstAt: s.FirstAt,
 		LastAt: s.LastAt, PromptTokens: s.PromptTokens, CompletionTokens: s.CompletionTokens, CostUSD: s.CostUSD,
-		Models: nn(s.Models), Title: s.Title, StorageProvider: s.StorageProvider, ManifestKey: s.ManifestKey}
+		Models: nn(s.Models), Title: s.Title, Source: s.Source, StorageProvider: s.StorageProvider, ManifestKey: s.ManifestKey}
 }
 
 func (r *Repository) Sessions(ctx context.Context, orgID uint, f capture.Filter) ([]capture.SessionRow, string, error) {
@@ -414,17 +416,18 @@ func foldSessionsSQL(touched string) string {
            left(split_part((array_agg(cr.preview_text ORDER BY cr.created_at) FILTER (WHERE cr.preview_text IS NOT NULL))[1], E'\n', 1), 200) AS title,
            count(*) AS record_count, sum(cr.prompt_tokens) AS prompt_tokens, sum(cr.completion_tokens) AS completion_tokens,
            min(cr.created_at) AS first_at, max(cr.created_at) AS last_at,
-           (array_agg(cr.storage_provider ORDER BY cr.created_at DESC))[1] AS storage_provider
+           (array_agg(cr.storage_provider ORDER BY cr.created_at DESC))[1] AS storage_provider,
+           (array_agg(cr.source ORDER BY cr.created_at))[1] AS source
       FROM capture_records cr JOIN touched t USING (organization_id, session_key)
      GROUP BY cr.organization_id, cr.session_key)
 INSERT INTO capture_sessions (organization_id, session_key, user_id, client_name, tags, models, title, record_count,
-    prompt_tokens, completion_tokens, first_at, last_at, storage_provider, updated_at)
+    prompt_tokens, completion_tokens, first_at, last_at, storage_provider, source, updated_at)
 SELECT organization_id, session_key, user_id, client_name, tags, models, title, record_count, prompt_tokens,
-       completion_tokens, first_at, last_at, storage_provider, now() FROM agg
+       completion_tokens, first_at, last_at, storage_provider, source, now() FROM agg
 ON CONFLICT (organization_id, session_key) DO UPDATE SET user_id = EXCLUDED.user_id, client_name = EXCLUDED.client_name,
     tags = EXCLUDED.tags, models = EXCLUDED.models, title = EXCLUDED.title, record_count = EXCLUDED.record_count,
     prompt_tokens = EXCLUDED.prompt_tokens, completion_tokens = EXCLUDED.completion_tokens, first_at = EXCLUDED.first_at,
-    last_at = EXCLUDED.last_at, storage_provider = EXCLUDED.storage_provider,
+    last_at = EXCLUDED.last_at, storage_provider = EXCLUDED.storage_provider, source = EXCLUDED.source,
     updated_at = CASE WHEN capture_sessions.record_count IS DISTINCT FROM EXCLUDED.record_count THEN now() ELSE capture_sessions.updated_at END`
 }
 
