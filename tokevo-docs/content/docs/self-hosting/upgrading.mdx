@@ -47,6 +47,13 @@ Budget alerts are recorded without any configuration. To email them, set `TOKEVO
 
 Do not downgrade by replacing an image and assuming the schema follows. Some down migrations deliberately refuse destructive loss of live bindings or governance. Preserve billing evidence and restore from a backup instead.
 
+## From 3.2 to 3.3
+
+**Tokevo Lite:** run `tokevo update`, then `tokevo up --upgrade`. The database does not change, and keys, providers, prices and usage stay.
+
+- **Nothing changes by itself.** To add the models your providers offer today, with fallback and Insights, open `/setup` and choose **Check for more models**, or run `tokevo admin auto --dry-run` and then `tokevo admin auto`. What you already set stays.
+- **Several containers:** deploy core and the customer app from the same revision. The new setup page needs the new core.
+
 ## From 3.1 to 3.2
 
 **Tokevo Lite:** run `tokevo update`, then `tokevo up --upgrade`. Keys, providers, prices and usage stay. Back up the home directory first, while Tokevo is stopped.
