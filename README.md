@@ -25,7 +25,8 @@ requests at the limits you set.
   team worked on from its coding sessions, and you can report merged pull requests or closed tickets to
   [see what each one cost](tokevo-services/docs/reference/value-outcomes.md).
 - **See what it was worth.** The Tokenomics page shows what a result costs with failed work included, what was spent on
-  requests that failed or repeated, what prompt caching saved, and what the month will end at.
+  requests that failed or repeated, what prompt caching saved, and what the month will end at. Export it all as a FOCUS 1.5
+  file, the open billing format of the FinOps Foundation.
 - **Stay in control.** Limits stop requests before the money is gone. Prompts are stored only if you turn that on.
 
 ## Quickstart

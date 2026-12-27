@@ -284,15 +284,19 @@ GetMyKeyDetail returns one key's drilldown. The zero-traffic case is a valid det
 
 ### `DailyExportRow`
 
-DailyExportRow is one aggregated line of the daily rollups for an export: (day, organization, team, api key, model, provider) with its sums. Zero ids mean "unattributed" (the rollups' sentinel), which the FOCUS builder names.
+DailyExportRow is the usage of a day that shares an organization, team, API key, model, provider, set of tags, cost basis and price version. Zero ids mean "unattributed", which the FOCUS builder names. `Price` is empty when no known price explains the cost.
 
 ### `MaxExportRows`
 
-MaxExportRows bounds one export response. A year of a busy organization at (day × team × key × model) granularity stays well under it; a caller that hits the ceiling narrows the window.
+MaxExportRows bounds one export. A caller that reaches it asks for a shorter window. One of these becomes up to five rows of the file.
+
+### `exportRoundingPerRequest`
+
+The export states a unit price, so the price must explain the cost more closely than for cache savings: within a millionth of a dollar for each request, which is what rounding a settled charge can add.
 
 ### `Service.GetDailyExportRows`
 
-GetDailyExportRows reads the aggregated lines for the scope and window.
+GetDailyExportRows reads the usage for the scope and window and finds the price of each line.
 
 ## model.go
 
@@ -698,7 +702,7 @@ GetAnalyticsCostToServe reads the price charged beside the provider's cost over 
 
 ### `Repository.GetDailyExportRows`
 
-GetDailyExportRows reads (day, org, team, key, model, provider) sums from the daily rollups for an export (export.go).
+GetDailyExportRows reads the daily sums for an export (export.go).
 
 ### `ScopeFilter`
 
@@ -858,6 +862,10 @@ PlatformUsageResponse represents admin platform-wide usage
 AllUsersUsageResponse represents paginated usage for all users (admin)
 
 ## analytics_cache.go
+
+### `Service.knownPrices`
+
+The current and past prices of the models. The current one comes first.
 
 ### `CacheGroup.price`
 

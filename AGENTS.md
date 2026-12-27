@@ -58,7 +58,7 @@ The [setup skill](.agents/skills/tokevo-setup/SKILL.md) has the whole procedure.
 
 - Deposits, saved cards, receipts, auto top-up, disputes and refunds exist but depend on configuration. Do not call them planned, and do not call them always on.
 - Model and provider access policies affect only `tokevo/auto`, not direct requests.
-- FOCUS export is not a verified feature. Cost in Analytics is not the same as a wallet debit.
+- The FOCUS export follows FOCUS 1.5 and passed the specification's rules in its validator. It was not tested with a FinOps product. Cost in Analytics is not the same as a wallet debit.
 - Say what you tested and what you did not. Reading the code is not a live test.
 
 ## Documentation

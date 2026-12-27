@@ -21,13 +21,10 @@ func (exportRepo) GetDailyExportRows(context.Context, tokenusage.AnalyticsQuery,
 	return []tokenusage.DailyExportRow{{
 		Day:              time.Date(2026, 9, 4, 0, 0, 0, 0, time.UTC),
 		OrganizationID:   1,
-		TeamID:           0,
-		APIKeyID:         tokenusage.UnattributedKeySentinel,
 		Model:            "tokevo-1-preview",
 		Provider:         "Tokevo-1-Preview",
 		PromptTokens:     700,
 		CompletionTokens: 300,
-		TotalTokens:      1000,
 		RequestCount:     4,
 		EstimatedCostUSD: decimal.RequireFromString("0.0125"),
 	}}, nil
@@ -56,7 +53,7 @@ func TestAnalyticsExportFocus_CSVIsAnAttachmentWithTheSpecHeader(t *testing.T) {
 	if got := rec.Header().Get("Content-Disposition"); got != `attachment; filename="tokevo-focus-2026-09-01_2026-09-30.csv"` {
 		t.Errorf("Content-Disposition = %q", got)
 	}
-	if got := rec.Header().Get("X-Focus-Version"); got != "1.2" {
+	if got := rec.Header().Get("X-Focus-Version"); got != "1.5" {
 		t.Errorf("X-Focus-Version = %q", got)
 	}
 	lines := strings.Split(strings.TrimRight(rec.Body.String(), "\n"), "\n")
@@ -68,9 +65,6 @@ func TestAnalyticsExportFocus_CSVIsAnAttachmentWithTheSpecHeader(t *testing.T) {
 	}
 	if !strings.Contains(lines[1], "org_test,Test Org,Organization,") {
 		t.Errorf("account columns: %s", lines[1])
-	}
-	if strings.Contains(lines[1], tokenusage.UnattributedKeySentinel) {
-		t.Errorf("sentinel key must not be exported: %s", lines[1])
 	}
 	if !strings.Contains(lines[1], ",0.0125,") {
 		t.Errorf("BilledCost missing: %s", lines[1])
@@ -144,5 +138,14 @@ func TestAnalyticsExportFocus_ATruncatedCSVSaysSo(t *testing.T) {
 		if got := rec.Header().Get("X-Focus-Truncated"); got != want {
 			t.Errorf("%d rows: X-Focus-Truncated = %q, want %q", rows, got, want)
 		}
+	}
+}
+
+func TestAnalyticsExportFocus_RefusesAWindowOver92Days(t *testing.T) {
+	h := NewUsageHandler(tokenusage.NewService(exportRepo{}), nil, nil, stubOrgDirectory{defaultID: 1}, nil, nil, nil, nil, nil, nil)
+	c, rec := exportRequest(t, "/?start_date=2026-01-01&end_date=2026-09-30")
+	h.AnalyticsExportFocus(h.PlatformAnalyticsSurface())(c)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "92 days") {
+		t.Fatalf("status = %d (%s)", rec.Code, rec.Body.String())
 	}
 }

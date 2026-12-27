@@ -312,7 +312,7 @@ The same reads mount on five surfaces: `/v1/usage/me/analytics`, `/v1/usage/team
 | `cache` | What prompt caching saved after its own cost ([usage-metering.md](usage-metering.md#cache-savings)) |
 | `tools` | Routed usage, adoption and client activity, reported separately |
 | `routing` | The `tokevo/auto` report ([models.md](models.md#routing-report)) |
-| `export/focus` | Exists in source, not a verified feature ([focus-export.md](focus-export.md)) |
+| `export/focus` | Usage as a FOCUS 1.5 file, CSV or JSON, up to 92 days ([focus-export.md](focus-export.md)) |
 | `requests` | me and organization admin only; accepts `routed=true`, `route_tier`, `route_reason` |
 | `cost-to-serve` | Organization admin and platform only |
 | `activity/summary`, `activity/heatmap` | Insights: organization admin and platform, when the feature is on |

@@ -1,6 +1,7 @@
 package focus
 
 import (
+	"bytes"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
@@ -10,130 +11,190 @@ import (
 	"time"
 
 	"github.com/shopspring/decimal"
+
+	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
 const (
-	ChargeCategoryUsage      = "Usage"
-	ChargeFrequencyUsage     = "Usage-Based"
-	PricingCategoryStandard  = "Standard"
-	ServiceCategoryAI        = "AI and Machine Learning"
-	ServiceSubcategoryGenAI  = "Generative AI"
-	ServiceName              = "Tokevo Inference"
-	ProviderName             = "Tokevo"
-	InvoiceIssuerName        = "Tokevo"
-	ResourceTypeModel        = "Model"
-	ConsumedUnitTokens       = "Tokens"
-	PricingUnitTokens        = "Tokens"
-	Currency                 = "USD"
-	unattributedSubAccountID = ""
+	Version = "1.5"
+
+	ServiceProviderName = "Tokevo"
+	ServiceName         = "Tokevo Inference"
+	Currency            = "USD"
+	UnitTokens          = "Tokens"
+	UnitMillionTokens   = "1000000 Tokens"
+	UnitRequests        = "Requests"
+	UnitRecordedCost    = "US Dollars"
 )
 
 type Input struct {
 	Day time.Time
 
-	OrganizationID       int64
 	OrganizationPublicID string
 	OrganizationName     string
 
 	TeamID   int64
 	TeamName string
 
-	APIKeyID string
-	Model    string
-	Provider string
-	Source   string
+	APIKeyID       string
+	Model          string
+	Provider       string
+	OwnProviderKey bool
+	Labels         []string
 
-	PromptTokens     int64
-	CompletionTokens int64
-	TotalTokens      int64
-	RequestCount     int64
-	PriceCharged     decimal.Decimal
-	ProviderCost     *decimal.Decimal
+	Tokens       tokenusage.Tokens
+	RequestCount int64
+	Cost         decimal.Decimal
+	Price        *tokenusage.ModelPrice
 }
 
 type Row struct {
-	BillingAccountId    string `json:"BillingAccountId"`
-	BillingAccountName  string `json:"BillingAccountName"`
-	BillingAccountType  string `json:"BillingAccountType"`
-	BillingCurrency     string `json:"BillingCurrency"`
-	BillingPeriodStart  string `json:"BillingPeriodStart"`
-	BillingPeriodEnd    string `json:"BillingPeriodEnd"`
-	BilledCost          string `json:"BilledCost"`
-	EffectiveCost       string `json:"EffectiveCost"`
-	ListCost            string `json:"ListCost"`
-	ContractedCost      string `json:"ContractedCost"`
-	ChargeCategory      string `json:"ChargeCategory"`
-	ChargeClass         string `json:"ChargeClass"`
-	ChargeDescription   string `json:"ChargeDescription"`
-	ChargeFrequency     string `json:"ChargeFrequency"`
-	ChargePeriodStart   string `json:"ChargePeriodStart"`
-	ChargePeriodEnd     string `json:"ChargePeriodEnd"`
-	ConsumedQuantity    string `json:"ConsumedQuantity"`
-	ConsumedUnit        string `json:"ConsumedUnit"`
-	PricingQuantity     string `json:"PricingQuantity"`
-	PricingUnit         string `json:"PricingUnit"`
-	PricingCategory     string `json:"PricingCategory"`
-	PricingCurrency     string `json:"PricingCurrency"`
-	ListUnitPrice       string `json:"ListUnitPrice"`
-	ContractedUnitPrice string `json:"ContractedUnitPrice"`
-	ProviderName        string `json:"ProviderName"`
-	PublisherName       string `json:"PublisherName"`
-	InvoiceIssuerName   string `json:"InvoiceIssuerName"`
-	ServiceCategory     string `json:"ServiceCategory"`
-	ServiceSubcategory  string `json:"ServiceSubcategory"`
-	ServiceName         string `json:"ServiceName"`
-	ResourceId          string `json:"ResourceId"`
-	ResourceName        string `json:"ResourceName"`
-	ResourceType        string `json:"ResourceType"`
-	SubAccountId        string `json:"SubAccountId"`
-	SubAccountName      string `json:"SubAccountName"`
-	SubAccountType      string `json:"SubAccountType"`
-	RegionId            string `json:"RegionId"`
-	RegionName          string `json:"RegionName"`
-	SkuId               string `json:"SkuId"`
-	SkuPriceId          string `json:"SkuPriceId"`
-	Tags                string `json:"Tags"`
-
-	XPromptTokens     string `json:"x_PromptTokens"`
-	XCompletionTokens string `json:"x_CompletionTokens"`
-	XRequestCount     string `json:"x_RequestCount"`
-	XApiKeyId         string `json:"x_ApiKeyId"`
-	XSource           string `json:"x_Source"`
-	XProviderCost     string `json:"x_ProviderCost"`
+	BillingAccountID, BillingAccountName, BillingAccountType string
+	BillingPeriodStart, BillingPeriodEnd                     time.Time
+	ChargePeriodStart, ChargePeriodEnd                       time.Time
+	BilledCost, ListCost                                     decimal.Decimal
+	ChargeDescription                                        string
+	ConsumedQuantity                                         decimal.Decimal
+	ConsumedUnit                                             string
+	PricingQuantity                                          decimal.Decimal
+	PricingUnit                                              string
+	ListUnitPrice                                            decimal.Decimal
+	HostProviderName, InvoiceIssuerName                      string
+	ResourceID, SubAccountID, SubAccountName                 string
+	SkuID, SkuMeter, SkuPriceID, SkuPriceDetails             string
+	CredentialID, Tags                                       string
+	RequestCount                                             string
 }
 
-var Columns = []string{
-	"BillingAccountId", "BillingAccountName", "BillingAccountType", "BillingCurrency",
-	"BillingPeriodStart", "BillingPeriodEnd",
-	"BilledCost", "EffectiveCost", "ListCost", "ContractedCost",
-	"ChargeCategory", "ChargeClass", "ChargeDescription", "ChargeFrequency",
-	"ChargePeriodStart", "ChargePeriodEnd",
-	"ConsumedQuantity", "ConsumedUnit", "PricingQuantity", "PricingUnit", "PricingCategory", "PricingCurrency",
-	"ListUnitPrice", "ContractedUnitPrice",
-	"ProviderName", "PublisherName", "InvoiceIssuerName",
-	"ServiceCategory", "ServiceSubcategory", "ServiceName",
-	"ResourceId", "ResourceName", "ResourceType",
-	"SubAccountId", "SubAccountName", "SubAccountType",
-	"RegionId", "RegionName", "SkuId", "SkuPriceId", "Tags",
-	"x_PromptTokens", "x_CompletionTokens", "x_RequestCount", "x_ApiKeyId", "x_Source", "x_ProviderCost",
+type column struct {
+	name  string
+	kind  int
+	value func(Row) string
+}
+
+const (
+	plain = iota
+	freeText
+	jsonValue
+)
+
+func fixed(value string) func(Row) string { return func(Row) string { return value } }
+
+func moment(at func(Row) time.Time) func(Row) string {
+	return func(r Row) string { return at(r).Format(time.RFC3339) }
+}
+
+func amount(of func(Row) decimal.Decimal) func(Row) string {
+	return func(r Row) string { return of(r).String() }
+}
+
+func whenSet(of func(Row) string, value string) func(Row) string {
+	return func(r Row) string {
+		if of(r) == "" {
+			return ""
+		}
+		return value
+	}
+}
+
+var (
+	billed       = amount(func(r Row) decimal.Decimal { return r.BilledCost })
+	list         = amount(func(r Row) decimal.Decimal { return r.ListCost })
+	unitPrice    = amount(func(r Row) decimal.Decimal { return r.ListUnitPrice })
+	resource     = func(r Row) string { return r.ResourceID }
+	subAccount   = func(r Row) string { return r.SubAccountID }
+	credentialID = func(r Row) string { return r.CredentialID }
+)
+
+var columns = []column{
+	{"BillingAccountId", plain, func(r Row) string { return r.BillingAccountID }},
+	{"BillingAccountName", freeText, func(r Row) string { return r.BillingAccountName }},
+	{"BillingAccountType", plain, func(r Row) string { return r.BillingAccountType }},
+	{"BillingCurrency", plain, fixed(Currency)},
+	{"BillingPeriodStart", plain, moment(func(r Row) time.Time { return r.BillingPeriodStart })},
+	{"BillingPeriodEnd", plain, moment(func(r Row) time.Time { return r.BillingPeriodEnd })},
+	{"BilledCost", plain, billed},
+	{"EffectiveCost", plain, billed},
+	{"ListCost", plain, list},
+	{"ContractedCost", plain, list},
+	{"ChargeCategory", plain, fixed("Usage")},
+	{"ChargeClass", plain, fixed("")},
+	{"ChargeDescription", freeText, func(r Row) string { return r.ChargeDescription }},
+	{"ChargeFrequency", plain, fixed("Usage-Based")},
+	{"ChargePeriodStart", plain, moment(func(r Row) time.Time { return r.ChargePeriodStart })},
+	{"ChargePeriodEnd", plain, moment(func(r Row) time.Time { return r.ChargePeriodEnd })},
+	{"ConsumedQuantity", plain, amount(func(r Row) decimal.Decimal { return r.ConsumedQuantity })},
+	{"ConsumedUnit", plain, func(r Row) string { return r.ConsumedUnit }},
+	{"PricingQuantity", plain, amount(func(r Row) decimal.Decimal { return r.PricingQuantity })},
+	{"PricingUnit", plain, func(r Row) string { return r.PricingUnit }},
+	{"PricingCategory", plain, fixed("Standard")},
+	{"ListUnitPrice", plain, unitPrice},
+	{"ContractedUnitPrice", plain, unitPrice},
+	{"ServiceProviderName", plain, fixed(ServiceProviderName)},
+	{"HostProviderName", freeText, func(r Row) string { return r.HostProviderName }},
+	{"InvoiceIssuerName", freeText, func(r Row) string { return r.InvoiceIssuerName }},
+	{"ServiceCategory", plain, fixed("AI and Machine Learning")},
+	{"ServiceSubcategory", plain, fixed("Generative AI")},
+	{"ServiceName", plain, fixed(ServiceName)},
+	{"ResourceId", freeText, resource},
+	{"ResourceName", freeText, resource},
+	{"ResourceType", plain, fixed("Model")},
+	{"SubAccountId", plain, subAccount},
+	{"SubAccountName", freeText, func(r Row) string { return r.SubAccountName }},
+	{"SubAccountType", plain, whenSet(subAccount, "Team")},
+	{"SkuId", freeText, func(r Row) string { return r.SkuID }},
+	{"SkuMeter", plain, func(r Row) string { return r.SkuMeter }},
+	{"SkuPriceId", freeText, func(r Row) string { return r.SkuPriceID }},
+	{"SkuPriceDetails", jsonValue, func(r Row) string { return r.SkuPriceDetails }},
+	{"CredentialId", plain, credentialID},
+	{"PrincipalId", plain, fixed("")},
+	{"RequesterDetails", jsonValue, whenSet(credentialID, `[{"key":"Credential","value":{"Type":"API Key"}}]`)},
+	{"Tags", jsonValue, func(r Row) string { return r.Tags }},
+	{"x_RequestCount", plain, func(r Row) string { return r.RequestCount }},
+}
+
+func Columns() []string {
+	out := make([]string, len(columns))
+	for i, c := range columns {
+		out[i] = c.name
+	}
+	return out
 }
 
 func (r Row) Record() []string {
-	return []string{
-		r.BillingAccountId, textCell(r.BillingAccountName), r.BillingAccountType, r.BillingCurrency,
-		r.BillingPeriodStart, r.BillingPeriodEnd,
-		r.BilledCost, r.EffectiveCost, r.ListCost, r.ContractedCost,
-		r.ChargeCategory, r.ChargeClass, textCell(r.ChargeDescription), r.ChargeFrequency,
-		r.ChargePeriodStart, r.ChargePeriodEnd,
-		r.ConsumedQuantity, r.ConsumedUnit, r.PricingQuantity, r.PricingUnit, r.PricingCategory, r.PricingCurrency,
-		r.ListUnitPrice, r.ContractedUnitPrice,
-		r.ProviderName, textCell(r.PublisherName), r.InvoiceIssuerName,
-		r.ServiceCategory, r.ServiceSubcategory, r.ServiceName,
-		textCell(r.ResourceId), textCell(r.ResourceName), r.ResourceType,
-		r.SubAccountId, textCell(r.SubAccountName), r.SubAccountType,
-		r.RegionId, r.RegionName, textCell(r.SkuId), textCell(r.SkuPriceId), r.Tags,
-		r.XPromptTokens, r.XCompletionTokens, r.XRequestCount, r.XApiKeyId, textCell(r.XSource), r.XProviderCost,
+	out := make([]string, len(columns))
+	for i, c := range columns {
+		out[i] = c.value(r)
+		if c.kind == freeText {
+			out[i] = textCell(out[i])
+		}
 	}
+	return out
+}
+
+func (r Row) MarshalJSON() ([]byte, error) {
+	var out bytes.Buffer
+	separator := byte('{')
+	for _, c := range columns {
+		out.WriteByte(separator)
+		separator = ','
+		fmt.Fprintf(&out, "%q:", c.name)
+		value := c.value(r)
+		switch {
+		case value == "":
+			out.WriteString("null")
+		case c.kind == jsonValue:
+			out.WriteString(value)
+		default:
+			quoted, err := json.Marshal(value)
+			if err != nil {
+				return nil, err
+			}
+			out.Write(quoted)
+		}
+	}
+	out.WriteByte('}')
+	return out.Bytes(), nil
 }
 
 func textCell(s string) string {
@@ -144,127 +205,145 @@ func textCell(s string) string {
 }
 
 func Build(inputs []Input) []Row {
-	rows := make([]Row, 0, len(inputs))
+	rows := make([]Row, 0, 2*len(inputs))
 	for _, in := range inputs {
-		rows = append(rows, buildOne(in))
+		rows = append(rows, in.rows()...)
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
-		if rows[i].ChargePeriodStart != rows[j].ChargePeriodStart {
-			return rows[i].ChargePeriodStart < rows[j].ChargePeriodStart
+		a, b := rows[i], rows[j]
+		if !a.ChargePeriodStart.Equal(b.ChargePeriodStart) {
+			return a.ChargePeriodStart.Before(b.ChargePeriodStart)
 		}
-		if rows[i].BillingAccountId != rows[j].BillingAccountId {
-			return rows[i].BillingAccountId < rows[j].BillingAccountId
+		for _, pair := range [][2]string{{a.BillingAccountID, b.BillingAccountID}, {a.SubAccountID, b.SubAccountID}, {a.ResourceID, b.ResourceID}, {a.CredentialID, b.CredentialID}} {
+			if pair[0] != pair[1] {
+				return pair[0] < pair[1]
+			}
 		}
-		if rows[i].SubAccountId != rows[j].SubAccountId {
-			return rows[i].SubAccountId < rows[j].SubAccountId
-		}
-		if rows[i].ResourceId != rows[j].ResourceId {
-			return rows[i].ResourceId < rows[j].ResourceId
-		}
-		return rows[i].XApiKeyId < rows[j].XApiKeyId
+		return false
 	})
 	return rows
 }
 
-func buildOne(in Input) Row {
+type meter struct {
+	sku, name string
+	tokens    int
+	unit      decimal.Decimal
+	details   map[string]string
+}
+
+func (in Input) meters() []meter {
+	if in.Price == nil {
+		return nil
+	}
+	p := *in.Price
+	fiveMinutes, oneHour := tokenusage.CacheCreationSplit(in.Tokens.CacheCreation, in.Tokens.CacheCreation1h)
+	oneHourPrice := p.CacheCreationPrice
+	if p.CacheCreation1hPrice != nil {
+		oneHourPrice = *p.CacheCreation1hPrice
+	}
+	all := []meter{
+		{"input", "Input Tokens", in.Tokens.Prompt, p.PromptPrice, map[string]string{"TokenDirection": "Input", "TokenCacheAction": "Uncached"}},
+		{"cache-read", "Cache Read Input Tokens", in.Tokens.CacheRead, p.CacheReadPrice, map[string]string{"TokenDirection": "Input", "TokenCacheAction": "Read"}},
+		{"cache-write", "Cache Write Input Tokens", fiveMinutes, p.CacheCreationPrice, map[string]string{"TokenDirection": "Input", "TokenCacheAction": "Write"}},
+		{"cache-write-1h", "Cache Write Input Tokens", oneHour, oneHourPrice, map[string]string{"TokenDirection": "Input", "TokenCacheAction": "Write", "x_CacheLifetime": "1 Hour"}},
+		{"output", "Output Tokens", in.Tokens.Completion, p.CompletionPrice, map[string]string{"TokenDirection": "Output"}},
+	}
+	used := all[:0]
+	for _, m := range all {
+		if m.tokens > 0 {
+			used = append(used, m)
+		}
+	}
+	return used
+}
+
+func (in Input) rows() []Row {
+	base := in.base()
+	million := decimal.NewFromInt(1_000_000)
+	rows := []Row{}
+	total, largest := decimal.Zero, 0
+	for _, m := range in.meters() {
+		row := base
+		row.ConsumedQuantity, row.ConsumedUnit = decimal.NewFromInt(int64(m.tokens)), UnitTokens
+		row.PricingQuantity, row.PricingUnit = row.ConsumedQuantity.Div(million), UnitMillionTokens
+		row.ListUnitPrice = m.unit.Mul(million)
+		row.ListCost = row.ListUnitPrice.Mul(row.PricingQuantity)
+		row.BilledCost = row.ListCost
+		row.SkuID, row.SkuMeter = in.Model+":"+m.sku, m.name
+		row.SkuPriceID = row.SkuID + "@" + row.ListUnitPrice.String()
+		m.details["ModelId"] = in.Model
+		row.SkuPriceDetails = object(m.details)
+		row.ChargeDescription = fmt.Sprintf("%s, %s via %s", m.name, in.Model, base.HostProviderName)
+		rows = append(rows, row)
+		total = total.Add(row.ListCost)
+		if row.ListCost.GreaterThan(rows[largest].ListCost) {
+			largest = len(rows) - 1
+		}
+	}
+	if len(rows) == 0 {
+		rows = append(rows, in.recordedCost(base))
+	} else {
+		rows[largest].BilledCost = rows[largest].BilledCost.Add(in.Cost.Sub(total))
+	}
+	rows[0].RequestCount = fmt.Sprint(in.RequestCount)
+	return rows
+}
+
+func (in Input) recordedCost(row Row) Row {
+	t := in.Tokens
+	row.ConsumedQuantity, row.ConsumedUnit = decimal.NewFromInt(int64(t.Prompt)+int64(t.Completion)+int64(t.CacheRead)+int64(t.CacheCreation)), UnitTokens
+	if row.ConsumedQuantity.IsZero() {
+		row.ConsumedQuantity, row.ConsumedUnit = decimal.NewFromInt(in.RequestCount), UnitRequests
+	}
+	row.PricingQuantity, row.PricingUnit, row.ListUnitPrice = in.Cost, UnitRecordedCost, decimal.NewFromInt(1)
+	row.BilledCost, row.ListCost = in.Cost, in.Cost
+	row.SkuID, row.SkuMeter = in.Model+":usage", "Model Usage"
+	row.SkuPriceID = row.SkuID
+	row.SkuPriceDetails = object(map[string]string{"ModelId": in.Model})
+	row.ChargeDescription = fmt.Sprintf("Model usage at its recorded cost, %s via %s", in.Model, row.HostProviderName)
+	return row
+}
+
+func (in Input) base() Row {
 	day := in.Day.UTC().Truncate(24 * time.Hour)
-	dayEnd := day.Add(24 * time.Hour)
-	monthStart := time.Date(day.Year(), day.Month(), 1, 0, 0, 0, 0, time.UTC)
-	monthEnd := monthStart.AddDate(0, 1, 0)
-
-	cost := in.PriceCharged.String()
-	unitPrice := ""
-	if in.TotalTokens > 0 {
-		unitPrice = in.PriceCharged.Div(decimal.NewFromInt(in.TotalTokens)).Round(12).String()
+	month := time.Date(day.Year(), day.Month(), 1, 0, 0, 0, 0, time.UTC)
+	row := Row{
+		BillingAccountID: in.OrganizationPublicID, BillingAccountName: in.OrganizationName, BillingAccountType: "Organization",
+		BillingPeriodStart: month, BillingPeriodEnd: month.AddDate(0, 1, 0),
+		ChargePeriodStart: day, ChargePeriodEnd: day.Add(24 * time.Hour),
+		HostProviderName: in.Provider, InvoiceIssuerName: ServiceProviderName,
+		ResourceID: in.Model, CredentialID: in.APIKeyID,
 	}
-
-	accountID := in.OrganizationPublicID
-	accountName := in.OrganizationName
-	accountType := "Organization"
-	if in.OrganizationID == 0 || accountID == "" {
-		accountID = "unattributed"
-		accountName = "Unattributed (no organization)"
-		accountType = "Unattributed"
+	if row.BillingAccountID == "" {
+		row.BillingAccountID, row.BillingAccountName, row.BillingAccountType = "unattributed", "Unattributed (no organization)", "Unattributed"
 	}
-
-	subID, subName, subType := unattributedSubAccountID, "", ""
+	if row.HostProviderName == "" {
+		row.HostProviderName = ServiceProviderName
+	}
+	if in.OwnProviderKey {
+		row.InvoiceIssuerName = row.HostProviderName
+	}
 	if in.TeamID > 0 {
-		subID = fmt.Sprintf("team_%d", in.TeamID)
-		subName = in.TeamName
-		subType = "Team"
+		row.SubAccountID, row.SubAccountName = fmt.Sprintf("team_%d", in.TeamID), in.TeamName
 	}
+	if len(in.Labels) > 0 {
+		labels := make(map[string]bool, len(in.Labels))
+		for _, label := range in.Labels {
+			labels[label] = true
+		}
+		row.Tags = object(labels)
+	}
+	return row
+}
 
-	tags := map[string]string{"provider": in.Provider}
-	if in.TeamID > 0 {
-		tags["team_id"] = fmt.Sprintf("%d", in.TeamID)
-	}
-	if in.APIKeyID != "" {
-		tags["api_key_id"] = in.APIKeyID
-	}
-	if in.Source != "" {
-		tags["source"] = in.Source
-	}
-	tagsJSON, _ := json.Marshal(tags)
-
-	providerCost := ""
-	if in.ProviderCost != nil {
-		providerCost = in.ProviderCost.String()
-	}
-
-	return Row{
-		BillingAccountId:    accountID,
-		BillingAccountName:  accountName,
-		BillingAccountType:  accountType,
-		BillingCurrency:     Currency,
-		BillingPeriodStart:  monthStart.Format(time.RFC3339),
-		BillingPeriodEnd:    monthEnd.Format(time.RFC3339),
-		BilledCost:          cost,
-		EffectiveCost:       cost,
-		ListCost:            cost,
-		ContractedCost:      cost,
-		ChargeCategory:      ChargeCategoryUsage,
-		ChargeClass:         "",
-		ChargeDescription:   fmt.Sprintf("Inference tokens, %s via %s", in.Model, in.Provider),
-		ChargeFrequency:     ChargeFrequencyUsage,
-		ChargePeriodStart:   day.Format(time.RFC3339),
-		ChargePeriodEnd:     dayEnd.Format(time.RFC3339),
-		ConsumedQuantity:    fmt.Sprintf("%d", in.TotalTokens),
-		ConsumedUnit:        ConsumedUnitTokens,
-		PricingQuantity:     fmt.Sprintf("%d", in.TotalTokens),
-		PricingUnit:         PricingUnitTokens,
-		PricingCategory:     PricingCategoryStandard,
-		PricingCurrency:     Currency,
-		ListUnitPrice:       unitPrice,
-		ContractedUnitPrice: unitPrice,
-		ProviderName:        ProviderName,
-		PublisherName:       in.Provider,
-		InvoiceIssuerName:   InvoiceIssuerName,
-		ServiceCategory:     ServiceCategoryAI,
-		ServiceSubcategory:  ServiceSubcategoryGenAI,
-		ServiceName:         ServiceName,
-		ResourceId:          in.Model,
-		ResourceName:        in.Model,
-		ResourceType:        ResourceTypeModel,
-		SubAccountId:        subID,
-		SubAccountName:      subName,
-		SubAccountType:      subType,
-		RegionId:            "",
-		RegionName:          "",
-		SkuId:               in.Model,
-		SkuPriceId:          in.Model + ":" + in.Provider,
-		Tags:                string(tagsJSON),
-		XPromptTokens:       fmt.Sprintf("%d", in.PromptTokens),
-		XCompletionTokens:   fmt.Sprintf("%d", in.CompletionTokens),
-		XRequestCount:       fmt.Sprintf("%d", in.RequestCount),
-		XApiKeyId:           in.APIKeyID,
-		XSource:             in.Source,
-		XProviderCost:       providerCost,
-	}
+func object[V any](values map[string]V) string {
+	out, _ := json.Marshal(values)
+	return string(out)
 }
 
 func WriteCSV(w io.Writer, rows []Row) error {
 	cw := csv.NewWriter(w)
-	if err := cw.Write(Columns); err != nil {
+	if err := cw.Write(Columns()); err != nil {
 		return err
 	}
 	for _, r := range rows {

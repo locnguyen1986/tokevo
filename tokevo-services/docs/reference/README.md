@@ -43,7 +43,7 @@ What each part of the backend does and how to configure it. For the reasons behi
 | [workload-class.md](workload-class.md) | The kind-of-work label |
 | [value-outcomes.md](value-outcomes.md) | Reporting outcomes and the Value view |
 | [token-economics.md](token-economics.md) | Runs, verified outcomes, GitHub evidence and workload comparisons |
-| [focus-export.md](focus-export.md) | The FOCUS export: in the source, not a verified feature |
+| [focus-export.md](focus-export.md) | Usage as a FOCUS 1.5 file for FinOps tools |
 
 ## Insights and client telemetry
 

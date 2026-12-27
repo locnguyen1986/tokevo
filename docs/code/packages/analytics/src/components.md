@@ -86,7 +86,7 @@ Share of a whole, top-N plus "Other", coloured by the group palette.
 
 ## export-focus-button.tsx
 
-Export the current window as a FOCUS 1.2 CSV — the FinOps Foundation's open cost-and-usage shape that FinOps tooling ingests for cloud bills. The button fetches with the app's credentials and hands the browser a file; a plain link could not carry the bearer token.
+Export the current window as a FOCUS 1.5 CSV, the FinOps Foundation's open format for cost and usage. The button fetches with the app's credentials and hands the browser a file; a plain link could not carry the bearer token.
 
 ## filter-chips.tsx
 
