@@ -154,12 +154,13 @@ type groupRow struct {
 	LinesChanged      float64
 }
 
-func toGroups(rows []groupRow) []outcome.GroupRow {
+func toGroups(rows []groupRow, statuses map[string][]outcome.StatusCost) []outcome.GroupRow {
 	out := make([]outcome.GroupRow, 0, len(rows))
 	for _, g := range rows {
 		out = append(out, outcome.GroupRow{
 			Key: g.Key, Count: g.Count, AttributedCostUSD: g.AttributedCostUSD,
 			AttributedTokens: g.AttributedTokens, LinesChanged: g.LinesChanged,
+			Results: outcome.ResultsOf(statuses[g.Key], decimal.Zero),
 		})
 	}
 	return out
@@ -203,6 +204,15 @@ SELECT count(*)                                              AS count,
 		return outcome.Aggregate{}, err
 	}
 
+	statuses, err := r.statusCosts(ctx, scope, start, end)
+	if err != nil {
+		return outcome.Aggregate{}, err
+	}
+	failed, err := r.failedRuns(ctx, scope, start, end)
+	if err != nil {
+		return outcome.Aggregate{}, err
+	}
+
 	owhere, oargs := scopeSQL(scope, "o", start, end)
 	var metricRows []struct {
 		Key   string
@@ -227,8 +237,11 @@ SELECT e.key AS key, sum((e.value)::text::numeric) AS total
 		AttributedTokens:   totals.Tokens,
 		AttributedRequests: totals.Requests,
 		Attributed:         totals.Attributed,
-		ByKind:             toGroups(byKind),
-		ByWorkloadClass:    toGroups(byClass),
+		ByKind:             toGroups(byKind, statuses.kind),
+		ByWorkloadClass:    toGroups(byClass, statuses.class),
+		ByTeam:             statuses.teams(),
+		Results:            outcome.ResultsOf(statuses.all, failed.CostUSD),
+		FailedRuns:         failed.Runs,
 		Metrics:            metrics,
 	}, nil
 }

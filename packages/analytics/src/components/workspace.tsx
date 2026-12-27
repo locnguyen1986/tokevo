@@ -278,6 +278,8 @@ function WorkspaceBody({
     { enabled: view.tab === "value" && !tagBlocked },
   );
 
+  const verifyOutcome = source.verifyOutcome;
+
   const tools = useAnalyticsQuery(
     source.tools ? queryKey(source.key, "tools", query) : null,
     (signal) => {
@@ -750,6 +752,7 @@ function WorkspaceBody({
               onRetry={value.refetch}
               docsHref={source.valueDocsHref}
               onInspectExecution={onInspectExecution}
+              onVerify={verifyOutcome ? (outcome, status) => verifyOutcome(outcome, status).then(() => value.refetch()) : undefined}
             />
           </TabsContent>
         )}

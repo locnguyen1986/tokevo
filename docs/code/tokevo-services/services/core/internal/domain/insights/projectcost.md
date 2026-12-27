@@ -14,6 +14,10 @@ The rule of request tags, repeated because a domain package may not import the h
 
 One group of requests with the same model, in the current or the previous window. A project cell counts each request once. The total cells count each request once for the organization, so project cells may add up to more.
 
+### `outcomesOf`
+
+A cell with a cost and no result keeps the count at zero and leaves the cost per result empty.
+
 ### `Service.monthCosts`
 
 Skips the read when no project has a budget.

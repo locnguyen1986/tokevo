@@ -19,3 +19,7 @@ An outcome comes after the work that led to it. Requests up to 31 days before th
 ### `PostgresRepository.Teams`
 
 The team is the one recorded on the request, from its API key.
+
+### `PostgresRepository.Outcomes`
+
+Usage of one outcome is grouped by its tags and key, and each group is matched to a project once, so a request with two sources of the same project is not paid twice. `pull_request` is the kind of the GitHub adapter; it is a merge only when it is accepted, because an open or merely reported pull request has the same kind.

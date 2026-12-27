@@ -83,3 +83,13 @@ Recent lists the newest outcomes in the scope and window.
 ### `Repository.ReadRun`
 
 ReadRun allows an owner session to inspect its own API-key runs in this org. Admission and mutation remain bound to the original reporter namespace.
+
+## results.go
+
+### `Repository.statusCosts`
+
+One read by kind, class, status and team, and all four splits are summed from it, so they always agree. Only trusted linkage (`complete`, `pending`) is read.
+
+### `Repository.failedRuns`
+
+A run with an outcome is left out through its allocation, and an execution that another outcome holds is left out too, so no request is paid twice. The scope applies to the usage rows, because a run has no team.

@@ -43,6 +43,8 @@ A name or a source that is taken answers `409`, and the message names the projec
 
 `outcomes` counts the merged pull requests and closed tickets that were reported in the window and linked to a request of the project ([value outcomes](value-outcomes.md)). A request belongs to one outcome at most, and requests up to 31 days before the window are searched. Zero can mean that nobody reports outcomes.
 
+Rejected, reverted and pending outcomes are not counted. `cost_per_pull_request` and `cost_per_ticket` divide what the project itself spent on that kind of outcome by the count. Rejected and reverted ones stay in the cost. Both are `null` when the count is zero.
+
 ## Weekly summary
 
 The week runs from Monday to Monday in UTC and is always the last complete one. It is computed when it is asked for, so nothing is stored.

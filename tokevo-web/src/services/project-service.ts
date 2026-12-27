@@ -41,7 +41,7 @@ export interface ProjectCost extends Figures {
   project: Project;
   month_cost_usd: string;
   budget_state: BudgetState;
-  outcomes: { merged_pull_requests: number; closed_tickets: number };
+  outcomes: { merged_pull_requests: number; closed_tickets: number; cost_per_pull_request: string | null; cost_per_ticket: string | null };
 }
 
 export interface ProjectCosts {

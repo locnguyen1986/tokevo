@@ -1,6 +1,8 @@
-import { ExternalLink, Target } from "lucide-react";
+import { useState } from "react";
+import { Check, ExternalLink, Target, Undo2, X } from "lucide-react";
 import {
   Badge,
+  Button,
   Table,
   TableBody,
   TableCell,
@@ -8,7 +10,7 @@ import {
   TableHeader,
   TableRow,
 } from "@tokevo/ui";
-import type { ValueGroupRow, ValueOutcome, ValueReport } from "../types";
+import type { AcceptanceStatus, AnalyticsSource, ValueGroupRow, ValueOutcome, ValueReport, ValueResults, ValueTeamRow } from "../types";
 import { cn } from "../lib/cn";
 import {
   formatCurrency,
@@ -27,6 +29,7 @@ export interface ValuePanelProps {
   onRetry?: () => void;
   docsHref?: string;
   onInspectExecution?: (id: string) => void;
+  onVerify?: AnalyticsSource["verifyOutcome"];
   className?: string;
 }
 
@@ -50,6 +53,22 @@ function money(v: string | number | null | undefined): string {
 
 function rate(v: string | number | null | undefined): string {
   return v == null ? "—" : formatPercent(parseNumber(v));
+}
+
+const STATUS_LABELS: Record<AcceptanceStatus, string> = {
+  accepted: "Accepted",
+  reported: "Not checked",
+  pending: "Pending",
+  rejected: "Rejected",
+  reverted: "Reverted",
+};
+
+export function costPerResult(r: ValueResults | undefined): { label: string; value: string | number | null; hint: string | undefined } {
+  if (!r) return { label: "Cost per result", value: null, hint: undefined };
+  const failed = parseNumber(r.failed_cost_usd) > 0 ? ` · ${formatCurrency(r.failed_cost_usd)} went to failed work` : "";
+  if (r.cost_per_accepted != null) return { label: "Cost per accepted result", value: r.cost_per_accepted, hint: `${formatInt(r.accepted)} accepted${failed}` };
+  if (r.cost_per_result != null) return { label: "Cost per result", value: r.cost_per_result, hint: `${formatInt(r.reported)} not checked yet${failed}` };
+  return { label: "Cost per result", value: null, hint: failed ? failed.slice(3) : "No result with linked requests yet" };
 }
 
 function linesOf(o: ValueOutcome): number {
@@ -78,6 +97,7 @@ export function ValuePanel({
   onRetry,
   docsHref,
   onInspectExecution,
+  onVerify,
   className,
 }: ValuePanelProps) {
   if (error && !report) {
@@ -91,7 +111,8 @@ export function ValuePanel({
   }
   const o = report?.outcomes;
   const p = report?.previous_outcomes;
-  const spend = parseNumber(report?.spend.estimated_cost_usd);
+  const per = costPerResult(o?.results);
+  const before = costPerResult(p?.results);
   const empty = !loading && report && o && o.count === 0;
 
   return (
@@ -109,13 +130,13 @@ export function ValuePanel({
           data-testid="value-kpi-outcomes"
         />
         <KpiTile
-          label="Spend per outcome"
-          value={money(o?.spend_per_outcome)}
-          hint={report ? `of ${formatCurrency(spend)} spent` : undefined}
-          delta={delta(o?.spend_per_outcome, p?.spend_per_outcome)}
+          label={per.label}
+          value={money(per.value)}
+          hint={per.hint}
+          delta={per.label === before.label ? delta(per.value, before.value) : undefined}
           polarity="lower-is-good"
           loading={loading}
-          data-testid="value-kpi-per-outcome"
+          data-testid="value-kpi-per-result"
         />
         <KpiTile
           label="Spend per KLOC"
@@ -152,7 +173,7 @@ export function ValuePanel({
           <EmptyState
             icon={<Target className="size-5" aria-hidden />}
             title="No outcomes reported in this window"
-            description="Report what your AI spend produced — merged pull requests, closed tickets, completed tasks — and this tab answers spend per outcome and cost per thousand lines changed."
+            description="Report what your AI spend produced — merged pull requests, closed tickets, completed tasks — and this tab shows what each result cost, failed work included."
           />
           <div className="mx-auto mt-2 max-w-2xl space-y-2">
             <pre className="overflow-x-auto rounded-md border border-border bg-muted/50 p-3 text-xs leading-relaxed text-foreground">
@@ -185,7 +206,7 @@ export function ValuePanel({
           >
             <GroupTable
               title="By kind"
-              description="Each kind's attributed spend over its own outcomes, so kinds compare with each other."
+              description="Cost per result includes rejected and reverted work, which is a cost and not a result."
               rows={report?.by_kind}
               loading={loading}
               labelOf={kindLabel}
@@ -194,7 +215,7 @@ export function ValuePanel({
             {(report?.by_workload_class.length ?? 0) > 0 && (
               <GroupTable
                 title="By workload class"
-                description="The same figures across the workload classes reporters tagged."
+                description="The same figures for each workload class that reporters named."
                 rows={report?.by_workload_class}
                 loading={loading}
                 labelOf={(k) => k}
@@ -202,10 +223,12 @@ export function ValuePanel({
               />
             )}
           </div>
+          {report && report.by_team.length > 0 && <TeamTable rows={report.by_team} />}
           {(!report || error || report.recent.length > 0) && (
             <RecentTable
               rows={report?.recent}
               onInspectExecution={onInspectExecution}
+              onVerify={onVerify}
               loading={loading}
               error={error}
               onRetry={onRetry}
@@ -243,7 +266,8 @@ function GroupTable({
               <TableHead>Kind</TableHead>
               <TableHead className="text-right">Outcomes</TableHead>
               <TableHead className="text-right">Attributed</TableHead>
-              <TableHead className="text-right">Per outcome</TableHead>
+              <TableHead className="text-right">Failed</TableHead>
+              <TableHead className="text-right">Per result</TableHead>
               <TableHead className="text-right">Lines</TableHead>
               <TableHead className="text-right">Per KLOC</TableHead>
             </TableRow>
@@ -258,9 +282,8 @@ function GroupTable({
                 <TableCell className="text-right tabular-nums">
                   {formatCurrency(r.attributed_cost_usd)}
                 </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {money(r.cost_per_outcome)}
-                </TableCell>
+                <TableCell className="text-right tabular-nums">{formatInt(r.results.rejected + r.results.reverted)}</TableCell>
+                <TableCell className="text-right tabular-nums">{money(r.results.cost_per_accepted ?? r.results.cost_per_result)}</TableCell>
                 <TableCell className="text-right tabular-nums">
                   {r.lines_changed > 0 ? formatInt(r.lines_changed) : "—"}
                 </TableCell>
@@ -276,18 +299,77 @@ function GroupTable({
   );
 }
 
+function TeamTable({ rows }: { rows: ValueTeamRow[] }) {
+  return (
+    <Panel title="By team" description="The team of the API key or member that reported the outcome." bodyClassName="p-0">
+      <Table data-testid="value-by-team">
+        <TableHeader>
+          <TableRow className="text-xs uppercase tracking-wide text-muted-foreground">
+            <TableHead>Team</TableHead>
+            <TableHead className="text-right">Accepted</TableHead>
+            <TableHead className="text-right">Not checked</TableHead>
+            <TableHead className="text-right">Failed</TableHead>
+            <TableHead className="text-right">Cost</TableHead>
+            <TableHead className="text-right">Per result</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((r) => (
+            <TableRow key={r.team_id ?? "none"}>
+              <TableCell>{r.team_id === null ? "No team" : r.name || `Team #${r.team_id}`}</TableCell>
+              <TableCell className="text-right tabular-nums">{formatInt(r.results.accepted)}</TableCell>
+              <TableCell className="text-right tabular-nums">{formatInt(r.results.reported)}</TableCell>
+              <TableCell className="text-right tabular-nums">{formatInt(r.results.rejected + r.results.reverted)}</TableCell>
+              <TableCell className="text-right tabular-nums">{formatCurrency(r.results.cost_usd)}</TableCell>
+              <TableCell className="text-right tabular-nums">{money(r.results.cost_per_accepted ?? r.results.cost_per_result)}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </Panel>
+  );
+}
+
+function Acceptance({ outcome, onVerify }: { outcome: ValueOutcome; onVerify?: AnalyticsSource["verifyOutcome"] }) {
+  const [state, setState] = useState<"idle" | "saving" | "failed">("idle");
+  const name = outcome.title || outcome.external_id || kindLabel(outcome.kind);
+  const decide = (status: "accepted" | "rejected" | "reverted") => {
+    if (!onVerify) return;
+    setState("saving");
+    onVerify(outcome, status).then(() => setState("idle"), () => setState("failed"));
+  };
+  const open = outcome.acceptance_status === "reported" || outcome.acceptance_status === "pending";
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      <Badge variant={outcome.acceptance_status === "accepted" ? "secondary" : "outline"}>{STATUS_LABELS[outcome.acceptance_status] ?? outcome.acceptance_status}</Badge>
+      {onVerify && open && (
+        <>
+          <Button size="sm" variant="ghost" disabled={state === "saving"} aria-label={`Accept ${name}`} onClick={() => decide("accepted")}><Check className="size-3.5" aria-hidden /></Button>
+          <Button size="sm" variant="ghost" disabled={state === "saving"} aria-label={`Reject ${name}`} onClick={() => decide("rejected")}><X className="size-3.5" aria-hidden /></Button>
+        </>
+      )}
+      {onVerify && outcome.acceptance_status === "accepted" && (
+        <Button size="sm" variant="ghost" disabled={state === "saving"} aria-label={`Mark ${name} as reverted`} onClick={() => decide("reverted")}><Undo2 className="size-3.5" aria-hidden /></Button>
+      )}
+      {state === "failed" && <span role="alert" className="text-xs text-destructive">Not saved. Refresh and try again.</span>}
+    </div>
+  );
+}
+
 function RecentTable({
   rows,
   loading,
   error,
   onRetry,
   onInspectExecution,
+  onVerify,
 }: {
   rows: ValueOutcome[] | undefined;
   loading?: boolean;
   error?: Error | null;
   onRetry?: () => void;
   onInspectExecution?: (id: string) => void;
+  onVerify?: AnalyticsSource["verifyOutcome"];
 }) {
   return (
     <Panel
@@ -307,6 +389,7 @@ function RecentTable({
               <TableHead>When</TableHead>
               <TableHead>Kind</TableHead>
               <TableHead>Outcome</TableHead>
+              <TableHead>Checked</TableHead>
               <TableHead className="text-right">Lines</TableHead>
               <TableHead className="text-right">Requests</TableHead>
               <TableHead className="text-right">Attributed</TableHead>
@@ -364,6 +447,7 @@ function RecentTable({
                       </details>
                     )}
                   </TableCell>
+                  <TableCell><Acceptance outcome={o} onVerify={onVerify} /></TableCell>
                   <TableCell className="text-right tabular-nums">
                     {lines > 0 ? formatInt(lines) : "—"}
                   </TableCell>
@@ -390,7 +474,7 @@ function RecentTable({
             {rows && rows.length === 0 && (
               <TableRow>
                 <TableCell
-                  colSpan={6}
+                  colSpan={7}
                   className="text-center text-muted-foreground"
                 >
                   Nothing in this window.

@@ -28,6 +28,16 @@ type GroupRow struct {
 	// cost ÷ (lines changed ÷ 1000). Nil when the divisor is zero.
 	CostPerOutcome *decimal.Decimal `json:"cost_per_outcome"`
 	CostPerKLOC    *decimal.Decimal `json:"cost_per_kloc"`
+	// Results leaves out failed runs without an outcome, because a run has no kind.
+	Results Results `json:"results"`
+}
+
+// TeamRow is what the results of one team cost. The team is the one the reporter's credential belongs to.
+type TeamRow struct {
+	// TeamID is null for outcomes reported without a team.
+	TeamID  *int64  `json:"team_id"`
+	Name    string  `json:"name" example:"Platform"`
+	Results Results `json:"results"`
 }
 
 type Aggregate struct {
@@ -38,6 +48,9 @@ type Aggregate struct {
 	Attributed         int64
 	ByKind             []GroupRow
 	ByWorkloadClass    []GroupRow
+	ByTeam             []TeamRow
+	Results            Results
+	FailedRuns         int64
 	Metrics            map[string]float64
 }
 

@@ -20,6 +20,8 @@ type ValueReader interface {
 // outcome, cost per thousand lines changed, the share of spend an outcome
 // explains — by kind and by workload class. The newest outcomes come with it on
 // the surfaces that also list single requests; elsewhere "recent" is empty.
+// "results" sets the cost of the linked work, failed work included, against the
+// results that stand.
 //
 // It is one more route of the family, so it is mounted at every level with
 // that level's gate: a member sees the value of their own spend, an org admin
@@ -62,6 +64,9 @@ func (h *UsageHandler) AnalyticsValue(s analyticsSurface) gin.HandlerFunc {
 		}
 		if !s.requests {
 			report.Recent = []outcome.Outcome{}
+		}
+		if !s.dimensions[tokenusage.BreakdownTeam] {
+			report.ByTeam = []outcome.TeamRow{}
 		}
 		c.JSON(http.StatusOK, report)
 	}
