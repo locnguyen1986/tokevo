@@ -552,3 +552,17 @@ The window's requests are first folded per (raw client name, owner, key) — a h
 ### `toolActivitySQL`
 
 toolActivitySQL takes the same placeholders as toolInferenceSQL.
+
+## tokenusage_repository_waste.go
+
+### `wasteFactsSQL`
+
+Only answered requests are compared with each other, so sending a request again after an error is not a repeat. The first request of a window has no earlier one to compare with, because the read does not look before the window. All parts come from one statement, so they add up.
+
+### `wasteSessionsSQL`
+
+A client session id is chosen by the client. Two people or two organizations can have the same one, so they are separate rows.
+
+### `TokenUsageGormRepository.GetAnalyticsWaste`
+
+Uses a custom plan for the same reason as the Tools read.

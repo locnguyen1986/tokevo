@@ -15,6 +15,7 @@ import type {
   Series,
   Summary,
   ValueReport,
+  Waste,
   ToolReport,
   RoutingReport,
 } from "./types";
@@ -101,6 +102,8 @@ export function createHttpAnalyticsSource(opts: HttpAnalyticsSourceOptions): Ana
     supportsValue: opts.supportsValue ?? true,
     valueDocsHref: opts.valueDocsHref,
     labelFor: opts.labelFor,
+
+    waste: (query, signal) => get<Waste>("/waste", params(query), signal),
 
     tools: (query, signal) => get<ToolReport>("/tools", params(query), signal),
 

@@ -457,7 +457,7 @@ function WorkspaceBody({
         </TabsList>
 
         {view.tab === "leaderboard" && onOpenMember && !memberDetail && <TabsContent value="leaderboard"><LeaderboardPanel key={panelRefresh} source={source} query={query} metric={view.metric} dimension={view.by ?? "user"} members={leaderboardMembers} onMetric={(metric) => onStateChange({ metric, sort: metric })} onDimension={(by) => onStateChange({ by })} onDrill={drill} /></TabsContent>}
-        {view.tab === "efficiency" && enableEfficiency && <TabsContent value="efficiency"><EfficiencyPanel key={panelRefresh} source={source} query={query} onNavigate={onStateChange} /></TabsContent>}
+        {view.tab === "efficiency" && enableEfficiency && <TabsContent value="efficiency"><EfficiencyPanel key={panelRefresh} source={source} query={query} members={leaderboardMembers} onNavigate={onStateChange} /></TabsContent>}
         {view.tab === "policies" && policyContent && <TabsContent value="policies"><div key={panelRefresh}>{policyContent}</div></TabsContent>}
 
       {showOverview && <>

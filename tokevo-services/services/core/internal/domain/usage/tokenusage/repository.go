@@ -73,6 +73,7 @@ type Repository interface {
 	GetAnalyticsReliability(ctx context.Context, q AnalyticsQuery) (AnalyticsReliability, error)
 	GetAnalyticsReliabilitySeries(ctx context.Context, q AnalyticsQuery, granularity ActivityGranularity) ([]ReliabilityPoint, error)
 	GetAnalyticsCostToServe(ctx context.Context, q AnalyticsQuery) (AnalyticsCostToServe, error)
+	GetAnalyticsWaste(ctx context.Context, q AnalyticsQuery, sessions bool) (AnalyticsWaste, error)
 	GetDailyExportRows(ctx context.Context, q AnalyticsQuery, limit int) ([]DailyExportRow, error)
 }
 

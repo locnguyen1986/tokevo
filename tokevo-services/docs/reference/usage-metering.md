@@ -527,6 +527,7 @@ to see more.
 | `GET …/breakdown?by=<dim>[&sort=tokens\|cost\|requests&limit=1..200&offset=]` | `BreakdownPage` with the distinct-key total. API keys come back without a `label`, because auth owns them. The key `none` is unattributed usage and also the filter that selects it |
 | `GET …/reliability` | `AnalyticsReliability`: outcomes, p50/p95/p99 latency, TTFT, cache tokens, error classes |
 | `GET …/reliability/series?granularity=` | The same per bucket |
+| `GET …/waste` | `AnalyticsWaste`: spend worth a look, see [below](#spend-worth-a-look) |
 | `GET …/requests?status=&limit=1..200&cursor=` | The scope's generations, newest first |
 
 `/value`, `/tools` and `/routing` ([auto routing](./models.md#auto-routing-tokevoauto)) are on every level;
@@ -538,6 +539,25 @@ to see more.
 - Reliability, `agent_id` and `tag` reads use raw rows and are capped at 92 days (`tokenusage.MaxReliabilitySpan`); a
   wider window is a 400, and the page then shows those figures as unavailable.
 - Cost-to-serve returns its top 50 groups and an Other models remainder.
+
+#### Spend worth a look
+
+`/waste` adds up requests that had a cost and may have given nothing. A request has one reason, the first that fits:
+
+| `key` | Rule |
+|---|---|
+| `failed` | it has an `error_class` other than `client_cancelled` |
+| `cancelled` | the client closed it (`client_cancelled`) |
+| `repeated` | an answered request of the same person, key, client session, model and input size came at most 10 minutes before. Input is prompt, cache read and cache write tokens together, and at least 1,000 |
+| `cut_short` | the finish reason says that the output limit was reached |
+
+This is where to look, not proof. Two different requests can have the same size, and a stopped answer can be exactly
+what someone wanted. A request without a client session id is never `repeated`. An attempt that a provider charged before
+Tokevo moved to the next provider is not included.
+
+`share` is `null` without spend. `by_model` and `by_client` hold the top 10. `sessions` holds the top 20 with the main
+reason and the cost of the whole session, only on the levels that may list requests; elsewhere it is empty and
+`sessions_available` is false. Windows are capped at 92 days.
 
 `scripts/dev/seed-usage-analytics.sh` seeds two organizations and about 50k requests over 90 days.
 

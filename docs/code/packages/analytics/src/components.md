@@ -280,6 +280,12 @@ Rendered in the right-hand group, before Refresh: export and the like.
 
 Range presets, a custom-window popover, the bucket size and a refresh.
 
+## waste-panel.tsx
+
+### `WastePanel`
+
+Says "worth a look" and not "wasted", because the server only knows that a request failed, was stopped, looks repeated or was cut off. Members are named by the host, because the read returns only ids.
+
 ## value-panel.tsx
 
 The Value tab: the window's metered spend read against the outcomes the customer's tooling reported — what the tokens BOUGHT. The cost of a result covers linked work only and includes failed work ([ADR-0032](../../../../adr/0032-failed-work-is-part-of-the-cost-of-a-result.md)); spend per KLOC divides the whole bill (the same figure as the summary tile).

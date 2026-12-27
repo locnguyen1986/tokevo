@@ -516,6 +516,10 @@ func (r *recordingTokenRepo) GetAnalyticsReliability(context.Context, tokenusage
 func (r *recordingTokenRepo) GetAnalyticsCostToServe(context.Context, tokenusage.AnalyticsQuery) (tokenusage.AnalyticsCostToServe, error) {
 	return tokenusage.AnalyticsCostToServe{}, nil
 }
+func (r *recordingTokenRepo) GetAnalyticsWaste(context.Context, tokenusage.AnalyticsQuery, bool) (tokenusage.AnalyticsWaste, error) {
+	return tokenusage.AnalyticsWaste{}, nil
+}
+
 func (r *recordingTokenRepo) GetDailyExportRows(context.Context, tokenusage.AnalyticsQuery, int) ([]tokenusage.DailyExportRow, error) {
 	return nil, nil
 }
