@@ -47,6 +47,16 @@ Budget alerts are recorded without any configuration. To email them, set `TOKEVO
 
 Do not downgrade by replacing an image and assuming the schema follows. Some down migrations deliberately refuse destructive loss of live bindings or governance. Preserve billing evidence and restore from a backup instead.
 
+## From 3.3 to 3.4
+
+**Tokevo Lite:** run `tokevo update`, then `tokevo up --upgrade`. Keys, providers, prices and usage stay. The upgrade adds one database column and one table. Back up the home directory first, while Tokevo is stopped.
+
+- **The Efficiency tab is now Tokenomics.** Old links still open it.
+- **The FOCUS export changed.** It follows FOCUS 1.5, has a row for each kind of token, and covers up to 92 days at a time. The columns `ProviderName`, `PublisherName`, `PricingCurrency`, `RegionId` and `RegionName` are gone, and so are the columns that start with `x_`, except `x_RequestCount`. Update anything that reads the file.
+- **A cost per result can be higher than before.** The cost of rejected and failed work is now part of it.
+- **Emails about unusual days are off.** Turn them on with the weekly summary's email settings.
+- **Several containers:** deploy core, the customer app and the console from the same revision.
+
 ## From 3.2 to 3.3
 
 **Tokevo Lite:** run `tokevo update`, then `tokevo up --upgrade`. The database does not change, and keys, providers, prices and usage stay.
