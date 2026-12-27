@@ -528,6 +528,7 @@ to see more.
 | `GET …/reliability` | `AnalyticsReliability`: outcomes, p50/p95/p99 latency, TTFT, cache tokens, error classes |
 | `GET …/reliability/series?granularity=` | The same per bucket |
 | `GET …/waste` | `AnalyticsWaste`: spend worth a look, see [below](#spend-worth-a-look) |
+| `GET …/forecast` | `SpendForecast`: this calendar month at the current pace, and unusual days, see [below](#forecast-and-unusual-days) |
 | `GET …/cache` | `AnalyticsCache`: what prompt caching saved, see [below](#cache-savings) |
 | `GET …/requests?status=&limit=1..200&cursor=` | The scope's generations, newest first |
 
@@ -579,6 +580,20 @@ a cost are not read.
 `costs_more` than it saves, or that has `hardly_used` a cheaper cached price: under 20% of at least a million input tokens.
 Windows are capped at 92 days. `cache_savings_usd` on the older `/v1/usage/me` summaries is a different figure: reads only,
 at today's price.
+
+#### Forecast and unusual days
+
+`/forecast` is about the current calendar month in UTC. It ignores the window of the query and applies its filters.
+
+- **Forecast:** the month so far, and for each day left the average of the same weekday in the last 28 complete days. Today
+  counts as at least its weekday average. With less history, the days since the first request are used, and `forecast_usd` is
+  null with fewer than seven.
+- **Range:** the part still to come, scaled to the cheapest and the dearest of the complete weeks. It is what those weeks
+  did, not a statistical confidence. Null with fewer than two weeks.
+- **Unusual day:** one of the last 28 days that cost over $5 and over three times the median of the days with a cost among
+  the 14 before it. At least seven of those are needed.
+
+An organization can email its owners and admins about an unusual day ([projects.md](projects.md#email-about-unusual-spending)).
 
 `scripts/dev/seed-usage-analytics.sh` seeds two organizations and about 50k requests over 90 days.
 

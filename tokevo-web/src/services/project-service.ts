@@ -112,8 +112,11 @@ export interface WeekSummary {
   budgets: BudgetStatus[];
   projects: number;
   email_admins: boolean;
+  email_unusual_days: boolean;
   email_configured: boolean;
 }
+
+export type EmailSettings = Pick<WeekSummary, "email_admins" | "email_unusual_days">;
 
 export interface ProjectWindow {
   start: string;
@@ -137,5 +140,5 @@ export const projectService = {
   suggestions: () => fetchJsonWithAuth<{ data: TagSuggestion[] }>(`${ADMIN}/suggestions`).then((r) => r.data ?? []),
   mine: (window: ProjectWindow) => fetchJsonWithAuth<{ projects: MemberProject[] }>(`${MINE}${between(window)}`).then((r) => r.projects ?? []),
   week: () => fetchJsonWithAuth<WeekSummary>(WEEK),
-  setWeekEmail: (on: boolean) => send<{ email_admins: boolean }>(`${WEEK}/settings`, "PUT", { email_admins: on }),
+  setEmails: (emails: EmailSettings) => send<EmailSettings>(`${WEEK}/settings`, "PUT", emails),
 };

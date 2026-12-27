@@ -315,7 +315,11 @@ func CreateApplication() (*Application, error) {
 	if err != nil {
 		return nil, err
 	}
-	projectsHandler := projects.NewHandler(projectcostService, weeklyService, organizationService, authHandler, adminAuditLogger)
+	spendAlertService, err := infrastructure.ProvideSpendAlertService(config, usagereportrepoRepository, service, logger)
+	if err != nil {
+		return nil, err
+	}
+	projectsHandler := projects.NewHandler(projectcostService, weeklyService, spendAlertService, organizationService, authHandler, adminAuditLogger)
 	orgcredentialsHandler := orgcredentials.NewHandler(orgcredentialService, adminAuditLogger)
 	importer := infrastructure.ProvideCaptureImporter(captureService, config, logger)
 	captureadminHandler := captureadmin.NewHandler(captureService, importer, adminAuditLogger, config)
@@ -398,7 +402,7 @@ func CreateApplication() (*Application, error) {
 	retention := infrastructure.ProvideCaptureRetention(captureService, config, logger)
 	manifester := infrastructure.ProvideCaptureManifester(captureService, logger)
 	exporter := infrastructure.ProvideCaptureExporter(captureService, logger)
-	job := infrastructure.ProvideUsageReportJob(usagereportService, weeklyService)
+	job := infrastructure.ProvideUsageReportJob(usagereportService, weeklyService, spendAlertService)
 	insightsSummaryJob := infrastructure.ProvideInsightsSummaryJob(insightsummaryService, config, logger)
 	insightlinkRepository := insightlinkrepo.NewRepository(db)
 	insightlinkConfig := infrastructure.ProvideInsightsLinkConfig(config)

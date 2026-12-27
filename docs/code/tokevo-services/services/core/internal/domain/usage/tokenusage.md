@@ -862,3 +862,9 @@ AllUsersUsageResponse represents paginated usage for all users (admin)
 ### `CacheGroup.price`
 
 The price that explains the recorded cost best, or none within the tolerance. The tolerance covers rounding of settled charges. The current price comes first and wins a tie, which happens only when a group used no cache.
+
+## analytics_forecast.go
+
+### `forecast`
+
+Reads 42 days: the oldest of the 28 days shown needs the 14 before it. Today is left out of the averages because it is not over.

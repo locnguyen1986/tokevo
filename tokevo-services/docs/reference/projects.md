@@ -18,7 +18,7 @@ The administrator paths are under `/v1/admin/active-org`. They need `org.admin` 
 | `GET /projects/{id}/costs` | One project by team and by model |
 | `GET /projects/suggestions` | The ten dearest `repo:` tags of the last 30 days that no project has |
 | `GET /weekly-summary` | The last complete week |
-| `PUT /weekly-summary/settings` | `{"email_admins": true}` |
+| `PUT /weekly-summary/settings` | `{"email_admins": true, "email_unusual_days": true}`; the second can be left out and then stays as it is |
 
 `GET /v1/usage/active-org/projects` is for every member. It has the projects in which the caller has requests in the window, with the caller's own part. It has no budget and no other person. `cost_usd` and `requests` of the whole project are included only when the organization's `member_usage_transparency` feature is on. An organization that began as somebody's personal one, such as the first one of Tokevo Lite, has that feature off until a platform administrator turns it on.
 
@@ -67,4 +67,10 @@ Off by default, for each organization (`org_usage_report_settings.email_weekly`)
 
 It uses the notification SMTP settings (`TOKEVO_NOTIFICATION_SMTP_*` and `TOKEVO_NOTIFICATION_APP_URL`). A failed email is tried five times, ten minutes apart, and only for the recipients that were not reached.
 
-Changes to projects are in the audit log under `organization_projects`, and the email setting under `organization_weekly_summary`.
+## Email about unusual spending
+
+Off by default, for each organization (`org_usage_report_settings.email_unusual_days`). The same job checks every five minutes whether today or yesterday is an [unusual day](usage-metering.md#forecast-and-unusual-days) for the whole organization, and emails the owners and admins at most once for each day. The email has a link to Analytics and no figures. It uses the same SMTP settings and the same retries as the weekly email.
+
+It is a notice, not a limit: requests go on. A [budget](../architecture/usage-budgets.md) can stop them.
+
+Changes to projects are in the audit log under `organization_projects`, and the email settings under `organization_weekly_summary`.

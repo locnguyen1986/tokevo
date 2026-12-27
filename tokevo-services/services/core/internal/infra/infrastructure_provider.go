@@ -422,6 +422,7 @@ var InfrastructureProvider = wire.NewSet(
 	usagereportrepo.NewRepository,
 	ProvideUsageReportService,
 	ProvideWeeklySummaryService,
+	ProvideSpendAlertService,
 	ProvideUsageReportJob,
 )
 
