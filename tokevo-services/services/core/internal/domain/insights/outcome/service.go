@@ -187,6 +187,9 @@ type ValueTotals struct {
 	// SpendPerKLOC is the window's spend ÷ (lines ÷ 1000).
 	LinesChanged float64          `json:"lines_changed"`
 	SpendPerKLOC *decimal.Decimal `json:"spend_per_kloc"`
+	Results      Results          `json:"results"`
+	// FailedRuns is how many runs ended as failed and belong to no outcome. Their cost is in results.
+	FailedRuns int64 `json:"failed_runs"`
 }
 
 // ValueReport is GET {surface}/analytics/value.
@@ -199,8 +202,10 @@ type ValueReport struct {
 	PreviousOutcomes ValueTotals                `json:"previous_outcomes"`
 	ByKind           []GroupRow                 `json:"by_kind"`
 	ByWorkloadClass  []GroupRow                 `json:"by_workload_class"`
-	Metrics          map[string]float64         `json:"metrics"`
-	Recent           []Outcome                  `json:"recent"`
+	// ByTeam is empty on the surfaces that cannot break usage down by team.
+	ByTeam  []TeamRow          `json:"by_team"`
+	Metrics map[string]float64 `json:"metrics"`
+	Recent  []Outcome          `json:"recent"`
 }
 
 const RecentLimit = 25
@@ -248,6 +253,7 @@ func (s *Service) Value(ctx context.Context, q tokenusage.AnalyticsQuery) (*Valu
 		PreviousOutcomes: totalsOf(prevAgg, summary.Previous),
 		ByKind:           finalizeGroups(agg.ByKind),
 		ByWorkloadClass:  finalizeGroups(agg.ByWorkloadClass),
+		ByTeam:           finalizeTeams(agg.ByTeam),
 		Metrics:          metrics,
 		Recent:           recent,
 	}, nil
@@ -265,7 +271,20 @@ func totalsOf(a Aggregate, spend tokenusage.AnalyticsTotals) ValueTotals {
 		SpendPerOutcome:    ratio(spend.EstimatedCostUSD, decimal.NewFromInt(a.Count)),
 		LinesChanged:       lines,
 		SpendPerKLOC:       ratio(spend.EstimatedCostUSD, decimal.NewFromFloat(lines/1000)),
+		Results:            a.Results,
+		FailedRuns:         a.FailedRuns,
 	}
+}
+
+func finalizeTeams(rows []TeamRow) []TeamRow {
+	out := append([]TeamRow{}, rows...)
+	sort.SliceStable(out, func(i, j int) bool {
+		if c := out[i].Results.CostUSD.Cmp(out[j].Results.CostUSD); c != 0 {
+			return c > 0
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
 }
 
 func finalizeGroups(rows []GroupRow) []GroupRow {

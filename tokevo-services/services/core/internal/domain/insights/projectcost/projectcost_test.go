@@ -32,8 +32,8 @@ func (f *fakeRepo) Create(_ context.Context, _ uint, id string, d Draft) (*Proje
 func (f *fakeRepo) Cells(_ context.Context, _ uint, from, middle, to time.Time, _ string) ([]Cell, error) {
 	return f.cells(from, middle, to), nil
 }
-func (f *fakeRepo) Outcomes(context.Context, uint, time.Time, time.Time) (map[string]Outcomes, error) {
-	return map[string]Outcomes{"web": {MergedPullRequests: 3}}, nil
+func (f *fakeRepo) Outcomes(context.Context, uint, time.Time, time.Time) ([]OutcomeCell, error) {
+	return []OutcomeCell{{ProjectID: "web", Results: 3, CostUSD: usd("12")}, {ProjectID: "web", Ticket: true, CostUSD: usd("5")}}, nil
 }
 
 func TestADraftIsCheckedAndNormalized(t *testing.T) {
@@ -103,6 +103,8 @@ func TestCostsKeepTheTotalOfTheOrganization(t *testing.T) {
 	require.Equal(t, []string{"api", "web", "old-with-cost", "idle"}, ids)
 	require.Equal(t, map[string]BudgetState{"api": BudgetOver, "web": BudgetNear, "old-with-cost": BudgetNone, "idle": BudgetNone}, states)
 	require.EqualValues(t, 3, costs.Projects[1].Outcomes.MergedPullRequests)
+	require.Equal(t, "4", costs.Projects[1].Outcomes.CostPerPullRequest.String())
+	require.Nil(t, costs.Projects[1].Outcomes.CostPerTicket, "money spent and no ticket closed is no cost per ticket")
 	require.Equal(t, "1", costs.Projects[1].PreviousCostUSD.String())
 
 	for _, bad := range []time.Time{end, end.AddDate(0, 0, -93)} {

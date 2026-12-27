@@ -11944,19 +11944,6 @@ const docTemplate = `{
                 }
             }
         },
-        "clientsessions.Grain": {
-            "type": "string",
-            "enum": [
-                "hour_weekday",
-                "member_hour",
-                "day"
-            ],
-            "x-enum-varnames": [
-                "GrainHourWeekday",
-                "GrainMemberHour",
-                "GrainDay"
-            ]
-        },
         "clientsessions.Heatmap": {
             "type": "object",
             "properties": {
@@ -11968,7 +11955,7 @@ const docTemplate = `{
                     }
                 },
                 "grain": {
-                    "$ref": "#/definitions/clientsessions.Grain"
+                    "type": "string"
                 },
                 "max_active_minutes": {
                     "type": "integer"
@@ -13414,9 +13401,6 @@ const docTemplate = `{
             "enum": [
                 "init",
                 "filled",
-                "updated",
-                "init",
-                "filled",
                 "updated"
             ],
             "x-enum-comments": {
@@ -13425,9 +13409,6 @@ const docTemplate = `{
                 "ModelCatalogStatusUpdated": "manually updated by admin (cannot be auto-updated anymore"
             },
             "x-enum-varnames": [
-                "ModelCatalogStatusInit",
-                "ModelCatalogStatusFilled",
-                "ModelCatalogStatusUpdated",
                 "ModelCatalogStatusInit",
                 "ModelCatalogStatusFilled",
                 "ModelCatalogStatusUpdated"
@@ -13489,21 +13470,6 @@ const docTemplate = `{
                 "per_1k_audio_cache_read_tokens",
                 "per_1k_image_input_tokens",
                 "per_1k_image_cache_read_tokens",
-                "per_1k_audio_input_seconds",
-                "per_1k_prompt_tokens",
-                "per_1k_completion_tokens",
-                "per_1k_cache_creation_tokens",
-                "per_1k_cache_creation_1h_tokens",
-                "per_1k_cache_read_tokens",
-                "per_request",
-                "per_image",
-                "per_web_search",
-                "per_internal_reasoning",
-                "per_1k_audio_input_tokens",
-                "per_1k_audio_output_tokens",
-                "per_1k_audio_cache_read_tokens",
-                "per_1k_image_input_tokens",
-                "per_1k_image_cache_read_tokens",
                 "per_1k_audio_input_seconds"
             ],
             "x-enum-comments": {
@@ -13519,21 +13485,6 @@ const docTemplate = `{
                 "Per1KPromptTokens": "nolint:gosec // G101: price unit identifier, not a credential"
             },
             "x-enum-varnames": [
-                "Per1KPromptTokens",
-                "Per1KCompletionTokens",
-                "Per1KCacheCreationTokens",
-                "Per1KCacheCreation1hTokens",
-                "Per1KCacheReadTokens",
-                "PerRequest",
-                "PerImage",
-                "PerWebSearch",
-                "PerInternalReasoning",
-                "Per1KAudioInputTokens",
-                "Per1KAudioOutputTokens",
-                "Per1KAudioCacheReadTokens",
-                "Per1KImageInputTokens",
-                "Per1KImageCacheReadTokens",
-                "Per1KAudioInputSeconds",
                 "Per1KPromptTokens",
                 "Per1KCompletionTokens",
                 "Per1KCacheCreationTokens",
@@ -15870,6 +15821,14 @@ const docTemplate = `{
                 },
                 "lines_changed": {
                     "type": "number"
+                },
+                "results": {
+                    "description": "Results leaves out failed runs without an outcome, because a run has no kind.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/outcome.Results"
+                        }
+                    ]
                 }
             }
         },
@@ -16113,6 +16072,51 @@ const docTemplate = `{
                 }
             }
         },
+        "outcome.Results": {
+            "type": "object",
+            "properties": {
+                "accepted": {
+                    "description": "Accepted outcomes were verified as accepted.",
+                    "type": "integer"
+                },
+                "cost_per_accepted": {
+                    "description": "CostPerAccepted is the cost of accepted and failed work ÷ accepted. Null when nothing is accepted.",
+                    "type": "string",
+                    "example": "4.55"
+                },
+                "cost_per_result": {
+                    "description": "CostPerResult is cost_usd ÷ (accepted + reported). Null without a result.",
+                    "type": "string",
+                    "example": "4.1"
+                },
+                "cost_usd": {
+                    "description": "CostUSD is the cost of all linked work that is not pending, failed work included.",
+                    "type": "string",
+                    "example": "41"
+                },
+                "failed_cost_usd": {
+                    "description": "FailedCostUSD is the part of cost_usd that produced no result: rejected and reverted outcomes, and failed runs without an outcome.",
+                    "type": "string",
+                    "example": "6.5"
+                },
+                "pending": {
+                    "description": "Pending outcomes are not decided yet. Neither they nor their cost are in a cost per result.",
+                    "type": "integer"
+                },
+                "rejected": {
+                    "description": "Rejected outcomes were verified as rejected.",
+                    "type": "integer"
+                },
+                "reported": {
+                    "description": "Reported outcomes were reported and nobody has verified them.",
+                    "type": "integer"
+                },
+                "reverted": {
+                    "description": "Reverted outcomes were accepted or merged and then undone.",
+                    "type": "integer"
+                }
+            }
+        },
         "outcome.Run": {
             "type": "object",
             "properties": {
@@ -16259,6 +16263,22 @@ const docTemplate = `{
                 }
             }
         },
+        "outcome.TeamRow": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "example": "Platform"
+                },
+                "results": {
+                    "$ref": "#/definitions/outcome.Results"
+                },
+                "team_id": {
+                    "description": "TeamID is null for outcomes reported without a team.",
+                    "type": "integer"
+                }
+            }
+        },
         "outcome.ValueReport": {
             "type": "object",
             "properties": {
@@ -16266,6 +16286,13 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/outcome.GroupRow"
+                    }
+                },
+                "by_team": {
+                    "description": "ByTeam is empty on the surfaces that cannot break usage down by team.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/outcome.TeamRow"
                     }
                 },
                 "by_workload_class": {
@@ -16328,9 +16355,16 @@ const docTemplate = `{
                 "count": {
                     "type": "integer"
                 },
+                "failed_runs": {
+                    "description": "FailedRuns is how many runs ended as failed and belong to no outcome. Their cost is in results.",
+                    "type": "integer"
+                },
                 "lines_changed": {
                     "description": "LinesChanged is loc_added + loc_deleted over the window's outcomes;\nSpendPerKLOC is the window's spend ÷ (lines ÷ 1000).",
                     "type": "number"
+                },
+                "results": {
+                    "$ref": "#/definitions/outcome.Results"
                 },
                 "spend_per_kloc": {
                     "type": "number"
@@ -16599,7 +16633,17 @@ const docTemplate = `{
                 "closed_tickets": {
                     "type": "integer"
                 },
+                "cost_per_pull_request": {
+                    "description": "CostPerPullRequest is what the project spent on pull requests, rejected and reverted ones included, ÷ merged_pull_requests. Null without one.",
+                    "type": "string",
+                    "example": "4.1"
+                },
+                "cost_per_ticket": {
+                    "type": "string",
+                    "example": "1.25"
+                },
                 "merged_pull_requests": {
+                    "description": "MergedPullRequests leaves out what was rejected, reverted or is not decided yet.",
                     "type": "integer"
                 }
             }

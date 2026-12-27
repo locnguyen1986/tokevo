@@ -151,9 +151,11 @@ function CostTable({ costs, onOpen, onEdit, onArchive }: { costs: ProjectCosts; 
 }
 
 function outcomesText({ outcomes }: ProjectCost): string {
+  const each = (count: number, noun: string, cost: string | null) =>
+    count ? `${formatCount(count, noun)}${cost ? ` · ${formatCurrency(cost)} each` : ""}` : "";
   const parts = [
-    outcomes.merged_pull_requests ? formatCount(outcomes.merged_pull_requests, "merged pull request") : "",
-    outcomes.closed_tickets ? formatCount(outcomes.closed_tickets, "closed ticket") : "",
+    each(outcomes.merged_pull_requests, "merged pull request", outcomes.cost_per_pull_request),
+    each(outcomes.closed_tickets, "closed ticket", outcomes.cost_per_ticket),
   ].filter(Boolean);
   return parts.join(", ") || "None reported";
 }

@@ -334,19 +334,6 @@
       },
       "type": "object"
     },
-    "clientsessions.Grain": {
-      "enum": [
-        "hour_weekday",
-        "member_hour",
-        "day"
-      ],
-      "type": "string",
-      "x-enum-varnames": [
-        "GrainHourWeekday",
-        "GrainMemberHour",
-        "GrainDay"
-      ]
-    },
     "clientsessions.Heatmap": {
       "properties": {
         "cells": {
@@ -357,7 +344,7 @@
           "type": "array"
         },
         "grain": {
-          "$ref": "#/definitions/clientsessions.Grain"
+          "type": "string"
         },
         "max_active_minutes": {
           "type": "integer"
@@ -2664,9 +2651,6 @@
       "enum": [
         "init",
         "filled",
-        "updated",
-        "init",
-        "filled",
         "updated"
       ],
       "type": "string",
@@ -2676,9 +2660,6 @@
         "ModelCatalogStatusUpdated": "manually updated by admin (cannot be auto-updated anymore"
       },
       "x-enum-varnames": [
-        "ModelCatalogStatusInit",
-        "ModelCatalogStatusFilled",
-        "ModelCatalogStatusUpdated",
         "ModelCatalogStatusInit",
         "ModelCatalogStatusFilled",
         "ModelCatalogStatusUpdated"
@@ -2739,21 +2720,6 @@
         "per_1k_audio_cache_read_tokens",
         "per_1k_image_input_tokens",
         "per_1k_image_cache_read_tokens",
-        "per_1k_audio_input_seconds",
-        "per_1k_prompt_tokens",
-        "per_1k_completion_tokens",
-        "per_1k_cache_creation_tokens",
-        "per_1k_cache_creation_1h_tokens",
-        "per_1k_cache_read_tokens",
-        "per_request",
-        "per_image",
-        "per_web_search",
-        "per_internal_reasoning",
-        "per_1k_audio_input_tokens",
-        "per_1k_audio_output_tokens",
-        "per_1k_audio_cache_read_tokens",
-        "per_1k_image_input_tokens",
-        "per_1k_image_cache_read_tokens",
         "per_1k_audio_input_seconds"
       ],
       "type": "string",
@@ -2770,21 +2736,6 @@
         "Per1KPromptTokens": "nolint:gosec // G101: price unit identifier, not a credential"
       },
       "x-enum-varnames": [
-        "Per1KPromptTokens",
-        "Per1KCompletionTokens",
-        "Per1KCacheCreationTokens",
-        "Per1KCacheCreation1hTokens",
-        "Per1KCacheReadTokens",
-        "PerRequest",
-        "PerImage",
-        "PerWebSearch",
-        "PerInternalReasoning",
-        "Per1KAudioInputTokens",
-        "Per1KAudioOutputTokens",
-        "Per1KAudioCacheReadTokens",
-        "Per1KImageInputTokens",
-        "Per1KImageCacheReadTokens",
-        "Per1KAudioInputSeconds",
         "Per1KPromptTokens",
         "Per1KCompletionTokens",
         "Per1KCacheCreationTokens",
@@ -5120,6 +5071,14 @@
         },
         "lines_changed": {
           "type": "number"
+        },
+        "results": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/outcome.Results"
+            }
+          ],
+          "description": "Results leaves out failed runs without an outcome, because a run has no kind."
         }
       },
       "type": "object"
@@ -5364,6 +5323,51 @@
       },
       "type": "object"
     },
+    "outcome.Results": {
+      "properties": {
+        "accepted": {
+          "description": "Accepted outcomes were verified as accepted.",
+          "type": "integer"
+        },
+        "cost_per_accepted": {
+          "description": "CostPerAccepted is the cost of accepted and failed work ÷ accepted. Null when nothing is accepted.",
+          "example": "4.55",
+          "type": "string"
+        },
+        "cost_per_result": {
+          "description": "CostPerResult is cost_usd ÷ (accepted + reported). Null without a result.",
+          "example": "4.1",
+          "type": "string"
+        },
+        "cost_usd": {
+          "description": "CostUSD is the cost of all linked work that is not pending, failed work included.",
+          "example": "41",
+          "type": "string"
+        },
+        "failed_cost_usd": {
+          "description": "FailedCostUSD is the part of cost_usd that produced no result: rejected and reverted outcomes, and failed runs without an outcome.",
+          "example": "6.5",
+          "type": "string"
+        },
+        "pending": {
+          "description": "Pending outcomes are not decided yet. Neither they nor their cost are in a cost per result.",
+          "type": "integer"
+        },
+        "rejected": {
+          "description": "Rejected outcomes were verified as rejected.",
+          "type": "integer"
+        },
+        "reported": {
+          "description": "Reported outcomes were reported and nobody has verified them.",
+          "type": "integer"
+        },
+        "reverted": {
+          "description": "Reverted outcomes were accepted or merged and then undone.",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
     "outcome.Run": {
       "properties": {
         "acceptance": {
@@ -5510,11 +5514,34 @@
       },
       "type": "object"
     },
+    "outcome.TeamRow": {
+      "properties": {
+        "name": {
+          "example": "Platform",
+          "type": "string"
+        },
+        "results": {
+          "$ref": "#/definitions/outcome.Results"
+        },
+        "team_id": {
+          "description": "TeamID is null for outcomes reported without a team.",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
     "outcome.ValueReport": {
       "properties": {
         "by_kind": {
           "items": {
             "$ref": "#/definitions/outcome.GroupRow"
+          },
+          "type": "array"
+        },
+        "by_team": {
+          "description": "ByTeam is empty on the surfaces that cannot break usage down by team.",
+          "items": {
+            "$ref": "#/definitions/outcome.TeamRow"
           },
           "type": "array"
         },
@@ -5578,9 +5605,16 @@
         "count": {
           "type": "integer"
         },
+        "failed_runs": {
+          "description": "FailedRuns is how many runs ended as failed and belong to no outcome. Their cost is in results.",
+          "type": "integer"
+        },
         "lines_changed": {
           "description": "LinesChanged is loc_added + loc_deleted over the window's outcomes;\nSpendPerKLOC is the window's spend ÷ (lines ÷ 1000).",
           "type": "number"
+        },
+        "results": {
+          "$ref": "#/definitions/outcome.Results"
         },
         "spend_per_kloc": {
           "type": "number"
@@ -5849,7 +5883,17 @@
         "closed_tickets": {
           "type": "integer"
         },
+        "cost_per_pull_request": {
+          "description": "CostPerPullRequest is what the project spent on pull requests, rejected and reverted ones included, ÷ merged_pull_requests. Null without one.",
+          "example": "4.1",
+          "type": "string"
+        },
+        "cost_per_ticket": {
+          "example": "1.25",
+          "type": "string"
+        },
         "merged_pull_requests": {
+          "description": "MergedPullRequests leaves out what was rejected, reverted or is not decided yet.",
           "type": "integer"
         }
       },

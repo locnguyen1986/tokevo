@@ -27,7 +27,7 @@ beforeEach(() => {
   mocks.service.suggestions.mockResolvedValue([{ tag: "repo:acme/new", requests: 2, cost_usd: "3" }]);
   mocks.service.costs.mockResolvedValue({
     total: figures("30", 9), unassigned: figures("12", 4),
-    projects: [{ project: web, ...figures("18", 5, "9"), month_cost_usd: "430", budget_state: "near", outcomes: { merged_pull_requests: 3, closed_tickets: 0 } }],
+    projects: [{ project: web, ...figures("18", 5, "9"), month_cost_usd: "430", budget_state: "near", outcomes: { merged_pull_requests: 3, closed_tickets: 0, cost_per_pull_request: "4.1", cost_per_ticket: null } }],
   });
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -42,7 +42,7 @@ const labelled = (label: string) => document.querySelector<HTMLElement>(`[aria-l
 
 it("shows cost, budget and outcomes, and what is in no project", async () => {
   await render(<ProjectsPage />);
-  for (const text of ["Web shop", "$18.00", "+100%", "$430.00 of $500.00", "Near budget", "3 merged pull requests", "Not in a project", "$12.00", "repo:acme/new"]) {
+  for (const text of ["Web shop", "$18.00", "+100%", "$430.00 of $500.00", "Near budget", "3 merged pull requests · $4.10 each", "Not in a project", "$12.00", "repo:acme/new"]) {
     expect(host.textContent).toContain(text);
   }
   expect(mocks.service.mine).not.toHaveBeenCalled();

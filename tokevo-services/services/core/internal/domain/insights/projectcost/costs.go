@@ -38,8 +38,41 @@ type TeamCell struct {
 }
 
 type Outcomes struct {
+	// MergedPullRequests leaves out what was rejected, reverted or is not decided yet.
 	MergedPullRequests int64 `json:"merged_pull_requests"`
 	ClosedTickets      int64 `json:"closed_tickets"`
+	// CostPerPullRequest is what the project spent on pull requests, rejected and reverted ones included, ÷ merged_pull_requests. Null without one.
+	CostPerPullRequest *decimal.Decimal `json:"cost_per_pull_request" swaggertype:"string" example:"4.1"`
+	CostPerTicket      *decimal.Decimal `json:"cost_per_ticket" swaggertype:"string" example:"1.25"`
+}
+
+type OutcomeCell struct {
+	ProjectID string
+	Ticket    bool
+	Results   int64
+	CostUSD   decimal.Decimal
+}
+
+func costPer(cost decimal.Decimal, results int64) *decimal.Decimal {
+	if results == 0 {
+		return nil
+	}
+	per := cost.Div(decimal.NewFromInt(results)).Round(6)
+	return &per
+}
+
+func outcomesOf(cells []OutcomeCell) map[string]Outcomes {
+	out := map[string]Outcomes{}
+	for _, c := range cells {
+		o := out[c.ProjectID]
+		if c.Ticket {
+			o.ClosedTickets, o.CostPerTicket = c.Results, costPer(c.CostUSD, c.Results)
+		} else {
+			o.MergedPullRequests, o.CostPerPullRequest = c.Results, costPer(c.CostUSD, c.Results)
+		}
+		out[c.ProjectID] = o
+	}
+	return out
 }
 
 type Figures struct {
@@ -195,10 +228,11 @@ func (s *Service) Costs(ctx context.Context, orgID uint, start, end time.Time) (
 	if err != nil {
 		return nil, err
 	}
-	outcomes, err := s.repo.Outcomes(ctx, orgID, start, end)
+	cellsOfOutcomes, err := s.repo.Outcomes(ctx, orgID, start, end)
 	if err != nil {
 		return nil, err
 	}
+	outcomes := outcomesOf(cellsOfOutcomes)
 	t := tallyOf(cells)
 	out := &Costs{Start: start.UTC(), End: end.UTC(), PreviousStart: previous.UTC(), Total: t.total, Unassigned: t.unassigned, Projects: []ProjectCost{}}
 	for _, p := range all {

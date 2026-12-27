@@ -33,6 +33,7 @@ export interface HttpAnalyticsSourceOptions {
   supportsRequests: boolean;
   supportsValue?: boolean;
   valueDocsHref?: string;
+  verifyOutcome?: AnalyticsSource["verifyOutcome"];
   supportsCostToServe?: boolean;
   labelFor?: AnalyticsSource["labelFor"];
   pinnedFilters?: AnalyticsFilters;
@@ -125,6 +126,7 @@ export function createHttpAnalyticsSource(opts: HttpAnalyticsSourceOptions): Ana
 
   if (source.supportsValue) {
     source.value = (query, signal) => get<ValueReport>("/value", params(query), signal);
+    source.verifyOutcome = opts.verifyOutcome;
   }
 
   if (opts.supportsCostToServe) {

@@ -25,6 +25,13 @@ async function fetchBlobWithAuth(
 
 const API = TOKEVO_API_BASE_URL;
 
+async function verifyOutcome(outcome: { id: number; revision: number }, status: "accepted" | "rejected" | "reverted"): Promise<void> {
+  await fetchJsonWithAuth(`${API}v1/outcomes/${outcome.id}/verify`, {
+    method: "POST",
+    body: JSON.stringify({ expected_revision: outcome.revision, status, rubric_version: "manual-v1", reason: "Decided in Analytics" }),
+  });
+}
+
 type KeyLabeler = (id: string) => string | undefined;
 
 export interface AnalyticsIdentity {
@@ -181,7 +188,7 @@ export function teamAnalyticsSource(
 
 export function orgAnalyticsSource(
   identity: AnalyticsIdentity,
-  opts: { admin: boolean; orgName?: string; agentLabel?: (id: string) => string | undefined; keyLabel?: KeyLabeler },
+  opts: { admin: boolean; verify?: boolean; orgName?: string; agentLabel?: (id: string) => string | undefined; keyLabel?: KeyLabeler },
 ): AnalyticsSource {
   const title = opts.orgName ?? "Organization";
   return createHttpAnalyticsSource({
@@ -207,6 +214,7 @@ export function orgAnalyticsSource(
     filterKeys: ["model", "provider", "apiKeyId", "userId", "teamId", "agentId", "tag"],
     supportsRequests: opts.admin,
     supportsCostToServe: opts.admin,
+    verifyOutcome: opts.admin && opts.verify ? verifyOutcome : undefined,
     labelFor: (dimension, key) => {
       if (dimension === "api_key") return opts.keyLabel?.(key);
       if (dimension === "agent") return opts.agentLabel?.(key);

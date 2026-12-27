@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 	gormpostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -147,16 +148,25 @@ func TestCostFollowsTagsAndKeys(t *testing.T) {
 	require.Len(t, suggested, 1)
 	require.Equal(t, "repo:acme/new", suggested[0].Tag)
 
+	undone := use(org, "7", today, "2.5", "large", firstKey, "{repo:acme/web,app:web}", 5)
+	open := use(org, "7", today, "70", "large", firstKey, "", 5)
+	h.Exec(t, `INSERT INTO usage_outcomes(id,organization_id,kind,occurred_at,reporter_ns,acceptance_status) VALUES
+		(4,1,'pr_merged','2026-12-25T08:30:00Z','user:7','reverted'),(5,1,'pull_request','2026-12-25T08:30:00Z','github:1','pending')`)
 	for i, kind := range []string{"pr_merged", "ticket_closed", "deploy"} {
 		h.Exec(t, fmt.Sprintf(`INSERT INTO usage_outcomes(id,organization_id,kind,occurred_at,reporter_ns) VALUES (%d,1,'%s','2026-12-25T08:30:00Z','user:7')`, i+1, kind))
 	}
-	h.Exec(t, fmt.Sprintf(`INSERT INTO outcome_execution_allocations(execution_id,outcome_id) VALUES ('%s',1)`, both))
+	h.Exec(t, fmt.Sprintf(`INSERT INTO outcome_execution_allocations(execution_id,outcome_id) VALUES ('%s',1),('%s',4),('%s',5)`, both, undone, open))
 	costs, err = s.Costs(ctx, org, now.AddDate(0, 0, -7), now)
 	require.NoError(t, err)
 	for _, p := range costs.Projects {
 		want := projectcost.Outcomes{}
 		if p.Project.ID == web {
-			want.MergedPullRequests = 1
+			four := decimal.RequireFromString("4")
+			want.MergedPullRequests, want.CostPerPullRequest = 1, &four
+		}
+		if want.CostPerPullRequest != nil {
+			require.Equal(t, "4", p.Outcomes.CostPerPullRequest.String(), "the reverted one is a cost and not a result, the open one is neither")
+			p.Outcomes.CostPerPullRequest = want.CostPerPullRequest
 		}
 		require.Equal(t, want, p.Outcomes, p.Project.Name)
 	}

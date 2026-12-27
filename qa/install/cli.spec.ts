@@ -2,9 +2,9 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
-import { BASE, PROVIDER, SMALL, STATE, cli, eventually, install, ok, textOf, complete } from './install';
+import { BASE, LARGE, PROVIDER, SMALL, STATE, call, cli, eventually, install, ok, textOf, complete, type Json } from './install';
 
-const { owner } = install();
+const { owner, member, organization } = install();
 
 test('every command explains itself', () => {
   const list = cli(['--help']).out;
@@ -100,4 +100,34 @@ test('work and its outcome are reported', async () => {
   const report = { kind: 'pr_merged', external_id: 'github:acme/web#1', occurred_at: new Date().toISOString() };
   await ok('POST', '/v1/outcomes', owner.token, report);
   expect(JSON.stringify(await ok('GET', '/v1/outcomes', owner.token))).toContain('github:acme/web#1');
+});
+
+test('a result costs its own work and the work that failed', async () => {
+  const VALUE = '/v1/admin/active-org/usage/analytics/value';
+  const machine = await ok('POST', '/api/auth/api-keys', owner.token, { organization_id: organization, kind: 'inference', name: 'results' });
+  const value = async (path = VALUE): Promise<Json> => ok('GET', `${path}?api_key_id=${machine.id}`, owner.token);
+  const work = async (id: string): Promise<Json> => {
+    const execution = (await complete('chat/completions', LARGE, 'hello', {}, {}, machine.key)).headers.get('x-tokevo-execution-id')!;
+    const sent = await eventually('the outcome is linked', () =>
+      call('POST', '/v1/outcomes', machine.key, { kind: 'pr_merged', external_id: id, occurred_at: new Date().toISOString(), execution_ids: [execution] }), (r) => r.status === 201);
+    return sent.body.data;
+  };
+  const decide = (o: Json, status: string, token: string, revision = o.revision) =>
+    call('POST', `/v1/outcomes/${o.id}/verify`, token, { expected_revision: revision, status, rubric_version: 'manual-v1', reason: 'checked' });
+
+  const good = await work('github:acme/shop#1');
+  const bad = await work('github:acme/shop#2');
+  const unchecked = (await value()).outcomes.results;
+  expect(unchecked).toMatchObject({ reported: 2, accepted: 0, cost_per_accepted: null });
+  expect(Number(unchecked.cost_per_result)).toBeCloseTo(0.00027, 9);
+
+  expect((await decide(good, 'accepted', member.token)).status, 'a member may not decide').toBe(403);
+  expect((await decide(good, 'accepted', owner.token)).status).toBeLessThan(300);
+  expect((await decide(bad, 'rejected', owner.token)).status).toBeLessThan(300);
+  const checked = await value();
+  expect(checked.outcomes.results).toMatchObject({ accepted: 1, rejected: 1, reported: 0 });
+  expect(Number(checked.outcomes.results.cost_per_accepted), 'the rejected one is paid by the accepted one').toBeCloseTo(0.00054, 9);
+  expect(Number(checked.outcomes.results.failed_cost_usd)).toBeCloseTo(0.00027, 9);
+  expect(checked.by_team).toHaveLength(1);
+  expect((await ok('GET', '/v1/usage/me/analytics/value', owner.token)).by_team).toEqual([]);
 });

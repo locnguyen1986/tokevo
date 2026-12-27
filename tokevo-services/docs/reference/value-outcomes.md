@@ -6,6 +6,8 @@ generations that produced it (their `execution_id`s) or the window of usage
 that did. Tokevo attributes the metered spend to the outcome
 and stores it. The analytics **Value** view then answers:
 
+- **Cost per result** — the cost of linked work, failed work included, ÷ the
+  results that stand. See [Cost per result](#cost-per-result).
 - **Spend per outcome** — the window's whole metered spend ÷ outcomes.
 - **Cost per KLOC** — spend ÷ thousands of lines changed, when the reports
   carry `loc_added`/`loc_deleted`.
@@ -129,7 +131,10 @@ GET /v1/admin/active-org/usage/analytics/value?start_date=2026-09-01&end_date=20
     "attributed_cost_usd": "121.90", "attributed_tokens": 40120033, "attributed_requests": 3104,
     "attributed_share": "0.661700",
     "spend_per_outcome": "8.009570",
-    "lines_changed": 18420, "spend_per_kloc": "10.001091"
+    "lines_changed": 18420, "spend_per_kloc": "10.001091",
+    "results": {"accepted": 12, "reported": 4, "pending": 1, "rejected": 1, "reverted": 1,
+      "cost_usd": "121.90", "failed_cost_usd": "9.40", "cost_per_result": "7.61875", "cost_per_accepted": "8.05"},
+    "failed_runs": 2
   },
   "previous_spend": {…}, "previous_outcomes": {…},
   "by_kind": [
@@ -137,6 +142,7 @@ GET /v1/admin/active-org/usage/analytics/value?start_date=2026-09-01&end_date=20
     {"key": "ticket_closed", "count": 9, "attributed_cost_usd": "23.80", "cost_per_outcome": "2.644444", "cost_per_kloc": null}
   ],
   "by_workload_class": [ {"key": "t3", …} ],
+  "by_team": [ {"team_id": 5, "name": "Platform", "results": {…}} ],
   "metrics": {"loc_added": 15200, "loc_deleted": 3220, "tests_added": 61},
   "recent": [ {…outcome…} ]
 }
@@ -160,6 +166,36 @@ GET /v1/admin/active-org/usage/analytics/value?start_date=2026-09-01&end_date=20
   `organization_id` narrow both spend and outcomes. `model`, `provider`
   and `tag` are **refused (400)**: an outcome is produced by a workflow, not one
   model.
+
+### Cost per result
+
+`results` answers what one finished piece of work costs. It covers only outcomes
+linked with `execution_ids` or `run_ids`, so a cost and its count are always about
+the same work.
+
+| Field | Meaning |
+|---|---|
+| `accepted`, `reported`, `pending`, `rejected`, `reverted` | linked outcomes by their [verification](token-economics.md#verifying-an-outcome). `reported` means that nobody has checked it |
+| `cost_usd` | the cost of all of them except `pending`, plus failed runs that belong to no outcome |
+| `failed_cost_usd` | the part of `cost_usd` that produced nothing: rejected and reverted outcomes, and those failed runs |
+| `cost_per_result` | `cost_usd` ÷ (`accepted` + `reported`) |
+| `cost_per_accepted` | `cost_usd` without the cost of `reported` outcomes ÷ `accepted` |
+
+- Failed work is a cost and never a result, so a team that retries a lot sees it
+  in the price of each result.
+- A pending outcome, such as an open pull request from the GitHub adapter, is in
+  neither side.
+- Both ratios are `null` when no result stands. The console shows
+  `cost_per_accepted` when something is accepted, and otherwise `cost_per_result`
+  with a note that nobody checked the results.
+- A run counts as failed when it was ended with `state: failed`; `failed_runs` is
+  their number. A run has no kind, class or reporting team, so `by_kind`,
+  `by_workload_class` and `by_team` leave failed runs out.
+- `by_team` uses the team stored on the outcome. It is filled only on the
+  organization surfaces, which can break usage down by team, and empty elsewhere.
+
+People with `org.outcomes.verify` accept, reject or mark an outcome as reverted
+in the **Recent outcomes** table of the organization's Value tab.
 
 ## GitHub Action
 

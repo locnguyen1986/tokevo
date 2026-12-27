@@ -293,6 +293,7 @@ export interface AnalyticsSource {
   ): Promise<BreakdownPage>;
   reliability(query: AnalyticsQuery, signal?: AbortSignal): Promise<Reliability>;
   value?(query: AnalyticsQuery, signal?: AbortSignal): Promise<ValueReport>;
+  verifyOutcome?(outcome: ValueOutcome, status: "accepted" | "rejected" | "reverted"): Promise<void>;
   tools?(query: AnalyticsQuery, signal?: AbortSignal): Promise<ToolReport>;
   routing?(query: AnalyticsQuery, granularity?: RoutingGranularity, signal?: AbortSignal): Promise<RoutingReport>;
   costToServe?(query: AnalyticsQuery, signal?: AbortSignal): Promise<CostToServe>;
@@ -347,8 +348,30 @@ export interface ValueOutcome {
   attributed_cost_usd: string | number;
   attributed_tokens: number;
   attributed_requests: number;
+  revision: number;
+  acceptance_status: AcceptanceStatus;
   occurred_at: string;
   created_at: string;
+}
+
+export type AcceptanceStatus = "accepted" | "reported" | "pending" | "rejected" | "reverted";
+
+export interface ValueResults {
+  accepted: number;
+  reported: number;
+  pending: number;
+  rejected: number;
+  reverted: number;
+  cost_usd: string | number;
+  failed_cost_usd: string | number;
+  cost_per_result: string | number | null;
+  cost_per_accepted: string | number | null;
+}
+
+export interface ValueTeamRow {
+  team_id: number | null;
+  name: string;
+  results: ValueResults;
 }
 
 export interface ValueGroupRow {
@@ -359,6 +382,7 @@ export interface ValueGroupRow {
   lines_changed: number;
   cost_per_outcome: string | number | null;
   cost_per_kloc: string | number | null;
+  results: ValueResults;
 }
 
 export interface ValueTotals {
@@ -371,6 +395,8 @@ export interface ValueTotals {
   spend_per_outcome: string | number | null;
   lines_changed: number;
   spend_per_kloc: string | number | null;
+  results: ValueResults;
+  failed_runs: number;
 }
 
 export interface ValueReport {
@@ -382,6 +408,7 @@ export interface ValueReport {
   previous_outcomes: ValueTotals;
   by_kind: ValueGroupRow[];
   by_workload_class: ValueGroupRow[];
+  by_team: ValueTeamRow[];
   metrics: Record<string, number>;
   recent: ValueOutcome[];
 }

@@ -119,6 +119,7 @@ export function AnalyticsPage({ rawSearch, memberId }: { rawSearch: AnalyticsSea
     PlatformPermissions.OrgUsageLimits,
     activeOrg?.id,
   );
+  const canVerify = useOrgPermission(PlatformPermissions.OrgOutcomesVerify, activeOrg?.id);
   const rbacChecked = usePlatformRbacStore((s) => s.lastCheckedAt !== null);
   const rbacError = usePlatformRbacStore((s) => s.lastError);
   const loadPlatformAccess = usePlatformRbacStore((s) => s.loadPlatformAccess);
@@ -301,6 +302,7 @@ export function AnalyticsPage({ rawSearch, memberId }: { rawSearch: AnalyticsSea
         return rosterReady && orgAvailable
           ? orgAnalyticsSource(identity, {
               admin: isOrgAdmin,
+              verify: canVerify,
               orgName: activeOrg?.name,
             })
           : null;
@@ -310,6 +312,7 @@ export function AnalyticsPage({ rawSearch, memberId }: { rawSearch: AnalyticsSea
           : null;
     }
   }, [
+    canVerify,
     requestedScope,
     contextMatches,
     isSwitching,

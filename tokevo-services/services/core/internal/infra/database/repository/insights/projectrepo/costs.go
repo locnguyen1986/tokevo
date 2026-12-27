@@ -88,42 +88,31 @@ func (r *PostgresRepository) Teams(ctx context.Context, orgID uint, id string, f
 
 const outcomeLookback = 31 * 24 * time.Hour
 
-func (r *PostgresRepository) Outcomes(ctx context.Context, orgID uint, from, to time.Time) (map[string]projectcost.Outcomes, error) {
-	var rows []struct {
-		ProjectID string
-		Kind      string
-		Count     int64
-	}
+func (r *PostgresRepository) Outcomes(ctx context.Context, orgID uint, from, to time.Time) ([]projectcost.OutcomeCell, error) {
+	rows := []projectcost.OutcomeCell{}
 	err := r.db.WithContext(ctx).Raw(`
 		WITH linked AS MATERIALIZED (
-			SELECT DISTINCT o.id, o.kind, u.tags, u.api_key_id
-			  FROM usage_outcomes o
-			  JOIN outcome_execution_allocations a ON a.outcome_id = o.id
-			  JOIN token_usage u ON u.execution_id = a.execution_id AND u.organization_id = @org
-			   AND u.created_at >= @earliest AND u.created_at < @to
-			 WHERE o.organization_id = @org AND o.kind IN ('pr_merged', 'ticket_closed') AND o.occurred_at >= @from AND o.occurred_at < @to),
+			SELECT row_number() OVER () AS n, g.* FROM (
+				SELECT o.id, o.kind = 'ticket_closed' AS ticket,
+				       o.acceptance_status = 'accepted' OR (o.acceptance_status = 'reported' AND o.kind <> 'pull_request') AS stands,
+				       u.tags, u.api_key_id, COALESCE(sum(u.estimated_cost_usd), 0) AS cost_usd
+				  FROM usage_outcomes o
+				  JOIN outcome_execution_allocations a ON a.outcome_id = o.id
+				  JOIN token_usage u ON u.execution_id = a.execution_id AND u.organization_id = @org
+				   AND u.created_at >= @earliest AND u.created_at < @to
+				 WHERE o.organization_id = @org AND o.kind IN ('pr_merged', 'pull_request', 'ticket_closed') AND o.acceptance_status <> 'pending'
+				   AND o.occurred_at >= @from AND o.occurred_at < @to
+				 GROUP BY 1, 2, 3, 4, 5) g),
 		matched AS (
-			SELECT l.id, l.kind, s.project_id FROM linked l CROSS JOIN LATERAL unnest(l.tags) AS t(tag)
+			SELECT l.n, s.project_id FROM linked l CROSS JOIN LATERAL unnest(l.tags) AS t(tag)
 			  JOIN org_project_sources s ON s.organization_id = @org AND s.kind = 'tag' AND s.value = t.tag
 			UNION
-			SELECT l.id, l.kind, s.project_id FROM linked l
+			SELECT l.n, s.project_id FROM linked l
 			  JOIN org_project_sources s ON s.organization_id = @org AND s.kind = 'api_key' AND s.value = l.api_key_id::text)
-		SELECT p.public_id AS project_id, m.kind, count(*) AS count FROM matched m JOIN org_projects p ON p.id = m.project_id GROUP BY 1, 2`,
+		SELECT p.public_id AS project_id, l.ticket, count(DISTINCT l.id) FILTER (WHERE l.stands) AS results, sum(l.cost_usd) AS cost_usd
+		  FROM matched m JOIN linked l ON l.n = m.n JOIN org_projects p ON p.id = m.project_id GROUP BY 1, 2`,
 		map[string]any{"org": orgID, "from": from, "to": to, "earliest": from.Add(-outcomeLookback)}).Scan(&rows).Error
-	if err != nil {
-		return nil, failed(ctx, err, "failed to read outcomes by project", "4b1f7a60-3a0e-4c55-9b0a-6f1d0e5c1306")
-	}
-	out := map[string]projectcost.Outcomes{}
-	for _, row := range rows {
-		counts := out[row.ProjectID]
-		if row.Kind == "pr_merged" {
-			counts.MergedPullRequests = row.Count
-		} else {
-			counts.ClosedTickets = row.Count
-		}
-		out[row.ProjectID] = counts
-	}
-	return out, nil
+	return rows, failed(ctx, err, "failed to read outcomes by project", "4b1f7a60-3a0e-4c55-9b0a-6f1d0e5c1306")
 }
 
 func (r *PostgresRepository) UnassignedRepositories(ctx context.Context, orgID uint, from, to time.Time, limit int) ([]projectcost.Suggestion, error) {

@@ -282,7 +282,11 @@ Range presets, a custom-window popover, the bucket size and a refresh.
 
 ## value-panel.tsx
 
-The Value tab: the window's metered spend read against the outcomes the customer's tooling reported — what the tokens BOUGHT. Spend per outcome and spend per KLOC divide the whole bill (the same figure as the summary tile); the by-kind rows divide each kind's attributed cost, so kinds compare.
+The Value tab: the window's metered spend read against the outcomes the customer's tooling reported — what the tokens BOUGHT. The cost of a result covers linked work only and includes failed work ([ADR-0032](../../../../adr/0032-failed-work-is-part-of-the-cost-of-a-result.md)); spend per KLOC divides the whole bill (the same figure as the summary tile).
+
+### `costPerResult`
+
+One figure for the tile. Accepted results win; otherwise the hint says that nobody checked them. The delta is shown only when both windows have the same kind of figure.
 
 ### `ValuePanelProps.docsHref`
 

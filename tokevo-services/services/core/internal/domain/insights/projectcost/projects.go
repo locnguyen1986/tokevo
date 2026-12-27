@@ -72,7 +72,7 @@ type Repository interface {
 	SetArchived(ctx context.Context, orgID uint, id string, archived bool) (*Project, error)
 	Cells(ctx context.Context, orgID uint, from, middle, to time.Time, userID string) ([]Cell, error)
 	Teams(ctx context.Context, orgID uint, id string, from, middle, to time.Time) ([]TeamCell, error)
-	Outcomes(ctx context.Context, orgID uint, from, to time.Time) (map[string]Outcomes, error)
+	Outcomes(ctx context.Context, orgID uint, from, to time.Time) ([]OutcomeCell, error)
 	UnassignedRepositories(ctx context.Context, orgID uint, from, to time.Time, limit int) ([]Suggestion, error)
 }
 
