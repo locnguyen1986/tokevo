@@ -41,6 +41,7 @@ export function CostsPanel({ summary, reliability, reliabilityAvailable, depth, 
             <Row label="Usage cost" value={formatCurrency(cur.estimated_cost_usd)} emphasis />
             <Row label="Requests" value={formatInt(cur.request_count)} />
             <Row label="Cost per request" value={cur.request_count > 0 && cost !== null ? formatCurrency(cost / cur.request_count) : "—"} note="Descriptive; the model mix drives it" />
+            <Row label="Tokens per request" value={cur.request_count > 0 ? formatCompact(cur.total_tokens / cur.request_count) : "—"} />
             <Row label="Blended cost per 1M tokens" value={perMillion === null ? "—" : formatCurrency(perMillion)} note="Not a catalog price; cache tokens are counted at their provider-reported weights" />
             {depth === "advanced" && prev ? (
               <>

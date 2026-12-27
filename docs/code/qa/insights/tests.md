@@ -63,7 +63,7 @@ The old Organization member directory (with its "View spending for" action) move
 
 ### `advanced`
 
-Detail depth is a stored UI preference that defaults to Simple, which hides the Leaderboard, Efficiency, Budgets & policies and Value tabs. Specs that drive those tabs opt into Advanced the way a user's saved choice would.
+Detail depth is a stored UI preference that defaults to Simple, which hides the Leaderboard, Budgets & policies and Value tabs. Specs that drive those tabs opt into Advanced the way a user's saved choice would.
 
 ### `outages are unknown and retryable; empty data is a distinct state`
 

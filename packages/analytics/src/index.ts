@@ -76,6 +76,7 @@ export {
   routeRejectionLabel,
   taskLabel,
 } from "./lib/routing";
+export { SpendQualityTiles } from "./components/tokenomics-panel";
 export { CostsPanel } from "./components/costs-panel";
 export {
   ExportFocusButton,

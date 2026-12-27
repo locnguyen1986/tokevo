@@ -59,6 +59,8 @@ The week runs from Monday to Monday in UTC and is always the last complete one. 
 
 The three add up to the change. It is `null` when one of the two weeks has no requests.
 
+The page also shows spend worth a look, cache savings and cost per result for the same week. It reads them from the [analytics endpoints](usage-metering.md), not from this one.
+
 `grew` and `shrank` have at most five projects each. `budgets` has the projects at 80% or more of their budget, for the month in which the week ends, up to the end of the week.
 
 ## Weekly email

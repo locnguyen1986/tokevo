@@ -272,6 +272,12 @@ The page's query; the picker lists tags for its window and other filters, never 
 
 Narrows the workspace to one X-Tokevo-Tag label. The options are the window's tags (a `by=tag` breakdown under every other filter), so a person picks a tag that has traffic; anything else can be typed in.
 
+## tokenomics-panel.tsx
+
+### `SpendQualityTiles`
+
+Three figures that need no other panel, so the weekly summary shows the same ones for its week. The keys of the queries match those of the panels below, so a figure and its panel share one request. A figure that fails says so and leaves the others alone.
+
 ## tool-panel.tsx
 
 ### `clientLabel`
@@ -384,7 +390,7 @@ The whole analytics view for one source: toolbar, filters, KPI tiles, the main s
 
 ### `WorkspaceBody`
 
-- `if (simple && !SIMPLE_TABS.has(next.tab)) next.tab = "overview";`: Simple keeps Overview, Costs, Reliability and Requests; a URL that names an investigation tab lands on Overview until Advanced is switched on.
+- `if (simple && !SIMPLE_TABS.has(next.tab)) next.tab = "overview";`: Simple keeps Overview, Costs, Tokenomics, Reliability and Requests; a URL that names an investigation tab lands on Overview until Advanced is switched on.
 - `const unlabelled = SERVER_LABELLED.filter((key) => {`: Filters whose display name the page cannot derive locally and has not learned from a breakdown yet.
 - `const tagBlocked = Boolean(view.filters.tag) && !reliabilityAvailable(window);`: A tag filter is answered from the fact table (no rollup carries tags), so past the reliability bound every figure would be a 400: skip the reads and say why instead.
 - `const relAvailable = reliabilityAvailable(window);`: Reliability reads the raw fact table, so it is bounded to a shorter window than the rollup-backed aggregates; past that the request is skipped and the tiles/panel explain the limit rather than erroring.

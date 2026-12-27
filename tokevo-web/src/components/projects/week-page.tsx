@@ -1,12 +1,13 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { PageHeader, Switch, toast } from "@tokevo/ui";
-import { EmptyState, ErrorBanner, KpiTile, Panel, deltaOf, formatCount, formatCurrency, formatPercent, parseNumber } from "@tokevo/analytics";
+import { EmptyState, ErrorBanner, KpiTile, SpendQualityTiles, Panel, deltaOf, formatCount, formatCurrency, formatPercent, parseNumber } from "@tokevo/analytics";
 
 import { useReportsAccess } from "@/components/admin/usage-reports-access";
 import { errorMessage } from "@/components/capture/capture-access";
 import { useLoaded } from "@/components/people/people-data";
 import { projectService, type EmailSettings, type ProjectChange, type WeekSummary } from "@/services/project-service";
+import { orgAnalyticsSource } from "@/services/analytics-service";
 import { useAuth } from "@/stores/auth-store";
 import { explanationText, signedCurrency, weekLabel } from "./project-model";
 import { BudgetBar, LimitsLink, ProjectsTabs } from "./project-parts";
@@ -22,7 +23,7 @@ export function WeekPage() {
       {!access.ready || !access.orgId ? (
         access.rbacError ? null : <p role="status" className="text-sm text-muted-foreground">Checking access…</p>
       ) : access.isAdmin ? (
-        <Week key={`${userId}:${access.orgId}`} orgId={access.orgId} />
+        <Week key={`${userId}:${access.orgId}`} orgId={access.orgId} userId={userId ?? 0} />
       ) : (
         <EmptyState title="The weekly summary is for administrators" description="Your own projects and your part of them are on the Projects page." />
       )}
@@ -30,7 +31,8 @@ export function WeekPage() {
   );
 }
 
-function Week({ orgId }: { orgId: number }) {
+function Week({ orgId, userId }: { orgId: number; userId: string | number }) {
+  const source = useMemo(() => orgAnalyticsSource({ userId, organizationId: orgId }, { admin: true }), [userId, orgId]);
   const week = useLoaded(() => projectService.week(), [orgId]);
   if (week.error) return <ErrorBanner message={`Could not load the weekly summary: ${week.error}`} onRetry={week.reload} />;
   if (!week.data) return <p role="status" className="text-sm text-muted-foreground">Loading the week…</p>;
@@ -38,12 +40,16 @@ function Week({ orgId }: { orgId: number }) {
   const total = parseNumber(w.total.cost_usd);
   const unassigned = total > 0 ? parseNumber(w.unassigned.cost_usd) / total : 0;
   const why = explanationText(w.explained);
+  const query = { window: { start: w.start.slice(0, 10), end: new Date(Date.parse(w.end) - 86_400_000).toISOString().slice(0, 10) }, filters: {} };
   return (
     <div className="space-y-6">
       <div className="grid gap-3 sm:grid-cols-3">
         <KpiTile label={weekLabel(w.start, w.end)} value={formatCurrency(w.total.cost_usd)} delta={deltaOf(parseNumber(w.total.cost_usd), parseNumber(w.total.previous_cost_usd))} hint={formatCount(w.total.requests, "request")} />
         <KpiTile label="Change" value={signedCurrency(w.change_usd)} hint={`${formatCurrency(w.total.previous_cost_usd)} the week before`} />
         <KpiTile label="Not in a project" value={formatCurrency(w.unassigned.cost_usd)} hint={`${formatPercent(unassigned, 0)} of the week`} />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <SpendQualityTiles source={source} query={query} />
       </div>
       {why ? <p className="text-sm text-muted-foreground">The change: {why}.</p> : null}
       {w.projects === 0 ? (

@@ -201,10 +201,10 @@ test('leaderboard changes chart and order with metric, then opens member details
   await board.getByRole('button', { name: 'Open member Atlas Studio member', exact: true }).click();
   await expect(page).toHaveURL(/analytics\/members\/7/);
   await expect(page.getByRole('heading', { name: 'Atlas Studio member', exact: true })).toBeVisible();
-  await page.getByRole('tab', { name: 'Efficiency', exact: true }).click();
-  await expect(page.getByTestId('analytics-efficiency')).toContainText('Usage cost / request');
-  await expect(page.getByTestId('analytics-efficiency')).toContainText('$0.617');
-  await expect(page.getByTestId('analytics-efficiency')).toContainText('2 / 3');
+  await page.getByRole('tab', { name: 'Tokenomics', exact: true }).click();
+  for (const text of ['Spend worth a look', 'Saved by caching', 'Cost per result', 'At this pace, September ends at $40.00']) await expect(page.getByTestId('analytics-tokenomics')).toContainText(text);
+  await page.getByRole('tab', { name: 'Costs', exact: true }).click();
+  await expect(page.getByTestId('costs-panel')).toContainText('$0.617');
   await page.getByRole('link', { name: 'Back to leaderboard' }).click();
   await expect(page).toHaveURL(/tab=leaderboard/);
   expect(new URL(page.url()).searchParams.get('range')).toBe('30d');
@@ -328,8 +328,8 @@ for (const width of [320, 390]) test(`${width}px leaderboard and member detail f
   await expect(page.getByTestId('analytics-leaderboard')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole('button', { name: 'Open member Atlas Studio member', exact: true }).click();
-  await page.getByRole('tab', { name: 'Efficiency', exact: true }).click();
-  await expect(page.getByTestId('analytics-efficiency')).toBeVisible();
+  await page.getByRole('tab', { name: 'Tokenomics', exact: true }).click();
+  await expect(page.getByTestId('analytics-tokenomics')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(state.errors).toEqual([]);
 });

@@ -73,7 +73,7 @@ func (s *SpendAlertService) NotifyOnce(ctx context.Context) (int, error) {
 	return handled, errors.Join(failed...)
 }
 
-const SpendAlertPath = "/analytics"
+const SpendAlertPath = "/analytics?scope=org&tab=tokenomics"
 
 func SpendAlertText(orgName string, day time.Time, appURL string) (string, string) {
 	var b strings.Builder
@@ -82,7 +82,7 @@ func SpendAlertText(orgName string, day time.Time, appURL string) (string, strin
 	if appURL != "" {
 		fmt.Fprintf(&b, "See what caused it in Tokevo: %s%s\n\n", appURL, SpendAlertPath)
 	} else {
-		b.WriteString("See what caused it in Tokevo under Analytics.\n\n")
+		b.WriteString("See what caused it in Tokevo under Analytics > Tokenomics.\n\n")
 	}
 	b.WriteString("You receive this because you are an owner or admin of the organization and it emails unusual days. ")
 	b.WriteString("An organization admin can turn this off on the Weekly summary page.\n")

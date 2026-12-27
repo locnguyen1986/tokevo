@@ -7,11 +7,13 @@ import { WeekPage } from "./week-page";
 
 const mocks = vi.hoisted(() => ({
   access: { orgId: 42 as number | undefined, isAdmin: true, ready: true, rbacError: null, retryRbac: () => {} },
+  waste: vi.fn(),
   service: { list: vi.fn(), costs: vi.fn(), suggestions: vi.fn(), create: vi.fn(), setArchived: vi.fn(), mine: vi.fn(), week: vi.fn(), setEmails: vi.fn() },
 }));
 vi.mock("@/components/admin/usage-reports-access", () => ({ useReportsAccess: () => mocks.access }));
 vi.mock("@/components/guardrails/guardrail-data", () => ({ useOrgKeys: () => ({ data: [], loading: false, error: null, reload: () => {} }) }));
 vi.mock("@/services/project-service", () => ({ projectService: mocks.service }));
+vi.mock("@/services/analytics-service", () => ({ orgAnalyticsSource: () => ({ key: "week", waste: mocks.waste }) }));
 vi.mock("@tanstack/react-router", () => ({ Link: ({ to, children }: { to: string; children: React.ReactNode }) => <a href={to}>{children}</a> }));
 
 const figures = (cost: string, requests: number, before = "0") => ({ cost_usd: cost, requests, previous_cost_usd: before, previous_requests: 1 });
@@ -102,8 +104,10 @@ it("explains the week and turns the email on", async () => {
     projects: 1, email_admins: false, email_unusual_days: false, email_configured: true,
   });
   mocks.service.setEmails.mockImplementation(async (emails) => emails);
+  mocks.waste.mockResolvedValue({ waste_usd: "3", waste_requests: 2, share: 0.1 });
   await render(<WeekPage />);
-  for (const text of ["Sep 28 – Oct 4", "+$10.00", "+$6.00 from more requests, +$4.00 from dearer models", "50% of the week", "Over budget", "No project cost less"]) {
+  expect(mocks.waste.mock.calls[0][0]).toEqual({ window: { start: "2026-09-28", end: "2026-10-04" }, filters: {} });
+  for (const text of ["Spend worth a look", "$3.00", "Sep 28 – Oct 4", "+$10.00", "+$6.00 from more requests, +$4.00 from dearer models", "50% of the week", "Over budget", "No project cost less"]) {
     expect(host.textContent).toContain(text);
   }
   await act(async () => labelled("Email owners and admins every Monday").click());

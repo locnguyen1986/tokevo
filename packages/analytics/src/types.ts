@@ -13,7 +13,7 @@ export type BreakdownDimension =
   | "tag";
 export type BreakdownSort = "tokens" | "cost" | "requests";
 export type OutcomeFilter = "all" | "success" | "error";
-export type WorkspaceTab = "overview" | "costs" | "breakdown" | "reliability" | "requests" | "value" | "tools" | "routing" | "leaderboard" | "efficiency" | "policies";
+export type WorkspaceTab = "overview" | "costs" | "breakdown" | "reliability" | "requests" | "value" | "tools" | "routing" | "leaderboard" | "tokenomics" | "policies";
 
 export interface AnalyticsFilters {
   model?: string;
