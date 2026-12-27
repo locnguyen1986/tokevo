@@ -528,6 +528,7 @@ to see more.
 | `GET …/reliability` | `AnalyticsReliability`: outcomes, p50/p95/p99 latency, TTFT, cache tokens, error classes |
 | `GET …/reliability/series?granularity=` | The same per bucket |
 | `GET …/waste` | `AnalyticsWaste`: spend worth a look, see [below](#spend-worth-a-look) |
+| `GET …/cache` | `AnalyticsCache`: what prompt caching saved, see [below](#cache-savings) |
 | `GET …/requests?status=&limit=1..200&cursor=` | The scope's generations, newest first |
 
 `/value`, `/tools` and `/routing` ([auto routing](./models.md#auto-routing-tokevoauto)) are on every level;
@@ -558,6 +559,26 @@ Tokevo moved to the next provider is not included.
 `share` is `null` without spend. `by_model` and `by_client` hold the top 10. `sessions` holds the top 20 with the main
 reason and the cost of the whole session, only on the levels that may list requests; elsewhere it is empty and
 `sessions_available` is false. Windows are capped at 92 days.
+
+#### Cache savings
+
+`/cache` compares each request with the same request without a prompt cache:
+
+- **Saved on reads:** cache read tokens × (input price − cache read price).
+- **Extra on writes:** cache write tokens × (write price − input price), with one-hour writes at their own price. Providers
+  that write for free or at the input price add nothing.
+- **Net savings:** the first less the second. It can be negative.
+
+`token_usage` does not store prices. For every group of requests with one model, client, cost basis and `pricing_version`,
+Tokevo looks for the price that explains the recorded cost to within 0.5%. It tries the current price, every earlier sell
+price of the model, and the organization's own prices. Requests whose cost no price explains, and requests charged at
+the fallback estimate, are left out of the savings; `spend_usd` less `priced_spend_usd` is how much that is. Requests without
+a cost are not read.
+
+`hit_rate` is cache reads ÷ (new input + cache reads + cache writes). `note` marks a model or tool whose caching
+`costs_more` than it saves, or that has `hardly_used` a cheaper cached price: under 20% of at least a million input tokens.
+Windows are capped at 92 days. `cache_savings_usd` on the older `/v1/usage/me` summaries is a different figure: reads only,
+at today's price.
 
 `scripts/dev/seed-usage-analytics.sh` seeds two organizations and about 50k requests over 90 days.
 

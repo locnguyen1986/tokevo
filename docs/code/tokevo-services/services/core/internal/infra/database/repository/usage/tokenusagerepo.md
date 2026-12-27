@@ -566,3 +566,13 @@ A client session id is chosen by the client. Two people or two organizations can
 ### `TokenUsageGormRepository.GetAnalyticsWaste`
 
 Uses a custom plan for the same reason as the Tools read.
+
+## tokenusage_repository_cache.go
+
+### `TokenUsageGormRepository.GetCacheGroups`
+
+Groups by price version, so one group was charged at one price and its summed tokens can be priced at once.
+
+### `TokenUsageGormRepository.GetPriceHistory`
+
+Superseded prices are read too, because the window can be older than the current price. The platform level has no organization and reads the prices of all of them.

@@ -15,6 +15,8 @@ import (
 	"tokevo/contract"
 	"tokevo/core/internal/domain/people/organization"
 	"tokevo/core/internal/domain/usage/tokenusage"
+
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
 type stubTokenUsageRepo struct{}
@@ -136,6 +138,14 @@ func (stubTokenUsageRepo) GetAnalyticsCostToServe(context.Context, tokenusage.An
 }
 func (stubTokenUsageRepo) GetAnalyticsWaste(context.Context, tokenusage.AnalyticsQuery, bool) (tokenusage.AnalyticsWaste, error) {
 	return tokenusage.AnalyticsWaste{}, nil
+}
+
+func (stubTokenUsageRepo) GetCacheGroups(context.Context, tokenusage.AnalyticsQuery) ([]tokenusage.CacheGroup, error) {
+	return nil, nil
+}
+
+func (stubTokenUsageRepo) GetPriceHistory(context.Context, *uint, []string) (map[string][]domainmodel.Pricing, error) {
+	return nil, nil
 }
 
 func (stubTokenUsageRepo) GetDailyExportRows(context.Context, tokenusage.AnalyticsQuery, int) ([]tokenusage.DailyExportRow, error) {

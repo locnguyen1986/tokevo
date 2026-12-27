@@ -74,12 +74,15 @@ filters change; **Back to leaderboard** returns to the comparison context.
   Select a supported breakdown row to open filtered requests. Workload classes
   are categories and cannot narrow rollup-backed request views.
 - **Efficiency** shows usage cost/request, tokens/request, reliability and reported
-  token composition. Cache counters may overlap input counters; no universal
-  cache-hit percentage or hypothetical savings is inferred.
+  token composition.
   **Spend worth a look** adds up what failed requests, stopped requests, requests that
   look sent again within 10 minutes, and answers cut off at the output limit cost,
   with the models, tools and sessions behind it. It shows where to look. Some of
   these requests are normal.
+  **Cache savings** shows what reading from the prompt cache saved, less the extra cost
+  of writing to it, and marks tools that hardly use the cache or pay more than they
+  save. Requests whose price is not known any more are left out, and the page says how
+  much that is.
 - **Requests** shows each request's tags and supports searching loaded records by
   model, provider, key, tag, execution ID or error. Load more to include older records in that window. Expand a request
   for available recorded execution and settlement evidence.

@@ -3,6 +3,7 @@ import { Button } from "@tokevo/ui";
 import { formatCompact, formatCurrency, formatDuration, formatPercent, parseNumber } from "../lib/format";
 import { queryKey, useAnalyticsQuery } from "../lib/query";
 import { reliabilityAvailable } from "../lib/ranges";
+import { CachePanel } from "./cache-panel";
 import { KpiGrid, KpiTile, deltaOf } from "./kpi-tiles";
 import { ErrorBanner, Panel } from "./states";
 import { WastePanel } from "./waste-panel";
@@ -36,12 +37,13 @@ export function EfficiencyPanel({ source, query, members, onNavigate }: { source
       {!allowed && <p className="mt-4 text-sm text-muted-foreground">Choose a window of 92 days or fewer for reliability and cache analysis.</p>}
     </Panel>
     <WastePanel source={source} query={query} members={members} />
+    <CachePanel source={source} query={query} />
     <div className="grid gap-6 lg:grid-cols-2">
-      <Panel title="Token composition" description="Reported counters may overlap: cache reads and writes are not additional tokens to add to the total.">
+      <Panel title="Token composition" description="Tokens by kind, as the providers reported them.">
         <dl className="space-y-3 text-sm">{[
           ["Input tokens", current?.total_prompt_tokens], ["Output tokens", current?.total_completion_tokens], ["Cache read tokens", rel?.cache_read_tokens], ["Cache write tokens", rel?.cache_creation_tokens], ["Reported total tokens", current?.total_tokens],
         ].map(([label, number]) => <div key={String(label)} className="flex justify-between gap-4"><dt className="text-muted-foreground">{label}</dt><dd className="font-medium tabular-nums">{typeof number === "number" ? formatCompact(number) : "Unavailable"}</dd></div>)}</dl>
-        <p className="mt-4 text-xs text-muted-foreground">A reliable cache-hit percentage requires provider-specific counter definitions. No savings estimate is inferred from these counters alone.</p>
+        <p className="mt-4 text-xs text-muted-foreground">Input tokens are new input only. Cache reads and writes are counted beside them.</p>
       </Panel>
       <Panel title="Reported results" description="Cost per outcome is meaningful only when the application reports comparable outcomes and their attribution.">
         {value.error ? <ErrorBanner message="Reported results could not be loaded." onRetry={value.refetch} /> : <dl className="space-y-3 text-sm">

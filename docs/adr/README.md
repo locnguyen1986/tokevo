@@ -36,6 +36,7 @@ One record per decision that later work must respect. The [architecture document
 | [0030](0030-authenticator-codes.md) | An authenticator code confirms a password that Tokevo checks | IMPLEMENTED |
 | [0031](0031-one-confirmation-sets-up-the-rest.md) | One confirmation sets up the models and what depends on them | IMPLEMENTED |
 | [0032](0032-failed-work-is-part-of-the-cost-of-a-result.md) | Failed work is part of the cost of a result, and an unchecked result is not called accepted | IMPLEMENTED |
+| [0033](0033-a-saving-needs-a-price-that-explains-the-cost.md) | A cache saving needs a price that explains the recorded cost, and counts what writing the cache cost | IMPLEMENTED |
 
 Billing decisions live in [`ee/docs/adr/`](../../ee/docs/adr); numbers are shared. The billing code is checked against ADR-0001 to
 ADR-0003 through [`services/contract/billingcontract/`](../../tokevo-services/services/contract/billingcontract/).

@@ -856,3 +856,9 @@ PlatformUsageResponse represents admin platform-wide usage
 ### `AllUsersUsageResponse`
 
 AllUsersUsageResponse represents paginated usage for all users (admin)
+
+## analytics_cache.go
+
+### `CacheGroup.price`
+
+The price that explains the recorded cost best, or none within the tolerance. The tolerance covers rounding of settled charges. The current price comes first and wins a tie, which happens only when a group used no cache.

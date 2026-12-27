@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/shopspring/decimal"
+
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
 type analyticsFakeRepo struct {
@@ -40,6 +42,14 @@ func (f *analyticsFakeRepo) GetAnalyticsCostToServe(context.Context, AnalyticsQu
 }
 func (f *analyticsFakeRepo) GetAnalyticsWaste(context.Context, AnalyticsQuery, bool) (AnalyticsWaste, error) {
 	return AnalyticsWaste{}, nil
+}
+
+func (f *analyticsFakeRepo) GetCacheGroups(context.Context, AnalyticsQuery) ([]CacheGroup, error) {
+	return nil, nil
+}
+
+func (f *analyticsFakeRepo) GetPriceHistory(context.Context, *uint, []string) (map[string][]domainmodel.Pricing, error) {
+	return nil, nil
 }
 
 func (f *analyticsFakeRepo) GetDailyExportRows(context.Context, AnalyticsQuery, int) ([]DailyExportRow, error) {

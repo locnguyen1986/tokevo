@@ -83,3 +83,26 @@ test('spend worth a look names the request sent again and the answer cut short',
   expect(waste.sessions[0]).toMatchObject({ client_session_id: 'loop-1', main_reason: 'repeated', user_id: String(owner.id), waste_requests: 1 });
   expect(await ok('GET', `/v1/admin/analytics/waste?model=${LARGE}`, owner.token), 'the platform sees no sessions').toMatchObject({ sessions_available: false, sessions: [] });
 });
+
+test('cache savings use the price of that time', async () => {
+  const machine = await newKey(owner.token, { name: 'cached' });
+  const scripted = (await ok('GET', '/v1/admin/providers', owner.token) as Json[]).find((p) => p.name === 'scripted')!;
+  const publish = (read: Json[]) => ok('POST', '/v1/admin/models/manage/publish', owner.token, {
+    provider_id: scripted.internal_id, reason: 'a cached price',
+    models: [{ model_id: LARGE, price: { lines: [
+      { unit: 'per_1k_prompt_tokens', amount_micro_usd: 10_000, currency: 'USD' }, { unit: 'per_1k_completion_tokens', amount_micro_usd: 30_000, currency: 'USD' }, ...read,
+    ] } }],
+  });
+  await publish([{ unit: 'per_1k_cache_read_tokens', amount_micro_usd: 1_000, currency: 'USD' }]);
+  try {
+    expect((await complete('chat/completions', LARGE, 'Read it from the cache', {}, {}, machine.key)).status).toBe(200);
+  } finally {
+    await publish([]);
+  }
+  const cache = await eventually('the request is read', () =>
+    ok('GET', `/v1/admin/active-org/usage/analytics/cache?api_key_id=${machine.id}`, owner.token), (c) => c.requests === 1);
+  expect(cache).toMatchObject({ input_tokens: 2000, cache_read_tokens: 1500, hit_rate: 0.75 });
+  expect(Number(cache.spend_usd), '500 new, 1,500 cached and 5 out').toBeCloseTo(0.00665, 9);
+  expect(Number(cache.priced_spend_usd)).toBeCloseTo(0.00665, 9);
+  expect(Number(cache.net_savings_usd), '1,500 tokens at $1 and not $10 per million').toBeCloseTo(0.0135, 9);
+});

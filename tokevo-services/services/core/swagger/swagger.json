@@ -1818,6 +1818,87 @@
                 }
             }
         },
+        "/v1/admin/active-org/usage/analytics/cache": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Savings on cache reads less the extra cost of cache writes, at the price each request was recorded with. Spend whose price is not known is left out of the savings and reported. Limited to 92 days.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Usage"
+                ],
+                "summary": "What prompt caching saved",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Start (YYYY-MM-DD or RFC3339), default 7 days ago",
+                        "name": "start_date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "End (YYYY-MM-DD or RFC3339), default now",
+                        "name": "end_date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Exact public model id",
+                        "name": "model",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Exact provider",
+                        "name": "provider",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "API key UUID or 'none'",
+                        "name": "api_key_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Member user id",
+                        "name": "user_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Team id or 'none' (org surface)",
+                        "name": "team_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request tag or 'none'",
+                        "name": "tag",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/tokenusage.AnalyticsCache"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid query or window too large",
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/admin/active-org/usage/analytics/cost-to-serve": {
             "get": {
                 "security": [
@@ -2685,6 +2766,87 @@
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/tokenusage.BreakdownPage"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/admin/analytics/cache": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Savings on cache reads less the extra cost of cache writes, at the price each request was recorded with. Spend whose price is not known is left out of the savings and reported. Limited to 92 days.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Usage"
+                ],
+                "summary": "What prompt caching saved",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Start (YYYY-MM-DD or RFC3339), default 7 days ago",
+                        "name": "start_date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "End (YYYY-MM-DD or RFC3339), default now",
+                        "name": "end_date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Exact public model id",
+                        "name": "model",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Exact provider",
+                        "name": "provider",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "API key UUID or 'none'",
+                        "name": "api_key_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Member user id",
+                        "name": "user_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Team id or 'none' (org surface)",
+                        "name": "team_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request tag or 'none'",
+                        "name": "tag",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/tokenusage.AnalyticsCache"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid query or window too large",
+                        "schema": {
+                            "type": "object"
                         }
                     }
                 }
@@ -8830,6 +8992,87 @@
                 }
             }
         },
+        "/v1/usage/active-org/analytics/cache": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Savings on cache reads less the extra cost of cache writes, at the price each request was recorded with. Spend whose price is not known is left out of the savings and reported. Limited to 92 days.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Usage"
+                ],
+                "summary": "What prompt caching saved",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Start (YYYY-MM-DD or RFC3339), default 7 days ago",
+                        "name": "start_date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "End (YYYY-MM-DD or RFC3339), default now",
+                        "name": "end_date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Exact public model id",
+                        "name": "model",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Exact provider",
+                        "name": "provider",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "API key UUID or 'none'",
+                        "name": "api_key_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Member user id",
+                        "name": "user_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Team id or 'none' (org surface)",
+                        "name": "team_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request tag or 'none'",
+                        "name": "tag",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/tokenusage.AnalyticsCache"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid query or window too large",
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/usage/active-org/analytics/export/focus": {
             "get": {
                 "security": [
@@ -9688,6 +9931,87 @@
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/tokenusage.BreakdownPage"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/usage/me/analytics/cache": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Savings on cache reads less the extra cost of cache writes, at the price each request was recorded with. Spend whose price is not known is left out of the savings and reported. Limited to 92 days.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Usage"
+                ],
+                "summary": "What prompt caching saved",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Start (YYYY-MM-DD or RFC3339), default 7 days ago",
+                        "name": "start_date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "End (YYYY-MM-DD or RFC3339), default now",
+                        "name": "end_date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Exact public model id",
+                        "name": "model",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Exact provider",
+                        "name": "provider",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "API key UUID or 'none'",
+                        "name": "api_key_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Member user id",
+                        "name": "user_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Team id or 'none' (org surface)",
+                        "name": "team_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request tag or 'none'",
+                        "name": "tag",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/tokenusage.AnalyticsCache"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid query or window too large",
+                        "schema": {
+                            "type": "object"
                         }
                     }
                 }
@@ -10783,6 +11107,87 @@
                             "additionalProperties": {
                                 "type": "string"
                             }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/usage/teams/{teamId}/analytics/cache": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Savings on cache reads less the extra cost of cache writes, at the price each request was recorded with. Spend whose price is not known is left out of the savings and reported. Limited to 92 days.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Usage"
+                ],
+                "summary": "What prompt caching saved",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Start (YYYY-MM-DD or RFC3339), default 7 days ago",
+                        "name": "start_date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "End (YYYY-MM-DD or RFC3339), default now",
+                        "name": "end_date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Exact public model id",
+                        "name": "model",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Exact provider",
+                        "name": "provider",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "API key UUID or 'none'",
+                        "name": "api_key_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Member user id",
+                        "name": "user_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Team id or 'none' (org surface)",
+                        "name": "team_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request tag or 'none'",
+                        "name": "tag",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/tokenusage.AnalyticsCache"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid query or window too large",
+                        "schema": {
+                            "type": "object"
                         }
                     }
                 }
@@ -19119,6 +19524,69 @@
                 }
             }
         },
+        "tokenusage.AnalyticsCache": {
+            "type": "object",
+            "properties": {
+                "by_client": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tokenusage.CacheRow"
+                    }
+                },
+                "by_model": {
+                    "description": "ByModel and ByClient are ordered by input tokens and hold at most 20 rows.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tokenusage.CacheRow"
+                    }
+                },
+                "cache_read_tokens": {
+                    "type": "integer"
+                },
+                "cache_write_tokens": {
+                    "type": "integer"
+                },
+                "extra_on_writes_usd": {
+                    "description": "ExtraOnWritesUSD is what the cache writes cost more than new input. It is negative when writing is cheaper.",
+                    "type": "string",
+                    "example": "9"
+                },
+                "hit_rate": {
+                    "description": "HitRate is cache_read_tokens ÷ input_tokens. Null without input.",
+                    "type": "number",
+                    "example": 0.82
+                },
+                "input_tokens": {
+                    "description": "InputTokens is new input, cache reads and cache writes together.",
+                    "type": "integer"
+                },
+                "net_savings_usd": {
+                    "description": "NetSavingsUSD is saved_on_reads_usd − extra_on_writes_usd. Negative when caching cost more than it saved.",
+                    "type": "string",
+                    "example": "55"
+                },
+                "period": {
+                    "$ref": "#/definitions/tokenusage.Period"
+                },
+                "priced_spend_usd": {
+                    "description": "PricedSpendUSD is the part of spend_usd whose price is known. The savings cover only this part.",
+                    "type": "string",
+                    "example": "118"
+                },
+                "requests": {
+                    "type": "integer"
+                },
+                "saved_on_reads_usd": {
+                    "description": "SavedOnReadsUSD is what the cache reads would have cost more as new input.",
+                    "type": "string",
+                    "example": "64"
+                },
+                "spend_usd": {
+                    "type": "string",
+                    "example": "120.5"
+                }
+            }
+        },
         "tokenusage.AnalyticsCostToServe": {
             "type": "object",
             "properties": {
@@ -19418,6 +19886,61 @@
                 },
                 "total_tokens": {
                     "type": "integer"
+                }
+            }
+        },
+        "tokenusage.CacheRow": {
+            "type": "object",
+            "properties": {
+                "cache_read_tokens": {
+                    "type": "integer"
+                },
+                "cache_write_tokens": {
+                    "type": "integer"
+                },
+                "extra_on_writes_usd": {
+                    "description": "ExtraOnWritesUSD is what the cache writes cost more than new input. It is negative when writing is cheaper.",
+                    "type": "string",
+                    "example": "9"
+                },
+                "hit_rate": {
+                    "description": "HitRate is cache_read_tokens ÷ input_tokens. Null without input.",
+                    "type": "number",
+                    "example": 0.82
+                },
+                "input_tokens": {
+                    "description": "InputTokens is new input, cache reads and cache writes together.",
+                    "type": "integer"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "net_savings_usd": {
+                    "description": "NetSavingsUSD is saved_on_reads_usd − extra_on_writes_usd. Negative when caching cost more than it saved.",
+                    "type": "string",
+                    "example": "55"
+                },
+                "note": {
+                    "description": "Note is costs_more when caching cost more than it saved, hardly_used when a cheaper cached price exists and under 20% of at least a million input tokens used it, and empty otherwise.",
+                    "type": "string",
+                    "example": "hardly_used"
+                },
+                "priced_spend_usd": {
+                    "description": "PricedSpendUSD is the part of spend_usd whose price is known. The savings cover only this part.",
+                    "type": "string",
+                    "example": "118"
+                },
+                "requests": {
+                    "type": "integer"
+                },
+                "saved_on_reads_usd": {
+                    "description": "SavedOnReadsUSD is what the cache reads would have cost more as new input.",
+                    "type": "string",
+                    "example": "64"
+                },
+                "spend_usd": {
+                    "type": "string",
+                    "example": "120.5"
                 }
             }
         },
