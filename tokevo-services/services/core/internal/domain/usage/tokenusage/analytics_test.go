@@ -38,6 +38,10 @@ func (f *analyticsFakeRepo) GetAnalyticsReliability(context.Context, AnalyticsQu
 func (f *analyticsFakeRepo) GetAnalyticsCostToServe(context.Context, AnalyticsQuery) (AnalyticsCostToServe, error) {
 	return AnalyticsCostToServe{}, nil
 }
+func (f *analyticsFakeRepo) GetAnalyticsWaste(context.Context, AnalyticsQuery, bool) (AnalyticsWaste, error) {
+	return AnalyticsWaste{}, nil
+}
+
 func (f *analyticsFakeRepo) GetDailyExportRows(context.Context, AnalyticsQuery, int) ([]DailyExportRow, error) {
 	return nil, nil
 }

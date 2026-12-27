@@ -294,6 +294,7 @@ export interface AnalyticsSource {
   reliability(query: AnalyticsQuery, signal?: AbortSignal): Promise<Reliability>;
   value?(query: AnalyticsQuery, signal?: AbortSignal): Promise<ValueReport>;
   verifyOutcome?(outcome: ValueOutcome, status: "accepted" | "rejected" | "reverted"): Promise<void>;
+  waste?(query: AnalyticsQuery, signal?: AbortSignal): Promise<Waste>;
   tools?(query: AnalyticsQuery, signal?: AbortSignal): Promise<ToolReport>;
   routing?(query: AnalyticsQuery, granularity?: RoutingGranularity, signal?: AbortSignal): Promise<RoutingReport>;
   costToServe?(query: AnalyticsQuery, signal?: AbortSignal): Promise<CostToServe>;
@@ -309,6 +310,39 @@ export interface AnalyticsSource {
     signal?: AbortSignal,
   ): Promise<GenerationPage>;
   labelFor?(dimension: BreakdownDimension, key: string): string | undefined;
+}
+
+export type WasteReason = "failed" | "cancelled" | "repeated" | "cut_short";
+
+export interface WasteRow {
+  key: string;
+  requests: number;
+  cost_usd: string | number;
+}
+
+export interface WasteSession {
+  client_session_id: string;
+  client_name: string;
+  user_id: string;
+  waste_requests: number;
+  main_reason: string;
+  waste_usd: string | number;
+  spend_usd: string | number;
+  last_at: string;
+}
+
+export interface Waste {
+  period: Period;
+  spend_usd: string | number;
+  requests: number;
+  waste_usd: string | number;
+  waste_requests: number;
+  share: number | null;
+  reasons: WasteRow[];
+  by_model: WasteRow[];
+  by_client: WasteRow[];
+  sessions_available: boolean;
+  sessions: WasteSession[];
 }
 
 export interface AnalyticsViewState {

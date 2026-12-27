@@ -134,6 +134,10 @@ func (stubTokenUsageRepo) GetAnalyticsReliability(context.Context, tokenusage.An
 func (stubTokenUsageRepo) GetAnalyticsCostToServe(context.Context, tokenusage.AnalyticsQuery) (tokenusage.AnalyticsCostToServe, error) {
 	return tokenusage.AnalyticsCostToServe{}, nil
 }
+func (stubTokenUsageRepo) GetAnalyticsWaste(context.Context, tokenusage.AnalyticsQuery, bool) (tokenusage.AnalyticsWaste, error) {
+	return tokenusage.AnalyticsWaste{}, nil
+}
+
 func (stubTokenUsageRepo) GetDailyExportRows(context.Context, tokenusage.AnalyticsQuery, int) ([]tokenusage.DailyExportRow, error) {
 	return nil, nil
 }

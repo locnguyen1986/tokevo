@@ -76,6 +76,10 @@ filters change; **Back to leaderboard** returns to the comparison context.
 - **Efficiency** shows usage cost/request, tokens/request, reliability and reported
   token composition. Cache counters may overlap input counters; no universal
   cache-hit percentage or hypothetical savings is inferred.
+  **Spend worth a look** adds up what failed requests, stopped requests, requests that
+  look sent again within 10 minutes, and answers cut off at the output limit cost,
+  with the models, tools and sessions behind it. It shows where to look. Some of
+  these requests are normal.
 - **Requests** shows each request's tags and supports searching loaded records by
   model, provider, key, tag, execution ID or error. Load more to include older records in that window. Expand a request
   for available recorded execution and settlement evidence.

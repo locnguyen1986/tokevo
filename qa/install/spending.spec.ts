@@ -47,9 +47,9 @@ test('a key is limited to its address, and ends when it is deleted', async () =>
 
 test('metrics are served to a management key, which cannot call models', async () => {
   const management = await newKey(owner.token, { name: 'prometheus', kind: 'management' });
-  const metrics = await call('GET', '/v1/admin/active-org/usage/metrics?by=model', management.key);
+  const metrics = await eventually('the last requests are in the metrics', () =>
+    call('GET', '/v1/admin/active-org/usage/metrics?by=model', management.key), (r) => r.status !== 200 || /tokevo_usage_requests_total\{model="small"\} \d+/.test(r.text));
   expect(metrics.status).toBe(200);
-  expect(metrics.text).toMatch(/tokevo_usage_requests_total\{model="small"\} \d+/);
   expect((await complete('chat/completions', SMALL, 'hello', {}, {}, management.key)).status).toBe(403);
   const mine = await newKey(member.token, { name: 'curious' });
   expect((await call('GET', '/v1/admin/active-org/usage/metrics', mine.key)).status, "a member's key reads no organization data").toBe(403);
@@ -65,4 +65,21 @@ test('a prompt has versions, a live one and a tag', async () => {
   expect((await ok('GET', '/v1/prompts/support', key)).text).toBe('You help {{company}}.');
   expect((await call('POST', PROMPTS, member.token, { name: 'mine', text: 'no' })).status).toBe(403);
   await ok('DELETE', `${PROMPTS}/support`, owner.token);
+});
+
+test('spend worth a look names the request sent again and the answer cut short', async () => {
+  const machine = await newKey(owner.token, { name: 'loops' });
+  const send = async (text: string, session: string) =>
+    expect((await complete('chat/completions', LARGE, text, {}, { 'x-session-id': session }, machine.key)).status).toBe(200);
+  await send('Read the long file', 'loop-1');
+  await send('Read the long file', 'loop-1');
+  await send('Read the long file', 'other-1');
+  await send('Write without end', 'other-1');
+  const read = (base: string) => ok('GET', `${base}/waste?api_key_id=${machine.id}`, owner.token);
+  const waste = await eventually('four requests are read', () => read('/v1/admin/active-org/usage/analytics'), (w) => w.requests === 4);
+  const reasons = Object.fromEntries((waste.reasons as Json[]).map((r) => [r.key, r.requests]));
+  expect(reasons).toEqual({ failed: 0, cancelled: 0, repeated: 1, cut_short: 1 });
+  expect(Number(waste.waste_usd), 'one long request and one short one').toBeCloseTo(0.02015 + 0.00027, 9);
+  expect(waste.sessions[0]).toMatchObject({ client_session_id: 'loop-1', main_reason: 'repeated', user_id: String(owner.id), waste_requests: 1 });
+  expect(await ok('GET', `/v1/admin/analytics/waste?model=${LARGE}`, owner.token), 'the platform sees no sessions').toMatchObject({ sessions_available: false, sessions: [] });
 });

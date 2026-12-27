@@ -5,8 +5,9 @@ import { queryKey, useAnalyticsQuery } from "../lib/query";
 import { reliabilityAvailable } from "../lib/ranges";
 import { KpiGrid, KpiTile, deltaOf } from "./kpi-tiles";
 import { ErrorBanner, Panel } from "./states";
+import { WastePanel } from "./waste-panel";
 
-export function EfficiencyPanel({ source, query, onNavigate }: { source: AnalyticsSource; query: AnalyticsQuery; onNavigate: (patch: Partial<AnalyticsViewState>) => void }) {
+export function EfficiencyPanel({ source, query, members, onNavigate }: { source: AnalyticsSource; query: AnalyticsQuery; members?: { id: number; name: string }[]; onNavigate: (patch: Partial<AnalyticsViewState>) => void }) {
   const summary = useAnalyticsQuery(queryKey(source.key, "summary", query), (signal) => source.summary(query, signal), { keepPrevious: false });
   const allowed = reliabilityAvailable(query.window);
   const reliability = useAnalyticsQuery(queryKey(source.key, "reliability", query), (signal) => source.reliability(query, signal), { enabled: allowed, keepPrevious: false });
@@ -34,6 +35,7 @@ export function EfficiencyPanel({ source, query, onNavigate }: { source: Analyti
       {reliability.error && <ErrorBanner message="Reliability and cache figures could not be loaded." onRetry={reliability.refetch} />}
       {!allowed && <p className="mt-4 text-sm text-muted-foreground">Choose a window of 92 days or fewer for reliability and cache analysis.</p>}
     </Panel>
+    <WastePanel source={source} query={query} members={members} />
     <div className="grid gap-6 lg:grid-cols-2">
       <Panel title="Token composition" description="Reported counters may overlap: cache reads and writes are not additional tokens to add to the total.">
         <dl className="space-y-3 text-sm">{[
@@ -53,7 +55,7 @@ export function EfficiencyPanel({ source, query, onNavigate }: { source: Analyti
     </div>
     <Panel title="Investigate the drivers" description="Follow the evidence before deciding whether higher usage is wasteful.">
       <div className="flex flex-wrap gap-3"><Button variant="outline" onClick={() => onNavigate({ tab: "breakdown", by: "model", metric: "cost", sort: "cost" })}>Compare model costs</Button><Button variant="outline" onClick={() => onNavigate({ tab: "requests", outcome: "error" })}>Inspect failed requests</Button>{source.tools && <Button variant="outline" onClick={() => onNavigate({ tab: "tools" })}>Compare coding clients</Button>}</div>
-      <p className="mt-4 text-xs text-muted-foreground">Failed-request rows expose their reported costs. An aggregate cost of failures and intermediate provider retry costs are not supplied by this summary. Client activity stays separate from routed usage.</p>
+      <p className="mt-4 text-xs text-muted-foreground">What a provider charged for an attempt that Tokevo then sent to another provider is not in these figures. Client activity stays separate from routed usage.</p>
     </Panel>
   </div>;
 }

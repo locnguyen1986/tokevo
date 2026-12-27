@@ -307,6 +307,7 @@ The same reads mount on five surfaces: `/v1/usage/me/analytics`, `/v1/usage/team
 |---|---|
 | `summary`, `series`, `breakdown`, `reliability`, `reliability/series` | [usage-metering.md](usage-metering.md#usage-analytics) |
 | `value` | Spend against outcomes ([value-outcomes.md](value-outcomes.md)) |
+| `waste` | Spend worth a look: failed, stopped, sent again and cut short ([usage-metering.md](usage-metering.md#spend-worth-a-look)) |
 | `tools` | Routed usage, adoption and client activity, reported separately |
 | `routing` | The `tokevo/auto` report ([models.md](models.md#routing-report)) |
 | `export/focus` | Exists in source, not a verified feature ([focus-export.md](focus-export.md)) |
@@ -315,7 +316,7 @@ The same reads mount on five surfaces: `/v1/usage/me/analytics`, `/v1/usage/team
 | `activity/summary`, `activity/heatmap` | Insights: organization admin and platform, when the feature is on |
 | `sessions`, `sessions/:sessionId[/timeline\|/summary]`, `activity/members`, `activity/series`, `activity/insights`, `activity/digest`, `POST activity/digest/regenerate` | Insights: organization admin only ([insights-data-model.md](insights-data-model.md)) |
 
-- `tools`, `routing`, and any read filtered by `agent_id` or `tag` cover at most 92 days.
+- `waste`, `tools`, `routing`, and any read filtered by `agent_id` or `tag` cover at most 92 days.
 - Every surface but platform accepts `agent_id` (`none` = unassigned) and `by=agent`. Request rows carry
   `agent_type`, `agent_id` and `agent_revision` as recorded at admission
   ([analytics.md](../architecture/analytics.md#agent-attribution)).

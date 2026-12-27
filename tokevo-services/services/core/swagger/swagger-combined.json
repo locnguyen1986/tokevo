@@ -7951,19 +7951,6 @@
       },
       "type": "object"
     },
-    "tokenusage.ActivityGranularity": {
-      "enum": [
-        "5min",
-        "hour",
-        "day"
-      ],
-      "type": "string",
-      "x-enum-varnames": [
-        "Activity5Min",
-        "ActivityHour",
-        "ActivityDay"
-      ]
-    },
     "tokenusage.ActivityPoint": {
       "properties": {
         "bucket_time": {
@@ -8100,10 +8087,10 @@
     "tokenusage.AnalyticsSeries": {
       "properties": {
         "granularity": {
-          "$ref": "#/definitions/tokenusage.ActivityGranularity"
+          "type": "string"
         },
         "group_by": {
-          "$ref": "#/definitions/tokenusage.BreakdownDimension"
+          "type": "string"
         },
         "groups": {
           "items": {
@@ -8170,35 +8157,70 @@
       },
       "type": "object"
     },
-    "tokenusage.BreakdownDimension": {
-      "enum": [
-        "model",
-        "provider",
-        "api_key",
-        "user",
-        "team",
-        "organization",
-        "workload_class",
-        "agent",
-        "tag"
-      ],
-      "type": "string",
-      "x-enum-varnames": [
-        "BreakdownModel",
-        "BreakdownProvider",
-        "BreakdownAPIKey",
-        "BreakdownUser",
-        "BreakdownTeam",
-        "BreakdownOrganization",
-        "BreakdownWorkloadClass",
-        "BreakdownAgent",
-        "BreakdownTag"
-      ]
+    "tokenusage.AnalyticsWaste": {
+      "properties": {
+        "by_client": {
+          "items": {
+            "$ref": "#/definitions/tokenusage.WasteRow"
+          },
+          "type": "array"
+        },
+        "by_model": {
+          "items": {
+            "$ref": "#/definitions/tokenusage.WasteRow"
+          },
+          "type": "array"
+        },
+        "period": {
+          "$ref": "#/definitions/tokenusage.Period"
+        },
+        "reasons": {
+          "description": "Reasons always has the four reasons, in this order: failed, cancelled, repeated, cut_short.",
+          "items": {
+            "$ref": "#/definitions/tokenusage.WasteRow"
+          },
+          "type": "array"
+        },
+        "requests": {
+          "example": 4812,
+          "type": "integer"
+        },
+        "sessions": {
+          "items": {
+            "$ref": "#/definitions/tokenusage.WasteSession"
+          },
+          "type": "array"
+        },
+        "sessions_available": {
+          "description": "SessionsAvailable says whether this surface may name sessions.",
+          "type": "boolean"
+        },
+        "share": {
+          "description": "Share is waste_usd ÷ spend_usd. Null without spend.",
+          "example": 0.0768,
+          "type": "number"
+        },
+        "spend_usd": {
+          "description": "SpendUSD is the cost of every request in the window.",
+          "example": "120.5",
+          "type": "string"
+        },
+        "waste_requests": {
+          "example": 61,
+          "type": "integer"
+        },
+        "waste_usd": {
+          "description": "WasteUSD is the sum of the reasons.",
+          "example": "9.25",
+          "type": "string"
+        }
+      },
+      "type": "object"
     },
     "tokenusage.BreakdownPage": {
       "properties": {
         "dimension": {
-          "$ref": "#/definitions/tokenusage.BreakdownDimension"
+          "type": "string"
         },
         "limit": {
           "type": "integer"
@@ -8689,7 +8711,7 @@
     "tokenusage.ReliabilitySeries": {
       "properties": {
         "granularity": {
-          "$ref": "#/definitions/tokenusage.ActivityGranularity"
+          "type": "string"
         },
         "points": {
           "items": {
@@ -8772,6 +8794,54 @@
         },
         "total_tokens": {
           "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "tokenusage.WasteRow": {
+      "properties": {
+        "cost_usd": {
+          "type": "string"
+        },
+        "key": {
+          "example": "repeated",
+          "type": "string"
+        },
+        "requests": {
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "tokenusage.WasteSession": {
+      "properties": {
+        "client_name": {
+          "type": "string"
+        },
+        "client_session_id": {
+          "description": "ClientSessionID is the id the client declared. It is a label.",
+          "type": "string"
+        },
+        "last_at": {
+          "type": "string"
+        },
+        "main_reason": {
+          "description": "MainReason is the reason with the highest cost in this session.",
+          "example": "repeated",
+          "type": "string"
+        },
+        "spend_usd": {
+          "description": "SpendUSD is the cost of the whole session in the window.",
+          "type": "string"
+        },
+        "user_id": {
+          "type": "string"
+        },
+        "waste_requests": {
+          "type": "integer"
+        },
+        "waste_usd": {
+          "type": "string"
         }
       },
       "type": "object"
@@ -13870,6 +13940,87 @@
         ]
       }
     },
+    "/v1/admin/active-org/usage/analytics/waste": {
+      "get": {
+        "description": "The cost of requests that failed, were stopped by the client, look like the same request sent again within 10 minutes, or were cut off at the output limit. Each request is in one reason only. It shows where to look and does not prove that the money was lost. Sessions are listed only on the caller's own and the organization admin's surface. Limited to 92 days.",
+        "parameters": [
+          {
+            "description": "Start (YYYY-MM-DD or RFC3339), default 7 days ago",
+            "in": "query",
+            "name": "start_date",
+            "type": "string"
+          },
+          {
+            "description": "End (YYYY-MM-DD or RFC3339), default now",
+            "in": "query",
+            "name": "end_date",
+            "type": "string"
+          },
+          {
+            "description": "Exact public model id",
+            "in": "query",
+            "name": "model",
+            "type": "string"
+          },
+          {
+            "description": "Exact provider",
+            "in": "query",
+            "name": "provider",
+            "type": "string"
+          },
+          {
+            "description": "API key UUID or 'none'",
+            "in": "query",
+            "name": "api_key_id",
+            "type": "string"
+          },
+          {
+            "description": "Member user id",
+            "in": "query",
+            "name": "user_id",
+            "type": "string"
+          },
+          {
+            "description": "Team id or 'none' (org surface)",
+            "in": "query",
+            "name": "team_id",
+            "type": "string"
+          },
+          {
+            "description": "Request tag or 'none'",
+            "in": "query",
+            "name": "tag",
+            "type": "string"
+          }
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/tokenusage.AnalyticsWaste"
+            }
+          },
+          "400": {
+            "description": "Invalid query or window too large",
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Spend worth a look",
+        "tags": [
+          "Usage"
+        ]
+      }
+    },
     "/v1/admin/active-org/usage/metrics": {
       "get": {
         "description": "Text in the Prometheus or OpenMetrics format. Requests, tokens and cost count from the start of the UTC month, errors from the start of the UTC day; a counter that goes back to zero is a reset, which rate() and increase() handle. Latency covers the last five minutes. Answers are kept for 30 seconds.",
@@ -14656,6 +14807,87 @@
           }
         ],
         "summary": "Outcome value and attributed usage costs",
+        "tags": [
+          "Usage"
+        ]
+      }
+    },
+    "/v1/admin/analytics/waste": {
+      "get": {
+        "description": "The cost of requests that failed, were stopped by the client, look like the same request sent again within 10 minutes, or were cut off at the output limit. Each request is in one reason only. It shows where to look and does not prove that the money was lost. Sessions are listed only on the caller's own and the organization admin's surface. Limited to 92 days.",
+        "parameters": [
+          {
+            "description": "Start (YYYY-MM-DD or RFC3339), default 7 days ago",
+            "in": "query",
+            "name": "start_date",
+            "type": "string"
+          },
+          {
+            "description": "End (YYYY-MM-DD or RFC3339), default now",
+            "in": "query",
+            "name": "end_date",
+            "type": "string"
+          },
+          {
+            "description": "Exact public model id",
+            "in": "query",
+            "name": "model",
+            "type": "string"
+          },
+          {
+            "description": "Exact provider",
+            "in": "query",
+            "name": "provider",
+            "type": "string"
+          },
+          {
+            "description": "API key UUID or 'none'",
+            "in": "query",
+            "name": "api_key_id",
+            "type": "string"
+          },
+          {
+            "description": "Member user id",
+            "in": "query",
+            "name": "user_id",
+            "type": "string"
+          },
+          {
+            "description": "Team id or 'none' (org surface)",
+            "in": "query",
+            "name": "team_id",
+            "type": "string"
+          },
+          {
+            "description": "Request tag or 'none'",
+            "in": "query",
+            "name": "tag",
+            "type": "string"
+          }
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/tokenusage.AnalyticsWaste"
+            }
+          },
+          "400": {
+            "description": "Invalid query or window too large",
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Spend worth a look",
         "tags": [
           "Usage"
         ]
@@ -20508,6 +20740,87 @@
         ]
       }
     },
+    "/v1/usage/active-org/analytics/waste": {
+      "get": {
+        "description": "The cost of requests that failed, were stopped by the client, look like the same request sent again within 10 minutes, or were cut off at the output limit. Each request is in one reason only. It shows where to look and does not prove that the money was lost. Sessions are listed only on the caller's own and the organization admin's surface. Limited to 92 days.",
+        "parameters": [
+          {
+            "description": "Start (YYYY-MM-DD or RFC3339), default 7 days ago",
+            "in": "query",
+            "name": "start_date",
+            "type": "string"
+          },
+          {
+            "description": "End (YYYY-MM-DD or RFC3339), default now",
+            "in": "query",
+            "name": "end_date",
+            "type": "string"
+          },
+          {
+            "description": "Exact public model id",
+            "in": "query",
+            "name": "model",
+            "type": "string"
+          },
+          {
+            "description": "Exact provider",
+            "in": "query",
+            "name": "provider",
+            "type": "string"
+          },
+          {
+            "description": "API key UUID or 'none'",
+            "in": "query",
+            "name": "api_key_id",
+            "type": "string"
+          },
+          {
+            "description": "Member user id",
+            "in": "query",
+            "name": "user_id",
+            "type": "string"
+          },
+          {
+            "description": "Team id or 'none' (org surface)",
+            "in": "query",
+            "name": "team_id",
+            "type": "string"
+          },
+          {
+            "description": "Request tag or 'none'",
+            "in": "query",
+            "name": "tag",
+            "type": "string"
+          }
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/tokenusage.AnalyticsWaste"
+            }
+          },
+          "400": {
+            "description": "Invalid query or window too large",
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Spend worth a look",
+        "tags": [
+          "Usage"
+        ]
+      }
+    },
     "/v1/usage/active-org/projects": {
       "get": {
         "description": "Only projects in which the caller has requests in the window, with the caller's own part. The cost of the whole project is included only where the organization shows usage to its members.",
@@ -21452,6 +21765,87 @@
         ]
       }
     },
+    "/v1/usage/me/analytics/waste": {
+      "get": {
+        "description": "The cost of requests that failed, were stopped by the client, look like the same request sent again within 10 minutes, or were cut off at the output limit. Each request is in one reason only. It shows where to look and does not prove that the money was lost. Sessions are listed only on the caller's own and the organization admin's surface. Limited to 92 days.",
+        "parameters": [
+          {
+            "description": "Start (YYYY-MM-DD or RFC3339), default 7 days ago",
+            "in": "query",
+            "name": "start_date",
+            "type": "string"
+          },
+          {
+            "description": "End (YYYY-MM-DD or RFC3339), default now",
+            "in": "query",
+            "name": "end_date",
+            "type": "string"
+          },
+          {
+            "description": "Exact public model id",
+            "in": "query",
+            "name": "model",
+            "type": "string"
+          },
+          {
+            "description": "Exact provider",
+            "in": "query",
+            "name": "provider",
+            "type": "string"
+          },
+          {
+            "description": "API key UUID or 'none'",
+            "in": "query",
+            "name": "api_key_id",
+            "type": "string"
+          },
+          {
+            "description": "Member user id",
+            "in": "query",
+            "name": "user_id",
+            "type": "string"
+          },
+          {
+            "description": "Team id or 'none' (org surface)",
+            "in": "query",
+            "name": "team_id",
+            "type": "string"
+          },
+          {
+            "description": "Request tag or 'none'",
+            "in": "query",
+            "name": "tag",
+            "type": "string"
+          }
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/tokenusage.AnalyticsWaste"
+            }
+          },
+          "400": {
+            "description": "Invalid query or window too large",
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Spend worth a look",
+        "tags": [
+          "Usage"
+        ]
+      }
+    },
     "/v1/usage/me/daily": {
       "get": {
         "description": "Returns daily aggregated token usage for the authenticated user",
@@ -22299,6 +22693,87 @@
           }
         ],
         "summary": "Outcome value and attributed usage costs",
+        "tags": [
+          "Usage"
+        ]
+      }
+    },
+    "/v1/usage/teams/{teamId}/analytics/waste": {
+      "get": {
+        "description": "The cost of requests that failed, were stopped by the client, look like the same request sent again within 10 minutes, or were cut off at the output limit. Each request is in one reason only. It shows where to look and does not prove that the money was lost. Sessions are listed only on the caller's own and the organization admin's surface. Limited to 92 days.",
+        "parameters": [
+          {
+            "description": "Start (YYYY-MM-DD or RFC3339), default 7 days ago",
+            "in": "query",
+            "name": "start_date",
+            "type": "string"
+          },
+          {
+            "description": "End (YYYY-MM-DD or RFC3339), default now",
+            "in": "query",
+            "name": "end_date",
+            "type": "string"
+          },
+          {
+            "description": "Exact public model id",
+            "in": "query",
+            "name": "model",
+            "type": "string"
+          },
+          {
+            "description": "Exact provider",
+            "in": "query",
+            "name": "provider",
+            "type": "string"
+          },
+          {
+            "description": "API key UUID or 'none'",
+            "in": "query",
+            "name": "api_key_id",
+            "type": "string"
+          },
+          {
+            "description": "Member user id",
+            "in": "query",
+            "name": "user_id",
+            "type": "string"
+          },
+          {
+            "description": "Team id or 'none' (org surface)",
+            "in": "query",
+            "name": "team_id",
+            "type": "string"
+          },
+          {
+            "description": "Request tag or 'none'",
+            "in": "query",
+            "name": "tag",
+            "type": "string"
+          }
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/tokenusage.AnalyticsWaste"
+            }
+          },
+          "400": {
+            "description": "Invalid query or window too large",
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Spend worth a look",
         "tags": [
           "Usage"
         ]
