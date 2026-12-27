@@ -3,6 +3,8 @@ package tokenusagerepo
 import (
 	"context"
 
+	"gorm.io/gorm"
+
 	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
@@ -10,35 +12,28 @@ func (r *TokenUsageGormRepository) GetDailyExportRows(ctx context.Context, q tok
 	if limit <= 0 {
 		limit = tokenusage.MaxExportRows
 	}
-	src := rollupDaily
-	if q.Scope.ReadsFactTable() {
-		src = rawRollup
-	}
-	scopeClause, scopeArgs := rollupScopeSQL(q.Scope, "r")
-	timeClause, timeArgs := timeBounds(src, "r", q.StartDate, q.EndDate)
-	args := append(append([]interface{}{}, timeArgs...), scopeArgs...)
+	scopeClause, scopeArgs := rawScopeSQL(q.Scope, "usage")
+	args := append([]interface{}{q.StartDate.UTC(), q.EndDate.UTC()}, scopeArgs...)
 	args = append(args, limit)
-	teamAndKey := `r.team_id, r.api_key_id::text AS api_key_id`
+	identity := `COALESCE(team_id, 0) AS team_id, COALESCE(api_key_id::text, '') AS api_key_id, tags`
 	if q.ExportByOrganization {
-		teamAndKey = `0::bigint AS team_id, ''::text AS api_key_id`
+		identity = `0::bigint AS team_id, ''::text AS api_key_id, NULL::text[] AS tags`
 	}
 	var rows []tokenusage.DailyExportRow
-	err := r.db.WithContext(ctx).Raw(`
-		SELECT
-			r.usage_date,
-			r.organization_id,
-			`+teamAndKey+`,
-			r.model,
-			r.provider,
-			SUM(r.total_prompt_tokens) AS total_prompt_tokens,
-			SUM(r.total_completion_tokens) AS total_completion_tokens,
-			SUM(r.total_tokens) AS total_tokens,
-			SUM(r.request_count) AS request_count,
-			COALESCE(SUM(r.estimated_cost_usd), 0) AS estimated_cost_usd
-		FROM `+src.table+` r
-		WHERE `+timeClause+scopeClause+`
-		GROUP BY 1, 2, 3, 4, 5, 6
-		ORDER BY 1 ASC, 2 ASC, 3 ASC, 5 ASC, 6 ASC, 4 ASC
+	err := r.customPlanRead(ctx, func(tx *gorm.DB) error {
+		return tx.Raw(`
+		SELECT usage_date, organization_id, team_id, api_key_id, model, provider, own_provider_key, tags, cost_basis,
+			SUM(prompt_tokens) AS prompt_tokens, SUM(completion_tokens) AS completion_tokens,
+			COALESCE(SUM(cache_read_tokens), 0) AS cache_read_tokens, COALESCE(SUM(cache_creation_tokens), 0) AS cache_write_tokens,
+			COALESCE(SUM(cache_creation_1h_tokens), 0) AS cache_write_1h_tokens,
+			COUNT(*) AS request_count, COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd
+		FROM (SELECT date_trunc('day', created_at, 'UTC') AS usage_date, COALESCE(organization_id, 0) AS organization_id, `+identity+`,
+				model, provider, org_credential_id IS NOT NULL AS own_provider_key, cost_basis, COALESCE(pricing_version, '') AS pricing_version,
+				prompt_tokens, completion_tokens, cache_read_tokens, cache_creation_tokens, cache_creation_1h_tokens, estimated_cost_usd
+			FROM token_usage usage WHERE usage.created_at >= ? AND usage.created_at < ?`+scopeClause+`) facts
+		GROUP BY usage_date, organization_id, team_id, api_key_id, model, provider, own_provider_key, tags, cost_basis, pricing_version
+		ORDER BY usage_date, organization_id, team_id, model, provider, api_key_id, own_provider_key, tags, cost_basis, pricing_version
 		LIMIT ?`, args...).Scan(&rows).Error
+	})
 	return rows, err
 }

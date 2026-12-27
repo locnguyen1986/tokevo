@@ -2,6 +2,7 @@ package tokenusage
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 
@@ -71,27 +72,33 @@ func (s *Service) GetAnalyticsCache(ctx context.Context, q AnalyticsQuery) (*Ana
 	if err != nil {
 		return nil, err
 	}
-	seen := map[string]bool{}
-	models := []string{}
+	models := make([]string, 0, len(groups))
 	for _, g := range groups {
-		if !seen[g.Model] {
-			seen[g.Model] = true
-			models = append(models, g.Model)
-		}
+		models = append(models, g.Model)
 	}
+	prices, err := s.knownPrices(ctx, q, models)
+	if err != nil {
+		return nil, err
+	}
+	out := cacheReport(groups, func(model string) []ModelPrice { return prices[model] })
+	out.Period = Period{StartDate: q.StartDate, EndDate: q.EndDate}
+	return &out, nil
+}
+
+func (s *Service) knownPrices(ctx context.Context, q AnalyticsQuery, models []string) (map[string][]ModelPrice, error) {
+	models = slices.Compact(slices.Sorted(slices.Values(models)))
 	history, err := s.repo.GetPriceHistory(ctx, q.Scope.OrganizationID, models)
 	if err != nil {
 		return nil, err
 	}
-	out := cacheReport(groups, func(model string) []ModelPrice {
-		prices := pricesOf(history[model])
+	out := make(map[string][]ModelPrice, len(models))
+	for _, model := range models {
+		out[model] = pricesOf(history[strings.ToLower(model)])
 		if current, found := DefaultPriceLookup().Lookup(model); found {
-			prices = append([]ModelPrice{current}, prices...)
+			out[model] = append([]ModelPrice{current}, out[model]...)
 		}
-		return prices
-	})
-	out.Period = Period{StartDate: q.StartDate, EndDate: q.EndDate}
-	return &out, nil
+	}
+	return out, nil
 }
 
 func pricesOf(history []domainmodel.Pricing) []ModelPrice {
@@ -109,12 +116,15 @@ func (g CacheGroup) at(p ModelPrice) decimal.Decimal {
 }
 
 func (g CacheGroup) price(candidates []ModelPrice) (ModelPrice, bool) {
+	return g.priceWithin(candidates, g.CostUSD.Mul(cachePriceTolerance))
+}
+
+func (g CacheGroup) priceWithin(candidates []ModelPrice, least decimal.Decimal) (ModelPrice, bool) {
 	if g.CostBasis == "fallback_estimate" {
 		return ModelPrice{}, false
 	}
 	var best ModelPrice
 	found := false
-	least := g.CostUSD.Mul(cachePriceTolerance)
 	for _, p := range candidates {
 		if off := g.at(p).Sub(g.CostUSD).Abs(); off.LessThan(least) || (!found && off.Equal(least)) {
 			best, least, found = p, off, true

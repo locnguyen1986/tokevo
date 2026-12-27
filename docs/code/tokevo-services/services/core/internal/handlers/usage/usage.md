@@ -266,8 +266,9 @@ routeReasons is the router's decision vocabulary.
 
 ### `UsageHandler.AnalyticsExportFocus`
 
-- `q.ExportByOrganization = !s.dimensions[tokenusage.BreakdownAPIKey]`: A surface that offers no key breakdown is an aggregate per organization, so its export names no team or key either.
+- `q.ExportByOrganization = !s.dimensions[tokenusage.BreakdownAPIKey]`: A surface that offers no key breakdown is an aggregate per organization, so its export names no team, key or tag either.
 - `c.Header("X-Focus-Truncated", "true")`: A CSV has no envelope to say that its last days are missing.
+- `if !tokenusage.ReliabilityAvailable(q.StartDate, q.EndDate) {`: The export reads each request's record, because the daily sums have no cache tokens.
 
 ### `UsageHandler.focusInputs`
 

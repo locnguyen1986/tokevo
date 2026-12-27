@@ -86,6 +86,7 @@ func BenchmarkAnalyticsReads(benchmark *testing.B) {
 				{"cost", func() error { _, err := repository.GetAnalyticsCostToServe(context.Background(), query); return err }},
 				{"waste", func() error { _, err := repository.GetAnalyticsWaste(context.Background(), query, true); return err }},
 				{"cache", func() error { _, err := repository.GetCacheGroups(context.Background(), query); return err }},
+				{"export", func() error { _, err := repository.GetDailyExportRows(context.Background(), query, 0); return err }},
 				{"routing", func() error {
 					_, err := repository.RoutingSnapshot(context.Background(), query, routinginsights.GranularityDay, routinginsights.Options{})
 					return err

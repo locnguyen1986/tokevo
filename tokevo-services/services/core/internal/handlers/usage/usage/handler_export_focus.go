@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -13,13 +14,11 @@ import (
 )
 
 // AnalyticsExportFocus serves GET {surface}/export/focus: the surface's usage
-// for the window as a FOCUS 1.2 dataset, CSV by default or JSON with
-// ?format=json. Same scope resolution and window rules as the surface's other
-// analytics routes, so what a caller may export is exactly what they may view.
-// The platform export has one row per organization, model and provider a day,
-// with no team or key.
-// @Summary Export usage rollups in FOCUS 1.2 shape
-// @Description Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated: true marks a CSV cut at the row limit.
+// for the window as a FOCUS 1.5 Cost and Usage dataset, CSV by default or JSON
+// with ?format=json. Same scope resolution as the surface's other analytics
+// routes, so what a caller may export is exactly what they may view.
+// @Summary Export usage as a FOCUS 1.5 dataset
+// @Description One row a day for each kind of token (input, cache read, cache write, output) per organization, team, API key, model and provider. Usage whose price is not known is one row at its recorded cost. Costs are usage costs, not wallet debits. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team, API key or tags. X-Focus-Truncated: true marks an export cut at the limit. Limited to 92 days.
 // @Tags Usage
 // @Produce text/csv,json
 // @Security BearerAuth
@@ -45,6 +44,12 @@ func (h *UsageHandler) AnalyticsExportFocus(s analyticsSurface) gin.HandlerFunc 
 		if !ok {
 			return
 		}
+		if !tokenusage.ReliabilityAvailable(q.StartDate, q.EndDate) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf(
+				"the FOCUS export is read per request and is available for windows up to %d days; narrow the window",
+				int(tokenusage.MaxReliabilitySpan.Hours()/24))})
+			return
+		}
 		q.ExportByOrganization = !s.dimensions[tokenusage.BreakdownAPIKey]
 		rows, err := h.usageService.GetDailyExportRows(c.Request.Context(), q)
 		if err != nil {
@@ -63,7 +68,7 @@ func (h *UsageHandler) AnalyticsExportFocus(s analyticsSurface) gin.HandlerFunc 
 		case "", "csv":
 			c.Header("Content-Type", "text/csv; charset=utf-8")
 			c.Header("Content-Disposition", `attachment; filename="`+focus.Filename(q.StartDate, q.EndDate, "csv")+`"`)
-			c.Header("X-Focus-Version", "1.2")
+			c.Header("X-Focus-Version", focus.Version)
 			if truncated {
 				c.Header("X-Focus-Truncated", "true")
 			}
@@ -72,7 +77,7 @@ func (h *UsageHandler) AnalyticsExportFocus(s analyticsSurface) gin.HandlerFunc 
 				_ = c.Error(err)
 			}
 		case "json":
-			c.Header("X-Focus-Version", "1.2")
+			c.Header("X-Focus-Version", focus.Version)
 			c.JSON(http.StatusOK, gin.H{
 				"rows": out, "count": len(out), "truncated": truncated,
 				"generated_at": time.Now().UTC(), "period": tokenusage.Period{StartDate: q.StartDate, EndDate: q.EndDate},
@@ -112,19 +117,20 @@ func (h *UsageHandler) focusInputs(c *gin.Context, rows []tokenusage.DailyExport
 	out := make([]focus.Input, 0, len(rows))
 	for _, r := range rows {
 		in := focus.Input{
-			Day:              r.Day,
-			OrganizationID:   r.OrganizationID,
-			TeamID:           r.TeamID,
-			Model:            r.Model,
-			Provider:         r.Provider,
-			PromptTokens:     r.PromptTokens,
-			CompletionTokens: r.CompletionTokens,
-			TotalTokens:      r.TotalTokens,
-			RequestCount:     r.RequestCount,
-			PriceCharged:     r.EstimatedCostUSD,
-		}
-		if r.APIKeyID != "" && r.APIKeyID != tokenusage.UnattributedKeySentinel {
-			in.APIKeyID = r.APIKeyID
+			Day:            r.Day,
+			TeamID:         r.TeamID,
+			APIKeyID:       r.APIKeyID,
+			Model:          r.Model,
+			Provider:       r.Provider,
+			OwnProviderKey: r.OwnProviderKey,
+			Labels:         r.Tags,
+			Tokens: tokenusage.Tokens{
+				Prompt: int(r.PromptTokens), Completion: int(r.CompletionTokens),
+				CacheRead: int(r.CacheReadTokens), CacheCreation: int(r.CacheWriteTokens), CacheCreation1h: int(r.CacheWrite1h),
+			},
+			RequestCount: r.RequestCount,
+			Cost:         r.EstimatedCostUSD,
+			Price:        r.Price,
 		}
 		if names, ok := orgs[r.OrganizationID]; ok {
 			in.OrganizationPublicID, in.OrganizationName = names[0], names[1]

@@ -178,7 +178,7 @@ Present only on surfaces whose caller has administrative standing: the platform 
 
 ### `AnalyticsSource.exportFocus`
 
-The surface's usage for the window as a FOCUS 1.2 dataset (FinOps Open Cost and Usage Specification), for download. Present when the app supplied an authenticated blob fetcher.
+The surface's usage for the window as a FOCUS 1.5 dataset (FinOps Open Cost and Usage Specification), for download. Present when the app supplied an authenticated blob fetcher.
 
 ### `AnalyticsSource.labelFor`
 

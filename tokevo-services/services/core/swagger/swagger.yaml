@@ -248,6 +248,16 @@ definitions:
       sessions:
         type: integer
     type: object
+  clientsessions.Grain:
+    enum:
+    - hour_weekday
+    - member_hour
+    - day
+    type: string
+    x-enum-varnames:
+    - GrainHourWeekday
+    - GrainMemberHour
+    - GrainDay
   clientsessions.Heatmap:
     properties:
       cells:
@@ -256,7 +266,7 @@ definitions:
           $ref: '#/definitions/clientsessions.Cell'
         type: array
       grain:
-        type: string
+        $ref: '#/definitions/clientsessions.Grain'
       max_active_minutes:
         type: integer
       members:
@@ -5191,16 +5201,6 @@ definitions:
       slug:
         type: string
     type: object
-  tokenusage.ActivityGranularity:
-    enum:
-    - 5min
-    - hour
-    - day
-    type: string
-    x-enum-varnames:
-    - Activity5Min
-    - ActivityHour
-    - ActivityDay
   tokenusage.ActivityPoint:
     properties:
       bucket_time:
@@ -5356,9 +5356,9 @@ definitions:
   tokenusage.AnalyticsSeries:
     properties:
       granularity:
-        $ref: '#/definitions/tokenusage.ActivityGranularity'
+        type: string
       group_by:
-        $ref: '#/definitions/tokenusage.BreakdownDimension'
+        type: string
       groups:
         items:
           $ref: '#/definitions/tokenusage.GroupedSeriesPoint'
@@ -5449,32 +5449,10 @@ definitions:
         example: "9.25"
         type: string
     type: object
-  tokenusage.BreakdownDimension:
-    enum:
-    - model
-    - provider
-    - api_key
-    - user
-    - team
-    - organization
-    - workload_class
-    - agent
-    - tag
-    type: string
-    x-enum-varnames:
-    - BreakdownModel
-    - BreakdownProvider
-    - BreakdownAPIKey
-    - BreakdownUser
-    - BreakdownTeam
-    - BreakdownOrganization
-    - BreakdownWorkloadClass
-    - BreakdownAgent
-    - BreakdownTag
   tokenusage.BreakdownPage:
     properties:
       dimension:
-        $ref: '#/definitions/tokenusage.BreakdownDimension'
+        type: string
       limit:
         type: integer
       offset:
@@ -5883,7 +5861,7 @@ definitions:
   tokenusage.ReliabilitySeries:
     properties:
       granularity:
-        $ref: '#/definitions/tokenusage.ActivityGranularity'
+        type: string
       points:
         items:
           $ref: '#/definitions/tokenusage.ReliabilityPoint'
@@ -8325,10 +8303,12 @@ paths:
       - Usage
   /v1/admin/active-org/usage/analytics/export/focus:
     get:
-      description: 'Source-level export contract; deployment availability requires
-        separate verification. CSV is the default; format=json or Accept: application/json
-        selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated:
-        true marks a CSV cut at the row limit.'
+      description: 'One row a day for each kind of token (input, cache read, cache
+        write, output) per organization, team, API key, model and provider. Usage
+        whose price is not known is one row at its recorded cost. Costs are usage
+        costs, not wallet debits. CSV is the default; format=json or Accept: application/json
+        selects a JSON envelope. The platform export carries no team, API key or tags.
+        X-Focus-Truncated: true marks an export cut at the limit. Limited to 92 days.'
       parameters:
       - description: Start (YYYY-MM-DD or RFC3339), default 7 days ago
         in: query
@@ -8384,7 +8364,7 @@ paths:
             type: object
       security:
       - BearerAuth: []
-      summary: Export usage rollups in FOCUS 1.2 shape
+      summary: Export usage as a FOCUS 1.5 dataset
       tags:
       - Usage
   /v1/admin/active-org/usage/analytics/forecast:
@@ -9002,10 +8982,12 @@ paths:
       - Usage
   /v1/admin/analytics/export/focus:
     get:
-      description: 'Source-level export contract; deployment availability requires
-        separate verification. CSV is the default; format=json or Accept: application/json
-        selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated:
-        true marks a CSV cut at the row limit.'
+      description: 'One row a day for each kind of token (input, cache read, cache
+        write, output) per organization, team, API key, model and provider. Usage
+        whose price is not known is one row at its recorded cost. Costs are usage
+        costs, not wallet debits. CSV is the default; format=json or Accept: application/json
+        selects a JSON envelope. The platform export carries no team, API key or tags.
+        X-Focus-Truncated: true marks an export cut at the limit. Limited to 92 days.'
       parameters:
       - description: Start (YYYY-MM-DD or RFC3339), default 7 days ago
         in: query
@@ -9061,7 +9043,7 @@ paths:
             type: object
       security:
       - BearerAuth: []
-      summary: Export usage rollups in FOCUS 1.2 shape
+      summary: Export usage as a FOCUS 1.5 dataset
       tags:
       - Usage
   /v1/admin/analytics/forecast:
@@ -13182,10 +13164,12 @@ paths:
       - Usage
   /v1/usage/active-org/analytics/export/focus:
     get:
-      description: 'Source-level export contract; deployment availability requires
-        separate verification. CSV is the default; format=json or Accept: application/json
-        selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated:
-        true marks a CSV cut at the row limit.'
+      description: 'One row a day for each kind of token (input, cache read, cache
+        write, output) per organization, team, API key, model and provider. Usage
+        whose price is not known is one row at its recorded cost. Costs are usage
+        costs, not wallet debits. CSV is the default; format=json or Accept: application/json
+        selects a JSON envelope. The platform export carries no team, API key or tags.
+        X-Focus-Truncated: true marks an export cut at the limit. Limited to 92 days.'
       parameters:
       - description: Start (YYYY-MM-DD or RFC3339), default 7 days ago
         in: query
@@ -13241,7 +13225,7 @@ paths:
             type: object
       security:
       - BearerAuth: []
-      summary: Export usage rollups in FOCUS 1.2 shape
+      summary: Export usage as a FOCUS 1.5 dataset
       tags:
       - Usage
   /v1/usage/active-org/analytics/forecast:
@@ -13857,10 +13841,12 @@ paths:
       - Usage
   /v1/usage/me/analytics/export/focus:
     get:
-      description: 'Source-level export contract; deployment availability requires
-        separate verification. CSV is the default; format=json or Accept: application/json
-        selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated:
-        true marks a CSV cut at the row limit.'
+      description: 'One row a day for each kind of token (input, cache read, cache
+        write, output) per organization, team, API key, model and provider. Usage
+        whose price is not known is one row at its recorded cost. Costs are usage
+        costs, not wallet debits. CSV is the default; format=json or Accept: application/json
+        selects a JSON envelope. The platform export carries no team, API key or tags.
+        X-Focus-Truncated: true marks an export cut at the limit. Limited to 92 days.'
       parameters:
       - description: Start (YYYY-MM-DD or RFC3339), default 7 days ago
         in: query
@@ -13916,7 +13902,7 @@ paths:
             type: object
       security:
       - BearerAuth: []
-      summary: Export usage rollups in FOCUS 1.2 shape
+      summary: Export usage as a FOCUS 1.5 dataset
       tags:
       - Usage
   /v1/usage/me/analytics/forecast:
@@ -14681,10 +14667,12 @@ paths:
       - Usage
   /v1/usage/teams/{teamId}/analytics/export/focus:
     get:
-      description: 'Source-level export contract; deployment availability requires
-        separate verification. CSV is the default; format=json or Accept: application/json
-        selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated:
-        true marks a CSV cut at the row limit.'
+      description: 'One row a day for each kind of token (input, cache read, cache
+        write, output) per organization, team, API key, model and provider. Usage
+        whose price is not known is one row at its recorded cost. Costs are usage
+        costs, not wallet debits. CSV is the default; format=json or Accept: application/json
+        selects a JSON envelope. The platform export carries no team, API key or tags.
+        X-Focus-Truncated: true marks an export cut at the limit. Limited to 92 days.'
       parameters:
       - description: Start (YYYY-MM-DD or RFC3339), default 7 days ago
         in: query
@@ -14740,7 +14728,7 @@ paths:
             type: object
       security:
       - BearerAuth: []
-      summary: Export usage rollups in FOCUS 1.2 shape
+      summary: Export usage as a FOCUS 1.5 dataset
       tags:
       - Usage
   /v1/usage/teams/{teamId}/analytics/forecast:

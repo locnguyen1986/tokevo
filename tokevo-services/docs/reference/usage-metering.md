@@ -488,7 +488,7 @@ In `tokenusage_repository_analytics.go`, `applyRollupScope` (sentinels: org 0, t
 table. `applyPlatformFilters` implements `source`: empty for all, `proxy`, or `otlp` for historical rows. The Tools
 endpoint always reads `proxy`, `passthrough` and `image`.
 
-[focus-export.md](./focus-export.md) covers `export/focus` (not a verified feature) and
+[focus-export.md](./focus-export.md) covers `export/focus` and
 [value-outcomes.md](./value-outcomes.md) covers `value`.
 
 ## Endpoints

@@ -168,7 +168,8 @@ a project never stops a request and shows no one's name ([ADR-0028](adr/0028-pro
 **What the spending bought.** Core computes these from the usage records when they are asked for: the cost of a result, with failed work in it
 ([ADR-0032](adr/0032-failed-work-is-part-of-the-cost-of-a-result.md)); what prompt caching saved after its own cost
 ([ADR-0033](adr/0033-a-saving-needs-a-price-that-explains-the-cost.md)); and what the month will cost, with the days that were unusual
-([ADR-0034](adr/0034-a-forecast-repeats-the-last-four-weeks.md)). None of them stops a request.
+([ADR-0034](adr/0034-a-forecast-repeats-the-last-four-weeks.md)). The same records leave as a FOCUS 1.5 file, with a row for each kind of
+token ([ADR-0035](adr/0035-the-focus-export-splits-a-cost-only-at-a-known-price.md)). None of them stops a request.
 
 **Invitations.** Where people sign in with a password, the link of a platform administrator's invitation creates the account for the
 invited address ([ADR-0026](adr/0026-an-administrators-invitation-creates-the-account.md)).

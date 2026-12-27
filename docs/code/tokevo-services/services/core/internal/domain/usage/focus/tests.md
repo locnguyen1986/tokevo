@@ -2,12 +2,14 @@
 
 ## focus_test.go
 
-### `TestBuild_FocusShape`
+### `TestBuildWritesOneRowForEachKindOfToken`
 
-TestBuild_FocusShape pins the columns a FOCUS consumer will key on: the charge period is the day, the billing period is its month, costs are the price charged four times over, quantities are tokens, and the account and sub-account are the organisation and the team.
+The columns a FOCUS consumer reads. The recorded cost is a millionth over the sum of the parts, and the billed costs still add up to it.
 
-- `if !strings.HasPrefix(r.ListUnitPrice, "0.00000236849") {`: Unit price is cost ÷ tokens, exact to 12 places, never a float.
+### `TestBuildWithoutAKnownPriceKeepsTheRecordedCost`
 
-### `TestWriteCSV_NeutralisesFormulasInText`
+The second line is a request that failed: it has no tokens and no cost, and still counts.
+
+### `TestWriteCSVNeutralisesFormulasInText`
 
 A name a person chose cannot run as a formula in the file's reader; numbers and the JSON fields are left alone.

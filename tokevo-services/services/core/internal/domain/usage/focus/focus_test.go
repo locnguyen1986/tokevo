@@ -2,173 +2,154 @@ package focus
 
 import (
 	"bytes"
+	"encoding/csv"
 	"encoding/json"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/require"
+
+	"tokevo/core/internal/domain/usage/tokenusage"
 )
 
+func dec(s string) decimal.Decimal { return decimal.RequireFromString(s) }
+
 func sample() Input {
+	oneHour := dec("0.000006")
 	return Input{
 		Day:                  time.Date(2026, 9, 4, 13, 45, 0, 0, time.UTC),
-		OrganizationID:       1,
 		OrganizationPublicID: "org_00000000000000c1",
 		OrganizationName:     "Acme",
 		TeamID:               13,
 		TeamName:             "Platform",
 		APIKeyID:             "f95c13b4-835c-4990-b913-3e3ed0bc5f09",
-		Model:                "tokevo-1-preview",
-		Provider:             "Tokevo-1-Preview",
-		Source:               "proxy",
-		PromptTokens:         7429745,
-		CompletionTokens:     284256,
-		TotalTokens:          7714001,
+		Model:                "acme/sonnet",
+		Provider:             "Acme AI",
+		Labels:               []string{"checkout", "team/web"},
+		Tokens:               tokenusage.Tokens{Prompt: 1_000_000, Completion: 200_000, CacheRead: 4_000_000, CacheCreation: 300_000, CacheCreation1h: 100_000},
 		RequestCount:         481,
-		PriceCharged:         decimal.RequireFromString("18.270562"),
+		Cost:                 dec("8.550001"),
+		Price: &tokenusage.ModelPrice{PromptPrice: dec("0.000003"), CompletionPrice: dec("0.000015"),
+			CacheReadPrice: dec("0.0000003"), CacheCreationPrice: dec("0.00000375"), CacheCreation1hPrice: &oneHour},
 	}
 }
 
-func TestBuild_FocusShape(t *testing.T) {
-	rows := Build([]Input{sample()})
-	if len(rows) != 1 {
-		t.Fatalf("rows = %d", len(rows))
-	}
-	r := rows[0]
-	checks := map[string][2]string{
-		"BillingAccountId":   {r.BillingAccountId, "org_00000000000000c1"},
-		"BillingAccountName": {r.BillingAccountName, "Acme"},
-		"BillingPeriodStart": {r.BillingPeriodStart, "2026-09-01T00:00:00Z"},
-		"BillingPeriodEnd":   {r.BillingPeriodEnd, "2026-10-01T00:00:00Z"},
-		"ChargePeriodStart":  {r.ChargePeriodStart, "2026-09-04T00:00:00Z"},
-		"ChargePeriodEnd":    {r.ChargePeriodEnd, "2026-09-05T00:00:00Z"},
-		"BilledCost":         {r.BilledCost, "18.270562"},
-		"EffectiveCost":      {r.EffectiveCost, "18.270562"},
-		"ListCost":           {r.ListCost, "18.270562"},
-		"ContractedCost":     {r.ContractedCost, "18.270562"},
-		"ChargeCategory":     {r.ChargeCategory, "Usage"},
-		"ChargeFrequency":    {r.ChargeFrequency, "Usage-Based"},
-		"ConsumedQuantity":   {r.ConsumedQuantity, "7714001"},
-		"ConsumedUnit":       {r.ConsumedUnit, "Tokens"},
-		"PricingCategory":    {r.PricingCategory, "Standard"},
-		"ProviderName":       {r.ProviderName, "Tokevo"},
-		"PublisherName":      {r.PublisherName, "Tokevo-1-Preview"},
-		"ServiceCategory":    {r.ServiceCategory, "AI and Machine Learning"},
-		"ServiceName":        {r.ServiceName, "Tokevo Inference"},
-		"ResourceId":         {r.ResourceId, "tokevo-1-preview"},
-		"ResourceType":       {r.ResourceType, "Model"},
-		"SubAccountId":       {r.SubAccountId, "team_13"},
-		"SubAccountName":     {r.SubAccountName, "Platform"},
-		"SkuPriceId":         {r.SkuPriceId, "tokevo-1-preview:Tokevo-1-Preview"},
-		"x_RequestCount":     {r.XRequestCount, "481"},
-		"x_ProviderCost":     {r.XProviderCost, ""},
-	}
-	for name, c := range checks {
-		if c[0] != c[1] {
-			t.Errorf("%s = %q, want %q", name, c[0], c[1])
-		}
-	}
-	if !strings.HasPrefix(r.ListUnitPrice, "0.00000236849") {
-		t.Errorf("ListUnitPrice = %q", r.ListUnitPrice)
-	}
-	var tags map[string]string
-	if err := json.Unmarshal([]byte(r.Tags), &tags); err != nil {
-		t.Fatalf("Tags is not a JSON object: %v", err)
-	}
-	if tags["team_id"] != "13" || tags["api_key_id"] != "f95c13b4-835c-4990-b913-3e3ed0bc5f09" || tags["source"] != "proxy" {
-		t.Errorf("tags = %v", tags)
-	}
-}
-
-func TestBuild_UnattributedAndProviderCost(t *testing.T) {
-	in := sample()
-	in.OrganizationID, in.OrganizationPublicID, in.OrganizationName = 0, "", ""
-	in.TeamID, in.TeamName = 0, ""
-	in.APIKeyID = ""
-	pc := decimal.RequireFromString("11.5")
-	in.ProviderCost = &pc
-	in.TotalTokens = 0
-	r := Build([]Input{in})[0]
-	if r.BillingAccountId != "unattributed" || r.BillingAccountType != "Unattributed" {
-		t.Errorf("unattributed account: %q %q", r.BillingAccountId, r.BillingAccountType)
-	}
-	if r.SubAccountId != "" || r.SubAccountType != "" {
-		t.Errorf("no team must leave the sub-account empty: %q %q", r.SubAccountId, r.SubAccountType)
-	}
-	if r.ListUnitPrice != "" {
-		t.Errorf("zero tokens must not divide: %q", r.ListUnitPrice)
-	}
-	if r.XProviderCost != "11.5" {
-		t.Errorf("x_ProviderCost = %q", r.XProviderCost)
-	}
-	if strings.Contains(r.Tags, "api_key_id") {
-		t.Errorf("unattributed key must not appear in tags: %s", r.Tags)
-	}
-}
-
-func TestWriteCSV_HeaderMatchesRecordAndEscapes(t *testing.T) {
-	in := sample()
-	in.OrganizationName = `Acme, "Research"`
+func records(t *testing.T, rows []Row) []map[string]string {
+	t.Helper()
 	var buf bytes.Buffer
-	if err := WriteCSV(&buf, Build([]Input{in})); err != nil {
-		t.Fatal(err)
+	require.NoError(t, WriteCSV(&buf, rows))
+	all, err := csv.NewReader(&buf).ReadAll()
+	require.NoError(t, err)
+	out := []map[string]string{}
+	for _, line := range all[1:] {
+		record := map[string]string{}
+		for i, name := range all[0] {
+			record[name] = line[i]
+		}
+		out = append(out, record)
 	}
-	lines := strings.Split(strings.TrimRight(buf.String(), "\n"), "\n")
-	if len(lines) != 2 {
-		t.Fatalf("lines = %d", len(lines))
+	return out
+}
+
+func TestBuildWritesOneRowForEachKindOfToken(t *testing.T) {
+	rows := records(t, Build([]Input{sample()}))
+	want := [][]string{
+		{"acme/sonnet:input", "Input Tokens", "1000000", "1", "3", "3", `{"ModelId":"acme/sonnet","TokenCacheAction":"Uncached","TokenDirection":"Input"}`},
+		{"acme/sonnet:cache-read", "Cache Read Input Tokens", "4000000", "4", "0.3", "1.2", `{"ModelId":"acme/sonnet","TokenCacheAction":"Read","TokenDirection":"Input"}`},
+		{"acme/sonnet:cache-write", "Cache Write Input Tokens", "200000", "0.2", "3.75", "0.75", `{"ModelId":"acme/sonnet","TokenCacheAction":"Write","TokenDirection":"Input"}`},
+		{"acme/sonnet:cache-write-1h", "Cache Write Input Tokens", "100000", "0.1", "6", "0.6", `{"ModelId":"acme/sonnet","TokenCacheAction":"Write","TokenDirection":"Input","x_CacheLifetime":"1 Hour"}`},
+		{"acme/sonnet:output", "Output Tokens", "200000", "0.2", "15", "3", `{"ModelId":"acme/sonnet","TokenDirection":"Output"}`},
 	}
-	if got := len(strings.Split(lines[0], ",")); got != len(Columns) {
-		t.Errorf("header has %d columns, want %d", got, len(Columns))
+	require.Len(t, rows, len(want))
+	billed := decimal.Zero
+	for i, row := range rows {
+		got := []string{}
+		for _, name := range []string{"SkuId", "SkuMeter", "ConsumedQuantity", "PricingQuantity", "ListUnitPrice", "ListCost", "SkuPriceDetails"} {
+			got = append(got, row[name])
+		}
+		require.Equal(t, want[i], got)
+		require.Equal(t, row["SkuId"]+"@"+row["ListUnitPrice"], row["SkuPriceId"])
+		require.Equal(t, row["ListCost"], row["ContractedCost"])
+		require.Equal(t, row["ListUnitPrice"], row["ContractedUnitPrice"])
+		require.Equal(t, row["BilledCost"], row["EffectiveCost"])
+		require.Equal(t, []string{"Tokens", "1000000 Tokens"}, []string{row["ConsumedUnit"], row["PricingUnit"]})
+		billed = billed.Add(dec(row["BilledCost"]))
 	}
-	if len(Row{}.Record()) != len(Columns) {
-		t.Errorf("Record() has %d fields, Columns has %d", len(Row{}.Record()), len(Columns))
-	}
-	if !strings.Contains(lines[1], `"Acme, ""Research"""`) {
-		t.Errorf("comma and quotes must be escaped per RFC 4180: %s", lines[1])
-	}
-	if !strings.HasPrefix(lines[0], "BillingAccountId,BillingAccountName,") {
-		t.Errorf("header order: %s", lines[0][:60])
+	require.Equal(t, "8.550001", billed.String(), "the billed costs add up to the recorded cost")
+	require.Equal(t, []string{"481", ""}, []string{rows[0]["x_RequestCount"], rows[1]["x_RequestCount"]}, "a request is counted once")
+	for name, value := range map[string]string{
+		"BillingAccountId": "org_00000000000000c1", "BillingAccountName": "Acme", "BillingAccountType": "Organization", "BillingCurrency": "USD",
+		"BillingPeriodStart": "2026-09-01T00:00:00Z", "BillingPeriodEnd": "2026-10-01T00:00:00Z",
+		"ChargePeriodStart": "2026-09-04T00:00:00Z", "ChargePeriodEnd": "2026-09-05T00:00:00Z",
+		"ChargeCategory": "Usage", "ChargeClass": "", "ChargeFrequency": "Usage-Based", "PricingCategory": "Standard",
+		"ServiceProviderName": "Tokevo", "HostProviderName": "Acme AI", "InvoiceIssuerName": "Tokevo",
+		"ServiceCategory": "AI and Machine Learning", "ServiceSubcategory": "Generative AI", "ServiceName": "Tokevo Inference",
+		"ResourceId": "acme/sonnet", "ResourceType": "Model", "SubAccountId": "team_13", "SubAccountName": "Platform", "SubAccountType": "Team",
+		"CredentialId": "f95c13b4-835c-4990-b913-3e3ed0bc5f09", "PrincipalId": "", "RequesterDetails": `[{"key":"Credential","value":{"Type":"API Key"}}]`,
+		"Tags": `{"checkout":true,"team/web":true}`,
+	} {
+		require.Equal(t, value, rows[0][name], name)
 	}
 }
 
-func TestBuild_SortIsStableByPeriodAccountResource(t *testing.T) {
-	a, b := sample(), sample()
-	b.Day = a.Day.Add(-48 * time.Hour)
-	b.Model = "zeta"
-	rows := Build([]Input{a, b})
-	if rows[0].ChargePeriodStart >= rows[1].ChargePeriodStart {
-		t.Errorf("rows must be ordered by charge period: %s then %s", rows[0].ChargePeriodStart, rows[1].ChargePeriodStart)
+func TestBuildWithoutAKnownPriceKeepsTheRecordedCost(t *testing.T) {
+	in := sample()
+	in.Price, in.OwnProviderKey, in.OrganizationPublicID, in.TeamID, in.APIKeyID, in.Labels = nil, true, "", 0, "", nil
+	failed := in
+	failed.Tokens, failed.Cost = tokenusage.Tokens{}, decimal.Zero
+	rows := records(t, Build([]Input{in, failed}))
+	require.Len(t, rows, 2)
+	for name, value := range map[string]string{
+		"SkuId": "acme/sonnet:usage", "SkuPriceId": "acme/sonnet:usage", "SkuPriceDetails": `{"ModelId":"acme/sonnet"}`,
+		"ConsumedQuantity": "5500000", "ConsumedUnit": "Tokens", "PricingQuantity": "8.550001", "PricingUnit": "US Dollars", "ListUnitPrice": "1",
+		"BilledCost": "8.550001", "ListCost": "8.550001", "InvoiceIssuerName": "Acme AI", "BillingAccountId": "unattributed",
+		"SubAccountId": "", "SubAccountType": "", "CredentialId": "", "RequesterDetails": "", "Tags": "",
+	} {
+		require.Equal(t, value, rows[0][name], name)
+	}
+	require.Equal(t, []string{"481", "Requests", "0"}, []string{rows[1]["ConsumedQuantity"], rows[1]["ConsumedUnit"], rows[1]["BilledCost"]})
+}
+
+func TestRowsAreOrderedByDayAndAccount(t *testing.T) {
+	late, early := sample(), sample()
+	early.Day = late.Day.AddDate(0, 0, -2)
+	early.Model = "zeta"
+	rows := Build([]Input{late, early})
+	require.True(t, rows[0].ChargePeriodStart.Before(rows[len(rows)-1].ChargePeriodStart))
+}
+
+func TestJSONUsesNullAndRealObjects(t *testing.T) {
+	in := sample()
+	in.TeamID = 0
+	out, err := json.Marshal(Build([]Input{in})[0])
+	require.NoError(t, err)
+	var row map[string]any
+	require.NoError(t, json.Unmarshal(out, &row))
+	require.Len(t, row, len(Columns()))
+	require.Contains(t, row, "SubAccountId")
+	require.Nil(t, row["SubAccountId"])
+	require.Equal(t, "Input", row["SkuPriceDetails"].(map[string]any)["TokenDirection"])
+	require.Equal(t, true, row["Tags"].(map[string]any)["checkout"])
+	require.Equal(t, "3", row["ListUnitPrice"])
+}
+
+func TestWriteCSVNeutralisesFormulasInText(t *testing.T) {
+	in := sample()
+	in.OrganizationName, in.TeamName, in.Model, in.Provider = "=HYPERLINK(1)", "@cmd", "+model", "-prov"
+	in.Price, in.Cost = nil, dec("-0.5")
+	rows := Build([]Input{in})
+	require.Equal(t, "=HYPERLINK(1)", rows[0].BillingAccountName)
+	record := records(t, rows)[0]
+	for name, value := range map[string]string{
+		"BillingAccountName": "'=HYPERLINK(1)", "SubAccountName": "'@cmd", "ResourceId": "'+model", "ResourceName": "'+model",
+		"SkuId": "'+model:usage", "SkuPriceId": "'+model:usage", "HostProviderName": "'-prov", "BilledCost": "-0.5",
+	} {
+		require.Equal(t, value, record[name], name)
 	}
 }
 
 func TestFilename(t *testing.T) {
 	start := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
-	end := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
-	if got := Filename(start, end, ".csv"); got != "tokevo-focus-2026-09-01_2026-09-30.csv" {
-		t.Errorf("Filename = %q", got)
-	}
-}
-
-func TestWriteCSV_NeutralisesFormulasInText(t *testing.T) {
-	in := sample()
-	in.OrganizationName, in.TeamID, in.TeamName = "=HYPERLINK(1)", 3, "@cmd"
-	in.Model, in.Provider = "+model", "-prov"
-	in.PriceCharged = decimal.RequireFromString("-0.5")
-	row := Build([]Input{in})[0]
-	if row.BillingAccountName != "=HYPERLINK(1)" {
-		t.Errorf("the JSON row changed: %q", row.BillingAccountName)
-	}
-	rec := map[string]string{}
-	for i, v := range row.Record() {
-		rec[Columns[i]] = v
-	}
-	for col, want := range map[string]string{
-		"BillingAccountName": "'=HYPERLINK(1)", "SubAccountName": "'@cmd", "ResourceId": "'+model", "ResourceName": "'+model",
-		"SkuId": "'+model", "SkuPriceId": "'+model:-prov", "PublisherName": "'-prov", "BilledCost": "-0.5",
-	} {
-		if rec[col] != want {
-			t.Errorf("%s = %q, want %q", col, rec[col], want)
-		}
-	}
+	require.Equal(t, "tokevo-focus-2026-09-01_2026-09-30.csv", Filename(start, start.AddDate(0, 1, 0), ".csv"))
 }

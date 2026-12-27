@@ -455,9 +455,7 @@ The field names are the COLUMN names, because the procedure's jsonb_to_recordset
 
 ### `TokenUsageGormRepository.GetDailyExportRows`
 
-GetDailyExportRows aggregates token_usage_daily for an export. Same scoping as every rollup-backed analytics read (rollupScopeSQL); day bounds are inclusive on usage_date. The day-aligned window rule is the caller's: the analytics query parser has already normalised start/end to whole days.
-
-A scope the rollups cannot express — the agent identity — is answered from the fact-table projection instead, which carries the same day-grained shape (usage_date, the rollup keys, request_count) and the same predicates; the parser has already bounded such windows to the raw-table horizon. Without this the agent predicate would name a column the daily rollup does not have.
+GetDailyExportRows sums the request records by day for an export. It does not use the daily rollups: they have no cache tokens, tags or price version. Usage records are never deleted, so no day is missing.
 
 ## tokenusage_repository_scoped.go
 

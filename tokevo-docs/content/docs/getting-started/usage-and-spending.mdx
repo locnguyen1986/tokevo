@@ -104,6 +104,14 @@ and models and consider sample sizes and outcome attribution. Usage permission d
 not reveal private profile fields, prompts or API-key secrets. A member link requires
 the intended organization and active-organization usage authority.
 
+## Export for FinOps tools
+
+**Export FOCUS** in Analytics downloads the period you see, up to 92 days, as a CSV in
+[FOCUS](https://focus.finops.org) 1.5, an open format for billing data. Each day has a row for input,
+cache read, cache write and output tokens, for each team, API key, model and set of request tags. Usage whose price is not
+known any more is one row at its recorded cost, so the billed costs always add up to what
+Analytics shows. The file has no person's name.
+
 ## Three different figures
 
 | Figure | Answers |

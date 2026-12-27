@@ -1572,7 +1572,7 @@ TestAgentAttributionReconcilesAcrossTheAnalyticsFamily drives the agent dimensio
 - `{UserID: "10", OrganizationID: &org5, APIKeyID: &keyB, AgentType: &typCustom, AgentID: &custom, AgentRevisi...`: Key B: a custom agent, one failed request.
 - `{UserID: "9", OrganizationID: &org5, APIKeyID: &keyB, Model: "vendor/alpha", Provider: "prov-a",`: Unassigned traffic: a key without an agent, and session traffic.
 - `all, err := repo.GetAnalyticsTotals(ctx, window)`: The unfiltered figure comes from the daily rollup; the agent figures come from the fact table. They must agree exactly.
-- `exportAll, err := repo.GetDailyExportRows(ctx, window, 0)`: The FOCUS export honours the same predicate: unfiltered it reads the daily rollup, filtered by agent it reads the fact-table projection, and the filtered rows are a subset of the unfiltered ones.
+- `exportAll, err := repo.GetDailyExportRows(ctx, window, 0)`: The FOCUS export honours the same predicate: the filtered rows are a subset of the unfiltered ones.
 - `byOrg := window`: Summed by organization, the same requests come back once per model and provider with no team or key.
 - `brk, total, err := repo.GetAnalyticsBreakdown(ctx, window, tokenusage.BreakdownAgent, tokenusage.BreakdownS...`: Breakdown by agent: three groups, Unassigned folded to "none", labels empty (auth owns them), totals matching the filtered figures.
 - `groups, err := repo.GetAnalyticsGroupedSeries(ctx, window, tokenusage.ActivityDay, tokenusage.BreakdownAgen...`: Grouped series by agent covers every group once per bucket.

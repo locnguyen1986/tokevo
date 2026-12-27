@@ -78,4 +78,4 @@ docker stop tokevo-docs-check
 - Tie customer language to current page labels. Trace capabilities through routes, service clients, backend permissions, handlers and persistence before changing a claim.
 - Check links, anchors, metadata and examples. Build and inspect pages, sidebar, search, sharing controls and narrow layouts. Record browser observations separately from code review.
 
-Payment and email delivery depend on each deployment's configuration, so guides must not promise them. FOCUS export is not a verified capability; do not document it as one.
+Payment and email delivery depend on each deployment's configuration, so guides must not promise them. The FOCUS export was checked with the rules of FOCUS 1.5, not with a FinOps product; do not name products it works with.

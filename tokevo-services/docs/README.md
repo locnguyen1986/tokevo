@@ -64,7 +64,7 @@ See the [configuration contract](reference/configuration-contract.md) for the ty
 3. [reference/api.md](./reference/api.md) — search for `/v1/usage` or `/v1/admin/usage-limits`
 4. [billing-parity-surfaces.md](../../ee/docs/billing-parity-surfaces.md) — `usage.cost`, `execution_id`, `client_request_id`, `GET /v1/generation`
 5. [reference/models.md](./reference/models.md) — provider-model pricing inputs
-6. [reference/focus-export.md](./reference/focus-export.md) — FOCUS export, not a verified feature
+6. [reference/focus-export.md](./reference/focus-export.md) — usage as a FOCUS 1.5 file for FinOps tools
 7. [reference/workload-class.md](./reference/workload-class.md) — `X-Tokevo-Workload-Class`: an open workload tag on the usage fact, grouped in every breakdown, ready for the Big-T taxonomy
 8. [reference/tags.md](./reference/tags.md) — `X-Tokevo-Tag`: free caller labels on the usage fact (many per request), the `tag` analytics dimension
 9. [reference/value-outcomes.md](./reference/value-outcomes.md) — `POST /v1/outcomes` and the analytics value view: link spend to what it produced (spend per outcome, cost per KLOC, attributed share), with the GitHub Action reporter

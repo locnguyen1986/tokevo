@@ -105,6 +105,27 @@ test('cache savings use the price of that time', async () => {
   expect(Number(cache.spend_usd), '500 new, 1,500 cached and 5 out').toBeCloseTo(0.00665, 9);
   expect(Number(cache.priced_spend_usd)).toBeCloseTo(0.00665, 9);
   expect(Number(cache.net_savings_usd), '1,500 tokens at $1 and not $10 per million').toBeCloseTo(0.0135, 9);
+
+  const file = await ok('GET', `/v1/admin/active-org/usage/analytics/export/focus?format=json&api_key_id=${machine.id}`, owner.token);
+  const billing = (file.rows as Json[]).map((row) => [row.SkuMeter, row.ConsumedQuantity, row.ListUnitPrice, row.SkuPriceDetails.TokenCacheAction]);
+  expect(billing, 'a row for each kind of token, at its price').toEqual([
+    ['Input Tokens', '500', '10', 'Uncached'], ['Cache Read Input Tokens', '1500', '1', 'Read'], ['Output Tokens', '5', '30', undefined],
+  ]);
+  expect((file.rows as Json[]).reduce((sum, row) => sum + Number(row.BilledCost), 0)).toBeCloseTo(0.00665, 9);
+});
+
+test('the export for FinOps tools adds up to what Analytics shows', async () => {
+  const path = '/v1/admin/active-org/usage/analytics';
+  const file = await call('GET', `${path}/export/focus`, owner.token);
+  expect([file.status, file.headers.get('x-focus-version'), file.headers.get('content-type')]).toEqual([200, '1.5', 'text/csv; charset=utf-8']);
+  expect(file.text.split('\n')[0]).toContain('ServiceProviderName,HostProviderName,InvoiceIssuerName');
+  const [{ rows }, summary] = [await ok('GET', `${path}/export/focus?format=json`, owner.token), await ok('GET', `${path}/summary`, owner.token)];
+  const billed = (rows as Json[]).reduce((sum, row) => sum + Number(row.BilledCost), 0);
+  expect(billed).toBeGreaterThan(0);
+  expect(billed).toBeCloseTo(Number(summary.current.estimated_cost_usd), 6);
+  expect(JSON.stringify(rows), 'tags leave with the cost').toContain('"project:atlas":true');
+  expect(JSON.stringify(rows), 'no person is named').not.toContain(owner.email);
+  expect((await call('GET', `${path}/export/focus`, member.token)).status).toBe(403);
 });
 
 test('the forecast needs a week, and the month so far is what the requests cost', async () => {

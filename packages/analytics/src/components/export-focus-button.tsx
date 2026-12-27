@@ -39,7 +39,7 @@ export function ExportFocusButton({ source, query }: { source: AnalyticsSource; 
       size="sm"
       onClick={run}
       disabled={busy}
-      title="Download this window as a FOCUS 1.2 CSV (FinOps Open Cost and Usage Specification)"
+      title="Download this period for FinOps tools, as a FOCUS 1.5 CSV"
       data-testid="export-focus"
     >
       {busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Download className="size-3.5" aria-hidden />}

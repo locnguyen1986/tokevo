@@ -171,3 +171,9 @@ TestEveryNormalizedAliasHasItsSQLBranch is the reverse direction of the test abo
 ### `TestToolInsightsSQLMatchesOriginalStatements`
 
 The Tools statements moved into builders; these are the original inline statements. Activity is still generated unchanged. Inference was rewritten (per-owner fold); its original text survives as legacyToolInferenceSQL, the oracle TestToolInferenceMatchesLegacyPostgres compares results against, so this pins that oracle to the original and checks the rewrite binds the same placeholders once each.
+
+## export_pg_test.go
+
+### `TestFocusExportSplitsCostsAtTheRecordedPricePostgres`
+
+A price that changed during a day gives two lines, a request whose price is not known keeps its recorded cost, and the billed costs add up to the records.

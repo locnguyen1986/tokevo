@@ -118,11 +118,11 @@ exportRepo is the stub repo with one exportable day so the handler has rows to s
 
 ### `TestAnalyticsExportFocus_CSVIsAnAttachmentWithTheSpecHeader`
 
-- `if !strings.Contains(lines[1], "org_test,Test Org,Organization,") {`: The org directory resolves the account name; the sentinel key stays out of the tags; the sole cost column value is the price charged.
+- `if !strings.Contains(lines[1], "org_test,Test Org,Organization,") {`: The org directory resolves the account name.
 
 ### `TestAnalyticsExportFocus_PlatformNamesNoTeamOrKey`
 
-The platform reads aggregates per organization: its export is summed over teams and keys, as its breakdown refuses both. An organization's own is not.
+The platform reads aggregates per organization: its export is summed over teams, keys and tags, as its breakdown refuses both. An organization's own is not.
 
 ### `TestAnalyticsExportFocus_ATruncatedCSVSaysSo`
 

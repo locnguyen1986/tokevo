@@ -1996,7 +1996,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated: true marks a CSV cut at the row limit.",
+                "description": "One row a day for each kind of token (input, cache read, cache write, output) per organization, team, API key, model and provider. Usage whose price is not known is one row at its recorded cost. Costs are usage costs, not wallet debits. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team, API key or tags. X-Focus-Truncated: true marks an export cut at the limit. Limited to 92 days.",
                 "produces": [
                     "text/csv",
                     "application/json"
@@ -2004,7 +2004,7 @@ const docTemplate = `{
                 "tags": [
                     "Usage"
                 ],
-                "summary": "Export usage rollups in FOCUS 1.2 shape",
+                "summary": "Export usage as a FOCUS 1.5 dataset",
                 "parameters": [
                     {
                         "type": "string",
@@ -3018,7 +3018,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated: true marks a CSV cut at the row limit.",
+                "description": "One row a day for each kind of token (input, cache read, cache write, output) per organization, team, API key, model and provider. Usage whose price is not known is one row at its recorded cost. Costs are usage costs, not wallet debits. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team, API key or tags. X-Focus-Truncated: true marks an export cut at the limit. Limited to 92 days.",
                 "produces": [
                     "text/csv",
                     "application/json"
@@ -3026,7 +3026,7 @@ const docTemplate = `{
                 "tags": [
                     "Usage"
                 ],
-                "summary": "Export usage rollups in FOCUS 1.2 shape",
+                "summary": "Export usage as a FOCUS 1.5 dataset",
                 "parameters": [
                     {
                         "type": "string",
@@ -9227,7 +9227,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated: true marks a CSV cut at the row limit.",
+                "description": "One row a day for each kind of token (input, cache read, cache write, output) per organization, team, API key, model and provider. Usage whose price is not known is one row at its recorded cost. Costs are usage costs, not wallet debits. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team, API key or tags. X-Focus-Truncated: true marks an export cut at the limit. Limited to 92 days.",
                 "produces": [
                     "text/csv",
                     "application/json"
@@ -9235,7 +9235,7 @@ const docTemplate = `{
                 "tags": [
                     "Usage"
                 ],
-                "summary": "Export usage rollups in FOCUS 1.2 shape",
+                "summary": "Export usage as a FOCUS 1.5 dataset",
                 "parameters": [
                     {
                         "type": "string",
@@ -10240,7 +10240,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated: true marks a CSV cut at the row limit.",
+                "description": "One row a day for each kind of token (input, cache read, cache write, output) per organization, team, API key, model and provider. Usage whose price is not known is one row at its recorded cost. Costs are usage costs, not wallet debits. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team, API key or tags. X-Focus-Truncated: true marks an export cut at the limit. Limited to 92 days.",
                 "produces": [
                     "text/csv",
                     "application/json"
@@ -10248,7 +10248,7 @@ const docTemplate = `{
                 "tags": [
                     "Usage"
                 ],
-                "summary": "Export usage rollups in FOCUS 1.2 shape",
+                "summary": "Export usage as a FOCUS 1.5 dataset",
                 "parameters": [
                     {
                         "type": "string",
@@ -11485,7 +11485,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Source-level export contract; deployment availability requires separate verification. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team or API key. X-Focus-Truncated: true marks a CSV cut at the row limit.",
+                "description": "One row a day for each kind of token (input, cache read, cache write, output) per organization, team, API key, model and provider. Usage whose price is not known is one row at its recorded cost. Costs are usage costs, not wallet debits. CSV is the default; format=json or Accept: application/json selects a JSON envelope. The platform export carries no team, API key or tags. X-Focus-Truncated: true marks an export cut at the limit. Limited to 92 days.",
                 "produces": [
                     "text/csv",
                     "application/json"
@@ -11493,7 +11493,7 @@ const docTemplate = `{
                 "tags": [
                     "Usage"
                 ],
-                "summary": "Export usage rollups in FOCUS 1.2 shape",
+                "summary": "Export usage as a FOCUS 1.5 dataset",
                 "parameters": [
                     {
                         "type": "string",
@@ -13099,6 +13099,19 @@ const docTemplate = `{
                 }
             }
         },
+        "clientsessions.Grain": {
+            "type": "string",
+            "enum": [
+                "hour_weekday",
+                "member_hour",
+                "day"
+            ],
+            "x-enum-varnames": [
+                "GrainHourWeekday",
+                "GrainMemberHour",
+                "GrainDay"
+            ]
+        },
         "clientsessions.Heatmap": {
             "type": "object",
             "properties": {
@@ -13110,7 +13123,7 @@ const docTemplate = `{
                     }
                 },
                 "grain": {
-                    "type": "string"
+                    "$ref": "#/definitions/clientsessions.Grain"
                 },
                 "max_active_minutes": {
                     "type": "integer"
@@ -19862,19 +19875,6 @@ const docTemplate = `{
                 }
             }
         },
-        "tokenusage.ActivityGranularity": {
-            "type": "string",
-            "enum": [
-                "5min",
-                "hour",
-                "day"
-            ],
-            "x-enum-varnames": [
-                "Activity5Min",
-                "ActivityHour",
-                "ActivityDay"
-            ]
-        },
         "tokenusage.ActivityPoint": {
             "type": "object",
             "properties": {
@@ -20075,10 +20075,10 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "granularity": {
-                    "$ref": "#/definitions/tokenusage.ActivityGranularity"
+                    "type": "string"
                 },
                 "group_by": {
-                    "$ref": "#/definitions/tokenusage.BreakdownDimension"
+                    "type": "string"
                 },
                 "groups": {
                     "type": "array",
@@ -20204,36 +20204,11 @@ const docTemplate = `{
                 }
             }
         },
-        "tokenusage.BreakdownDimension": {
-            "type": "string",
-            "enum": [
-                "model",
-                "provider",
-                "api_key",
-                "user",
-                "team",
-                "organization",
-                "workload_class",
-                "agent",
-                "tag"
-            ],
-            "x-enum-varnames": [
-                "BreakdownModel",
-                "BreakdownProvider",
-                "BreakdownAPIKey",
-                "BreakdownUser",
-                "BreakdownTeam",
-                "BreakdownOrganization",
-                "BreakdownWorkloadClass",
-                "BreakdownAgent",
-                "BreakdownTag"
-            ]
-        },
         "tokenusage.BreakdownPage": {
             "type": "object",
             "properties": {
                 "dimension": {
-                    "$ref": "#/definitions/tokenusage.BreakdownDimension"
+                    "type": "string"
                 },
                 "limit": {
                     "type": "integer"
@@ -20779,7 +20754,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "granularity": {
-                    "$ref": "#/definitions/tokenusage.ActivityGranularity"
+                    "type": "string"
                 },
                 "points": {
                     "type": "array",
