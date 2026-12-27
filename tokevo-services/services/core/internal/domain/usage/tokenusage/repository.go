@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
 var ErrDuplicateKey = errors.New("token_usage: unique constraint violated")
@@ -74,6 +76,8 @@ type Repository interface {
 	GetAnalyticsReliabilitySeries(ctx context.Context, q AnalyticsQuery, granularity ActivityGranularity) ([]ReliabilityPoint, error)
 	GetAnalyticsCostToServe(ctx context.Context, q AnalyticsQuery) (AnalyticsCostToServe, error)
 	GetAnalyticsWaste(ctx context.Context, q AnalyticsQuery, sessions bool) (AnalyticsWaste, error)
+	GetCacheGroups(ctx context.Context, q AnalyticsQuery) ([]CacheGroup, error)
+	GetPriceHistory(ctx context.Context, organizationID *uint, models []string) (map[string][]domainmodel.Pricing, error)
 	GetDailyExportRows(ctx context.Context, q AnalyticsQuery, limit int) ([]DailyExportRow, error)
 }
 

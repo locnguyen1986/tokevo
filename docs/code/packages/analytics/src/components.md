@@ -20,6 +20,12 @@ Slices past this rank fold into "Other"; Donut's own default is 8.
 
 The same page as a share donut, with the window total in the middle.
 
+## cache-panel.tsx
+
+### `CachePanel`
+
+A row without a known price says "Not priced", because zero would read as "caching saved nothing".
+
 ## chart-tooltip.tsx
 
 recharts' own tooltip styling is inline hex; this renders the tooltip on the design system instead. Passed as `content={<ChartTooltipContent … />}`; recharts injects active/payload/label at render time.

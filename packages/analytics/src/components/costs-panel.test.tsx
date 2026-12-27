@@ -44,7 +44,7 @@ describe("CostsPanel", () => {
     expect(screen.getAllByText("$12.50")).toHaveLength(2);
     expect(screen.getByText("Blended cost per 1M tokens")).toBeTruthy();
     expect(screen.getByText("120K")).toBeTruthy();
-    expect(screen.getAllByText("Not established").length).toBe(3);
+    expect(screen.getAllByText("Not established").length).toBe(2);
     expect(screen.getByText(/not wallet debits/)).toBeTruthy();
     expect(screen.queryByText("Previous period")).toBeNull();
   });

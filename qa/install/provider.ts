@@ -50,7 +50,8 @@ function chat(model: string, body: Json, a: Answer): string | Json {
       ? { role: 'assistant', content: a.text }
       : { role: 'assistant', content: null, tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'Bash', arguments: args } }] };
     const asked = JSON.stringify(body.messages);
-    const usage = asked.includes('Read the long file') ? { prompt_tokens: 2000, completion_tokens: 5, total_tokens: 2005 } : USAGE;
+    const cached = { prompt_tokens: 2000, completion_tokens: 5, total_tokens: 2005, prompt_tokens_details: { cached_tokens: 1500 } };
+    const usage = asked.includes('Read it from the cache') ? cached : asked.includes('Read the long file') ? { prompt_tokens: 2000, completion_tokens: 5, total_tokens: 2005 } : USAGE;
     const finish = asked.includes('Write without end') ? 'length' : args === null ? 'stop' : 'tool_calls';
     return { ...base, object: 'chat.completion', choices: [{ index: 0, message, finish_reason: finish }], usage };
   }

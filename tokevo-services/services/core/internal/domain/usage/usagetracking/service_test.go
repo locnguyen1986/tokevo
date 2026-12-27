@@ -11,6 +11,8 @@ import (
 
 	"tokevo/core/internal/domain/limits/usagelimits"
 	"tokevo/core/internal/domain/usage/tokenusage"
+
+	domainmodel "tokevo/core/internal/domain/catalog/model"
 )
 
 func TestServiceRecordWritesNormalizedTokenUsage(t *testing.T) {
@@ -518,6 +520,14 @@ func (r *recordingTokenRepo) GetAnalyticsCostToServe(context.Context, tokenusage
 }
 func (r *recordingTokenRepo) GetAnalyticsWaste(context.Context, tokenusage.AnalyticsQuery, bool) (tokenusage.AnalyticsWaste, error) {
 	return tokenusage.AnalyticsWaste{}, nil
+}
+
+func (r *recordingTokenRepo) GetCacheGroups(context.Context, tokenusage.AnalyticsQuery) ([]tokenusage.CacheGroup, error) {
+	return nil, nil
+}
+
+func (r *recordingTokenRepo) GetPriceHistory(context.Context, *uint, []string) (map[string][]domainmodel.Pricing, error) {
+	return nil, nil
 }
 
 func (r *recordingTokenRepo) GetDailyExportRows(context.Context, tokenusage.AnalyticsQuery, int) ([]tokenusage.DailyExportRow, error) {

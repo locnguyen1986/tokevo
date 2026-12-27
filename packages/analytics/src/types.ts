@@ -295,6 +295,7 @@ export interface AnalyticsSource {
   value?(query: AnalyticsQuery, signal?: AbortSignal): Promise<ValueReport>;
   verifyOutcome?(outcome: ValueOutcome, status: "accepted" | "rejected" | "reverted"): Promise<void>;
   waste?(query: AnalyticsQuery, signal?: AbortSignal): Promise<Waste>;
+  cache?(query: AnalyticsQuery, signal?: AbortSignal): Promise<CacheReport>;
   tools?(query: AnalyticsQuery, signal?: AbortSignal): Promise<ToolReport>;
   routing?(query: AnalyticsQuery, granularity?: RoutingGranularity, signal?: AbortSignal): Promise<RoutingReport>;
   costToServe?(query: AnalyticsQuery, signal?: AbortSignal): Promise<CostToServe>;
@@ -343,6 +344,30 @@ export interface Waste {
   by_client: WasteRow[];
   sessions_available: boolean;
   sessions: WasteSession[];
+}
+
+export interface CacheFigures {
+  requests: number;
+  input_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  hit_rate: number | null;
+  spend_usd: string | number;
+  priced_spend_usd: string | number;
+  saved_on_reads_usd: string | number;
+  extra_on_writes_usd: string | number;
+  net_savings_usd: string | number;
+}
+
+export interface CacheRow extends CacheFigures {
+  key: string;
+  note: string;
+}
+
+export interface CacheReport extends CacheFigures {
+  period: Period;
+  by_model: CacheRow[];
+  by_client: CacheRow[];
 }
 
 export interface AnalyticsViewState {
