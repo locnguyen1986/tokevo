@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
-import { Wrench, Activity, Coins, Gauge, Hash, KeyRound, Layers, List, Route, Target, Users, X } from "lucide-react";
+import { Wrench, Activity, Coins, Gauge, Hash, KeyRound, Layers, List, PiggyBank, Route, Target, Users, X } from "lucide-react";
 import {
   Button,
   Select,
@@ -39,7 +39,6 @@ import { FilterChips } from "./filter-chips";
 import { KpiGrid, KpiTile, deltaOf } from "./kpi-tiles";
 import { CostToServePanel } from "./cost-to-serve-panel";
 import { CostsPanel } from "./costs-panel";
-import { ForecastPanel } from "./forecast-panel";
 import { ReliabilityPanel } from "./reliability-panel";
 import { ValuePanel } from "./value-panel";
 import { ToolPanel } from "./tool-panel";
@@ -52,7 +51,7 @@ import { TagFilter } from "./tag-filter";
 import { RangeToolbar } from "./toolbar";
 import { ExportFocusButton } from "./export-focus-button";
 import { LeaderboardPanel } from "./leaderboard-panel";
-import { EfficiencyPanel } from "./efficiency-panel";
+import { TokenomicsPanel } from "./tokenomics-panel";
 
 export interface AnalyticsWorkspaceProps {
   source: AnalyticsSource;
@@ -66,7 +65,6 @@ export interface AnalyticsWorkspaceProps {
   leaderboardMembers?: { id: number; name: string }[];
   memberDetail?: boolean;
   policyContent?: ReactNode;
-  enableEfficiency?: boolean;
   showOrganizationColumn?: boolean;
   depth?: "simple" | "advanced";
   now?: () => Date;
@@ -182,7 +180,7 @@ function FilterLabelLearner({
   return null;
 }
 
-const SIMPLE_TABS = new Set<WorkspaceTab>(["overview", "costs", "reliability", "requests"]);
+const SIMPLE_TABS = new Set<WorkspaceTab>(["overview", "costs", "tokenomics", "reliability", "requests"]);
 
 export function AnalyticsWorkspace(props: AnalyticsWorkspaceProps) {
   return <WorkspaceBody key={props.source.key} {...props} />;
@@ -201,7 +199,6 @@ function WorkspaceBody({
   leaderboardMembers,
   memberDetail,
   policyContent,
-  enableEfficiency,
   depth = "advanced",
   now = DEFAULT_NOW,
   className,
@@ -211,10 +208,10 @@ function WorkspaceBody({
   const hasPolicyContent = Boolean(policyContent);
   const view = useMemo(() => {
     const next = conformViewState(state, source);
-    if ((next.tab === "leaderboard" && (!hasMemberNavigation || memberDetail)) || (next.tab === "efficiency" && !enableEfficiency) || (next.tab === "policies" && !hasPolicyContent)) next.tab = "overview";
+    if ((next.tab === "leaderboard" && (!hasMemberNavigation || memberDetail)) || (next.tab === "policies" && !hasPolicyContent)) next.tab = "overview";
     if (simple && !SIMPLE_TABS.has(next.tab)) next.tab = "overview";
     return next;
-  }, [state, source, hasMemberNavigation, memberDetail, enableEfficiency, hasPolicyContent, simple]);
+  }, [state, source, hasMemberNavigation, memberDetail, hasPolicyContent, simple]);
   const [panelRefresh, setPanelRefresh] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a refresh moves a rolling window up to now, so its count re-resolves the window.
   const window = useMemo(() => resolveWindow(view.range, view.start, view.end, now()), [view.range, view.start, view.end, now, panelRefresh]);
@@ -301,7 +298,7 @@ function WorkspaceBody({
   const refresh = () => {
     invalidateAnalytics(view.tab === "policies" ? undefined : source.key);
     setPanelRefresh((revision) => revision + 1);
-    if (view.tab === "leaderboard" || view.tab === "efficiency" || view.tab === "policies") return;
+    if (view.tab === "leaderboard" || view.tab === "tokenomics" || view.tab === "policies") return;
     summary.refetch();
     series.refetch();
     reliability.refetch();
@@ -432,13 +429,13 @@ function WorkspaceBody({
           <TabsTrigger value="costs" data-testid="tab-costs">
             <Coins className="size-3.5" aria-hidden /> Costs
           </TabsTrigger>
+          <TabsTrigger value="tokenomics"><PiggyBank className="size-3.5" aria-hidden /> Tokenomics</TabsTrigger>
           {!simple && onOpenMember && !memberDetail && <TabsTrigger value="leaderboard"><Users className="size-3.5" aria-hidden /> Leaderboard</TabsTrigger>}
           {!simple && (
             <TabsTrigger value="breakdown">
               <Hash className="size-3.5" aria-hidden /> {memberDetail ? "Cost & tokens" : "Breakdown"}
             </TabsTrigger>
           )}
-          {!simple && enableEfficiency && <TabsTrigger value="efficiency"><Gauge className="size-3.5" aria-hidden /> Efficiency</TabsTrigger>}
           <TabsTrigger value="reliability">
             <Activity className="size-3.5" aria-hidden /> Reliability
           </TabsTrigger>
@@ -458,7 +455,7 @@ function WorkspaceBody({
         </TabsList>
 
         {view.tab === "leaderboard" && onOpenMember && !memberDetail && <TabsContent value="leaderboard"><LeaderboardPanel key={panelRefresh} source={source} query={query} metric={view.metric} dimension={view.by ?? "user"} members={leaderboardMembers} onMetric={(metric) => onStateChange({ metric, sort: metric })} onDimension={(by) => onStateChange({ by })} onDrill={drill} /></TabsContent>}
-        {view.tab === "efficiency" && enableEfficiency && <TabsContent value="efficiency"><EfficiencyPanel key={panelRefresh} source={source} query={query} members={leaderboardMembers} onNavigate={onStateChange} /></TabsContent>}
+        {view.tab === "tokenomics" && <TabsContent value="tokenomics"><TokenomicsPanel key={panelRefresh} source={source} query={query} members={leaderboardMembers} onNavigate={onStateChange} showValue={!simple && source.supportsValue === true} /></TabsContent>}
         {view.tab === "policies" && policyContent && <TabsContent value="policies"><div key={panelRefresh}>{policyContent}</div></TabsContent>}
 
       {showOverview && <>
@@ -645,8 +642,7 @@ function WorkspaceBody({
           )}
         </TabsContent>}
 
-        <TabsContent value="costs" className="space-y-4">
-          <ForecastPanel key={panelRefresh} source={source} query={query} onNavigate={onStateChange} />
+        <TabsContent value="costs">
           <CostsPanel
             summary={summary.data}
             reliability={reliability.data}

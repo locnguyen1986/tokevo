@@ -81,7 +81,7 @@ interface NavSection { id: string; label: string; items: NavItem[] }
 const navSections: NavSection[] = [{
   id: "workspace", label: "Workspace", items: [
     { id: "home", title: "Home", href: "/", icon: LayoutGrid, hint: "Cost, requests, exceptions and setup" },
-    { id: "analytics", title: "Analytics", href: "/analytics", icon: BarChart3, hint: "Overview, costs, reliability and requests", keywords: ["usage", "cost", "spend", "reliability", "requests"] },
+    { id: "analytics", title: "Analytics", href: "/analytics", icon: BarChart3, hint: "Overview, costs, tokenomics, reliability and requests", keywords: ["usage", "cost", "spend", "tokenomics", "forecast", "waste", "cache savings", "reliability", "requests"] },
     { id: "insights", title: "Insights", href: "/insights", icon: Activity, hint: "Who is coding right now, and when your teams work", keywords: ["live", "sessions", "activity", "heat map", "heatmap", "claude code", "codex", "telemetry"], permissions: [PlatformPermissions.OrgAdmin], feature: "insights" },
     { id: "activities", title: "Activities", href: "/activities", icon: ListChecks, hint: "Every coding session in range, newest first", keywords: ["sessions", "activity", "timeline", "claude code", "codex", "history"], permissions: [PlatformPermissions.OrgAdmin], feature: "insights" },
     { id: "projects", title: "Projects", href: PROJECTS_HREF, icon: FolderKanban, hint: "What each repository or application costs, and what changed last week", keywords: ["project", "repository", "repo", "cost", "budget", "week", "weekly summary"] },
@@ -156,7 +156,7 @@ export function isNavActive(pathname: string, href: string, search?: Record<stri
 const INSIGHTS_SCOPES: Record<string, string> = { me: "My sessions", team: "Team", org: "Organization" };
 const PEOPLE_TABS: Record<string, string> = { teams: "Teams", members: "Members" };
 const PROVIDERS_TABS: Record<string, string> = { keys: "Keys", prices: "Models & prices", activity: "Activity", routing: "Routing" };
-const ANALYTICS_TABS: Record<string, string> = { overview: "Overview", costs: "Costs", breakdown: "Breakdown", reliability: "Reliability", requests: "Requests", value: "Value", tools: "Tools", leaderboard: "Leaderboard", efficiency: "Efficiency", policies: "Budgets & policies" };
+const ANALYTICS_TABS: Record<string, string> = { overview: "Overview", costs: "Costs", breakdown: "Breakdown", reliability: "Reliability", requests: "Requests", value: "Value", tools: "Tools", leaderboard: "Leaderboard", tokenomics: "Tokenomics", efficiency: "Tokenomics", policies: "Budgets & policies" };
 
 export function breadcrumbsFor(pathname: string, orgName: string | null | undefined, sections: NavSection[], locationSearch: Record<string, unknown> = {}): WorkspaceBreadcrumb[] {
   if (pathMatches(pathname, ACCOUNT_HREF, false)) {

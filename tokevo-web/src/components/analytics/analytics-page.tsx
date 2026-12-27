@@ -563,7 +563,6 @@ export function AnalyticsPage({ rawSearch, memberId }: { rawSearch: AnalyticsSea
           state={state}
           onStateChange={onStateChange}
           memberDetail={Boolean(memberId)}
-          enableEfficiency
           leaderboardMembers={members ?? undefined}
           onOpenMember={isOrgAdmin && effectiveScope === "org" && !memberId ? (id) => {
             const agent = agentDirectory.get(id);

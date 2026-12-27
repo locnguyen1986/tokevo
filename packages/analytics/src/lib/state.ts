@@ -26,7 +26,7 @@ export const DEFAULT_VIEW_STATE: AnalyticsViewState = {
 const RANGES: RangePreset[] = ["today", "week", "24h", "7d", "30d", "90d", "custom"];
 const GRANULARITIES: Granularity[] = ["5min", "hour", "day"];
 const METRICS: Metric[] = ["requests", "tokens", "cost"];
-const TABS: WorkspaceTab[] = ["overview", "costs", "breakdown", "reliability", "requests", "value", "tools", "routing", "leaderboard", "efficiency", "policies"];
+const TABS: WorkspaceTab[] = ["overview", "costs", "breakdown", "reliability", "requests", "value", "tools", "routing", "leaderboard", "tokenomics", "policies"];
 const DIMENSIONS: BreakdownDimension[] = ["workload_class", "model", "provider", "api_key", "user", "team", "organization", "agent", "tag"];
 const SORTS: BreakdownSort[] = ["tokens", "cost", "requests"];
 const OUTCOMES: OutcomeFilter[] = ["all", "success", "error"];
@@ -82,7 +82,7 @@ export function parseViewState(search: Record<string, unknown>): AnalyticsViewSt
     granularity: granularity && GRANULARITIES.includes(granularity as Granularity) ? (granularity as Granularity) : undefined,
     metric: oneOf(search.metric, METRICS, DEFAULT_VIEW_STATE.metric),
     groupBy: groupBy && DIMENSIONS.includes(groupBy as BreakdownDimension) ? (groupBy as BreakdownDimension) : undefined,
-    tab: oneOf(search.tab, TABS, DEFAULT_VIEW_STATE.tab),
+    tab: oneOf(search.tab === "efficiency" ? "tokenomics" : search.tab, TABS, DEFAULT_VIEW_STATE.tab),
     by: by && DIMENSIONS.includes(by as BreakdownDimension) ? (by as BreakdownDimension) : undefined,
     sort: oneOf(search.sort, SORTS, DEFAULT_VIEW_STATE.sort),
     outcome: oneOf(search.outcome, OUTCOMES, DEFAULT_VIEW_STATE.outcome),
