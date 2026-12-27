@@ -64,7 +64,7 @@ func TestTheWindowIncludesTheLastDay(t *testing.T) {
 
 func TestNothingAnswersWithoutAnOrganization(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	h := NewHandler(nil, nil, nil, nil, nil)
+	h := NewHandler(nil, nil, nil, nil, nil, nil)
 	for _, handle := range []gin.HandlerFunc{h.List, h.Create, h.Update, h.Archive, h.Unarchive, h.Costs, h.Breakdown, h.Suggestions, h.Mine, h.Week, h.SaveWeekSettings} {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
@@ -98,7 +98,7 @@ func TestAMemberSeesTheirPartAndTheWholeOnlyWhereUsageIsShared(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	read := func(shared bool) (*httptest.ResponseRecorder, string) {
 		repo := &captured{}
-		h := NewHandler(projectcost.NewService(repo), nil, nil, nil, nil)
+		h := NewHandler(projectcost.NewService(repo), nil, nil, nil, nil, nil)
 		h.features = features{organization.FeatureMemberUsageTransparency: shared}
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)

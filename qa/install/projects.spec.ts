@@ -94,10 +94,11 @@ test('the weekly summary covers a whole week, and its email is off', async () =>
   expect(new Date(week.start).getUTCDay()).toBe(1);
   expect(Date.parse(week.end) - Date.parse(week.start)).toBe(7 * 86_400_000);
   expect(Date.parse(week.end)).toBeLessThanOrEqual(Date.now());
-  expect(week.email_admins).toBe(false);
+  expect([week.email_admins, week.email_unusual_days]).toEqual([false, false]);
+  await ok('PUT', `${WEEK}/settings`, owner.token, { email_admins: false, email_unusual_days: true });
   await ok('PUT', `${WEEK}/settings`, owner.token, { email_admins: true });
-  expect((await ok('GET', WEEK, owner.token)).email_admins).toBe(true);
-  await ok('PUT', `${WEEK}/settings`, owner.token, { email_admins: false });
+  expect(await ok('GET', WEEK, owner.token), 'a setting that is left out stays as it is').toMatchObject({ email_admins: true, email_unusual_days: true });
+  await ok('PUT', `${WEEK}/settings`, owner.token, { email_admins: false, email_unusual_days: false });
 });
 
 test('a launch names its repository, without what else is in the remote', () => {

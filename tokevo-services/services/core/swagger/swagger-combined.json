@@ -6064,6 +6064,9 @@
           "description": "EmailConfigured says whether this server can send email.",
           "type": "boolean"
         },
+        "email_unusual_days": {
+          "type": "boolean"
+        },
         "end": {
           "type": "string"
         },
@@ -6102,6 +6105,10 @@
       "properties": {
         "email_admins": {
           "description": "EmailAdmins sends owners and admins a link to the summary every Monday. The email has no figures.",
+          "type": "boolean"
+        },
+        "email_unusual_days": {
+          "description": "EmailUnusualDays sends owners and admins an email when a day costs far more than usual. Left out, the setting stays as it is.",
           "type": "boolean"
         }
       },
@@ -7951,6 +7958,19 @@
       },
       "type": "object"
     },
+    "tokenusage.ActivityGranularity": {
+      "enum": [
+        "5min",
+        "hour",
+        "day"
+      ],
+      "type": "string",
+      "x-enum-varnames": [
+        "Activity5Min",
+        "ActivityHour",
+        "ActivityDay"
+      ]
+    },
     "tokenusage.ActivityPoint": {
       "properties": {
         "bucket_time": {
@@ -8150,10 +8170,10 @@
     "tokenusage.AnalyticsSeries": {
       "properties": {
         "granularity": {
-          "type": "string"
+          "$ref": "#/definitions/tokenusage.ActivityGranularity"
         },
         "group_by": {
-          "type": "string"
+          "$ref": "#/definitions/tokenusage.BreakdownDimension"
         },
         "groups": {
           "items": {
@@ -8280,10 +8300,35 @@
       },
       "type": "object"
     },
+    "tokenusage.BreakdownDimension": {
+      "enum": [
+        "model",
+        "provider",
+        "api_key",
+        "user",
+        "team",
+        "organization",
+        "workload_class",
+        "agent",
+        "tag"
+      ],
+      "type": "string",
+      "x-enum-varnames": [
+        "BreakdownModel",
+        "BreakdownProvider",
+        "BreakdownAPIKey",
+        "BreakdownUser",
+        "BreakdownTeam",
+        "BreakdownOrganization",
+        "BreakdownWorkloadClass",
+        "BreakdownAgent",
+        "BreakdownTag"
+      ]
+    },
     "tokenusage.BreakdownPage": {
       "properties": {
         "dimension": {
-          "type": "string"
+          "$ref": "#/definitions/tokenusage.BreakdownDimension"
         },
         "limit": {
           "type": "integer"
@@ -8829,7 +8874,7 @@
     "tokenusage.ReliabilitySeries": {
       "properties": {
         "granularity": {
-          "type": "string"
+          "$ref": "#/definitions/tokenusage.ActivityGranularity"
         },
         "points": {
           "items": {
@@ -8852,6 +8897,63 @@
           "type": "string"
         },
         "rule": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "tokenusage.SpendForecast": {
+      "properties": {
+        "basis_days": {
+          "description": "BasisDays is the number of complete days the forecast is made from, at most 28.",
+          "example": 28,
+          "type": "integer"
+        },
+        "forecast_usd": {
+          "description": "ForecastUSD is null with fewer than 7 complete days since the first request.",
+          "example": "2300",
+          "type": "string"
+        },
+        "high_usd": {
+          "example": "2490",
+          "type": "string"
+        },
+        "low_usd": {
+          "description": "LowUSD and HighUSD repeat the cheapest and the dearest of the weeks instead. Null with fewer than two complete weeks.",
+          "example": "2150",
+          "type": "string"
+        },
+        "month": {
+          "description": "Month is the first day of the month.",
+          "type": "string"
+        },
+        "spent_usd": {
+          "description": "SpentUSD is the month so far, today included.",
+          "example": "1420",
+          "type": "string"
+        },
+        "unusual_days": {
+          "description": "UnusualDays are the days of the last four weeks that cost over $5 and over three times their usual_usd, latest first.",
+          "items": {
+            "$ref": "#/definitions/tokenusage.UnusualDay"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "tokenusage.UnusualDay": {
+      "properties": {
+        "cost_usd": {
+          "example": "180",
+          "type": "string"
+        },
+        "day": {
+          "type": "string"
+        },
+        "usual_usd": {
+          "description": "UsualUSD is the median of the days with a cost among the 14 before it. A day with fewer than 7 of those is never unusual.",
+          "example": "42",
           "type": "string"
         }
       },
@@ -13686,6 +13788,75 @@
         ]
       }
     },
+    "/v1/admin/active-org/usage/analytics/forecast": {
+      "get": {
+        "description": "The calendar month in UTC, forecast by repeating the weekdays of the last 28 days, and the days that cost far more than usual. The window of the query is not used; the filters are.",
+        "parameters": [
+          {
+            "description": "Exact public model id",
+            "in": "query",
+            "name": "model",
+            "type": "string"
+          },
+          {
+            "description": "Exact provider",
+            "in": "query",
+            "name": "provider",
+            "type": "string"
+          },
+          {
+            "description": "API key UUID or 'none'",
+            "in": "query",
+            "name": "api_key_id",
+            "type": "string"
+          },
+          {
+            "description": "Member user id",
+            "in": "query",
+            "name": "user_id",
+            "type": "string"
+          },
+          {
+            "description": "Team id or 'none' (org surface)",
+            "in": "query",
+            "name": "team_id",
+            "type": "string"
+          },
+          {
+            "description": "Request tag or 'none'",
+            "in": "query",
+            "name": "tag",
+            "type": "string"
+          }
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/tokenusage.SpendForecast"
+            }
+          },
+          "400": {
+            "description": "Invalid query or window too large",
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "What this month will cost at the current pace",
+        "tags": [
+          "Usage"
+        ]
+      }
+    },
     "/v1/admin/active-org/usage/analytics/reliability": {
       "get": {
         "produces": [
@@ -14328,7 +14499,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Turn the weekly email on or off",
+        "summary": "Turn the weekly email and the unusual day email on or off",
         "tags": [
           "Projects API"
         ]
@@ -14634,6 +14805,75 @@
           }
         ],
         "summary": "Export usage rollups in FOCUS 1.2 shape",
+        "tags": [
+          "Usage"
+        ]
+      }
+    },
+    "/v1/admin/analytics/forecast": {
+      "get": {
+        "description": "The calendar month in UTC, forecast by repeating the weekdays of the last 28 days, and the days that cost far more than usual. The window of the query is not used; the filters are.",
+        "parameters": [
+          {
+            "description": "Exact public model id",
+            "in": "query",
+            "name": "model",
+            "type": "string"
+          },
+          {
+            "description": "Exact provider",
+            "in": "query",
+            "name": "provider",
+            "type": "string"
+          },
+          {
+            "description": "API key UUID or 'none'",
+            "in": "query",
+            "name": "api_key_id",
+            "type": "string"
+          },
+          {
+            "description": "Member user id",
+            "in": "query",
+            "name": "user_id",
+            "type": "string"
+          },
+          {
+            "description": "Team id or 'none' (org surface)",
+            "in": "query",
+            "name": "team_id",
+            "type": "string"
+          },
+          {
+            "description": "Request tag or 'none'",
+            "in": "query",
+            "name": "tag",
+            "type": "string"
+          }
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/tokenusage.SpendForecast"
+            }
+          },
+          "400": {
+            "description": "Invalid query or window too large",
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "What this month will cost at the current pace",
         "tags": [
           "Usage"
         ]
@@ -20810,6 +21050,75 @@
         ]
       }
     },
+    "/v1/usage/active-org/analytics/forecast": {
+      "get": {
+        "description": "The calendar month in UTC, forecast by repeating the weekdays of the last 28 days, and the days that cost far more than usual. The window of the query is not used; the filters are.",
+        "parameters": [
+          {
+            "description": "Exact public model id",
+            "in": "query",
+            "name": "model",
+            "type": "string"
+          },
+          {
+            "description": "Exact provider",
+            "in": "query",
+            "name": "provider",
+            "type": "string"
+          },
+          {
+            "description": "API key UUID or 'none'",
+            "in": "query",
+            "name": "api_key_id",
+            "type": "string"
+          },
+          {
+            "description": "Member user id",
+            "in": "query",
+            "name": "user_id",
+            "type": "string"
+          },
+          {
+            "description": "Team id or 'none' (org surface)",
+            "in": "query",
+            "name": "team_id",
+            "type": "string"
+          },
+          {
+            "description": "Request tag or 'none'",
+            "in": "query",
+            "name": "tag",
+            "type": "string"
+          }
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/tokenusage.SpendForecast"
+            }
+          },
+          "400": {
+            "description": "Invalid query or window too large",
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "What this month will cost at the current pace",
+        "tags": [
+          "Usage"
+        ]
+      }
+    },
     "/v1/usage/active-org/analytics/routing": {
       "get": {
         "description": "Reads each auto-routed request's routing record (token_usage.routing_decision.model_route); windows up to 92 days. Savings compare the served cost with the same tokens priced at the strongest tier's first candidate, over the requests where both prices are catalog prices.",
@@ -21749,6 +22058,75 @@
           }
         ],
         "summary": "Export usage rollups in FOCUS 1.2 shape",
+        "tags": [
+          "Usage"
+        ]
+      }
+    },
+    "/v1/usage/me/analytics/forecast": {
+      "get": {
+        "description": "The calendar month in UTC, forecast by repeating the weekdays of the last 28 days, and the days that cost far more than usual. The window of the query is not used; the filters are.",
+        "parameters": [
+          {
+            "description": "Exact public model id",
+            "in": "query",
+            "name": "model",
+            "type": "string"
+          },
+          {
+            "description": "Exact provider",
+            "in": "query",
+            "name": "provider",
+            "type": "string"
+          },
+          {
+            "description": "API key UUID or 'none'",
+            "in": "query",
+            "name": "api_key_id",
+            "type": "string"
+          },
+          {
+            "description": "Member user id",
+            "in": "query",
+            "name": "user_id",
+            "type": "string"
+          },
+          {
+            "description": "Team id or 'none' (org surface)",
+            "in": "query",
+            "name": "team_id",
+            "type": "string"
+          },
+          {
+            "description": "Request tag or 'none'",
+            "in": "query",
+            "name": "tag",
+            "type": "string"
+          }
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/tokenusage.SpendForecast"
+            }
+          },
+          "400": {
+            "description": "Invalid query or window too large",
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "What this month will cost at the current pace",
         "tags": [
           "Usage"
         ]
@@ -22925,6 +23303,75 @@
           }
         ],
         "summary": "Export usage rollups in FOCUS 1.2 shape",
+        "tags": [
+          "Usage"
+        ]
+      }
+    },
+    "/v1/usage/teams/{teamId}/analytics/forecast": {
+      "get": {
+        "description": "The calendar month in UTC, forecast by repeating the weekdays of the last 28 days, and the days that cost far more than usual. The window of the query is not used; the filters are.",
+        "parameters": [
+          {
+            "description": "Exact public model id",
+            "in": "query",
+            "name": "model",
+            "type": "string"
+          },
+          {
+            "description": "Exact provider",
+            "in": "query",
+            "name": "provider",
+            "type": "string"
+          },
+          {
+            "description": "API key UUID or 'none'",
+            "in": "query",
+            "name": "api_key_id",
+            "type": "string"
+          },
+          {
+            "description": "Member user id",
+            "in": "query",
+            "name": "user_id",
+            "type": "string"
+          },
+          {
+            "description": "Team id or 'none' (org surface)",
+            "in": "query",
+            "name": "team_id",
+            "type": "string"
+          },
+          {
+            "description": "Request tag or 'none'",
+            "in": "query",
+            "name": "tag",
+            "type": "string"
+          }
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/tokenusage.SpendForecast"
+            }
+          },
+          "400": {
+            "description": "Invalid query or window too large",
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "What this month will cost at the current pace",
         "tags": [
           "Usage"
         ]

@@ -106,3 +106,11 @@ test('cache savings use the price of that time', async () => {
   expect(Number(cache.priced_spend_usd)).toBeCloseTo(0.00665, 9);
   expect(Number(cache.net_savings_usd), '1,500 tokens at $1 and not $10 per million').toBeCloseTo(0.0135, 9);
 });
+
+test('the forecast needs a week, and the month so far is what the requests cost', async () => {
+  const forecast = await ok('GET', '/v1/admin/active-org/usage/analytics/forecast', owner.token);
+  expect(forecast).toMatchObject({ forecast_usd: null, low_usd: null, high_usd: null, unusual_days: [] });
+  expect(new Date(forecast.month).getUTCDate()).toBe(1);
+  expect(Number(forecast.spent_usd)).toBeGreaterThan(0);
+  expect((await call('GET', '/v1/admin/active-org/usage/analytics/forecast', member.token)).status).toBe(403);
+});

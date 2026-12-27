@@ -15,6 +15,7 @@ import type {
   Series,
   Summary,
   CacheReport,
+  SpendForecast,
   ValueReport,
   Waste,
   ToolReport,
@@ -105,6 +106,8 @@ export function createHttpAnalyticsSource(opts: HttpAnalyticsSourceOptions): Ana
     labelFor: opts.labelFor,
 
     waste: (query, signal) => get<Waste>("/waste", params(query), signal),
+
+    forecast: (query, signal) => get<SpendForecast>("/forecast", params(query), signal),
 
     cache: (query, signal) => get<CacheReport>("/cache", params(query), signal),
 

@@ -11,6 +11,7 @@ import (
 type Job struct {
 	svc      *Service
 	weekly   *WeeklyService
+	spend    *SpendAlertService
 	interval time.Duration
 	periodic time.Duration
 	stop     chan struct{}
@@ -29,6 +30,11 @@ func NewJob(svc *Service, interval, periodic time.Duration) *Job {
 
 func (j *Job) WithWeekly(weekly *WeeklyService) *Job {
 	j.weekly = weekly
+	return j
+}
+
+func (j *Job) WithSpendAlerts(spend *SpendAlertService) *Job {
+	j.spend = spend
 	return j
 }
 
@@ -77,6 +83,15 @@ func (j *Job) tick(last *time.Time) {
 				_, err := j.weekly.NotifyOnce(ctx)
 				if err != nil {
 					j.svc.log.Warn().Err(err).Msg("weekly summary emails failed")
+				}
+				return err
+			})
+		}
+		if j.spend != nil {
+			j.guard("spend alert", &failed, func() error {
+				_, err := j.spend.NotifyOnce(ctx)
+				if err != nil {
+					j.svc.log.Warn().Err(err).Msg("spend alert emails failed")
 				}
 				return err
 			})

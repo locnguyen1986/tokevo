@@ -72,6 +72,7 @@ func registerAnalyticsSurface(reg *contract.Registrar, prefix string, policy con
 	reg.Register(http.MethodGet, prefix+"/reliability/series", policy, h.AnalyticsReliabilitySeries(s), mw...)
 	reg.Register(http.MethodGet, prefix+"/value", policy, h.AnalyticsValue(s), mw...)
 	reg.Register(http.MethodGet, prefix+"/waste", policy, h.AnalyticsWaste(s), mw...)
+	reg.Register(http.MethodGet, prefix+"/forecast", policy, h.AnalyticsForecast(s), mw...)
 	reg.Register(http.MethodGet, prefix+"/cache", policy, h.AnalyticsCache(s), mw...)
 	reg.Register(http.MethodGet, prefix+"/tools", policy, h.AnalyticsTools(s), mw...)
 	reg.Register(http.MethodGet, prefix+"/routing", policy, h.AnalyticsRouting(s), mw...)

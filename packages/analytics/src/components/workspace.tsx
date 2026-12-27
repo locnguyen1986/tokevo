@@ -39,6 +39,7 @@ import { FilterChips } from "./filter-chips";
 import { KpiGrid, KpiTile, deltaOf } from "./kpi-tiles";
 import { CostToServePanel } from "./cost-to-serve-panel";
 import { CostsPanel } from "./costs-panel";
+import { ForecastPanel } from "./forecast-panel";
 import { ReliabilityPanel } from "./reliability-panel";
 import { ValuePanel } from "./value-panel";
 import { ToolPanel } from "./tool-panel";
@@ -644,7 +645,8 @@ function WorkspaceBody({
           )}
         </TabsContent>}
 
-        <TabsContent value="costs">
+        <TabsContent value="costs" className="space-y-4">
+          <ForecastPanel key={panelRefresh} source={source} query={query} onNavigate={onStateChange} />
           <CostsPanel
             summary={summary.data}
             reliability={reliability.data}

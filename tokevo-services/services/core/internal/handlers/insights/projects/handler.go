@@ -24,13 +24,14 @@ const maxBody = 64 << 10
 type Handler struct {
 	service  *projectcost.Service
 	weekly   *usagereport.WeeklyService
+	spend    *usagereport.SpendAlertService
 	features usagereport.FeatureSource
 	auth     contract.AuthGate
 	audit    *audit.AdminAuditLogger
 }
 
-func NewHandler(service *projectcost.Service, weekly *usagereport.WeeklyService, orgs *organization.Service, auth contract.AuthGate, auditLogger *audit.AdminAuditLogger) *Handler {
-	return &Handler{service: service, weekly: weekly, features: orgs, auth: auth, audit: auditLogger}
+func NewHandler(service *projectcost.Service, weekly *usagereport.WeeklyService, spend *usagereport.SpendAlertService, orgs *organization.Service, auth contract.AuthGate, auditLogger *audit.AdminAuditLogger) *Handler {
+	return &Handler{service: service, weekly: weekly, spend: spend, features: orgs, auth: auth, audit: auditLogger}
 }
 
 func (h *Handler) RegisterRouter(router gin.IRouter) {
@@ -79,11 +80,14 @@ type SuggestionsResponse struct {
 type WeekSettings struct {
 	// EmailAdmins sends owners and admins a link to the summary every Monday. The email has no figures.
 	EmailAdmins bool `json:"email_admins"`
+	// EmailUnusualDays sends owners and admins an email when a day costs far more than usual. Left out, the setting stays as it is.
+	EmailUnusualDays *bool `json:"email_unusual_days,omitempty"`
 }
 
 type WeekResponse struct {
 	projectcost.Week
-	EmailAdmins bool `json:"email_admins"`
+	EmailAdmins      bool `json:"email_admins"`
+	EmailUnusualDays bool `json:"email_unusual_days"`
 	// EmailConfigured says whether this server can send email.
 	EmailConfigured bool `json:"email_configured"`
 }
@@ -407,11 +411,16 @@ func (h *Handler) Week(c *gin.Context) {
 		refuse(c, err, "Failed to read the weekly summary settings")
 		return
 	}
-	c.JSON(http.StatusOK, WeekResponse{Week: *week, EmailAdmins: on, EmailConfigured: h.weekly.EmailConfigured()})
+	unusual, err := h.spend.Email(c.Request.Context(), orgID)
+	if err != nil {
+		refuse(c, err, "Failed to read the weekly summary settings")
+		return
+	}
+	c.JSON(http.StatusOK, WeekResponse{Week: *week, EmailAdmins: on, EmailUnusualDays: unusual, EmailConfigured: h.weekly.EmailConfigured()})
 }
 
 // SaveWeekSettings
-// @Summary Turn the weekly email on or off
+// @Summary Turn the weekly email and the unusual day email on or off
 // @Tags Projects API
 // @Security BearerAuth
 // @Accept json
@@ -431,6 +440,9 @@ func (h *Handler) SaveWeekSettings(c *gin.Context) {
 		by = &id
 	}
 	err := h.weekly.SetEmail(c.Request.Context(), orgID, req.EmailAdmins, by)
+	if err == nil && req.EmailUnusualDays != nil {
+		err = h.spend.SetEmail(c.Request.Context(), orgID, *req.EmailUnusualDays, by)
+	}
 	if err != nil {
 		refuse(c, err, "Failed to save the setting")
 	} else {

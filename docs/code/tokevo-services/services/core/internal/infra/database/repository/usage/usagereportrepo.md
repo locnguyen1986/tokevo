@@ -72,20 +72,24 @@ MarkNotified records a claimed attempt's outcome and releases the lease, fenced 
 
 recipientRoles are the roles holding org.admin in the fixed role catalog.
 
+## mail.go
+
+The rows behind the two emails an organization can turn on. `mailTables` names the table and the setting of each, and holds the only text put into the SQL.
+
+### `Repository.SetMailSetting`
+
+Writes only its own column, so it cannot undo a change of the monthly settings or of the other email.
+
+### `Repository.ClaimMail`
+
+Checks the switch again, so turning the email off also stops one that is waiting. Dates travel as text, so the session's time zone cannot move them.
+
+### `Repository.FinishMail`
+
+After a failure `lease_until` holds the time of the next try instead of a lease.
+
 ## weekly.go
-
-### `Repository.SetWeeklyEmail`
-
-Writes only its own column, so it cannot undo a change of the monthly settings, nor they this one.
 
 ### `Repository.QueueWeekly`
 
-Only organizations that used something in the week: an email about nothing is noise. Dates travel as text, so the session's time zone cannot move them.
-
-### `Repository.ClaimWeekly`
-
-Checks the switch again, so turning the email off also stops one that is waiting.
-
-### `Repository.FinishWeekly`
-
-After a failure `lease_until` holds the time of the next try instead of a lease.
+Only organizations that used something in the week: an email about nothing is noise.

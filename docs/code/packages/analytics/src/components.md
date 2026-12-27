@@ -102,6 +102,12 @@ Keyed by every filter, so a new filter key does not compile until it has a place
 
 The active filters as removable chips; renders nothing when there are none.
 
+## forecast-panel.tsx
+
+### `ForecastPanel`
+
+It ignores the window on purpose, so it says so. An unusual day opens the Overview for that day, where the models, people and keys behind it are.
+
 ## kpi-tiles.tsx
 
 ### `DeltaPolarity`

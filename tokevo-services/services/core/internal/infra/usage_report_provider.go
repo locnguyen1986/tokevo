@@ -2,6 +2,7 @@ package infrastructure
 
 import (
 	"context"
+	"time"
 
 	"github.com/rs/zerolog"
 
@@ -55,6 +56,28 @@ func ProvideWeeklySummaryService(cfg *config.Config, repo *usagereportrepo.Repos
 	return usagereport.NewWeeklyService(repo, repo, notifier, cfg.NotificationAppURL, log), nil
 }
 
-func ProvideUsageReportJob(svc *usagereport.Service, weekly *usagereport.WeeklyService) *usagereport.Job {
-	return usagereport.NewJob(svc, 0, 0).WithWeekly(weekly)
+func ProvideSpendAlertService(cfg *config.Config, repo *usagereportrepo.Repository, usage *tokenusage.Service, log zerolog.Logger) (*usagereport.SpendAlertService, error) {
+	notifier, err := usageReportNotifier(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return usagereport.NewSpendAlertService(repo, spendDays{usage: usage}, repo, notifier, cfg.NotificationAppURL, log), nil
+}
+
+type spendDays struct{ usage *tokenusage.Service }
+
+func (s spendDays) UnusualDays(ctx context.Context, orgID uint, now time.Time) ([]time.Time, error) {
+	forecast, err := s.usage.GetSpendForecast(ctx, tokenusage.AnalyticsScope{OrganizationID: &orgID}, now)
+	if err != nil {
+		return nil, err
+	}
+	days := make([]time.Time, 0, len(forecast.UnusualDays))
+	for _, d := range forecast.UnusualDays {
+		days = append(days, d.Day)
+	}
+	return days, nil
+}
+
+func ProvideUsageReportJob(svc *usagereport.Service, weekly *usagereport.WeeklyService, spend *usagereport.SpendAlertService) *usagereport.Job {
+	return usagereport.NewJob(svc, 0, 0).WithWeekly(weekly).WithSpendAlerts(spend)
 }

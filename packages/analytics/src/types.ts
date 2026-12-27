@@ -295,6 +295,7 @@ export interface AnalyticsSource {
   value?(query: AnalyticsQuery, signal?: AbortSignal): Promise<ValueReport>;
   verifyOutcome?(outcome: ValueOutcome, status: "accepted" | "rejected" | "reverted"): Promise<void>;
   waste?(query: AnalyticsQuery, signal?: AbortSignal): Promise<Waste>;
+  forecast?(query: AnalyticsQuery, signal?: AbortSignal): Promise<SpendForecast>;
   cache?(query: AnalyticsQuery, signal?: AbortSignal): Promise<CacheReport>;
   tools?(query: AnalyticsQuery, signal?: AbortSignal): Promise<ToolReport>;
   routing?(query: AnalyticsQuery, granularity?: RoutingGranularity, signal?: AbortSignal): Promise<RoutingReport>;
@@ -344,6 +345,16 @@ export interface Waste {
   by_client: WasteRow[];
   sessions_available: boolean;
   sessions: WasteSession[];
+}
+
+export interface SpendForecast {
+  month: string;
+  spent_usd: string | number;
+  forecast_usd: string | number | null;
+  low_usd: string | number | null;
+  high_usd: string | number | null;
+  basis_days: number;
+  unusual_days: { day: string; cost_usd: string | number; usual_usd: string | number }[];
 }
 
 export interface CacheFigures {

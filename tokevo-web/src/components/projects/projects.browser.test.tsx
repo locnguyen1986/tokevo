@@ -7,7 +7,7 @@ import { WeekPage } from "./week-page";
 
 const mocks = vi.hoisted(() => ({
   access: { orgId: 42 as number | undefined, isAdmin: true, ready: true, rbacError: null, retryRbac: () => {} },
-  service: { list: vi.fn(), costs: vi.fn(), suggestions: vi.fn(), create: vi.fn(), setArchived: vi.fn(), mine: vi.fn(), week: vi.fn(), setWeekEmail: vi.fn() },
+  service: { list: vi.fn(), costs: vi.fn(), suggestions: vi.fn(), create: vi.fn(), setArchived: vi.fn(), mine: vi.fn(), week: vi.fn(), setEmails: vi.fn() },
 }));
 vi.mock("@/components/admin/usage-reports-access", () => ({ useReportsAccess: () => mocks.access }));
 vi.mock("@/components/guardrails/guardrail-data", () => ({ useOrgKeys: () => ({ data: [], loading: false, error: null, reload: () => {} }) }));
@@ -99,14 +99,16 @@ it("explains the week and turns the email on", async () => {
     explained: { requests_usd: "6", models_usd: "4", other_usd: "0" }, unassigned: figures("15", 3),
     grew: [{ id: "prj_web", name: "Web shop", ...figures("18", 5, "9"), change_usd: "9", explained: null }], shrank: [],
     budgets: [{ id: "prj_web", name: "Web shop", monthly_budget_usd: "500", month_cost_usd: "510", state: "over" }],
-    projects: 1, email_admins: false, email_configured: true,
+    projects: 1, email_admins: false, email_unusual_days: false, email_configured: true,
   });
-  mocks.service.setWeekEmail.mockResolvedValue({ email_admins: true });
+  mocks.service.setEmails.mockImplementation(async (emails) => emails);
   await render(<WeekPage />);
   for (const text of ["Sep 28 – Oct 4", "+$10.00", "+$6.00 from more requests, +$4.00 from dearer models", "50% of the week", "Over budget", "No project cost less"]) {
     expect(host.textContent).toContain(text);
   }
   await act(async () => labelled("Email owners and admins every Monday").click());
-  expect(mocks.service.setWeekEmail).toHaveBeenCalledWith(true);
+  expect(mocks.service.setEmails).toHaveBeenCalledWith({ email_admins: true, email_unusual_days: false });
   expect(labelled("Email owners and admins every Monday").getAttribute("aria-checked")).toBe("true");
+  await act(async () => labelled("Email owners and admins about unusual spending").click());
+  expect(mocks.service.setEmails).toHaveBeenLastCalledWith({ email_admins: true, email_unusual_days: true });
 });

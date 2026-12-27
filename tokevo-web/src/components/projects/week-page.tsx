@@ -6,7 +6,7 @@ import { EmptyState, ErrorBanner, KpiTile, Panel, deltaOf, formatCount, formatCu
 import { useReportsAccess } from "@/components/admin/usage-reports-access";
 import { errorMessage } from "@/components/capture/capture-access";
 import { useLoaded } from "@/components/people/people-data";
-import { projectService, type ProjectChange, type WeekSummary } from "@/services/project-service";
+import { projectService, type EmailSettings, type ProjectChange, type WeekSummary } from "@/services/project-service";
 import { useAuth } from "@/stores/auth-store";
 import { explanationText, signedCurrency, weekLabel } from "./project-model";
 import { BudgetBar, LimitsLink, ProjectsTabs } from "./project-parts";
@@ -57,7 +57,7 @@ function Week({ orgId }: { orgId: number }) {
         </div>
       )}
       <Budgets week={w} />
-      <EmailSetting week={w} />
+      <EmailSettingsPanel week={w} />
     </div>
   );
 }
@@ -103,14 +103,19 @@ function Budgets({ week }: { week: WeekSummary }) {
   );
 }
 
-function EmailSetting({ week }: { week: WeekSummary }) {
-  const [on, setOn] = useState(week.email_admins);
+const EMAILS: { key: keyof EmailSettings; label: string; hint: string; on: string; off: string }[] = [
+  { key: "email_admins", label: "Email owners and admins every Monday", hint: "A short email with a link to this page.", on: "Owners and admins get a link every Monday", off: "The weekly email is off" },
+  { key: "email_unusual_days", label: "Email owners and admins about unusual spending", hint: "At most one email a day, when a day costs over $5 and over three times a usual day.", on: "Owners and admins get an email about an unusual day", off: "The email about unusual spending is off" },
+];
+
+function EmailSettingsPanel({ week }: { week: WeekSummary }) {
+  const [emails, setEmails] = useState<EmailSettings>({ email_admins: week.email_admins, email_unusual_days: week.email_unusual_days });
   const [saving, setSaving] = useState(false);
-  const save = async (next: boolean) => {
+  const save = async (next: EmailSettings, message: string) => {
     setSaving(true);
     try {
-      setOn((await projectService.setWeekEmail(next)).email_admins);
-      toast.success(next ? "Owners and admins get a link every Monday" : "The weekly email is off");
+      setEmails(await projectService.setEmails(next));
+      toast.success(message);
     } catch (err) {
       toast.error(errorMessage(err, "The setting could not be saved."));
     } finally {
@@ -118,15 +123,17 @@ function EmailSetting({ week }: { week: WeekSummary }) {
     }
   };
   return (
-    <Panel title="Email">
-      <div className="flex items-start justify-between gap-6">
-        <div className="min-w-0">
-          <p className="text-sm font-medium">Email owners and admins every Monday</p>
-          <p className="text-xs text-muted-foreground">
-            {week.email_configured ? "A short email with a link to this page. The figures stay here, behind sign-in." : "Email is not configured on this deployment, so nothing is sent."}
-          </p>
-        </div>
-        <Switch checked={on} disabled={saving} onCheckedChange={(v) => void save(v)} aria-label="Email owners and admins every Monday" />
+    <Panel title="Email" description={week.email_configured ? "The figures stay here, behind sign-in." : "Email is not configured on this deployment, so nothing is sent."}>
+      <div className="space-y-4">
+        {EMAILS.map((e) => (
+          <div key={e.key} className="flex items-start justify-between gap-6">
+            <div className="min-w-0">
+              <p className="text-sm font-medium">{e.label}</p>
+              <p className="text-xs text-muted-foreground">{e.hint}</p>
+            </div>
+            <Switch checked={emails[e.key]} disabled={saving} onCheckedChange={(on) => void save({ ...emails, [e.key]: on }, on ? e.on : e.off)} aria-label={e.label} />
+          </div>
+        ))}
       </div>
     </Panel>
   );

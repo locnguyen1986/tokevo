@@ -476,4 +476,20 @@ After three days a week is old news. An installation that was off all week sends
 
 ### `WeeklyService.NotifyOnce`
 
-Every core replica runs it. The primary key admits one row for each organization and week, and a row is leased before it is sent, so an email goes out once. A failed try waits ten minutes, and the fifth is the last.
+Every core replica runs it. See `orgMail.sendAll`.
+
+## orgmail.go
+
+What the weekly email and the email about unusual spending share.
+
+### `orgMail.sendAll`
+
+The primary key admits one row for each organization and day, and a row is leased before it is sent, so an email goes out once. A failed try waits ten minutes, and the fifth is the last.
+
+## spendalert.go
+
+The email about an unusual day ([ADR-0034](../../../../../../../adr/0034-a-forecast-repeats-the-last-four-weeks.md)). Which days are unusual is decided in `domain/usage/tokenusage/analytics_forecast.go`.
+
+### `SpendAlertService.NotifyOnce`
+
+Yesterday is checked as well as today, because the last hours of a day are recorded after midnight. An organization that cannot be read is skipped, so it does not hold up the others, and the error is returned at the end.

@@ -69,7 +69,6 @@ export function CostsPanel({ summary, reliability, reliabilityAvailable, depth, 
       <Panel title="What can be measured" description="Evidence status for the value measures people ask for" className="lg:col-span-2">
         <div>
           <Row label="ROI / hours saved" value="Not established" note="Needs a measured baseline and full operating cost" />
-          <Row label="Forecast" value="Not established" note="No documented forecasting model in this deployment" />
         </div>
       </Panel>
     </div>

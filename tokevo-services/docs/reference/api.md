@@ -308,6 +308,7 @@ The same reads mount on five surfaces: `/v1/usage/me/analytics`, `/v1/usage/team
 | `summary`, `series`, `breakdown`, `reliability`, `reliability/series` | [usage-metering.md](usage-metering.md#usage-analytics) |
 | `value` | Spend against outcomes ([value-outcomes.md](value-outcomes.md)) |
 | `waste` | Spend worth a look: failed, stopped, sent again and cut short ([usage-metering.md](usage-metering.md#spend-worth-a-look)) |
+| `forecast` | This month at the current pace, and unusual days ([usage-metering.md](usage-metering.md#forecast-and-unusual-days)) |
 | `cache` | What prompt caching saved after its own cost ([usage-metering.md](usage-metering.md#cache-savings)) |
 | `tools` | Routed usage, adoption and client activity, reported separately |
 | `routing` | The `tokevo/auto` report ([models.md](models.md#routing-report)) |
