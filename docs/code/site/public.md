@@ -4,26 +4,14 @@
 
 Tabs: arrow keys move between them.
 
-### `people`
+### `receipts`
 
-People: selecting one opens their week and closes the others.
+The page holds all six sample receipts, so the first one shows without JavaScript. The arrows only change which one is visible.
 
-### `rows`
+### `taken`
 
-Requests: the selection moves by itself until someone picks a row or pauses motion.
-
-### `change`
-
-The flow diagram keeps moving, so it can be paused.
-
-### `seen`
-
-Charts draw once, when they scroll into view.
-
-### `figure`
-
-Line chart: crosshair and values for the nearest day.
+The names and the pattern are the same as in `ParseCLICommand` in `tokevo-services/services/core/internal/config/cli_command.go`. Change them together: the page must not accept a name that Tokevo refuses.
 
 ## styles.css
 
-- `@media(prefers-reduced-motion:no-preference){`: Charts and diagrams draw once, when they scroll into view.
+- `.w34` to `.w100`: the security policy in `_headers` allows no inline styles, so each bar width in the page has a class.
