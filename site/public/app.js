@@ -1,140 +1,85 @@
-document.documentElement.classList.add("js");
-const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const byId = (id) => document.getElementById(id);
 
-for (const list of document.querySelectorAll('[role="tablist"]')) {
-  const tabs = [...list.children];
-  const select = (tab) => {
-    for (const t of tabs) {
-      const on = t === tab;
-      t.setAttribute("aria-selected", String(on));
-      t.tabIndex = on ? 0 : -1;
-      document.getElementById(t.getAttribute("aria-controls")).hidden = !on;
-    }
-  };
-  list.addEventListener("click", (e) => {
-    const tab = e.target.closest('[role="tab"]');
-    if (tab) select(tab);
-  });
-  list.addEventListener("keydown", (e) => {
+const tabs = [...document.querySelectorAll('[role="tab"]')];
+const select = (tab) => {
+  for (const t of tabs) {
+    const on = t === tab;
+    t.setAttribute("aria-selected", String(on));
+    t.tabIndex = on ? 0 : -1;
+    byId(t.getAttribute("aria-controls")).hidden = !on;
+  }
+};
+tabs.forEach((tab, i) => {
+  tab.addEventListener("click", () => select(tab));
+  tab.addEventListener("keydown", (e) => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
     if (!step) return;
     e.preventDefault();
-    const next = tabs[(tabs.indexOf(document.activeElement) + step + tabs.length) % tabs.length];
+    const next = tabs[(i + step + tabs.length) % tabs.length];
     select(next);
     next.focus();
   });
-}
-
-const people = [...document.querySelectorAll(".who-btn")];
-for (const button of people) {
-  button.addEventListener("click", () => {
-    const open = button.getAttribute("aria-expanded") !== "true";
-    for (const b of people) {
-      const on = open && b === button;
-      b.setAttribute("aria-expanded", String(on));
-      document.getElementById(b.getAttribute("aria-controls")).hidden = !on;
-    }
-  });
-}
-
-const rows = [...document.querySelectorAll("[data-i]")];
-const pause = document.getElementById("pause");
-let current = 0;
-let picked = reduced;
-const show = (i) => {
-  current = i;
-  rows.forEach((row, k) => {
-    row.classList.toggle("sel", k === i);
-    row.querySelector("button").setAttribute("aria-pressed", String(k === i));
-  });
-  for (const r of document.querySelectorAll("[data-r]")) r.hidden = Number(r.dataset.r) !== i;
-};
-rows.forEach((row, i) =>
-  row.addEventListener("click", () => {
-    picked = true;
-    show(i);
-  }),
-);
-document.querySelector(".ledger").addEventListener("focusin", () => (picked = true));
-setInterval(() => {
-  if (!picked && !pause.checked && !document.hidden) show((current + 1) % rows.length);
-}, 3500);
-
-pause.addEventListener("change", () => {
-  for (const svg of document.querySelectorAll(".flow")) {
-    if (pause.checked) svg.pauseAnimations();
-    else svg.unpauseAnimations();
-  }
 });
 
-const seen = new IntersectionObserver(
-  (entries) => {
-    for (const e of entries) {
-      if (!e.isIntersecting) continue;
-      e.target.classList.add("in");
-      seen.unobserve(e.target);
-    }
-  },
-  { threshold: 0.2 },
-);
-for (const el of document.querySelectorAll(".reveal")) seen.observe(el);
+const receipts = [...document.querySelectorAll("[data-r]")];
+let current = receipts.findIndex((r) => !r.hidden);
+const turn = (step) => {
+  current = (current + step + receipts.length) % receipts.length;
+  receipts.forEach((r, i) => (r.hidden = i !== current));
+  byId("count").textContent = `Request ${current + 1} of ${receipts.length}`;
+};
+byId("prev").addEventListener("click", () => turn(-1));
+byId("next").addEventListener("click", () => turn(1));
 
-const place = (plot, tip, x, text) => {
-  tip.textContent = text;
-  tip.hidden = false;
-  const left = Math.max(0, Math.min(x + 12, plot.clientWidth - tip.offsetWidth));
-  tip.style.left = `${left}px`;
+const taken = new Set(
+  `alias bash bg break builtin case cat cd chmod chown cmd command continue coproc cp curl declare dir disown
+  do docker done echo elif else enable esac eval exec exit export false fg fi for function gh git hash help
+  history if in jobs kill let local logout ls mkdir mv node npm npx popd powershell printf ps pushd pwd pwsh
+  python python3 read readonly return rm select set sh shift source ssh sudo test then time times trap true
+  type typeset ulimit umask unalias unset until wait wget where which while zsh
+  claude codex copilot droid jan omp opencode pi`.split(/\s+/),
+);
+const problem = (name) => {
+  if (!name || name === "tokevo") return "";
+  if (!/^[a-z][a-z0-9-]{0,22}[a-z0-9]$/.test(name)) return "Use 2 to 24 letters, digits or dashes, starting with a letter.";
+  if (name.startsWith("tokevo-")) return "Names that start with tokevo- are used by Tokevo itself.";
+  return taken.has(name) ? `${name} is already the name of another command.` : "";
 };
 
-const figure = document.querySelector("[data-line]");
-{
-  const { a, b } = JSON.parse(figure.dataset.line);
-  const plot = figure.querySelector(".plot");
-  const svg = plot.querySelector("svg");
-  const tip = plot.querySelector(".tip");
-  const cross = svg.querySelector(".cross");
-  const y = (v) => 236 - (v / 7000) * 214;
-  const usd = (v) => `$${v.toLocaleString("en-US")}`;
-  svg.addEventListener("pointermove", (e) => {
-    const box = svg.getBoundingClientRect();
-    const x = ((e.clientX - box.left) / box.width) * 560;
-    const day = Math.max(1, Math.min(30, Math.round((x - 44) / (500 / 30))));
-    const px = 44 + day * (500 / 30);
-    cross.setAttribute("visibility", "visible");
-    cross.setAttribute("transform", `translate(${px} 0)`);
-    cross.querySelector(".ca").setAttribute("cy", y(a[day]));
-    cross.querySelector(".cb").setAttribute("cy", y(b[day]));
-    place(plot, tip, (px / 560) * box.width, `Day ${day}\nAutomatic ${usd(a[day])}\nStrongest tier ${usd(b[day])}`);
-  });
-  svg.addEventListener("pointerleave", () => {
-    cross.setAttribute("visibility", "hidden");
-    tip.hidden = true;
+const tools = [...byId("chips").children];
+const field = byId("name");
+const hint = byId("hint");
+const advice = hint.textContent;
+let tool = tools[0].dataset.command;
+const showCommand = () => {
+  const typed = field.value.trim().toLowerCase();
+  const error = problem(typed);
+  const name = typed && !error ? typed : "tokevo";
+  hint.textContent = error || advice;
+  hint.classList.toggle("err", Boolean(error));
+  field.setAttribute("aria-invalid", String(Boolean(error)));
+  byId("cn").textContent = name;
+  byId("ct").textContent = tool;
+  byId("also").textContent = name === "tokevo" ? "The command everyone starts with." : `tokevo launch ${tool} keeps working too.`;
+};
+for (const button of tools) {
+  button.addEventListener("click", () => {
+    tool = button.dataset.command;
+    for (const b of tools) b.setAttribute("aria-pressed", String(b === button));
+    showCommand();
   });
 }
+field.addEventListener("input", showCommand);
+showCommand();
 
-for (const bar of document.querySelectorAll("[data-tip]")) {
-  const plot = bar.closest(".plot");
-  const tip = plot.querySelector(".tip");
-  bar.addEventListener("pointerenter", () => {
-    const x = bar.getBoundingClientRect().right - plot.getBoundingClientRect().left;
-    place(plot, tip, x, bar.dataset.tip.replaceAll("|", "\n"));
-  });
-  bar.addEventListener("pointerleave", () => (tip.hidden = true));
-}
-
-for (const link of document.querySelectorAll(".menu a")) {
-  link.addEventListener("click", () => (link.closest("details").open = false));
-}
-
-for (const button of document.querySelectorAll("[data-copy]")) {
-  const label = button.textContent;
-  button.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(document.getElementById(button.dataset.copy).textContent);
-      button.textContent = "Copied";
-    } catch {
-      button.textContent = "Select the text to copy it";
-    }
-    setTimeout(() => (button.textContent = label), 2000);
-  });
-}
+const copy = byId("copy");
+const copyLabel = copy.textContent;
+copy.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(byId("cmd").textContent);
+    copy.textContent = "Copied";
+  } catch {
+    copy.textContent = "Select the text to copy it";
+  }
+  setTimeout(() => (copy.textContent = copyLabel), 2000);
+});

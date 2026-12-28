@@ -1,0 +1,93 @@
+---
+title: All features
+description: Everything Tokevo does today, with a link to the page that explains each part.
+---
+
+Some features are off until an administrator turns them on. **Large installs** marks what needs the [multi-container setup](https://github.com/locnguyen1986/tokevo/blob/main/ee/README.md).
+
+## Understand
+
+See how your teams work with AI from the signals their tools already send.
+
+- **[Live sessions](/getting-started/insights)**: Who is coding through Tokevo now, with which tool and model, and for how long.
+- **[Work summaries](/getting-started/insights)**: A written digest of what each team worked on. Prompt summaries are optional.
+- **[Working hours and output](/getting-started/insights)**: Active time, prompts, commits and pull requests by team and person.
+- **[Ask from your AI client](/getting-started/insights-mcp)**: Read insights and usage over MCP from Claude, Cursor and others, read-only and limited to your permissions.
+
+## Route
+
+Pick the model for each request, and keep serving when a provider fails.
+
+- **[Automatic model choice](/getting-started/auto-routing)**: Name `tokevo/auto`. A small classifier sends each request to the cheapest tier that can answer it well.
+- **[Routing report](/getting-started/auto-routing/report)**: See where traffic went, what routing saved against your strongest tier, and how often a follow-up corrected an answer.
+- **[Virtual models with fallback](https://github.com/locnguyen1986/tokevo/blob/main/docs/adr/0005-virtual-models-fallback.md)**: One name for an ordered chain of models. When a model fails before its answer starts, the next one takes over within the same request.
+- **[Routing rules](/getting-started/auto-routing/configure)**: Send requests to a tier by rules you write, such as a tag or a tool. Try them in shadow before they decide.
+- **[Escalation for stuck agents](https://github.com/locnguyen1986/tokevo/blob/main/docs/adr/0017-escalate-on-tool-failures.md)**: When an agent’s tools keep failing, its next turn moves up a tier, within limits you set.
+- **[Evaluations](/getting-started/auto-routing/evals)**: Score models and unsaved routing policies on your own test set before you change anything.
+- **[Routing suggestions](/getting-started/auto-routing/report)**: Get policy changes proposed from your traffic and evaluations. An administrator decides.
+- **[Fusion models](https://github.com/locnguyen1986/tokevo/blob/main/docs/adr/0022-fusion-models.md)**: Let several models answer and a judge write the reply, with every part metered.
+- **[Models on your computer](/self-hosting/connect-a-computer)**: Share a model from a laptop or workstation that Tokevo cannot reach.
+- **[Your own provider keys](/getting-started/bring-your-own-key)**: Run Anthropic and OpenAI traffic on your organization’s own accounts, metered at a price you set.
+- **[Many providers, one catalog](https://github.com/locnguyen1986/tokevo/blob/main/tokevo-services/docs/reference/models.md)**: Anthropic, OpenAI, Azure, Google, Mistral, Groq, Bedrock, OpenRouter, Ollama and any OpenAI-compatible endpoint.
+- **[Your own models](https://github.com/locnguyen1986/tokevo/blob/main/tokevo-services/docs/reference/remote-llm-provider.md)**: Put models you host behind the same address, keys and budgets, through Ollama or an OpenAI-compatible server.
+
+## Build
+
+Use the API you already use. Tokevo forwards each request in its provider’s own format.
+
+- **[Chat, Messages and Responses](/developers/api-reference/messages)**: OpenAI Chat Completions, OpenAI Responses and Anthropic Messages, with streaming and tool calls.
+- **[Images](/developers/api-reference/images)**: Generate and edit images with the OpenAI Images API shape.
+- **[Transcription and speech](/developers/api-reference/audio)**: Speech to text billed per second, and text to speech billed per sentence.
+- **[Realtime voice](/developers/api-reference/realtime)**: Speech-to-speech sessions over WebSocket and WebRTC, metered per turn.
+- **[Web search and fetch](/developers/api-reference/web-search)**: Search the web and read pages through one API, answered by Serper, Exa or DeepSeek.
+- **[Structured evaluation](/developers/api-reference/systemone)**: Ask typed questions about a state and get calibrated answers from TypeSafe’s Jev model.
+- **[Versioned prompts](/getting-started/prompts)**: Keep prompts in one place, compare versions, and let applications read the live one by name.
+- **[Usage API](/developers/api-reference/usage)**: Check usage and the cost of a single request from your own code.
+- **[Plan orchestration](https://github.com/locnguyen1986/tokevo/blob/main/tokevo-cli/docs/orchestrate-command.md)**: Turn a written plan into tasks and run Claude Code agents through them in parallel, with checks on the results.
+
+## Meter and cap
+
+Know what every token cost, who spent it, and stop it at the number you chose.
+
+- **[Usage analytics](/getting-started/usage-and-spending)**: Cost, tokens, latency and errors by team, member, key, agent, tag, model and provider.
+- **[Tokenomics](/getting-started/usage-and-spending)**: What a result costs, what failed work cost, what caching saved, and what the month ends at.
+- **[Budgets that stop requests](/getting-started/budgets-and-limits)**: Cap an organization, team, member or agent by month, week, rolling days or a fixed window. Limit it to certain models.
+- **[Alerts and webhooks](https://github.com/locnguyen1986/tokevo/blob/main/tokevo-services/docs/reference/budget-webhooks.md)**: Alerts at 50%, 80% and 100% by default, by email or signed webhook.
+- **[Tags](/getting-started/tags)**: Label requests with a header, then report on the labels or give each tagged user their own allowance.
+- **[Metrics for Prometheus](/getting-started/metrics)**: Scrape your organization’s requests, tokens and cost into your own dashboards and alerts.
+- **[Monthly reports](/getting-started/monthly-reports)**: A month of usage in one printable page or a set of CSV files, generated on the 1st if you like.
+- **[Spend linked to outcomes](https://github.com/locnguyen1986/tokevo/blob/main/tokevo-services/docs/reference/value-outcomes.md)**: Report merged pull requests or closed tickets and see what each one cost.
+- **[Prepaid credit and payments](/getting-started/credits-and-billing)**: Wallets, cards, automatic top-up, refunds and an append-only ledger, with Stripe or Airwallex.
+
+## Protect
+
+Screen what leaves, keep what you record, and store it where you choose.
+
+- **[Guardrails](/getting-started/guardrails)**: Find secrets, personal data, keywords and prompt injection. Flag, mask, cloak or block them, in prompts and answers.
+- **[223 secret formats](/getting-started/guardrails)**: Built-in detection for cloud, source control, payment and AI provider keys. Screening runs inside Tokevo.
+- **[Agent firewall](/getting-started/guardrails)**: Allow, flag or block the tools a model asks an agent to run.
+- **[Data capture](/getting-started/data-capture)**: Record full requests and responses, or only metadata, in your own S3-compatible bucket.
+- **[Retention and purge](/getting-started/data-capture)**: Set how long records live, redact secrets before storage, and purge a date range with an audit entry.
+- **[Dataset export](/getting-started/data-capture)**: Search, label and export captured conversations as a training dataset.
+
+## Govern
+
+Give people and agents exactly the access they need.
+
+- **[Organizations and teams](/getting-started/organizations-and-teams)**: Separate workspaces with their own members, keys, budgets and settings.
+- **[Roles](/admin/rbac)**: Fixed roles for platform, organization and team, with a floor that keeps at least one owner.
+- **[Agents with their own keys](/getting-started/agents)**: Give a bot or CI job an identity your organization owns, with its own keys and limits.
+- **[Keys tied to an address](/developers/developer-guide/authentication)**: Limit an API key to your servers’ addresses, so a copy of it is of no use elsewhere.
+- **[Single sign-on](/getting-started/single-sign-on)** (Large installs): Verify your domain and sign people in with your own OIDC or SAML provider.
+- **[Directory sync](/admin/directory-lifecycle-sync)** (Large installs): Suspend access and API keys when an account is disabled in Keycloak.
+- **[Connected applications](/admin/connected-applications)**: Let your own apps sign people in with their Tokevo account.
+
+## Operate
+
+Run it yourself, and see that it is healthy.
+
+- **[One command to run](/self-hosting/lite)**: Tokevo Lite is one program with its own PostgreSQL. It also runs as a container.
+- **[Platform console](https://github.com/locnguyen1986/tokevo/blob/main/tokevo-services/docs/reference/operator-incident-controls.md)**: Manage providers, models, prices, organizations and incident controls in one place.
+- **[Status page](https://github.com/locnguyen1986/tokevo/blob/main/tokevo-services/docs/reference/platform-status.md)**: See whether each feature is enabled, configured and working, with a public summary endpoint.
+- **[Traces and metrics](https://github.com/locnguyen1986/tokevo/blob/main/ee/README.md)** (Large installs): OpenTelemetry traces and Prometheus metrics, with a Grafana, Jaeger and Pyroscope stack.
+- **[Your own command name](/self-hosting/configuration#use-your-own-command-name)**: Let people type `acme launch claude` in place of `tokevo launch claude`.
