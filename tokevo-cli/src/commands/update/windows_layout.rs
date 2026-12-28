@@ -216,6 +216,7 @@ pub fn install_release(
         return Err(err);
     }
 
+    crate::commands::alias::carry_scripts(&layout.bin(), &release);
     switch_bin(layout, &release, link)?;
 
     let mut keep = keep.to_vec();

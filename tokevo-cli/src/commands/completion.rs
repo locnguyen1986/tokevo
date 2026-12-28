@@ -11,7 +11,7 @@ pub fn run_completion(shell: &str, name: Option<&str>) {
     };
     let mut command = crate::cli::build_command();
     let bin_name = name
-        .unwrap_or_else(|| crate::band::current().cli_name())
-        .to_string();
+        .map(str::to_string)
+        .unwrap_or_else(crate::band::command_name);
     clap_complete::generate(shell, &mut command, bin_name, &mut std::io::stdout());
 }

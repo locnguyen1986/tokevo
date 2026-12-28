@@ -269,6 +269,8 @@ type Config struct {
 
 	LoginMethods []string `env:"LOGIN_METHODS" envSeparator:"," envDefault:"google"`
 
+	CLICommand string `env:"CLI_COMMAND"`
+
 	AdminImpersonationEnabled bool `env:"ADMIN_IMPERSONATION_ENABLED" envDefault:"false"`
 
 	EnvReloadedAt time.Time

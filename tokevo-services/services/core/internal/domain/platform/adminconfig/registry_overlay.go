@@ -93,6 +93,7 @@ var hotKeys = map[string]bool{
 	"MODEL_SYNC_ENABLED":          true,
 	"OAUTH_FRONTEND_URL":          true,
 	"LOGIN_METHODS":               true,
+	"CLI_COMMAND":                 true,
 	"INFERENCE_TRAFFIC_POLICY":    true,
 	"INFERENCE_COOLDOWN_MAX":      true,
 	"STREAM_KEEPALIVE_INTERVAL":   true,
@@ -174,6 +175,14 @@ var overlay = map[string]overlayEntry{
 				return errors.New("setting requires a comma-separated list of google, microsoft, or none")
 			}
 			return nil
+		},
+	},
+	"CLI_COMMAND": {
+		Category:    "Command line",
+		Description: "The name people type in a terminal, next to tokevo: acme gives acme launch claude. The setup page installs it.",
+		Validate: func(value string) error {
+			_, err := config.ParseCLICommand(value)
+			return err
 		},
 	},
 	"OAUTH_FRONTEND_URL": {

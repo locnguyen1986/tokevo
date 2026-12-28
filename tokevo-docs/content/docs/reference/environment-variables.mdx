@@ -63,6 +63,7 @@ The base Compose stack does not start Keycloak: point these at an existing insta
 | `TOKEVO_AUTH_EMAIL_CODE_LOGIN_ENABLED` | `false` | Default for sign-in by emailed one-time code; overridable in the console. Also needs `KEYCLOAK_ISSUER`, `JWT_SIGNING_SECRET` and SMTP. |
 | `TOKEVO_AUTH_SELF_SIGNUP_ENABLED` | `false` | Default for self-service sign-up; overridable in the console. Needs SMTP. |
 | `TOKEVO_CORE_LOGIN_METHODS` | `google` | Read by core. Provider buttons, in order: `google`, `microsoft`, or `none`; overridable in the console. |
+| `TOKEVO_CORE_CLI_COMMAND` | `tokevo` | Read by core. The name people type in a terminal; overridable on the setup page. See [use your own command name](/self-hosting/configuration#use-your-own-command-name). |
 | `TOKEVO_CORE_OIDC_PUBLIC_URL` | base URL | Read by core. Keycloak address advertised to browsers |
 | `TOKEVO_AUTH_KEYCLOAK_BASE_URL` | — | Keycloak address the auth service uses |
 | `TOKEVO_AUTH_KEYCLOAK_REALM` | — | Realm the auth service administers |

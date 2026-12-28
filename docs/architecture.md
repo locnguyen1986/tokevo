@@ -140,6 +140,9 @@ management key ([ADR-0027](adr/0027-model-keys-do-not-administer.md)).
 **Sessions.** Auth accepts an access token only while its session lives, so signing out ends access at once. Where Tokevo checks the
 password, a person can add an authenticator code to it ([ADR-0030](adr/0030-authenticator-codes.md)).
 
+**Command line.** The CLI is always installed as `tokevo`. A deployment can add a name of its own, which starts the same program
+([ADR-0036](adr/0036-a-command-name-is-added-never-replaced.md)).
+
 **Evidence.** Captured content, request tags, guardrail events and client telemetry never grant access and never set a price
 ([ADR-0013](adr/0013-labels-are-not-evidence.md)). Calls imported from Langfuse are history: they never enter usage, limits or billing ([ADR-0029](adr/0029-import-from-langfuse-as-history.md)).
 

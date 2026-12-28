@@ -2665,6 +2665,21 @@
     },
     {
       "service": "core",
+      "key": "CLI_COMMAND",
+      "type": "string",
+      "default": null,
+      "required": false,
+      "sources": [
+        "tokevo-services/services/core/internal/config/config.go"
+      ],
+      "runtime": "TOKEVO_CORE_CLI_COMMAND",
+      "sensitive": false,
+      "lifecycle": "startup",
+      "required_when": [],
+      "diagnostic": "{ENV}_CORE_CLI_COMMAND"
+    },
+    {
+      "service": "core",
       "key": "CORS_EXTRA_ORIGINS",
       "type": "string",
       "default": null,

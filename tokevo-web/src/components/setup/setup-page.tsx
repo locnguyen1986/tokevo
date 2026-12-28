@@ -37,6 +37,7 @@ function Setup({ organizationId, name, personal, canCreateTeam }: { organization
   const navigate = useNavigate();
   const canAddModels = usePlatformRbacStore((s) => s.scopedPermissions["platform:"]?.has(PlatformPermissions.AdminModels) ?? false);
   const canSetUpInsights = usePlatformRbacStore((s) => s.scopedPermissions["platform:"]?.has(PlatformPermissions.AdminWorkspace) ?? false);
+  const canName = usePlatformRbacStore((s) => s.scopedPermissions["platform:"]?.has(PlatformPermissions.AdminSettings) ?? false);
   const canInvite = useOrgPermission(PlatformPermissions.OrgMembersInvite, organizationId) && !personal;
   const canLimit = useOrgPermission(PlatformPermissions.OrgUsageLimits, organizationId) && !personal;
   const managesKeys = useOrgPermission(PlatformPermissions.OrgProvidersManage, organizationId);
@@ -98,7 +99,7 @@ function Setup({ organizationId, name, personal, canCreateTeam }: { organization
           ) : (
             <ModelsStep catalog={demoOnly ? catalog : (catalog?.filter((model) => !isDemoModel(model.id)) ?? null)} demoOnly={demoOnly} canAdd={canAddModels} canBringKeys={canBringKeys} insights={canSetUpInsights ? { organizationId, personal } : null} onSaved={loadCatalog} />
           )}
-          <ConnectStep modelIds={modelIds} connected={latest.request !== null} organizationId={organizationId} />
+          <ConnectStep modelIds={modelIds} connected={latest.request !== null} organizationId={organizationId} canName={canName} />
           {canInvite ? <PeopleStep organizationId={organizationId} canLimit={canLimit} /> : null}
         </div>
         <aside className="space-y-4 lg:sticky lg:top-6 lg:self-start">

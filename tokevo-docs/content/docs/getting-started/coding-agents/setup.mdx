@@ -28,6 +28,14 @@ The installer verifies the download against the release checksum, installs the c
 - **Windows:** the command works in the same PowerShell window straight away. Terminals that were already open need a restart.
 - **macOS and Linux:** `curl … | bash` cannot change the shell you typed into. Open a new terminal, or run the `export PATH=…` line the installer prints.
 
+### Use another name
+
+`tokevo alias acme` adds a second name for the command, so `acme launch claude` works too. `tokevo` keeps working. When your administrator has chosen a name for everyone, the install command on the setup page adds it for you. Installers also read `TOKEVO_CLI_COMMAND`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/locnguyen1986/tokevo/main/tokevo-web/public/install.sh | TOKEVO_CLI_COMMAND=acme bash
+```
+
 ## Authenticate
 
 Run the command for your deployment and complete browser approval in the intended account and organization:

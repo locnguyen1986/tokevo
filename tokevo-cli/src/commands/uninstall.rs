@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use crate::commands::alias::Names;
 use crate::commands::update::{host_installed_binary_path, windows_layout::move_aside};
 use crate::config::{config_dir, config_file};
 use crate::platform::is_windows;
@@ -90,6 +91,17 @@ pub fn run_uninstall_with(
                 log_error(&format!("Failed to remove config file: {err}"));
                 return 1;
             }
+        }
+    }
+
+    let names = Names {
+        binary: &paths.binary_path,
+        windows: is_windows(),
+    };
+    for name in names.list() {
+        match names.remove(&name) {
+            Ok(_) => log_success(&format!("Removed the name {name}")),
+            Err(err) => log_info(&err),
         }
     }
 
@@ -211,9 +223,15 @@ mod tests {
         std::fs::write(&paths.binary_path, "bin").unwrap();
         std::fs::write(&paths.config_file, "{}").unwrap();
         std::fs::write(paths.config_dir.join("other.json"), "{}").unwrap();
+        let names = Names {
+            binary: &paths.binary_path,
+            windows: is_windows(),
+        };
+        names.add("acme", None).unwrap();
 
         let mut confirm = || "yes".to_string();
         assert_eq!(run_uninstall_with(false, false, &paths, &mut confirm), 0);
+        assert!(names.list().is_empty());
         assert!(!paths.binary_path.exists());
         assert!(!paths.config_file.exists());
         assert!(paths.config_dir.join("other.json").exists());

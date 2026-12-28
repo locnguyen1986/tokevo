@@ -14,10 +14,16 @@ interface AuthConfig {
   google_direct?: boolean;
   self_signup?: boolean;
   billing_enabled?: boolean;
+  cli_command?: string;
 }
 
 export function billingEnabledOf(cfg: Pick<AuthConfig, "billing_enabled"> | null | undefined): boolean {
   return cfg?.billing_enabled !== false;
+}
+
+export function cliCommandOf(cfg: Pick<AuthConfig, "cli_command"> | null | undefined): string | null {
+  const name = cfg?.cli_command;
+  return typeof name === "string" && name !== "tokevo" && /^[a-z][a-z0-9-]{0,22}[a-z0-9]$/.test(name) ? name : null;
 }
 
 const KNOWN_LOGIN_METHODS: readonly LoginMethod[] = ["password", "email_code", "google", "microsoft"];

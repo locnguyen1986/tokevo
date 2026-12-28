@@ -25,6 +25,7 @@ No deployment yet? `tokevo up` runs Tokevo Lite on Linux or macOS and prints a w
 |---|---|
 | `tokevo auth`, `auth-token`, `auth logout` | Browser login, login with an access token (servers, restricted networks), logout |
 | `tokevo org list / current / switch` | Choose the paying organization |
+| `tokevo alias <name>` | Another name for the command, such as your company's |
 | `tokevo status`, `version`, `update`, `uninstall` | State of the login and the install |
 | `tokevo launch <tool>` | Start a coding agent through Tokevo |
 | `tokevo usage`, `usage limits` | Token usage and limits |
@@ -68,6 +69,7 @@ Settings live in `~/.tokevo/config.json`. `TOKEVO_API_KEY` with `TOKEVO_BASE_URL
 |---|---|
 | `TOKEVO_RELEASES_URL` | Release source for the installers, `tokevo update` and `tokevo status` |
 | `TOKEVO_DISABLE_AUTO_UPDATE=1` | No self-update check before a launch |
+| `TOKEVO_CLI_COMMAND=<name>` | Installers: also add this name for the command, as `tokevo alias` does |
 | `TOKEVO_SKIP_AUTH=1` | Installers: do not run `tokevo auth` |
 | `TOKEVO_DEBUG=1` | Show the release source, hashes, config path and launch steps |
 | `TOKEVO_BAND` | `prod`, `dev` or `stag`; see below |

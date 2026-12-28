@@ -102,6 +102,10 @@ For tests: forget a confirmed password-email answer.
 - `const controller = new AbortController();`: AbortSignal.timeout is not available in every target browser, so drive the controller manually and always clear the timer.
 - `const localRedirectUri = import.meta.env.VITE_OAUTH_REDIRECT_URI;`: Allow local dev to override the redirect URI from the env var
 
+### `cliCommandOf`
+
+The name ends up in a command that people paste into a terminal, so anything but a plain name is dropped here too, whatever the server sent.
+
 ## auth-store.ts
 
 The API client reads the session through this store; see registerAuthStore.

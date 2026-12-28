@@ -191,12 +191,26 @@ export function toolWarning(tool: ToolId, modelIds: string[]): string | null {
 
 const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
 
-export function launchCommand(input: { tool: "claude" | "codex" | "opencode"; cli: string; webOrigin: string; endpoint: string; windows: boolean }): string {
-  if (input.windows) {
-    const ps = (text: string) => `'${text.replaceAll("'", "''")}'`;
-    return `& ([scriptblock]::Create((iwr -useb ${ps(`${input.webOrigin}/install.ps1`)}))) -ApiUrl ${ps(input.endpoint)}\n${input.cli} launch ${input.tool}`;
+const psQuote = (text: string) => `'${text.replaceAll("'", "''")}'`;
+
+export function installCommand(input: { webOrigin: string; endpoint?: string; commandName: string | null; windows: boolean }): string {
+  const { webOrigin, endpoint, commandName, windows } = input;
+  const options = [
+    [windows ? "-ApiUrl" : "--api-url", endpoint],
+    [windows ? "-CommandName" : "--command-name", commandName],
+  ].flatMap(([flag, value]) => (value ? [`${flag} ${windows ? psQuote(value) : quote(value)}`] : [])).join(" ");
+  if (windows) {
+    const script = `iwr -useb ${psQuote(`${webOrigin}/install.ps1`)}`;
+    return options ? `& ([scriptblock]::Create((${script}))) ${options}` : `${script} | iex`;
   }
-  return `curl -fsSL ${quote(`${input.webOrigin}/install.sh`)} | bash -s -- --api-url ${quote(input.endpoint)} &&\nPATH="$HOME/.local/bin:$PATH" ${input.cli} launch ${input.tool}`;
+  return `curl -fsSL ${quote(`${webOrigin}/install.sh`)} | bash${options ? ` -s -- ${options}` : ""}`;
+}
+
+export function launchCommand(input: { tool: "claude" | "codex" | "opencode"; cli: string; commandName: string | null; webOrigin: string; endpoint: string; windows: boolean }): string {
+  const launch = `${input.cli} launch ${input.tool}`;
+  return input.windows
+    ? `${installCommand(input)}\n${launch}`
+    : `${installCommand(input)} &&\nPATH="$HOME/.local/bin:$PATH" ${launch}`;
 }
 
 export function agentPrompt(webOrigin: string): string {

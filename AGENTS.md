@@ -33,7 +33,7 @@ The [setup skill](.agents/skills/tokevo-setup/SKILL.md) has the whole procedure.
 ## Boundaries
 
 - Nothing outside `ee/` imports from `ee/`.
-- Customer and organization work belongs in `tokevo-web`; platform work belongs in `tokevo-admin`. The one exception is the setup page (`/setup`), where a platform administrator adds a model provider. It needs `admin.models.manage` at platform scope, never an organization role.
+- Customer and organization work belongs in `tokevo-web`; platform work belongs in `tokevo-admin`. The one exception is the setup page (`/setup`), where a platform administrator adds a model provider (`admin.models.manage`) and names the command (`admin.settings.manage`). Both are needed at platform scope, never as an organization role.
 - Permissions, usage limits and prepaid credit are three different systems. Do not use one to stand in for another.
 - A platform role gives no access inside an organization. The active organization and the organization an API key is bound to are different things.
 - Personal and shared organizations use the same billing. `is_personal` changes presentation and provisioning only.

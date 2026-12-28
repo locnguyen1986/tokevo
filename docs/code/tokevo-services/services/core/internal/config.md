@@ -456,6 +456,10 @@ It returns ZERO — which the coordinator reads as "no cap" — for an empty or 
 
 DefaultModelProviderSecret is MODEL_PROVIDER_SECRET's envDefault, named so boot can warn when a deployment still runs on it. A test pins the two.
 
+## cli_command.go
+
+`ParseCLICommand` checks the name people type in place of `tokevo` (`CLI_COMMAND`), at start, in the console and when an override is applied. Empty means `tokevo`. `takenCommands` matches `TAKEN` in the CLI's `commands/alias.rs`.
+
 ## dialect_refusals.go
 
 ### `DialectRefusalRouteNames`

@@ -30,11 +30,12 @@ async function fixture(page: Page, person: Person, models: string[] = []) {
     if (path === '/v1/me/bootstrap') return send({ ok: true, user_id: 7, onboarding_eligible: true, personal_org: { state: 'active', organization_id: 7 } });
     if (path === '/v1/me/org-features') return send({ organization_id: org.id, features: {} });
     if (path === '/v1/me/permissions') return send({ data: { assignments: [], permissions: person === 'administrator'
-      ? { 'platform:': { 'admin.models.manage': true, 'admin.workspace.manage': true }, 'org:5': { 'org.admin': true, 'org.members.invite': true, 'org.usage_limits.manage': true } }
+      ? { 'platform:': { 'admin.models.manage': true, 'admin.workspace.manage': true, 'admin.settings.manage': true }, 'org:5': { 'org.admin': true, 'org.members.invite': true, 'org.usage_limits.manage': true } }
       : {} } });
     if (path === '/v1/models') return send({ data: state.models.map((id) => ({ id })) });
     if (path === '/v1/usage/me/requests') return send({ data: state.requests });
     if (post) state.sent.push({ path, body });
+    if (path === '/v1/admin/config/CLI_COMMAND') return body.value === 'claude' ? send({ error: 'claude is already the name of another command' }, 400) : send({ config_value: body.value });
     if (path === '/v1/admin/providers' && !post) return send({ data: [] });
     if (path === '/v1/admin/providers') return send({ id: 'prov_1' });
     if (path === '/v1/admin/providers/preview-models') return send({ data: [
@@ -142,4 +143,27 @@ test('a first sign-in on Home continues on the setup page', async ({ page }) => 
   await expect(page).toHaveURL('http://127.0.0.1:3127/setup');
   await expect(page.getByLabel('Team or company name')).toHaveValue('Acme Labs');
   await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('an administrator gives the command a name of its own', async ({ page }) => {
+  await fixture(page, 'administrator', ['acme/claude-sonnet']);
+  await page.goto('/setup');
+  const connect = page.getByTestId('setup-connect');
+  await expect(connect.getByTestId('setup-command')).toContainText('tokevo launch claude');
+  await connect.getByRole('button', { name: 'Use your own name' }).click();
+  await connect.getByLabel('Command name').fill('claude');
+  await connect.getByRole('button', { name: 'Save' }).click();
+  await expect(connect.getByRole('alert')).toContainText('already the name of another command');
+  await connect.getByLabel('Command name').fill('Acme');
+  await connect.getByRole('button', { name: 'Save' }).click();
+  await expect(connect.getByTestId('setup-command')).toContainText(`--command-name 'acme'`);
+  await expect(connect.getByTestId('setup-command')).toContainText('acme launch claude');
+});
+
+test('a member uses the name and cannot change it', async ({ page }) => {
+  await fixture(page, 'member', ['acme/claude-sonnet']);
+  await page.route('**/v1/auth-config', (route) => route.fulfill({ json: { auth_mode: 'oauth', cli_command: 'acme' } }));
+  await page.goto('/setup');
+  await expect(page.getByTestId('setup-command')).toContainText('acme launch claude');
+  await expect(page.getByRole('button', { name: 'Use your own name' })).toHaveCount(0);
 });

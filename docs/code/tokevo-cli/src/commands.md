@@ -1,5 +1,14 @@
 # tokevo-cli/src/commands
 
+## alias.rs
+
+`tokevo alias`: other names for the same program ([ADR-0036](../../../adr/0036-a-command-name-is-added-never-replaced.md)).
+
+- On macOS and Linux a name is a relative symbolic link next to the binary, so an update that replaces the binary keeps it. On Windows it is a `.cmd` script whose first line is `SCRIPT_MARK`; it sets `TOKEVO_COMMAND_NAME`, because the program sees only its own file name.
+- `TAKEN` matches `takenCommands` in core's `config/cli_command.go`. The server and the computer must refuse the same words.
+- Nothing records the names. `Names::owns` recognises a link to this binary or a script with the mark, and only those are listed or removed.
+- `carry_scripts`: on Windows each release has a folder of its own, so an update copies the scripts into the new one before it switches. `Copy-CommandNames` in `install.ps1` does the same.
+
 ## auth.rs
 
 Port of commands/auth.ts: browser-approval login (primary), paste-token fallback (`tokevo auth-token`, `--paste-token`, or old servers), and the `auth status` / `auth logout` subcommands.
@@ -486,6 +495,10 @@ The rollback story ("re-release with a higher version and everything upgrades on
 
 - `assert_eq!(`: POSIX shares ~/.local/bin and differs by file name only
 - `let dir = Path::new("/home/me/.local/bin");`: a stag exec path is recognised as the installed binary; a prod one is not
+
+### `host_installed_binary_path`
+
+Off Windows the path is resolved first: macOS reports the link that was run, and an update must replace the binary behind it.
 
 ## usage.rs
 
