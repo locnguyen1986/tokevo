@@ -1,12 +1,12 @@
 const flow = document.getElementById("flow");
 const NS = "http://www.w3.org/2000/svg";
 const jobs = [
-  { from: 0, ask: "fix the 1¢ refund bug", tokens: 41.3, cost: 0.42, saved: 0.18, work: "Checkout rewrite", did: ["Fixed a one-cent", "rounding error"] },
-  { from: 1, ask: "deploy, key AKIA4X7Q2M", hide: "AKIA4X7Q2M", tokens: 12.6, cost: 0.11, saved: 0.05, work: "Search index", did: ["Deployed the new", "indexer to staging"] },
+  { from: 0, ask: "create the ledger tables", tokens: 41.3, cost: 0.42, saved: 0.18, work: "Payments ledger", did: ["Added tables that", "always balance"] },
+  { from: 1, ask: "deploy, key AKIA4X7Q2M", hide: "AKIA4X7Q2M", tokens: 12.6, cost: 0.11, saved: 0.05, work: "Agent checkout", did: ["Put checkout on the", "test server"] },
   { from: 3, ask: "refund card 4111 1111", stop: true },
-  { from: 2, ask: "draft reply to #2214", tokens: 8.4, cost: 0.06, saved: 0.03, work: "Support tools", did: ["Drafted a reply from", "past tickets"] },
-  { from: 0, ask: "test partial refunds", tokens: 55.2, cost: 0.57, saved: 0.24, work: "Checkout rewrite", did: ["Added tests for", "partial refunds"] },
-  { from: 1, ask: "queue the index job", tokens: 46.8, cost: 0.48, saved: 0.21, work: "Search index", did: ["Moved indexing", "to a queue"] },
+  { from: 2, ask: "retry failed webhooks", tokens: 8.4, cost: 0.06, saved: 0.03, work: "Agent checkout", did: ["Added retries with a", "growing delay"] },
+  { from: 0, ask: "why charged twice?", tokens: 55.2, cost: 0.57, saved: 0.24, work: "Agent checkout", did: ["Fixed a retry that", "charged twice"] },
+  { from: 1, ask: "count usage per hour", tokens: 46.8, cost: 0.48, saved: 0.21, work: "Usage-based billing", did: ["Added hourly totals", "for each customer"] },
 ];
 const IN = 1500, SCAN = 1100, PASS = 350, OUT = 950, STOP = 1500, EVERY = 3700, WIDTH = 480;
 const $ = (s) => flow.querySelector(s);
