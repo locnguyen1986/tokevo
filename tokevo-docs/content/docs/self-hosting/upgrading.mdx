@@ -47,6 +47,14 @@ Budget alerts are recorded without any configuration. To email them, set `TOKEVO
 
 Do not downgrade by replacing an image and assuming the schema follows. Some down migrations deliberately refuse destructive loss of live bindings or governance. Preserve billing evidence and restore from a backup instead.
 
+## From 3.4 to 3.5
+
+**Tokevo Lite:** run `tokevo update`, then `tokevo up --upgrade`. The database does not change, and keys, providers, prices and usage stay.
+
+- **Nothing changes by itself.** `tokevo` stays the command. To add your company's name next to it, see [use your own command name](/self-hosting/configuration#use-your-own-command-name).
+- **Computers that already have Tokevo** get the name with `tokevo update` and then `tokevo alias <name>`.
+- **Several containers:** deploy core and the customer app from the same revision.
+
 ## From 3.3 to 3.4
 
 **Tokevo Lite:** run `tokevo update`, then `tokevo up --upgrade`. Keys, providers, prices and usage stay. The upgrade adds one database column and one table. Back up the home directory first, while Tokevo is stopped.
