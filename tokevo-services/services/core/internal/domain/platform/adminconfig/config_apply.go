@@ -21,6 +21,12 @@ func applyToConfig(cfg *config.Config, key, value string) {
 		}
 		return
 	}
+	if key == "CLI_COMMAND" {
+		if name, err := config.ParseCLICommand(value); err == nil {
+			cfg.CLICommand = name
+		}
+		return
+	}
 	field, ok := envField(cfg, key)
 	if !ok || !field.CanSet() {
 		return

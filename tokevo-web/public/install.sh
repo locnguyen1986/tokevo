@@ -209,10 +209,12 @@ main() {
 
     local releases_url_override=""
     local api_url_override="" # TOKEVO_INSTALLER_DEFAULT_API_URL
+    local command_name="${TOKEVO_CLI_COMMAND:-}"
     while [[ $# -gt 0 ]]; do
         case $1 in
             --releases-url)   releases_url_override="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
             --api-url)        api_url_override="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
+            --command-name)   command_name="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
             *)                shift ;;
         esac
     done
@@ -237,6 +239,10 @@ main() {
     local platform
     platform=$(detect_platform)
     install_binary "$releases_url" "$platform" "$cli_name"
+
+    if [[ -n "$command_name" && "$command_name" != "$cli_name" ]]; then
+        "$cli_name" alias "$command_name" </dev/null || log_warning "Use '${cli_name}' instead of '${command_name}'."
+    fi
 
     echo ""
 

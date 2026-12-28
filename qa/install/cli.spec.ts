@@ -1,10 +1,10 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { spawn } from 'node:child_process';
+import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import { BASE, LARGE, PROVIDER, SMALL, STATE, call, cli, eventually, install, ok, textOf, complete, type Json } from './install';
 
-const { owner, member, organization } = install();
+const { owner, member, organization, key } = install();
 
 test('every command explains itself', () => {
   const list = cli(['--help']).out;
@@ -130,4 +130,35 @@ test('a result costs its own work and the work that failed', async () => {
   expect(Number(checked.outcomes.results.failed_cost_usd)).toBeCloseTo(0.00027, 9);
   expect(checked.by_team).toHaveLength(1);
   expect((await ok('GET', '/v1/usage/me/analytics/value', owner.token)).by_team).toEqual([]);
+});
+
+test('the command gets a name of its own', async () => {
+  const SETTING = '/v1/admin/config/CLI_COMMAND';
+  const name = async () => (await ok('GET', '/v1/auth-config', '')).cli_command;
+  expect(await name()).toBe('tokevo');
+  expect((await call('PATCH', SETTING, owner.token, { value: 'git' })).status).toBe(400);
+  expect((await call('PATCH', SETTING, owner.token, { value: 'a; rm' })).status).toBe(400);
+  expect((await call('PATCH', SETTING, member.token, { value: 'acme' })).status, 'a member may not').toBe(403);
+  await ok('PATCH', SETTING, owner.token, { value: 'acme' });
+  expect(await name()).toBe('acme');
+  await ok('DELETE', `${SETTING}/override`, owner.token);
+  expect(await name()).toBe('tokevo');
+
+  const home = path.join(path.dirname(STATE), 'named');
+  const bin = path.join(home, '.local', 'bin');
+  mkdirSync(bin, { recursive: true });
+  copyFileSync(process.env.QA_CLI!, path.join(bin, 'tokevo'));
+  spawnFake(path.join(bin, 'claude'));
+  const run = (command: string, args: string[]) => {
+    const r = spawnSync(path.join(bin, command), args, { encoding: 'utf8', env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, TOKEVO_API_URL: BASE, TOKEVO_API_KEY: key, TOKEVO_BASE_URL: BASE, TOKEVO_CLAUDE_VERSION: '2.1.263' } });
+    return { code: r.status, out: `${r.stdout}${r.stderr}` };
+  };
+  expect(run('tokevo', ['alias', 'claude']).code, 'never hides another program').toBe(1);
+  expect(run('tokevo', ['alias', 'xyx']).out).toContain('xyx launch claude');
+  expect(run('xyx', ['--help']).out).toContain('xyx launch claude');
+  const launched = run('xyx', ['launch', 'claude', '--model', SMALL, '--', '-p', 'hi']);
+  expect(launched.out).toContain(`base=${BASE}`);
+  expect(run('tokevo', ['alias', 'xyx', '--remove']).code).toBe(0);
+  expect(run('tokevo', ['--version']).code).toBe(0);
+  rmSync(home, { recursive: true, force: true });
 });

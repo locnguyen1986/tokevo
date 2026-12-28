@@ -4,18 +4,20 @@ import { Check, Copy, Loader2 } from "lucide-react";
 import { Button, toast } from "@tokevo/ui";
 import { apiKeyService } from "@/services/admin-service";
 import { apiOrigin } from "@/lib/api-origin";
-import { cliCommandName } from "@/lib/cli-command";
+import { useCliCommand } from "@/lib/cli-command";
+import { CommandName } from "./command-name";
 import { TOOLS, agentPrompt, defaultTool, envSnippet, launchCommand, toolWarning, type ToolId } from "./setup-model";
 import { Choice, Note, Problem, Step } from "./setup-ui";
 
 const isWindows = () => typeof navigator !== "undefined" && /win/i.test(navigator.platform || navigator.userAgent);
 
-export function ConnectStep({ modelIds, connected, organizationId }: { modelIds: string[]; connected: boolean; organizationId: number }) {
+export function ConnectStep({ modelIds, connected, organizationId, canName }: { modelIds: string[]; connected: boolean; organizationId: number; canName: boolean }) {
   const [picked, setPicked] = useState<ToolId | null>(null);
   const [windows, setWindows] = useState(isWindows);
   const [key, setKey] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const { command, custom } = useCliCommand();
   const ready = modelIds.length > 0;
   const tool = picked ?? defaultTool(modelIds);
   const endpoint = apiOrigin().replace(/\/$/, "");
@@ -23,7 +25,7 @@ export function ConnectStep({ modelIds, connected, organizationId }: { modelIds:
   const warning = toolWarning(tool, modelIds);
 
   const text = launches
-    ? launchCommand({ tool, cli: cliCommandName(), webOrigin: window.location.origin, endpoint, windows })
+    ? launchCommand({ tool, cli: command, commandName: custom, webOrigin: window.location.origin, endpoint, windows })
     : tool === "agent" ? agentPrompt(window.location.origin) : envSnippet(endpoint, key ?? "YOUR_API_KEY");
   const hint = launches
     ? "Paste into a terminal. It installs the Tokevo CLI, asks you to approve once in the browser, then opens the tool. No key to copy."
@@ -70,6 +72,7 @@ export function ConnectStep({ modelIds, connected, organizationId }: { modelIds:
           <p className="min-w-0 flex-1 basis-60 text-sm leading-relaxed text-muted-foreground">{ready ? hint : "This works as soon as there is a model."}</p>
         </div>
       </div>
+      {launches && canName ? <CommandName command={command} custom={custom !== null} /> : null}
       {problem ? <Problem>{problem}</Problem> : null}
       <Note>Other clients, SDK examples and manual steps are in the <Link to="/cli" className="underline underline-offset-4">setup guide</Link>.</Note>
     </Step>

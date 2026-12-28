@@ -83,6 +83,10 @@ The band this process runs as. Computed once; stable for the process lifetime.
 
 - `assert_eq!(Band::for_url("https://gateway.example.com"), None);`: The prod band has no placeholder host: it is the fallback.
 
+### `command_name`
+
+The name that was typed, for help and completions: `TOKEVO_COMMAND_NAME` from a Windows script, else the program's file name when it is a valid other name, else the band's own. It never chooses the band.
+
 ## cli.rs
 
 Port of program.ts — the command tree, help texts, and dispatch. `launch` is registered here only for help and completions; main.rs pre-dispatches it to launch::run before clap ever parses (the passthrough semantics live in launch/args.rs).

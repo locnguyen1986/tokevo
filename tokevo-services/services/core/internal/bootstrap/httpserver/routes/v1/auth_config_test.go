@@ -83,3 +83,17 @@ func TestAuthConfigAdvertisesWhetherBillingShips(t *testing.T) {
 		t.Fatalf("a deployment without billing hides it: %v", body["billing_enabled"])
 	}
 }
+
+func TestAuthConfigNamesTheCommand(t *testing.T) {
+	boot := &config.Config{PreviewAuthMode: "oauth"}
+	if got := getAuthConfig(t, boot)["cli_command"]; got != "tokevo" {
+		t.Fatalf("without a name of its own a deployment uses tokevo: %v", got)
+	}
+	live := boot.Clone()
+	live.CLICommand = "acme"
+	config.PublishRuntime(live)
+	t.Cleanup(func() { config.PublishRuntime(nil) })
+	if got := getAuthConfig(t, boot)["cli_command"]; got != "acme" {
+		t.Fatalf("a change applies without a restart: %v", got)
+	}
+}

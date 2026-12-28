@@ -6,7 +6,7 @@ use crate::version::{CLI_DESCRIPTION, CLI_VERSION};
 
 fn root_after_help() -> String {
     let band = crate::band::current();
-    let name = band.cli_name();
+    let name = crate::band::command_name();
     let dir = band.config_dir_name();
     let pad = " ".repeat(name.len().saturating_sub("tokevo".len()));
     let band_note = if band == crate::band::Band::Prod {
@@ -561,6 +561,22 @@ Setup (add to your shell profile):
                     "name",
                     "Override command name (for aliases like tokevo-local)",
                 )),
+        )
+        .subcommand(
+            Command::new("alias")
+                .about("Give this command another name, such as your company's")
+                .after_help(
+                    "
+tokevo keeps working, and an update keeps the name. A name that already runs
+another program is refused.
+
+Examples:
+  tokevo alias acme                     # Now `acme launch claude` works
+  tokevo alias                          # List the other names
+  tokevo alias acme --remove            # Remove one",
+                )
+                .arg(Arg::new("name").value_name("name").help("The name to add"))
+                .arg(flag("remove", "Remove this name").requires("name")),
         )
         .subcommand(
             Command::new("uninstall")
@@ -1276,6 +1292,10 @@ pub fn run(argv: Vec<String>) -> ! {
                 .unwrap_or(""),
             sub.get_one::<String>("name").map(String::as_str),
         ),
+        Some(("alias", sub)) => crate::commands::alias::run_alias(
+            sub.get_one::<String>("name").map(String::as_str),
+            sub.get_flag("remove"),
+        ),
         Some(("uninstall", sub)) => {
             crate::commands::uninstall::run_uninstall(sub.get_flag("force"), sub.get_flag("purge"))
         }
@@ -1309,6 +1329,7 @@ mod tests {
             "disable-log",
             "enable-log",
             "completion",
+            "alias",
             "uninstall",
             "up",
             "connect",

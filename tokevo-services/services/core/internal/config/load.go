@@ -109,6 +109,9 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 	cfg.LoginMethods = methods
+	if cfg.CLICommand, err = ParseCLICommand(cfg.CLICommand); err != nil {
+		return nil, fmt.Errorf("invalid CLI_COMMAND: %w", err)
+	}
 	cfg.RedisMode = strings.ToLower(strings.TrimSpace(cfg.RedisMode))
 	if cfg.RedisMode == "" {
 		cfg.RedisMode = "single"

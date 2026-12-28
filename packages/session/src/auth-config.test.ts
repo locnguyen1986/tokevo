@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { billingEnabledOf, identityProvidersOf, loginMethodsOf, mergeLoginMethods } from "./auth-config";
+import { billingEnabledOf, cliCommandOf, identityProvidersOf, loginMethodsOf, mergeLoginMethods } from "./auth-config";
 
 describe("loginMethodsOf", () => {
   it("keeps the Google-only page for a backend that predates login_methods", () => {
@@ -72,5 +72,13 @@ describe("billingEnabledOf", () => {
   it("is off only when the server says false (Tokevo Lite)", () => {
     expect(billingEnabledOf({ billing_enabled: false })).toBe(false);
     expect(billingEnabledOf({ billing_enabled: true })).toBe(true);
+  });
+});
+
+describe("cliCommandOf", () => {
+  it("accepts only a plain command name", () => {
+    expect(cliCommandOf({ cli_command: "acme" })).toBe("acme");
+    for (const cli_command of ["tokevo", "", "a;rm -rf", "$(id)", "a b", undefined]) expect(cliCommandOf({ cli_command })).toBeNull();
+    expect(cliCommandOf(null)).toBeNull();
   });
 });

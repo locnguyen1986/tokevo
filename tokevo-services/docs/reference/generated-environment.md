@@ -199,6 +199,7 @@ Secrets have no generated defaults. Blank examples require operator input. Unset
 | `TOKEVO_CORE_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY_ID_PREVIOUS` | `TOKEVO_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY_ID_PREVIOUS` | string | no | service default / unset | no |
 | `TOKEVO_CORE_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY_PREVIOUS` | `TOKEVO_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY_PREVIOUS` | string | yes | service default / unset | no |
 | `TOKEVO_CORE_CLAUDE_POOL_UTILIZATION_CEILING` | `TOKEVO_CLAUDE_POOL_UTILIZATION_CEILING` | float | no | 0.9 | no |
+| `TOKEVO_CORE_CLI_COMMAND` | `CLI_COMMAND` | string | no | service default / unset | no |
 | `TOKEVO_CORE_CORS_EXTRA_ORIGINS` | `CORS_EXTRA_ORIGINS` | string | no | service default / unset | no |
 | `TOKEVO_CORE_DB_DSN` | `DB_POSTGRESQL_WRITE_DSN` | string | yes | service default / unset | yes |
 | `TOKEVO_CORE_DB_POSTGRESQL_READ1_DSN` | `DB_POSTGRESQL_READ1_DSN` | string | yes | service default / unset | no |

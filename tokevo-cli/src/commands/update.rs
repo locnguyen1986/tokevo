@@ -122,6 +122,13 @@ pub fn installed_binary_file_name(windows: bool, band: Band) -> String {
 
 pub fn host_installed_binary_path() -> PathBuf {
     let exec_path = std::env::current_exe()
+        .and_then(|exe| {
+            if is_windows() {
+                Ok(exe)
+            } else {
+                exe.canonicalize()
+            }
+        })
         .unwrap_or_else(|_| PathBuf::from(crate::band::current().cli_name()));
     resolve_installed_binary_path(is_windows(), &host_update_install_dir(), &exec_path)
 }

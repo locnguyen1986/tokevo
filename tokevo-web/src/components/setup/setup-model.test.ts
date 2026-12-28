@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  agentPrompt, defaultTool, envSnippet, isDemoModel, launchCommand, leftOutSummary, microPer1K, normalizeAddress, orderModels, parseEmails, parseModelIds,
+  agentPrompt, defaultTool, envSnippet, isDemoModel, installCommand, launchCommand, leftOutSummary, microPer1K, normalizeAddress, orderModels, parseEmails, parseModelIds,
   perPersonLimit, presetOfKey, priceChange, priceLines, providerProblem, requestCost, samePrice, startingModels, suggestedTeamName, toolWarning, typedPrice, usdPerMillion,
   type FoundModel, type PriceLine,
 } from "./setup-model";
@@ -84,9 +84,18 @@ describe("tools", () => {
     expect(toolWarning("claude", ["qwen3"])).toMatch(/OpenCode/);
   });
   it("quotes addresses for the shell", () => {
-    const base = { tool: "claude", cli: "tokevo", webOrigin: "https://t.example", endpoint: "https://t.example/a'b" } as const;
+    const base = { tool: "claude", cli: "tokevo", commandName: null, webOrigin: "https://t.example", endpoint: "https://t.example/a'b" } as const;
     expect(launchCommand({ ...base, windows: false })).toContain("--api-url 'https://t.example/a'\\''b'");
     expect(launchCommand({ ...base, windows: true })).toContain("-ApiUrl 'https://t.example/a''b'");
+  });
+  it("installs a deployment's own name and then uses it", () => {
+    const base = { tool: "codex", cli: "acme", commandName: "acme", webOrigin: "https://t.example", endpoint: "https://t.example" } as const;
+    expect(launchCommand({ ...base, windows: false })).toBe(
+      `curl -fsSL 'https://t.example/install.sh' | bash -s -- --api-url 'https://t.example' --command-name 'acme' &&\nPATH="$HOME/.local/bin:$PATH" acme launch codex`);
+    expect(launchCommand({ ...base, windows: true })).toBe(
+      "& ([scriptblock]::Create((iwr -useb 'https://t.example/install.ps1'))) -ApiUrl 'https://t.example' -CommandName 'acme'\nacme launch codex");
+    expect(installCommand({ webOrigin: "https://t.example", commandName: null, windows: false })).toBe("curl -fsSL 'https://t.example/install.sh' | bash");
+    expect(installCommand({ webOrigin: "https://t.example", commandName: null, windows: true })).toBe("iwr -useb 'https://t.example/install.ps1' | iex");
   });
   it("points code and agents at this server", () => {
     expect(envSnippet("https://t.example", "k")).toBe("OPENAI_BASE_URL=https://t.example/v1\nOPENAI_API_KEY=k");

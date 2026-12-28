@@ -1,5 +1,9 @@
 # tokevo-web/src/components/setup
 
+## command-name.tsx
+
+Sets the deployment's command name. Shown only with `admin.settings.manage` at platform scope. The server checks the name and its message is shown as it is. Saving `tokevo` stores that name, so it also overrides one from the environment.
+
 ## models-step.tsx
 
 ### `AddProvider`

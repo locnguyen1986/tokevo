@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+import { useDeploymentStore } from "@tokevo/session/deployment-store";
 import { apiOrigin } from "./api-origin";
 
 const BAND_HOSTS: ReadonlyArray<readonly [hosts: readonly string[], command: string]> = [
@@ -18,4 +20,11 @@ export function cliCommandName(origin: string = apiOrigin()): string {
     if (hosts.includes(host)) return command;
   }
   return DEFAULT_CLI_COMMAND;
+}
+
+export function useCliCommand(): { command: string; custom: string | null } {
+  const custom = useDeploymentStore((s) => s.cliCommand);
+  const load = useDeploymentStore((s) => s.loadCapabilities);
+  useEffect(() => { void load(); }, [load]);
+  return { command: custom ?? cliCommandName(), custom };
 }

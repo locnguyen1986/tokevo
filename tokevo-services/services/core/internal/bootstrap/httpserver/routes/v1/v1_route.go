@@ -334,9 +334,12 @@ func (v1Route *V1Route) GetAuthConfig(c *gin.Context) {
 	if v1Route.cfg != nil && v1Route.cfg.PreviewAuthMode == "local" {
 		authMode = "preview_local"
 	}
-	methods := v1Route.cfg.LoginMethods
+	methods, command := v1Route.cfg.LoginMethods, v1Route.cfg.CLICommand
 	if rt := config.Runtime(); rt != nil {
-		methods = rt.LoginMethods
+		methods, command = rt.LoginMethods, rt.CLICommand
+	}
+	if command == "" {
+		command = config.DefaultCLICommand
 	}
 	if methods == nil {
 		methods = []string{"google"}
@@ -359,5 +362,6 @@ func (v1Route *V1Route) GetAuthConfig(c *gin.Context) {
 		"oauth_redirect_uri": v1Route.cfg.OAuthRedirectURI,
 		"login_methods":      buttons,
 		"billing_enabled":    !v1Route.cfg.BillingUIDisabled,
+		"cli_command":        command,
 	})
 }

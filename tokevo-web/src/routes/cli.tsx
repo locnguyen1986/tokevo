@@ -5,7 +5,8 @@ import { CodeBlock } from "@/components/common/code-block";
 import { ApiSetup } from "@/components/profile/api-setup";
 import { ByokSetupCards } from "@/components/providers/byok-surfaces";
 import { apiOrigin } from "@/lib/api-origin";
-import { cliCommandName } from "@/lib/cli-command";
+import { useCliCommand } from "@/lib/cli-command";
+import { installCommand } from "@/components/setup/setup-model";
 import { useOrganizationStore } from "@/stores/organization-store";
 import { useAuth } from "@/stores/auth-store";
 
@@ -15,7 +16,7 @@ function CliPage() {
   const organization = organizations.find((o) => o.id === activeOrganizationId);
   const origin = window.location.origin;
   const endpoint = apiOrigin().replace(/\/$/, "");
-  const cli = cliCommandName();
+  const { command: cli, custom: commandName } = useCliCommand();
   return (
     <AppShell contentWidth="wide">
       <div className="min-w-0 space-y-8">
@@ -56,7 +57,7 @@ function CliPage() {
               macOS / Linux installation
             </summary>
             <div className="mt-2">
-              <CodeBlock>{`curl -fsSL '${origin}/install.sh' | bash`}</CodeBlock>
+              <CodeBlock>{installCommand({ webOrigin: origin, commandName, windows: false })}</CodeBlock>
             </div>
           </details>
           <details>
@@ -64,7 +65,7 @@ function CliPage() {
               Windows PowerShell installation
             </summary>
             <div className="mt-2">
-              <CodeBlock>{`iwr -useb '${origin}/install.ps1' | iex`}</CodeBlock>
+              <CodeBlock>{installCommand({ webOrigin: origin, commandName, windows: true })}</CodeBlock>
             </div>
           </details>
           <h3 className="font-semibold">Authenticate to this deployment</h3>

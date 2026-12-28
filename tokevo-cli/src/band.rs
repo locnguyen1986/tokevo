@@ -9,6 +9,8 @@ pub enum Band {
 
 pub const BAND_ENV_VAR: &str = "TOKEVO_BAND";
 
+pub const COMMAND_ENV_VAR: &str = "TOKEVO_COMMAND_NAME";
+
 const COMPILED_DEFAULT: &str = env!("TOKEVO_CLI_BAND_DEFAULT");
 
 impl Band {
@@ -125,6 +127,23 @@ pub fn current() -> Band {
     })
 }
 
+fn command_name_from(env: Option<&str>, argv0: Option<&str>, band: Band) -> String {
+    let stem = argv0.and_then(|path| std::path::Path::new(path).file_name()?.to_str());
+    [env, stem]
+        .into_iter()
+        .flatten()
+        .find_map(|name| crate::commands::alias::parse_name(name).ok())
+        .unwrap_or_else(|| band.cli_name().to_string())
+}
+
+pub fn command_name() -> String {
+    command_name_from(
+        std::env::var(COMMAND_ENV_VAR).ok().as_deref(),
+        std::env::args().next().as_deref(),
+        current(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,6 +182,19 @@ mod tests {
         );
         assert_eq!(Band::from_binary_name("tokevo-stag-linux-x64"), None);
         assert_eq!(Band::from_binary_name("cargo"), None);
+    }
+
+    #[test]
+    fn help_uses_the_name_that_was_typed() {
+        for (env, argv0, name) in [
+            (None, Some("/home/me/.local/bin/acme"), "acme"),
+            (Some("acme"), Some("C:\\bin\\tokevo.exe"), "acme"),
+            (None, Some("tokevo-linux-x64"), "tokevo"),
+            (None, Some("tokevo"), "tokevo"),
+            (Some("a;b"), None, "tokevo"),
+        ] {
+            assert_eq!(command_name_from(env, argv0, Band::Prod), name);
+        }
     }
 
     #[test]

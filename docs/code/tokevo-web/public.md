@@ -89,3 +89,5 @@ TOKEVO_SKIP_AUTH=1       Install only; do not run `tokevo auth`
 - `local cli_name="tokevo"`: Binary name: plain `tokevo`, or a band's own binary (see tokevo-cli/src/band.rs) when the release source publishes one.
 - `local platform`: Detect platform and download binary
 - `log_info "Signing in..."`: Run auth flow via the installed binary
+
+- `--command-name` or `TOKEVO_CLI_COMMAND` adds another name with `tokevo alias`. A refused name does not fail the install. The command reads `/dev/null`, because the script itself may arrive on standard input.

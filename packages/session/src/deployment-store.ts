@@ -1,11 +1,12 @@
 import { useEffect } from "react";
 import { create } from "zustand";
-import { billingEnabledOf, getAuthConfig } from "./auth-config";
+import { billingEnabledOf, cliCommandOf, getAuthConfig } from "./auth-config";
 
 interface DeploymentState {
   billingEnabled: boolean | null;
   billingProbeFailed: boolean;
   billingProbeFailures: number;
+  cliCommand: string | null;
   loadCapabilities: () => Promise<void>;
 }
 
@@ -15,11 +16,12 @@ export const useDeploymentStore = create<DeploymentState>()((set, get) => ({
   billingEnabled: null,
   billingProbeFailed: false,
   billingProbeFailures: 0,
+  cliCommand: null,
   loadCapabilities: () => {
     if (get().billingEnabled !== null) return Promise.resolve();
     if (inflight) return inflight;
     inflight = getAuthConfig()
-      .then((cfg) => set({ billingEnabled: billingEnabledOf(cfg), billingProbeFailed: false }))
+      .then((cfg) => set({ billingEnabled: billingEnabledOf(cfg), cliCommand: cliCommandOf(cfg), billingProbeFailed: false }))
       .catch(() =>
         set((s) => ({ billingEnabled: null, billingProbeFailed: true, billingProbeFailures: s.billingProbeFailures + 1 })),
       )

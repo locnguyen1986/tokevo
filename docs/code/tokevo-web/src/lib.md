@@ -79,6 +79,10 @@ The band is read off the deployment's API origin, the same way the CLI maps a UR
 
 The CLI binary name for a deployment, from its API origin (defaults to this page's).
 
+### `useCliCommand`
+
+The deployment's own name from `/v1/auth-config`, or the usual one. `custom` is null when there is none. Use it only where the install command is shown as well: elsewhere the reader may not have the name, and `tokevo` always works.
+
 ## external-redirect.ts
 
 ### `isAllowedExternalRedirect`

@@ -59,6 +59,7 @@ func TestCoreCatalogClassificationIsPinned(t *testing.T) {
 		"MODEL_SYNC_ENABLED":                                  "editable-hot",
 		"MODEL_SYNC_INTERVAL_MINUTES":                         "editable-restart",
 		"OAUTH_FRONTEND_URL":                                  "editable-hot",
+		"CLI_COMMAND":                                         "editable-hot",
 		"LOGIN_METHODS":                                       "editable-hot",
 		"TOKEVO_OIDC_PUBLIC_URL":                              "hidden",
 		"OAUTH_REDIRECT_URI":                                  "hidden",

@@ -19,6 +19,11 @@
     API to sign in to (e.g., http://localhost:8080); the default is the CLI's
     built-in local stack
 
+.PARAMETER CommandName
+    Another name for the command, such as your company's: acme gives
+    `acme launch claude`. tokevo keeps working. The TOKEVO_CLI_COMMAND
+    environment variable does the same.
+
 .PARAMETER NoPathUpdate
     Install without changing the Windows user PATH.
 
@@ -41,6 +46,8 @@ param(
 
     [Parameter(Mandatory = $false)]
     [string]$ApiUrl = "", # TOKEVO_INSTALLER_DEFAULT_API_URL
+    [Parameter(Mandatory = $false)]
+    [string]$CommandName = $env:TOKEVO_CLI_COMMAND,
     [switch]$NoPathUpdate
 )
 
@@ -50,6 +57,13 @@ function Write-Banner {
     Write-Host ""
     Write-Host "tokevo" -ForegroundColor White
     Write-Host ""
+}
+
+function Copy-CommandNames {
+    param([string]$From, [string]$To)
+    Get-ChildItem -Path (Join-Path $From "*.cmd") -File -ErrorAction SilentlyContinue |
+        Where-Object { (Get-Content -LiteralPath $_.FullName -TotalCount 1) -like "@rem Another name for Tokevo*" } |
+        ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $To -Force }
 }
 
 function Write-Info    { param([string]$Message); Write-Host "[i] $Message" -ForegroundColor Blue }
@@ -375,6 +389,7 @@ function Main {
             return
         }
 
+        Copy-CommandNames $binDir $releaseDir
         if (-not (Switch-BinDirectory $binDir $releaseDir $versionsDir $exeName $stamp)) {
             Write-ErrorMsg "Could not install $cliName into $binDir."
             return
@@ -401,6 +416,11 @@ function Main {
     }
 
     Write-Host ""
+
+    if ($CommandName -and $CommandName -ne $cliName) {
+        & $installPath alias $CommandName
+        if ($LASTEXITCODE -ne 0) { Write-Warn "Use '$cliName' instead of '$CommandName'." }
+    }
 
     if ($env:TOKEVO_SKIP_AUTH -eq "1") {
         Write-Host "Installed. Run '$cliName auth' to sign in." -ForegroundColor Green

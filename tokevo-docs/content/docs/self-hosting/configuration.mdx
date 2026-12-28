@@ -70,6 +70,27 @@ The base Compose stack does not start Keycloak. Use an existing installation, or
 
 With Keycloak disabled, the deployment still accepts API keys and self-signed session tokens.
 
+### Use your own command name
+
+People can type your company's name in place of `tokevo`: `acme launch claude`, `acme launch codex`. Set it in one of two ways:
+
+- **On the setup page:** open `/setup`, find **Connect a tool you already use**, and choose **Use your own name**. This needs a platform administrator and works at once.
+- **In the environment:** set `TOKEVO_CORE_CLI_COMMAND=acme` for the server. With Tokevo Lite, put that line in `settings.env` in the data directory and run `tokevo up` again. A name saved on the setup page wins.
+
+The command people copy from the setup page then installs both names. On a computer that already has Tokevo, run:
+
+```bash
+tokevo alias acme
+```
+
+`tokevo` keeps working, and an update keeps your name. A name has 2 to 24 letters, digits or dashes. A name that already runs another program, such as `git` or `claude`, is refused. Changing the name later does not remove the old one from computers that have it; `tokevo alias acme --remove` does.
+
+From a script or an agent:
+
+```bash
+tokevo admin api PATCH /v1/admin/config/CLI_COMMAND --data '{"value":"acme"}'
+```
+
 ### Sign-in options
 
 The sign-in page shows the provider buttons core lists in `TOKEVO_CORE_LOGIN_METHODS` (`google`, `microsoft`, or `none`; the default is `google`) plus whichever Tokevo-served methods the auth service has switched on.
