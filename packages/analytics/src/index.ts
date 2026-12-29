@@ -77,6 +77,7 @@ export {
   taskLabel,
 } from "./lib/routing";
 export { SpendQualityTiles } from "./components/tokenomics-panel";
+export { wasteReason } from "./components/waste-panel";
 export { CostsPanel } from "./components/costs-panel";
 export {
   ExportFocusButton,
@@ -124,6 +125,7 @@ export {
   shortModel,
   type SessionsTableProps,
 } from "./insights/sessions-table";
+export { ReconciliationPanel } from "./insights/reconciliation";
 export { SessionTimeline, collapseBuckets } from "./insights/session-timeline";
 export {
   LIVE_REFRESH_MS,
