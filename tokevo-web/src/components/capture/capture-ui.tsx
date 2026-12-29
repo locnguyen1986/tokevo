@@ -77,7 +77,7 @@ export function LinkTabs({ tabs, active, label }: { tabs: { id: string; label: s
 
 export function InsightsTabs({ active, captureOn }: { active: "overview" | "activities" | "captures" | "sessions" | "exports"; captureOn: boolean }) {
   const tabs = [
-    { id: "overview", label: "Overview", to: "/insights" },
+    { id: "overview", label: "Insights", to: "/insights" },
     { id: "activities", label: "Activities", to: "/activities" },
     ...(captureOn
       ? [

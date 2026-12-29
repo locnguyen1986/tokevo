@@ -25,7 +25,7 @@ At most three, in the order in which somebody would act: a budget, the project t
 
 One completed week, Monday to Sunday in UTC, for the whole organization. Filters of the team activity stay in the address for the way back, and no report here reads them.
 
-- Cost, results and flagged spend need `org.admin` only, like the Weekly summary. What needs the organization's `insights` feature says so and leaves the rest of the page.
+- Cost, results and flagged spend need `org.admin` only, so an administrator sees them on the first day ([ADR-0037](../../../../adr/0037-insights-opens-with-the-week.md)). What needs the organization's `insights` feature says so and leaves the rest of the page.
 - `const wholeDays = useMemo(`: The digest endpoint reads whole days up to the day of the end it gets. A date-only end is the next midnight, which would add the Monday after, so this window ends one second earlier.
 - The digest is stored for each time zone offset. Offset 0 gives all administrators the same text, written once.
 
@@ -50,7 +50,7 @@ An address from before the views carries activity filters and no `view`. It keep
 
 ## insights-page.tsx
 
-Insights (formerly Pulse): who is coding through Tokevo right now, and when the organisation, a team or one person works. An ADMINISTRATOR view the organisation has to switch on: it renders for holders of org.admin (owners and admins — not billing administrators) at the active organisation, once the organisation's `insights` feature resolves ON (a platform administrator toggles it in the platform console). Every scope is the organisation-admin analytics surface narrowed by a pinned filter, and the controls live in the URL so a drilled-in view is a link:
+Insights (formerly Pulse): who is coding through Tokevo right now, and when the organisation, a team or one person works. The Team activity tab, and Activities. An ADMINISTRATOR view the organisation has to switch on: it renders for holders of org.admin (owners and admins — not billing administrators) at the active organisation, once the organisation's `insights` feature resolves ON (a platform administrator toggles it in the platform console). Every scope is the organisation-admin analytics surface narrowed by a pinned filter, and the controls live in the URL so a drilled-in view is a link:
 
 ```text
 /insights?scope=org

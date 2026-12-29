@@ -3,17 +3,15 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ProjectsPage } from "./projects-page";
-import { WeekPage } from "./week-page";
+import { Movers, WeekBudgets, WeekEmails } from "./week-parts";
 
 const mocks = vi.hoisted(() => ({
   access: { orgId: 42 as number | undefined, isAdmin: true, ready: true, rbacError: null, retryRbac: () => {} },
-  waste: vi.fn(),
-  service: { list: vi.fn(), costs: vi.fn(), suggestions: vi.fn(), create: vi.fn(), setArchived: vi.fn(), mine: vi.fn(), week: vi.fn(), setEmails: vi.fn() },
+  service: { list: vi.fn(), costs: vi.fn(), suggestions: vi.fn(), create: vi.fn(), setArchived: vi.fn(), mine: vi.fn(), setEmails: vi.fn() },
 }));
 vi.mock("@/components/admin/usage-reports-access", () => ({ useReportsAccess: () => mocks.access }));
 vi.mock("@/components/guardrails/guardrail-data", () => ({ useOrgKeys: () => ({ data: [], loading: false, error: null, reload: () => {} }) }));
 vi.mock("@/services/project-service", () => ({ projectService: mocks.service }));
-vi.mock("@/services/analytics-service", () => ({ orgAnalyticsSource: () => ({ key: "week", waste: mocks.waste }) }));
 vi.mock("@tanstack/react-router", () => ({ Link: ({ to, children }: { to: string; children: React.ReactNode }) => <a href={to}>{children}</a> }));
 
 const figures = (cost: string, requests: number, before = "0") => ({ cost_usd: cost, requests, previous_cost_usd: before, previous_requests: 1 });
@@ -72,11 +70,7 @@ it("gives a member their own part only", async () => {
   await render(<ProjectsPage />);
   expect(host.textContent).toContain("$2.00");
   expect(host.textContent).toContain("Whole project");
-  expect(host.textContent).not.toContain("Weekly summary");
   expect(mocks.service.costs).not.toHaveBeenCalled();
-  await render(<WeekPage />);
-  expect(host.textContent).toContain("for administrators");
-  expect(mocks.service.week).not.toHaveBeenCalled();
 });
 
 it("leaves the whole project out where the organization does not share it", async () => {
@@ -95,21 +89,16 @@ it("asks nothing before permissions are known", async () => {
   expect(mocks.service.mine).not.toHaveBeenCalled();
 });
 
-it("explains the week and turns the email on", async () => {
-  mocks.service.week.mockResolvedValue({
-    start: "2026-09-28T00:00:00Z", end: "2026-10-05T00:00:00Z", total: figures("30", 9, "20"), change_usd: "10",
-    explained: { requests_usd: "6", models_usd: "4", other_usd: "0" }, unassigned: figures("15", 3),
-    grew: [{ id: "prj_web", name: "Web shop", ...figures("18", 5, "9"), change_usd: "9", explained: null }], shrank: [],
-    budgets: [{ id: "prj_web", name: "Web shop", monthly_budget_usd: "500", month_cost_usd: "510", state: "over" }],
+it("explains the week and turns the emails on", async () => {
+  const change = { id: "prj_web", name: "Web shop", ...figures("18", 5, "9"), change_usd: "9", explained: { requests_usd: "6", models_usd: "3", other_usd: "0" } };
+  const week = {
+    start: "2026-09-28T00:00:00Z", end: "2026-10-05T00:00:00Z", total: figures("30", 9, "20"), change_usd: "10", explained: null, unassigned: figures("15", 3),
+    grew: [change], shrank: [], budgets: [{ id: "prj_web", name: "Web shop", monthly_budget_usd: "500", month_cost_usd: "510", state: "over" as const }],
     projects: 1, email_admins: false, email_unusual_days: false, email_configured: true,
-  });
+  };
   mocks.service.setEmails.mockImplementation(async (emails) => emails);
-  mocks.waste.mockResolvedValue({ waste_usd: "3", waste_requests: 2, share: 0.1 });
-  await render(<WeekPage />);
-  expect(mocks.waste.mock.calls[0][0]).toEqual({ window: { start: "2026-09-28", end: "2026-10-04" }, filters: {} });
-  for (const text of ["Spend worth a look", "$3.00", "Sep 28 – Oct 4", "+$10.00", "+$6.00 from more requests, +$4.00 from dearer models", "50% of the week", "Over budget", "No project cost less"]) {
-    expect(host.textContent).toContain(text);
-  }
+  await render(<><Movers title="Grew most" rows={week.grew} empty="" /><Movers title="Shrank most" rows={[]} empty="No project cost less" /><WeekBudgets week={week} /><WeekEmails week={week} /></>);
+  for (const text of ["+$9.00", "+$6.00 from more requests, +$3.00 from dearer models", "Over budget", "No project cost less"]) expect(host.textContent).toContain(text);
   await act(async () => labelled("Email owners and admins every Monday").click());
   expect(mocks.service.setEmails).toHaveBeenCalledWith({ email_admins: true, email_unusual_days: false });
   expect(labelled("Email owners and admins every Monday").getAttribute("aria-checked")).toBe("true");

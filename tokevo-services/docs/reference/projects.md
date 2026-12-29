@@ -59,13 +59,13 @@ The week runs from Monday to Monday in UTC and is always the last complete one. 
 
 The three add up to the change. It is `null` when one of the two weeks has no requests.
 
-The page also shows spend worth a look, cache savings and cost per result for the same week. It reads them from the [analytics endpoints](usage-metering.md), not from this one.
+The Overview tab of Insights shows this week ([ADR-0037](../../../docs/adr/0037-insights-opens-with-the-week.md)). It reads spend worth a look and the cost of results from the [analytics endpoints](usage-metering.md), not from this one.
 
 `grew` and `shrank` have at most five projects each. `budgets` has the projects at 80% or more of their budget, for the month in which the week ends, up to the end of the week.
 
 ## Weekly email
 
-Off by default, for each organization (`org_usage_report_settings.email_weekly`). The background job of the [monthly reports](usage-reports.md) sends it from six hours after the week ends, for at most three days, to the owners and admins. It has a link to `/projects/week` and no figures. An organization without requests in that week gets none.
+Off by default, for each organization (`org_usage_report_settings.email_weekly`). The background job of the [monthly reports](usage-reports.md) sends it from six hours after the week ends, for at most three days, to the owners and admins. It has a link to `/insights?view=overview` and no figures. An organization without requests in that week gets none.
 
 It uses the notification SMTP settings (`TOKEVO_NOTIFICATION_SMTP_*` and `TOKEVO_NOTIFICATION_APP_URL`). A failed email is tried five times, ten minutes apart, and only for the recipients that were not reached.
 

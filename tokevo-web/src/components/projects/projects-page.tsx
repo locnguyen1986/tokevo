@@ -7,7 +7,6 @@ import { PeriodBar, periodWindow, readPeriod } from "@/components/people/period-
 import { useAuth } from "@/stores/auth-store";
 import { MemberProjects } from "./member-projects";
 import { ProjectsAdmin } from "./projects-admin";
-import { ProjectsTabs } from "./project-parts";
 
 export function ProjectsPage() {
   const userId = useAuth((s) => s.user?.id);
@@ -23,7 +22,6 @@ export function ProjectsPage() {
         title="Projects"
         description={access.isAdmin ? "What each repository, application or API key costs, under a name you choose." : "The projects you worked on, what they cost and your own part of it."}
       />
-      {access.isAdmin ? <ProjectsTabs active="projects" /> : null}
       {access.rbacError ? <ErrorBanner message="Could not load your permissions." onRetry={access.retryRbac} /> : null}
       <PeriodBar period={period} onChange={setPeriod} />
       {!access.ready || !access.orgId ? (

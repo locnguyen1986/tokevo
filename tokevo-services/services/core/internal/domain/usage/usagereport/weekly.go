@@ -55,7 +55,7 @@ func (s *WeeklyService) NotifyOnce(ctx context.Context) (int, error) {
 	return s.sendAll(ctx, start, WeeklyText)
 }
 
-const WeeklyPath = "/projects/week"
+const WeeklyPath = "/insights?view=overview"
 
 func WeeklyText(orgName string, start time.Time, appURL string) (string, string) {
 	days := fmt.Sprintf("%s to %s", start.Format("2 January"), start.Add(week-time.Second).Format("2 January 2006"))
@@ -65,9 +65,9 @@ func WeeklyText(orgName string, start time.Time, appURL string) (string, string)
 	if appURL != "" {
 		fmt.Fprintf(&b, "Open it in Tokevo: %s%s\n\n", appURL, WeeklyPath)
 	} else {
-		b.WriteString("Open it in Tokevo under Projects > Weekly summary.\n\n")
+		b.WriteString("Open it in Tokevo under Insights.\n\n")
 	}
 	b.WriteString("You receive this because you are an owner or admin of the organization and it emails its weekly summary. ")
-	b.WriteString("An organization admin can turn this off on the Weekly summary page.\n")
+	b.WriteString("An organization admin can turn this off on the Insights page, under Emails.\n")
 	return fmt.Sprintf("Weekly summary for %s is ready", orgName), b.String()
 }

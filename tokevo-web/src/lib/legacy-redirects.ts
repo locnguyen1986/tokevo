@@ -23,6 +23,7 @@ const MOVED: Record<string, string> = {
   "/people": "/people/members",
   "/people/invitations": "/people/members?invite=1",
   "/profile": "/account",
+  "/projects/week": "/insights?view=overview",
   "/settings": "/account",
   "/settings/api-keys": "/account/api-keys",
   "/settings/integrations/mcp": "/admin/organization/mcp",

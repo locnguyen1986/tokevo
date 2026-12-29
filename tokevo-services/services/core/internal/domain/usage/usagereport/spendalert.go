@@ -85,6 +85,6 @@ func SpendAlertText(orgName string, day time.Time, appURL string) (string, strin
 		b.WriteString("See what caused it in Tokevo under Analytics > Tokenomics.\n\n")
 	}
 	b.WriteString("You receive this because you are an owner or admin of the organization and it emails unusual days. ")
-	b.WriteString("An organization admin can turn this off on the Weekly summary page.\n")
+	b.WriteString("An organization admin can turn this off on the Insights page, under Emails.\n")
 	return fmt.Sprintf("Unusual AI spending in %s", orgName), b.String()
 }

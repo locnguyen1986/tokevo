@@ -82,9 +82,9 @@ const navSections: NavSection[] = [{
   id: "workspace", label: "Workspace", items: [
     { id: "home", title: "Home", href: "/", icon: LayoutGrid, hint: "Cost, requests, exceptions and setup" },
     { id: "analytics", title: "Analytics", href: "/analytics", icon: BarChart3, hint: "Overview, costs, tokenomics, reliability and requests", keywords: ["usage", "cost", "spend", "tokenomics", "forecast", "waste", "cache savings", "reliability", "requests"] },
-    { id: "insights", title: "Insights", href: "/insights", icon: Activity, hint: "Who is coding right now, and when your teams work", keywords: ["live", "sessions", "activity", "heat map", "heatmap", "claude code", "codex", "telemetry"], permissions: [PlatformPermissions.OrgAdmin], feature: "insights" },
+    { id: "insights", title: "Insights", href: "/insights", icon: Activity, hint: "What last week cost, what it was for, and who is coding right now", keywords: ["week", "weekly summary", "cost", "live", "sessions", "activity", "heat map", "heatmap", "claude code", "codex", "telemetry"], permissions: [PlatformPermissions.OrgAdmin] },
     { id: "activities", title: "Activities", href: "/activities", icon: ListChecks, hint: "Every coding session in range, newest first", keywords: ["sessions", "activity", "timeline", "claude code", "codex", "history"], permissions: [PlatformPermissions.OrgAdmin], feature: "insights" },
-    { id: "projects", title: "Projects", href: PROJECTS_HREF, icon: FolderKanban, hint: "What each repository or application costs, and what changed last week", keywords: ["project", "repository", "repo", "cost", "budget", "week", "weekly summary"] },
+    { id: "projects", title: "Projects", href: PROJECTS_HREF, icon: FolderKanban, hint: "What each repository or application costs", keywords: ["project", "repository", "repo", "cost", "budget"] },
     { id: "people", title: "People", href: PEOPLE_HREF, icon: Users, hint: "Members, invitations, roles and teams", keywords: ["team", "member", "roster", "invite", "role", "access"], permissions: [PlatformPermissions.OrgMembersView] },
     { id: "agents", title: "Agents", href: AGENTS_HREF, icon: Bot, hint: "Agents your organization owns: their keys, owner and usage", keywords: ["claude code", "codex", "opencode", "api key", "attribution", "service account", "bot", "ci"] },
     { id: "prompts", title: "Prompts", href: PROMPTS_HREF, icon: FileText, hint: "Prompts your applications read by name, with versions and rollback", keywords: ["prompt", "system prompt", "template", "version", "rollback"] },
@@ -208,8 +208,6 @@ export function breadcrumbsFor(pathname: string, orgName: string | null | undefi
     if (scope) crumbs.push({ label: INSIGHTS_SCOPES[scope] ?? "Organization" });
   } else if (item.id === "agents" && pathname.replace(/\/+$/, "").split("/").length > 2) {
     crumbs.push({ label: "Agent" });
-  } else if (item.id === "projects") {
-    if (pathname.replace(/\/+$/, "") === `${PROJECTS_HREF}/week`) crumbs.push({ label: "Weekly summary" });
   } else if (item.id === "prompts") {
     const name = pathname.split("/")[2];
     if (name) crumbs.push({ label: decodeURIComponent(name) });
