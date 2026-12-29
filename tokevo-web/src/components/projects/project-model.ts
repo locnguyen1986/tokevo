@@ -1,5 +1,5 @@
 import { formatCurrency, parseNumber } from "@tokevo/analytics";
-import type { Explanation, ProjectSource } from "@/services/project-service";
+import type { Explanation, ProjectSource, ProjectWindow, WeekSummary } from "@/services/project-service";
 
 const BUDGET = /^\d{1,9}(\.\d{1,2})?$/;
 
@@ -41,4 +41,10 @@ export function weekLabel(start: string, end: string): string {
   const day = (iso: string, offset = 0) =>
     new Date(Date.parse(iso) - offset).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
   return `${day(start)} – ${day(end, 1)}`;
+}
+
+const DAY = 86_400_000;
+
+export function weekWindow(week: Pick<WeekSummary, "start" | "end">): ProjectWindow {
+  return { start: week.start.slice(0, 10), end: new Date(Date.parse(week.end) - DAY).toISOString().slice(0, 10) };
 }

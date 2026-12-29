@@ -9,7 +9,7 @@ import { useLoaded } from "@/components/people/people-data";
 import { projectService, type EmailSettings, type ProjectChange, type WeekSummary } from "@/services/project-service";
 import { orgAnalyticsSource } from "@/services/analytics-service";
 import { useAuth } from "@/stores/auth-store";
-import { explanationText, signedCurrency, weekLabel } from "./project-model";
+import { explanationText, signedCurrency, weekLabel, weekWindow } from "./project-model";
 import { BudgetBar, LimitsLink, ProjectsTabs } from "./project-parts";
 
 export function WeekPage() {
@@ -40,7 +40,7 @@ function Week({ orgId, userId }: { orgId: number; userId: string | number }) {
   const total = parseNumber(w.total.cost_usd);
   const unassigned = total > 0 ? parseNumber(w.unassigned.cost_usd) / total : 0;
   const why = explanationText(w.explained);
-  const query = { window: { start: w.start.slice(0, 10), end: new Date(Date.parse(w.end) - 86_400_000).toISOString().slice(0, 10) }, filters: {} };
+  const query = { window: weekWindow(w), filters: {} };
   return (
     <div className="space-y-6">
       <div className="grid gap-3 sm:grid-cols-3">
