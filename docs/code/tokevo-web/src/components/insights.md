@@ -21,6 +21,26 @@ One calculation for every place that shows the cost of a result.
 
 At most three, in the order in which somebody would act: a budget, the project that grew most, the largest reason of flagged spend, cost in no project. One project appears once. A signal says what happened and never why.
 
+### `sortProjects`
+
+A project without a cost per pull request sorts last, not first.
+
+## insights-week.tsx
+
+### `InsightsWeekPage`
+
+The frame of the weekly tabs: who may see them, one read of the week, and one window for every report. A tab gets a week that has loaded.
+
+### `useWeekReport`
+
+The keys match those of the panels in `@tokevo/analytics`, so a tile and a panel share one read.
+
+## insights-delivery.tsx
+
+- A project's count and unit cost come from the server. They are not added up to the organization's, because one result can belong to two projects.
+- `const loaded = useLoaded(() => Promise.all(`: GitHub evidence is the newest rows only, in the order in which they were refreshed. The panel never counts them.
+- `reportedTwoWays`: The report has no key that joins a pull request from the GitHub App with the same one reported by a pipeline, so the page says that it counts twice.
+
 ## insights-overview.tsx
 
 One completed week, Monday to Sunday in UTC, for the whole organization. Filters of the team activity stay in the address for the way back, and no report here reads them.

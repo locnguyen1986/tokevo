@@ -36,6 +36,7 @@ export {
   formatCount,
   formatCurrency,
   formatCurrencyCompact,
+  formatDate,
   formatDelta,
   formatDuration,
   formatInt,
@@ -58,7 +59,7 @@ export {
 } from "./components/workspace";
 export { agentIdentityLabel } from "./lib/format";
 export { AgentBadge, isAgentRow } from "./components/principal-badge";
-export { KpiTile, KpiGrid, deltaOf } from "./components/kpi-tiles";
+export { KpiTile, KpiGrid, deltaOf, type KpiTileProps } from "./components/kpi-tiles";
 export { SeriesChart } from "./components/series-chart";
 export { BreakdownTable, BreakdownDonut } from "./components/breakdown-panel";
 export { ReliabilityPanel } from "./components/reliability-panel";

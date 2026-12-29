@@ -14,7 +14,10 @@ export interface GitHubEvidence {
   state: string;
   head_sha: string;
   ci_green: boolean;
+  merged_at: string | null;
+  reverted_at: string | null;
   refreshed_at: string | null;
+  outcome_id: number | null;
 }
 const base = `${TOKEVO_API_BASE_URL}v1/`;
 export interface RunReport {

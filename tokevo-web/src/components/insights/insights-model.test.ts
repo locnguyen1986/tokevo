@@ -1,7 +1,7 @@
 import type { ValueReport, ValueResults, Waste } from "@tokevo/analytics";
 import { expect, it } from "vitest";
-import type { WeekSummary } from "@/services/project-service";
-import { closedTickets, pullRequests, weekHeadline, weekReason, weekSignals } from "./insights-model";
+import type { ProjectCost, WeekSummary } from "@/services/project-service";
+import { closedTickets, pullRequests, reportedTwoWays, resultTile, sortProjects, weekHeadline, weekReason, weekSignals } from "./insights-model";
 
 const none: ValueResults = { accepted: 0, reported: 0, pending: 0, rejected: 0, reverted: 0, cost_usd: "0", failed_cost_usd: "0", cost_per_result: null, cost_per_accepted: null };
 const report = (kinds: Record<string, Partial<ValueResults> & { count?: number }>) =>
@@ -57,4 +57,21 @@ it("shows at most three things to look at, budgets first", () => {
   expect(all[2]).toMatchObject({ title: "$112.00 went to requests marked “Sent again”", detail: expect.stringContaining("186 requests") });
   expect(weekSignals(week({ unassigned: figures("702", "0") }), undefined).map((s) => s.kind)).toEqual(["unassigned"]);
   expect(weekSignals(week({ grew: [{ ...change, change_usd: "0.4" }] }), undefined)).toEqual([]);
+});
+
+it("tells nothing reported from nothing linked", () => {
+  expect(resultTile(pullRequests(report({})))).toEqual({ value: "—", hint: "None reported yet" });
+  expect(resultTile(pullRequests(report({ pr_merged: { count: 4 } })))).toMatchObject({ value: "—", hint: "Reported, none linked" });
+  expect(reportedTwoWays(report({ pr_merged: {}, pull_request: {} }))).toBe(true);
+  expect(reportedTwoWays(report({ pr_merged: {} }))).toBe(false);
+});
+
+it("sorts projects, and by name where two are equal", () => {
+  const row = (name: string, cost: string, before: string, each: string | null) => ({ project: { name }, cost_usd: cost, previous_cost_usd: before, outcomes: { cost_per_pull_request: each } }) as unknown as ProjectCost;
+  const rows = [row("Checkout", "674", "554", "13.17"), row("Billing", "309", "322", null), row("Clean-up", "281", "64", "30"), row("Archive", "309", "309", null)];
+  const names = (sort: Parameters<typeof sortProjects>[1]) => sortProjects(rows, sort).map((r) => r.project.name);
+  expect(names("cost")).toEqual(["Checkout", "Archive", "Billing", "Clean-up"]);
+  expect(names("change")[0]).toBe("Clean-up");
+  expect(names("pull_request").slice(0, 2)).toEqual(["Clean-up", "Checkout"]);
+  expect(names("name")[0]).toBe("Archive");
 });

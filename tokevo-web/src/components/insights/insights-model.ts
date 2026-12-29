@@ -1,7 +1,7 @@
-import { formatCount, formatCurrency, formatPercent, parseNumber, wasteReason, type ValueReport, type Waste } from "@tokevo/analytics";
+import { formatCount, formatCurrency, formatInt, formatPercent, parseNumber, wasteReason, type ValueReport, type Waste } from "@tokevo/analytics";
 
 import { explanationText } from "@/components/projects/project-model";
-import type { WeekSummary } from "@/services/project-service";
+import type { ProjectCost, WeekSummary } from "@/services/project-service";
 
 export interface LinkedResults {
   reports: number;
@@ -36,6 +36,11 @@ function linked(report: ValueReport, kinds: string[]): LinkedResults {
 
 export const pullRequests = (report: ValueReport) => linked(report, PULL_REQUESTS);
 export const closedTickets = (report: ValueReport) => linked(report, ["ticket_closed"]);
+
+export function resultTile(r: LinkedResults): { value: string; hint: string } {
+  if (r.count > 0) return { value: formatInt(r.count), hint: `${formatCurrency(r.each)} each` };
+  return { value: "—", hint: r.reports > 0 ? "Reported, none linked" : "None reported yet" };
+}
 
 const FLAT = 0.01;
 
@@ -84,4 +89,21 @@ export function weekSignals(week: WeekSummary, waste: Waste | undefined): Signal
     out.push({ kind: "unassigned", title: `${formatPercent(loose, 0)} of the cost is in no project`, detail: `${formatCurrency(week.unassigned.cost_usd)}. Add its tags or keys to a project.` });
   }
   return out.slice(0, SHOWN);
+}
+
+export function reportedTwoWays(report: ValueReport): boolean {
+  return PULL_REQUESTS.every((kind) => report.by_kind.some((k) => k.key === kind && k.count > 0));
+}
+
+export type ProjectSort = "cost" | "change" | "name" | "pull_request";
+export const PROJECT_SORTS: { id: ProjectSort; label: string }[] = [
+  { id: "cost", label: "Highest cost" },
+  { id: "change", label: "Largest increase" },
+  { id: "pull_request", label: "Dearest pull request" },
+  { id: "name", label: "Name" },
+];
+
+export function sortProjects(rows: ProjectCost[], sort: ProjectSort): ProjectCost[] {
+  const of = (p: ProjectCost) => sort === "change" ? parseNumber(p.cost_usd) - parseNumber(p.previous_cost_usd) : sort === "pull_request" ? parseNumber(p.outcomes.cost_per_pull_request) : parseNumber(p.cost_usd);
+  return [...rows].sort((a, b) => (sort === "name" ? 0 : of(b) - of(a)) || a.project.name.localeCompare(b.project.name));
 }

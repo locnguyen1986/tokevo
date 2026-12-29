@@ -1,7 +1,7 @@
 import type { SearchRecord } from "@/lib/search-record";
 import type { ProjectWindow } from "@/services/project-service";
 
-export const INSIGHTS_VIEWS = ["overview", "people"] as const;
+export const INSIGHTS_VIEWS = ["overview", "delivery", "people"] as const;
 export type InsightsView = (typeof INSIGHTS_VIEWS)[number];
 
 const ACTIVITY_PARAMS = ["scope", "team", "range", "start", "end", "grain", "sort", "session", "model", "key", "member", "filter_team", "client", "q", "theme"];
