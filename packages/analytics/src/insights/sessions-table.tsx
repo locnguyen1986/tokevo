@@ -89,8 +89,8 @@ export function SourceBadge({ source, className }: { source: InsightsSessionSour
 
 export function LivePill({ className, label = "live" }: { className?: string; label?: string }) {
   return (
-    <span className={cn("inline-flex items-center gap-1.5 rounded-full bg-[var(--palette-green)]/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--palette-green)]", className)}>
-      <span className="size-1.5 rounded-full bg-current motion-safe:animate-pulse" aria-hidden />
+    <span className={cn("inline-flex items-center gap-1.5 rounded-full bg-[var(--palette-green)]/15 px-2 py-0.5 text-[11px] font-semibold text-foreground", className)}>
+      <span className="size-1.5 rounded-full bg-[var(--palette-green)] motion-safe:animate-pulse" aria-hidden />
       {label}
     </span>
   );

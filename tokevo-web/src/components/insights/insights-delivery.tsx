@@ -199,7 +199,7 @@ function GitHubEvidencePanel({ orgId }: { orgId: number }) {
     <Panel title="Recent GitHub pull requests" description="What the GitHub App saw last, not the whole week. A pull request counts when it is merged, its checks passed and nobody reverted it for 14 days." data-testid="week-github">
       {loaded.error ? <ErrorBanner message="Could not load the GitHub evidence." onRetry={loaded.reload} />
         : !loaded.data ? <p role="status" className="text-sm text-muted-foreground">Loading…</p>
-          : loaded.data.rows.length === 0 ? <p className="text-sm text-muted-foreground">{loaded.data.configured ? "No pull request with a Tokevo run link yet." : "GitHub is not connected to this organization."} <Link to="/admin/organization/settings" className="text-primary underline-offset-2 hover:underline">Open the settings</Link></p>
+          : loaded.data.rows.length === 0 ? <p className="text-sm text-muted-foreground">{loaded.data.configured ? "No pull request with a Tokevo run link yet." : "GitHub is not connected to this organization."} <Link to="/admin/organization/settings" className="text-primary underline underline-offset-2">Open the settings</Link></p>
             : (
               <ul className="divide-y divide-border">
                 {loaded.data.rows.slice(0, 20).map((e) => (

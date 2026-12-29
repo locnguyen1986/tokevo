@@ -193,7 +193,7 @@ export function PeopleTable({ members, silent = [], workingOn, onThemeClick, sea
                     </span>
                     <span className="min-w-0">
                       <span className="block truncate font-medium">{name}</span>
-                      <span className="block truncate text-[11px] text-muted-foreground">{m.team_name || (m.team_id == null ? "No team" : "")}{m.live ? <span className="ml-1 font-semibold text-[var(--palette-green)]">· live</span> : null}</span>
+                      <span className="block truncate text-[11px] text-muted-foreground">{m.team_name || (m.team_id == null ? "No team" : "")}{m.live ? <span className="ml-1 font-semibold text-foreground">· live</span> : null}</span>
                     </span>
                   </span>
                 </td>

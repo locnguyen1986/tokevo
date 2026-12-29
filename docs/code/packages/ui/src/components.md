@@ -142,6 +142,12 @@ Defaults `theme` to "system" so the toaster follows the OS preference unless ove
 - `loading` swaps the value for a skeleton of the same height, so the grid does not jump when data lands.
 - `tone` colours the icon well with a semantic token, never a palette hue.
 
+## table.tsx
+
+### `Table`
+
+`tabIndex={scrolls ? 0 : undefined}`: A table wider than its place scrolls sideways, and a keyboard can scroll only what it can focus. A table that fits is no extra stop.
+
 ## theme.tsx
 
 ### `Theme`
