@@ -47,6 +47,13 @@ Budget alerts are recorded without any configuration. To email them, set `TOKEVO
 
 Do not downgrade by replacing an image and assuming the schema follows. Some down migrations deliberately refuse destructive loss of live bindings or governance. Preserve billing evidence and restore from a backup instead.
 
+## From 3.7 to 3.8
+
+**Tokevo Lite:** run `tokevo update`, then `tokevo up --upgrade`. The database does not change, and keys, providers, prices and usage stay.
+
+- **Insights and Activities fit a phone**, a day opens its sessions, and Back keeps your filters. Nothing needs to be set.
+- **Several containers:** deploy the customer app and the console. The other services do not change.
+
 ## From 3.6 to 3.7
 
 **Tokevo Lite:** run `tokevo update`, then `tokevo up --upgrade`. The database does not change, and keys, providers, prices and usage stay.
