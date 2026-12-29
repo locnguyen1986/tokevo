@@ -67,6 +67,11 @@ export async function serveWeek(page: Page, answers: Answers = {}) {
     if (/\/projects\/prj_[a-z0-9]+\/costs$/.test(url.pathname)) return send({ project: PROJECTS[2].project, total: figures('281', 2300, '64', 1200), teams: [{ name: 'Platform', ...figures('281', 2300, '64', 1200) }], models: [{ name: 'claude-opus-5-6', ...figures('240', 1500, '40', 700) }, { name: 'claude-haiku-5-5', ...figures('41', 800, '24', 500) }] });
     if (ends('/analytics/value')) return send(value(answers.empty ? [] : KINDS));
     if (ends('/analytics/waste')) return send(answers.empty ? { ...WASTE, waste_usd: '0', waste_requests: 0, share: 0, reasons: [], by_model: [], by_client: [], sessions: [] } : WASTE);
+    if (ends('/integrations/github')) return send({ organization_id: 42, configured: true, data: [{ installation_id: 1, organization_id: 42, reporter_ns: 'user:7', required_checks: ['build'] }] });
+    if (ends('/integrations/github/evidence')) return send({ organization_id: 42, data: [
+      { installation_id: 1, repository: 'acme/checkout', pr_number: 418, state: 'accepted', head_sha: 'a', ci_green: true, merged_at: '2026-12-10T10:00:00Z', reverted_at: null, refreshed_at: '2026-12-14T00:00:00Z', outcome_id: 3 },
+      { installation_id: 1, repository: 'acme/v1', pr_number: 77, state: 'reverted', head_sha: 'b', ci_green: true, merged_at: '2026-12-08T10:00:00Z', reverted_at: '2026-12-09T09:00:00Z', refreshed_at: '2026-12-14T00:00:00Z', outcome_id: 4 },
+    ] });
     if (ends('/activity/summary')) return send({ period: { start_date: WEEK.start, end_date: WEEK.end }, generated_at: WEEK.end, sessions: 32, live_now: 2, prompts: 410, api_requests: 900, active_seconds: 90000, lines_added: 0, lines_removed: 0, commits: 0, pull_requests: 0, members_with_telemetry: 6, members_in_scope: 8, telemetry_coverage: 0.75, by_client: [], members_without_telemetry: [], warnings: [], reconciliation: { usage_sessions: 30, usage_without_telemetry: 3, telemetry_sessions: 29, telemetry_without_usage: 2 } });
     if (ends('/activity/digest')) return send(DIGEST);
     if (ends('/sessions')) return send(url.searchParams.get('live') ? { sessions: [session('s1', 7, 'Mara Lind', 'acme/payments', 28), session('s2', 8, 'Ines Costa', 'acme/checkout', 17)], total: 2, next_offset: null, warnings: [] } : { sessions: [], total: 0, next_offset: null, warnings: [] });

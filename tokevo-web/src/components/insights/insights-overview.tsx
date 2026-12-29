@@ -1,11 +1,10 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowRight, Radio } from "lucide-react";
-import { Button, PageHeader } from "@tokevo/ui";
+import { Button } from "@tokevo/ui";
 import {
   BarList,
   DigestPanel,
-  EmptyState,
   ErrorBanner,
   KpiTile,
   LIVE_REFRESH_MS,
@@ -20,74 +19,43 @@ import {
   formatInt,
   formatPercent,
   parseNumber,
-  queryKey,
   useAnalyticsQuery,
   useDigest,
-  type AnalyticsQuery,
   type InsightsSession,
 } from "@tokevo/analytics";
 
 import { useLoaded } from "@/components/people/people-data";
 import { ProjectBreakdownSheet } from "@/components/projects/project-breakdown";
-import { signedCurrency, weekLabel, weekWindow } from "@/components/projects/project-model";
+import { signedCurrency } from "@/components/projects/project-model";
 import { Movers, WeekBudgets, WeekEmails } from "@/components/projects/week-parts";
-import { DetailModeToggle } from "@/components/workspace/detail-mode-toggle";
 import type { SearchRecord } from "@/lib/search-record";
-import { orgAnalyticsSource } from "@/services/analytics-service";
 import { orgInsightsSource } from "@/services/insights-service";
-import { projectService, type Project, type ProjectCosts, type WeekSummary } from "@/services/project-service";
+import { projectService, type Project, type ProjectCosts } from "@/services/project-service";
 import { useUIPreferences } from "@/stores/ui-preferences-store";
-import { useInsightsAccess, type InsightsAccess } from "./insights-access";
-import { pullRequests, weekHeadline, weekReason, weekSignals, type Signal } from "./insights-model";
+import type { InsightsAccess } from "./insights-access";
+import { closedTickets, pullRequests, resultTile, weekHeadline, weekReason, weekSignals, type Signal } from "./insights-model";
 import { activitySearch, reportSearch } from "./insights-search";
-import { InsightsViewTabs } from "./insights-tabs";
+import { InsightsWeekPage, RESULTS_GUIDE, ReportTile, TileLink, Tiles, useWeekReport, type WeekContext } from "./insights-week";
 import { useLiveSessions } from "./use-live-sessions";
 
-const RESULTS_GUIDE = "https://github.com/locnguyen1986/tokevo/blob/main/tokevo-services/docs/reference/value-outcomes.md";
 const SHOWN_PROJECTS = 5;
 
 export function InsightsOverviewPage({ search }: { search: SearchRecord }) {
-  const access = useInsightsAccess();
-  const { activeOrg, authority } = access;
   return (
-    <div className="min-w-0 space-y-6">
-      <PageHeader
-        as="h1"
-        title="Insights"
-        description={`What the AI work of ${activeOrg?.name ?? "your organization"} cost last week, and what it was for.`}
-        actions={<DetailModeToggle />}
-      />
-      <InsightsViewTabs active="overview" search={search} captureOn={access.captureOn} />
-      {authority.rbacUnavailable ? <ErrorBanner message="Could not load your permissions, so Insights is unavailable until they are." onRetry={authority.retry} /> : null}
-      {!access.ready || !activeOrg ? (
-        authority.rbacUnavailable ? null : <p role="status" className="text-sm text-muted-foreground">Checking access…</p>
-      ) : authority.canAdminister ? (
-        <Week access={access} orgId={activeOrg.id} />
-      ) : (
-        <EmptyState title="Insights is an administrator view" description="Costs, results and activity are available to this organization's owners and administrators. Your own projects are on the Projects page." />
-      )}
-    </div>
+    <InsightsWeekPage view="overview" search={search} describe={(name) => `What the AI work of ${name} cost last week, and what it was for.`}>
+      {(context) => <Overview {...context} />}
+    </InsightsWeekPage>
   );
 }
 
-function Week({ access, orgId }: { access: InsightsAccess; orgId: number }) {
-  const week = useLoaded(() => projectService.week(), [orgId]);
-  if (week.error) return <ErrorBanner message={`Could not load the week: ${week.error}`} onRetry={week.reload} />;
-  if (!week.data) return <p role="status" className="text-sm text-muted-foreground">Loading the week…</p>;
-  return <Overview access={access} orgId={orgId} week={week.data} />;
-}
-
-function Overview({ access, orgId, week }: { access: InsightsAccess; orgId: number; week: WeekSummary }) {
+function Overview({ access, orgId, week, window, query, reports }: WeekContext) {
   const { identity, activeOrg, insightsOn, summariesOn } = access;
   const advanced = useUIPreferences((s) => s.detailMode) === "advanced";
   const navigate = useNavigate();
-  const window = useMemo(() => weekWindow(week), [week]);
-  const query = useMemo<AnalyticsQuery>(() => ({ window, filters: {} }), [window]);
-  const reports = useMemo(() => orgAnalyticsSource(identity, { admin: true }), [identity]);
   const sessions = useMemo(() => orgInsightsSource(identity, { orgName: activeOrg?.name }), [identity, activeOrg?.name]);
   const costs = useLoaded(() => projectService.costs(window), [orgId, window.start, window.end], week.projects > 0);
-  const value = useAnalyticsQuery(queryKey(reports.key, "value", query), (signal) => reports.value!(query, signal));
-  const waste = useAnalyticsQuery(queryKey(reports.key, "waste", query), (signal) => reports.waste!(query, signal));
+  const value = useWeekReport({ reports, query }, "value", reports.value);
+  const waste = useWeekReport({ reports, query }, "waste", reports.waste);
   const activity = useAnalyticsQuery(insightsOn ? `${sessions.key}|insights-week|${JSON.stringify(query)}` : null, (signal) => sessions.summary(query, 0, signal), { scope: sessions.key });
   const wholeDays = useMemo(() => ({ window: { start: `${window.start}T00:00:00Z`, end: `${window.end}T23:59:59Z` }, filters: {} }), [window]);
   const digest = useDigest(sessions, wholeDays, 0, insightsOn && summariesOn);
@@ -97,35 +65,20 @@ function Overview({ access, orgId, week }: { access: InsightsAccess; orgId: numb
     if (row) setOpened(row.project);
     else void navigate({ to: "/projects" });
   };
-  const results = value.data ? pullRequests(value.data) : undefined;
   const signals = weekSignals(week, waste.data);
 
   return (
-    <div className="space-y-6" data-testid="insights-week">
-      <p className="text-sm text-muted-foreground"><span className="font-medium text-foreground">{weekLabel(week.start, week.end)}</span> · last full week, Monday to Sunday in UTC</p>
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <TileLink label="See what changed" to="/analytics" search={reportSearch(window, "tokenomics")}>
+    <>
+      <Tiles>
+        <TileLink title="See what changed" to="/analytics" search={reportSearch(window, "tokenomics")}>
           <KpiTile label="AI cost" value={formatCurrency(week.total.cost_usd)} delta={deltaOf(parseNumber(week.total.cost_usd), parseNumber(week.total.previous_cost_usd))} hint={formatCount(week.total.requests, "request")} />
         </TileLink>
-        <TileLink label="See the results" to="/analytics" search={reportSearch(window, "value")}>
-          <KpiTile
-            label="Merged pull requests"
-            value={value.error ? "—" : results ? (results.count > 0 ? formatInt(results.count) : "—") : "—"}
-            hint={value.error ? "Could not be loaded" : results ? (results.each !== null ? `${formatCurrency(results.each)} each, from linked work` : results.reports > 0 ? "Reported, but not linked to requests" : "None reported yet") : undefined}
-            loading={value.isLoading}
-          />
-        </TileLink>
-        <TileLink label="See the requests worth a look" to="/analytics" search={reportSearch(window, "tokenomics")}>
-          <KpiTile label="Spend worth a look" value={waste.data ? formatCurrency(waste.data.waste_usd) : "—"} hint={waste.error ? "Could not be loaded" : waste.data ? `${formatPercent(waste.data.share)} of the cost` : undefined} loading={waste.isLoading} />
-        </TileLink>
-        {insightsOn ? (
-          <TileLink label="See who was active" to="/insights" search={activitySearch(window)}>
-            <KpiTile label="Active people" value={activity.data ? formatInt(activity.data.members_with_telemetry) : "—"} hint={activity.error ? "Could not be loaded" : activity.data ? formatCount(activity.data.sessions, "session") : undefined} loading={activity.isLoading} />
-          </TileLink>
-        ) : (
-          <KpiTile label="Active people" value="—" hint="Needs Insights switched on" />
-        )}
-      </div>
+        <ReportTile label="Merged pull requests" title="See the results" to="/insights" search={{ view: "delivery" }} report={value} show={(v) => resultTile(pullRequests(v))} />
+        <ReportTile label="Spend worth a look" title="See the requests worth a look" to="/analytics" search={reportSearch(window, "tokenomics")} report={waste} show={(w) => ({ value: formatCurrency(w.waste_usd), hint: `${formatPercent(w.share)} of the cost` })} />
+        {insightsOn
+          ? <ReportTile label="Active people" title="See who was active" to="/insights" search={activitySearch(window)} report={activity} show={(a) => ({ value: formatInt(a.members_with_telemetry), hint: formatCount(a.sessions, "session") })} />
+          : <KpiTile label="Active people" value="—" hint="Needs Insights switched on" />}
+      </Tiles>
 
       <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
         <Panel title="What it cost" data-testid="week-cost">
@@ -155,7 +108,7 @@ function Overview({ access, orgId, week }: { access: InsightsAccess; orgId: numb
       </Panel>
 
       {insightsOn ? <LiveNow access={access} /> : null}
-      <NextSteps projects={week.projects} reported={results ? results.reports > 0 : undefined} />
+      <NextSteps projects={week.projects} reported={value.data ? pullRequests(value.data).reports + closedTickets(value.data).reports > 0 : undefined} />
 
       <WeekBudgets week={week} />
       {advanced && week.projects > 0 ? (
@@ -177,15 +130,7 @@ function Overview({ access, orgId, week }: { access: InsightsAccess; orgId: numb
         </ul>
       </details>
       {opened ? <ProjectBreakdownSheet project={opened} window={window} onClose={() => setOpened(null)} /> : null}
-    </div>
-  );
-}
-
-function TileLink({ label, to, search, children }: { label: string; to: "/analytics" | "/insights"; search: SearchRecord; children: ReactNode }) {
-  return (
-    <Link to={to} search={search} title={label} className="group block min-w-0 rounded-xl *:h-full hover:*:bg-muted/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-foreground">
-      {children}
-    </Link>
+    </>
   );
 }
 
@@ -205,7 +150,7 @@ function ProjectBars({ costs, onOpen }: { costs: { data: ProjectCosts | null; er
           ...(loose > 0 ? [{ key: "none", label: "Not in a project", value: loose, figures: [formatCurrency(loose), change(costs.data.unassigned.cost_usd, costs.data.unassigned.previous_cost_usd)] }] : []),
         ]}
       />
-      <Link to="/projects" className="inline-flex items-center gap-1 text-sm font-medium text-primary underline-offset-2 hover:underline">{rows.length > SHOWN_PROJECTS ? `All ${rows.length} projects` : "All projects"}<ArrowRight className="size-3.5" aria-hidden /></Link>
+      <Link to="/insights" search={{ view: "delivery" }} className="inline-flex items-center gap-1 text-sm font-medium text-primary underline-offset-2 hover:underline">Cost and results of each project<ArrowRight className="size-3.5" aria-hidden /></Link>
     </div>
   );
 }

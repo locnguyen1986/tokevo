@@ -3,11 +3,12 @@ title: Insights
 description: See what last week's AI work cost, what it was for, and who is coding through Tokevo right now.
 ---
 
-**Insights** has two tabs for the owners and administrators of an organization (`org.admin`). Billing administrators read spend in Analytics and do not see Insights.
+**Insights** has three tabs for the owners and administrators of an organization (`org.admin`). Billing administrators read spend in Analytics and do not see Insights.
 
 | Tab | Shows |
 |---|---|
 | **Overview** | The last full week: what the AI work cost, what it was for, and what is worth a look |
+| **Delivery** | What each project and each result cost in that week |
 | **Team activity** | Coding sessions: who is working now, for how long, and when your organization or a team works |
 
 ## Overview
@@ -29,6 +30,17 @@ At the end of the page, two emails for owners and admins can be turned on. Both 
 
 - **Every Monday:** a link when a new week is ready.
 - **About unusual spending:** at most one email a day, when a day costs over $5 and over three times a usual day. It needs a week of use to compare with, and it does not stop any request.
+
+## Delivery
+
+Delivery covers the same week as Overview.
+
+- **Projects** lists the cost of each project, its change against the week before, and what one of its pull requests and tickets cost. Sort the list, or choose a project for its models, teams and budget. Create and edit projects on [Projects](/getting-started/projects).
+- **Reported results** counts pull requests and tickets by state. A pending result has no cost yet. Rejected and reverted work stays in the cost.
+- **Budgets this month** compares the calendar month so far with each project's budget. A project budget never stops a request; a [usage limit](/getting-started/budgets-and-limits) does.
+- Advanced adds the pull requests that the GitHub App saw last. The list is recent, not complete.
+
+A pull request that comes from the GitHub App and from your own report counts twice. The page says when both are in use.
 
 ## Team activity
 

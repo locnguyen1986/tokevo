@@ -11,7 +11,7 @@ test('Overview shows what a week cost and what it was for', async ({ page }, inf
   await page.setViewportSize({ width: 1440, height: 1100 });
   await page.goto('/insights?view=overview');
   const main = page.getByTestId('insights-week');
-  for (const text of ['Dec 7 – Dec 13', '$1,404.00', '86', '$11.98 each, from linked work', '$186.00', '32 sessions', '30% more than the week before', 'The team finished agent checkout', 'API v1 clean-up is over its monthly budget', '2 sessions']) await expect(main).toContainText(text);
+  for (const text of ['Dec 7 – Dec 13', '$1,404.00', '86', '$11.98 each', '$186.00', '32 sessions', '30% more than the week before', 'The team finished agent checkout', 'API v1 clean-up is over its monthly budget', '2 sessions']) await expect(main).toContainText(text);
   await expect(main.getByText('See more on this page')).toHaveCount(0);
 
   const reads = (path: string) => asked.filter((u) => u.pathname.endsWith(path));

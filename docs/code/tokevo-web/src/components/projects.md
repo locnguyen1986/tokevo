@@ -6,6 +6,12 @@
 
 Nothing is read before the permissions are known, so an administrator does not see the member view for a moment. The key holds the person and the organization, so a late answer cannot appear under another account.
 
+## project-breakdown.tsx
+
+### `ProjectBreakdownSheet`
+
+`openedFrom`: The sheet has no trigger element, so the dialog would drop the focus when it closes. It goes back to what opened it.
+
 ## project-sheet.tsx
 
 ### `ProjectSheet`
