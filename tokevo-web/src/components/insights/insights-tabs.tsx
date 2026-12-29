@@ -8,6 +8,7 @@ import { viewSearch, type InsightsView } from "./insights-search";
 const TABS: { id: InsightsView; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "delivery", label: "Delivery" },
+  { id: "efficiency", label: "Efficiency" },
   { id: "people", label: "Team activity" },
 ];
 

@@ -1,7 +1,7 @@
 import type { ValueReport, ValueResults, Waste } from "@tokevo/analytics";
 import { expect, it } from "vitest";
 import type { ProjectCost, WeekSummary } from "@/services/project-service";
-import { closedTickets, pullRequests, reportedTwoWays, resultTile, sortProjects, weekHeadline, weekReason, weekSignals } from "./insights-model";
+import { changeParts, closedTickets, pullRequests, reportedTwoWays, resultTile, sortProjects, weekHeadline, weekReason, weekSignals } from "./insights-model";
 
 const none: ValueResults = { accepted: 0, reported: 0, pending: 0, rejected: 0, reverted: 0, cost_usd: "0", failed_cost_usd: "0", cost_per_result: null, cost_per_accepted: null };
 const report = (kinds: Record<string, Partial<ValueResults> & { count?: number }>) =>
@@ -74,4 +74,9 @@ it("sorts projects, and by name where two are equal", () => {
   expect(names("change")[0]).toBe("Clean-up");
   expect(names("pull_request").slice(0, 2)).toEqual(["Clean-up", "Checkout"]);
   expect(names("name")[0]).toBe("Archive");
+});
+
+it("labels each part of a change by its direction", () => {
+  expect(changeParts(null)).toEqual([]);
+  expect(changeParts({ requests_usd: "-40", models_usd: "12", other_usd: "0" }).map((p) => [p.label, p.usd])).toEqual([["Fewer requests", -40], ["Dearer models", 12], ["Everything else", 0]]);
 });

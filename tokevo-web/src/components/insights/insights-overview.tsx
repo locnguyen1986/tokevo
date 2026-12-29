@@ -34,7 +34,7 @@ import { projectService, type Project, type ProjectCosts } from "@/services/proj
 import { useUIPreferences } from "@/stores/ui-preferences-store";
 import type { InsightsAccess } from "./insights-access";
 import { closedTickets, pullRequests, resultTile, weekHeadline, weekReason, weekSignals, type Signal } from "./insights-model";
-import { activitySearch, reportSearch } from "./insights-search";
+import { activitySearch } from "./insights-search";
 import { InsightsWeekPage, RESULTS_GUIDE, ReportTile, TileLink, Tiles, useWeekReport, type WeekContext } from "./insights-week";
 import { useLiveSessions } from "./use-live-sessions";
 
@@ -70,11 +70,11 @@ function Overview({ access, orgId, week, window, query, reports }: WeekContext) 
   return (
     <>
       <Tiles>
-        <TileLink title="See what changed" to="/analytics" search={reportSearch(window, "tokenomics")}>
+        <TileLink title="See what changed" to="/insights" search={{ view: "efficiency" }}>
           <KpiTile label="AI cost" value={formatCurrency(week.total.cost_usd)} delta={deltaOf(parseNumber(week.total.cost_usd), parseNumber(week.total.previous_cost_usd))} hint={formatCount(week.total.requests, "request")} />
         </TileLink>
         <ReportTile label="Merged pull requests" title="See the results" to="/insights" search={{ view: "delivery" }} report={value} show={(v) => resultTile(pullRequests(v))} />
-        <ReportTile label="Spend worth a look" title="See the requests worth a look" to="/analytics" search={reportSearch(window, "tokenomics")} report={waste} show={(w) => ({ value: formatCurrency(w.waste_usd), hint: `${formatPercent(w.share)} of the cost` })} />
+        <ReportTile label="Spend worth a look" title="See the requests worth a look" to="/insights" search={{ view: "efficiency" }} report={waste} show={(w) => ({ value: formatCurrency(w.waste_usd), hint: `${formatPercent(w.share)} of the cost` })} />
         {insightsOn
           ? <ReportTile label="Active people" title="See who was active" to="/insights" search={activitySearch(window)} report={activity} show={(a) => ({ value: formatInt(a.members_with_telemetry), hint: formatCount(a.sessions, "session") })} />
           : <KpiTile label="Active people" value="—" hint="Needs Insights switched on" />}
@@ -102,7 +102,7 @@ function Overview({ access, orgId, week, window, query, reports }: WeekContext) 
       <Panel title="Worth a look" description="Where to look first. These do not score people." data-testid="week-signals">
         {signals.length > 0 ? (
           <ul className="divide-y divide-border">
-            {signals.map((s) => <SignalRow key={s.kind} signal={s} search={reportSearch(window, "tokenomics")} onOpen={openProject} />)}
+            {signals.map((s) => <SignalRow key={s.kind} signal={s} onOpen={openProject} />)}
           </ul>
         ) : <p className="text-sm text-muted-foreground">{waste.error ? "The requests worth a look could not be loaded. Nothing else stands out." : waste.isLoading ? "Loading…" : "Nothing stands out in this week."}</p>}
       </Panel>
@@ -155,7 +155,7 @@ function ProjectBars({ costs, onOpen }: { costs: { data: ProjectCosts | null; er
   );
 }
 
-function SignalRow({ signal, search, onOpen }: { signal: Signal; search: SearchRecord; onOpen: (id: string) => void }) {
+function SignalRow({ signal, onOpen }: { signal: Signal; onOpen: (id: string) => void }) {
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
       <div className="min-w-0">
@@ -166,7 +166,7 @@ function SignalRow({ signal, search, onOpen }: { signal: Signal; search: SearchR
         <Button size="sm" variant="outline" aria-label={`Look at: ${signal.title}`} onClick={() => onOpen(signal.id)}>Look</Button>
       ) : (
         <Button size="sm" variant="outline" asChild>
-          {signal.kind === "waste" ? <Link to="/analytics" search={search} aria-label={`Look at: ${signal.title}`}>Look</Link> : <Link to="/projects" aria-label={`Look at: ${signal.title}`}>Look</Link>}
+          {signal.kind === "waste" ? <Link to="/insights" search={{ view: "efficiency" }} aria-label={`Look at: ${signal.title}`}>Look</Link> : <Link to="/projects" aria-label={`Look at: ${signal.title}`}>Look</Link>}
         </Button>
       )}
     </li>

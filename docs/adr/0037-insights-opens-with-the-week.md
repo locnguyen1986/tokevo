@@ -11,7 +11,7 @@ Three pages answered parts of one question. The weekly summary under Projects ha
 
 ## Decision
 
-1. Insights opens with **Overview**: the last full week of the whole organization. The page from before is its second tab, **Team activity**. An address with activity filters keeps opening it.
+1. Insights opens with **Overview**: the last full week of the whole organization. **Delivery** (projects and results) and **Efficiency** (why the cost changed) show the same week in detail. The page from before is the last tab, **Team activity**. An address with activity filters keeps opening it.
 2. Overview replaces the weekly summary. The old address and the email lead to it, and the email settings are on it.
 3. Overview needs `org.admin`. Cost, results and flagged spend do not need the `insights` feature. The digest, active people and live sessions do, and the page says so where they would be.
 4. Every weekly figure uses one window, Monday to Sunday in UTC, also the digest and the active people. No filter of the team activity narrows it.

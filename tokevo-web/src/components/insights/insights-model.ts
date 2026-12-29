@@ -1,7 +1,7 @@
 import { formatCount, formatCurrency, formatInt, formatPercent, parseNumber, wasteReason, type ValueReport, type Waste } from "@tokevo/analytics";
 
 import { explanationText } from "@/components/projects/project-model";
-import type { ProjectCost, WeekSummary } from "@/services/project-service";
+import type { Explanation, ProjectCost, WeekSummary } from "@/services/project-service";
 
 export interface LinkedResults {
   reports: number;
@@ -106,4 +106,17 @@ export const PROJECT_SORTS: { id: ProjectSort; label: string }[] = [
 export function sortProjects(rows: ProjectCost[], sort: ProjectSort): ProjectCost[] {
   const of = (p: ProjectCost) => sort === "change" ? parseNumber(p.cost_usd) - parseNumber(p.previous_cost_usd) : sort === "pull_request" ? parseNumber(p.outcomes.cost_per_pull_request) : parseNumber(p.cost_usd);
   return [...rows].sort((a, b) => (sort === "name" ? 0 : of(b) - of(a)) || a.project.name.localeCompare(b.project.name));
+}
+
+export interface ChangePart { id: "requests" | "models" | "other"; label: string; detail: string; usd: number }
+
+export function changeParts(e: Explanation | null): ChangePart[] {
+  if (!e) return [];
+  const requests = parseNumber(e.requests_usd);
+  const models = parseNumber(e.models_usd);
+  return [
+    { id: "requests", label: requests < 0 ? "Fewer requests" : "More requests", detail: "", usd: requests },
+    { id: "models", label: models < 0 ? "Cheaper models" : "Dearer models", detail: "The same number of requests, on other models", usd: models },
+    { id: "other", label: "Everything else", detail: "The size of requests, cache use and prices", usd: parseNumber(e.other_usd) },
+  ];
 }
