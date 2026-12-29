@@ -33,6 +33,7 @@ One startup's week tells the whole page: the plan, the three leaders, the receip
 
 - The plan's 14 steps add up to the $674 and 41 pull requests of **Agent checkout** in the leaders' view, and to the three model tier totals below the plan. No step starts before the steps in its `needs` have ended.
 - The four projects add up to $1,404 and 86 pull requests.
+- A cost per pull request counts only the cost linked to pull requests, as the product does: $1,030 for 86, which is $540, $240, $150 and $100 in the four projects. Do not divide a project's whole cost by its pull requests.
 - The night in the CTO view starts at midnight, because a daily limit resets there. A night across midnight could use the limit twice.
 - Tokevo records prompts, senders, costs and model tiers. It does not draw this plan or know what a step waited for, so the page calls it an illustration.
 
