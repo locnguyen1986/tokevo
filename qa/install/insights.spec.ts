@@ -75,4 +75,5 @@ test('the weekly tabs show the live figures, with and without the Insights featu
   await page.waitForLoadState('networkidle');
   expect(problems.filter((p) => !p.includes('/activity/digest')), 'with the feature').toEqual([]);
   await setInsights(before);
+  await ok('PUT', `/v1/admin/active-org/projects/${project.id}`, owner.token, { name: project.name, sources: [] });
 });
