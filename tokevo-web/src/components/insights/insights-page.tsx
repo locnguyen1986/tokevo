@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Building2, UserCircle, UsersRound } from "lucide-react";
 import {
@@ -20,7 +20,6 @@ import {
   type InsightsSource,
   type InsightsViewState,
   type RangePreset,
-  invalidateAnalytics,
   resolveWindow,
 } from "@tokevo/analytics";
 
@@ -30,13 +29,10 @@ import { byokDaysForRange } from "@/components/providers/byok-model";
 import type { AnalyticsSearch } from "@/components/analytics/analytics-search";
 import { useOrgMembers, useTeamsDirectory } from "@/components/people/people-data";
 import { searchAsStrings, tidySearch } from "@/lib/search-record";
-import { useOrgUsageAuthority } from "@/lib/usage-authority";
 import { myInsightsSource, orgInsightsSource, teamInsightsSource } from "@/services/insights-service";
-import { useAuth } from "@/stores/auth-store";
-import { ORG_FEATURE_DATA_CAPTURE, ORG_FEATURE_INSIGHTS, ORG_FEATURE_INSIGHTS_PROMPT_SUMMARIES, orgFeatureOn, useOrgFeatures } from "@/stores/org-features-store";
-import { resolveActiveOrganization, useOrganizationStore } from "@/stores/organization-store";
 import { useUIPreferences } from "@/stores/ui-preferences-store";
 import { DetailModeToggle } from "@/components/workspace/detail-mode-toggle";
+import { useInsightsAccess } from "./insights-access";
 
 type Scope = "me" | "team" | "org";
 const SCOPES: Scope[] = ["me", "team", "org"];
@@ -90,28 +86,8 @@ export function InsightsPage({ rawSearch, view = "overview" }: { rawSearch: Anal
   const path = view === "activities" ? "/activities" : "/insights";
   const search = useMemo(() => searchAsStrings(rawSearch), [rawSearch]);
   const navigate = useNavigate();
-  const organizations = useOrganizationStore((s) => s.organizations);
-  const organizationsLoaded = useOrganizationStore((s) => s.organizationsLoaded);
-  const activeOrganizationId = useOrganizationStore((s) => s.activeOrganizationId);
-  const fetchOrganizations = useOrganizationStore((s) => s.fetchOrganizations);
-  useEffect(() => {
-    void fetchOrganizations();
-  }, [fetchOrganizations]);
-  const activeOrg = resolveActiveOrganization(organizations, activeOrganizationId);
-  const user = useAuth((s) => s.user);
-  const authority = useOrgUsageAuthority(activeOrg?.id);
-  const orgFeatures = useOrgFeatures(activeOrg?.id);
-  const rosterReady = organizationsLoaded && authority.rbacReady;
-  const insightsOn = orgFeatureOn(orgFeatures.features, ORG_FEATURE_INSIGHTS);
-  const summariesOn = orgFeatureOn(orgFeatures.features, ORG_FEATURE_INSIGHTS_PROMPT_SUMMARIES);
-  const captureOn = orgFeatureOn(orgFeatures.features, ORG_FEATURE_DATA_CAPTURE) && authority.canViewInsights;
+  const { activeOrg, authority, orgFeatures, identity, ready: rosterReady, featuresKnown, insightsOn, summariesOn, captureOn } = useInsightsAccess();
   const depth = useUIPreferences((s) => s.detailMode);
-  const featuresKnown = orgFeatures.features !== undefined;
-
-  const identity = useMemo(() => ({ userId: user?.id ?? "anonymous", organizationId: activeOrg?.id ?? null }), [user?.id, activeOrg?.id]);
-  useLayoutEffect(() => {
-    invalidateAnalytics();
-  }, [identity]);
 
   const directory = useTeamsDirectory(authority.canViewOrgUsage ? activeOrg?.id : null);
   const teams = useMemo(() => (directory.data ?? []).map((t) => ({ id: t.internal_id, name: t.name, path: t.path_names })), [directory.data]);

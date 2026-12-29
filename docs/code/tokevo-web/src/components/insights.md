@@ -1,5 +1,28 @@
 # tokevo-web/src/components/insights
 
+## insights-access.ts
+
+### `useInsightsAccess`
+
+Who may see what, for the Insights pages. Nothing is available before the organizations and the permissions have loaded. A change of person or organization empties the shared report cache, so a late answer cannot appear under another account.
+
+## insights-model.ts
+
+### `linked`
+
+One calculation for every place that shows the cost of a result.
+
+- Only outcomes linked to requests have a cost, so the cost of a result is the linked cost, never the whole spend, divided by the results that stand.
+- The cost includes rejected and reverted work. Without a standing result there can be a cost and no unit cost.
+- A `pull_request` (the GitHub path) stands only when it is accepted; a `pr_merged` also when it is only reported. `Outcomes` in core's `projectrepo/costs.go` counts the same way, so a project and the organization agree.
+- `reports` counts every report, also those with no linked request. It tells "nothing reported" from "reported, but not linked".
+
+## insights-search.ts
+
+### `insightsView`
+
+An address from before the views carries activity filters and no `view`. It keeps opening the team's activity.
+
 ## insights-member-page.tsx
 
 ### `ScopedMemberInsights`

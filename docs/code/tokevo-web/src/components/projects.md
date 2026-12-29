@@ -17,3 +17,7 @@ The name of an API key is saved with the project, because core does not know key
 ### `explanationText`
 
 Leaves out a part below half a cent.
+
+### `weekWindow`
+
+The end of the weekly summary is the next Monday at midnight. The report endpoints take dates and include the last one, so the window ends on Sunday.

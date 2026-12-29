@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import { Badge, Button, PageHeader } from "@tokevo/ui";
@@ -10,7 +10,6 @@ import {
   type InsightsGrain,
   type InsightsViewState,
   type RangePreset,
-  invalidateAnalytics,
   resolveWindow,
   useAnalyticsQuery,
 } from "@tokevo/analytics";
@@ -20,13 +19,12 @@ import { type AnalyticsSearch } from "@/components/analytics/analytics-search";
 import { organizationRoleLabels } from "@/components/admin/people-model";
 import { useOrgMembers } from "@/components/people/people-data";
 import { searchAsStrings, tidySearch } from "@/lib/search-record";
-import { useOrgUsageAuthority } from "@/lib/usage-authority";
 import { memberInsightsSource, orgInsightsSource } from "@/services/insights-service";
 import { useAuth } from "@/stores/auth-store";
-import { ORG_FEATURE_INSIGHTS, ORG_FEATURE_INSIGHTS_PROMPT_SUMMARIES, orgFeatureOn, useOrgFeatures } from "@/stores/org-features-store";
-import { resolveActiveOrganization, useOrganizationStore } from "@/stores/organization-store";
+import { useOrganizationStore } from "@/stores/organization-store";
 import { useUIPreferences } from "@/stores/ui-preferences-store";
 import { DetailModeToggle } from "@/components/workspace/detail-mode-toggle";
+import { useInsightsAccess } from "./insights-access";
 
 const RANGES: RangePreset[] = ["today", "week", "24h", "7d", "30d", "90d", "custom"];
 
@@ -62,26 +60,8 @@ function ScopedMemberInsights() {
   const rawSearch = useSearch({ strict: false }) as AnalyticsSearch;
   const search = useMemo(() => searchAsStrings(rawSearch), [rawSearch]);
   const navigate = useNavigate();
-  const organizations = useOrganizationStore((s) => s.organizations);
-  const organizationsLoaded = useOrganizationStore((s) => s.organizationsLoaded);
-  const activeOrganizationId = useOrganizationStore((s) => s.activeOrganizationId);
-  const fetchOrganizations = useOrganizationStore((s) => s.fetchOrganizations);
-  useEffect(() => {
-    void fetchOrganizations();
-  }, [fetchOrganizations]);
-  const activeOrg = resolveActiveOrganization(organizations, activeOrganizationId);
-  const user = useAuth((s) => s.user);
+  const { activeOrg, authority, orgFeatures, identity, ready, featuresKnown, insightsOn, summariesOn } = useInsightsAccess();
   const depth = useUIPreferences((s) => s.detailMode);
-  const authority = useOrgUsageAuthority(activeOrg?.id);
-  const orgFeatures = useOrgFeatures(activeOrg?.id);
-  const insightsOn = orgFeatureOn(orgFeatures.features, ORG_FEATURE_INSIGHTS);
-  const summariesOn = orgFeatureOn(orgFeatures.features, ORG_FEATURE_INSIGHTS_PROMPT_SUMMARIES);
-  const ready = organizationsLoaded && authority.rbacReady;
-  const featuresKnown = orgFeatures.features !== undefined;
-  const identity = useMemo(() => ({ userId: user?.id ?? "anonymous", organizationId: activeOrg?.id ?? null }), [user?.id, activeOrg?.id]);
-  useLayoutEffect(() => {
-    invalidateAnalytics();
-  }, [identity]);
 
   const members = useOrgMembers(authority.canViewDirectory ? activeOrg?.id : null, authority.canViewDirectory);
   const member = members.data?.find((m) => m.user_id === memberId);
