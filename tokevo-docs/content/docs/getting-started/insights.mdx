@@ -3,12 +3,13 @@ title: Insights
 description: See what last week's AI work cost, what it was for, and who is coding through Tokevo right now.
 ---
 
-**Insights** has three tabs for the owners and administrators of an organization (`org.admin`). Billing administrators read spend in Analytics and do not see Insights.
+**Insights** has four tabs for the owners and administrators of an organization (`org.admin`). Billing administrators read spend in Analytics and do not see Insights.
 
 | Tab | Shows |
 |---|---|
 | **Overview** | The last full week: what the AI work cost, what it was for, and what is worth a look |
 | **Delivery** | What each project and each result cost in that week |
+| **Efficiency** | Why the cost of that week changed, and which spend to look at |
 | **Team activity** | Coding sessions: who is working now, for how long, and when your organization or a team works |
 
 ## Overview
@@ -41,6 +42,17 @@ Delivery covers the same week as Overview.
 - Advanced adds the pull requests that the GitHub App saw last. The list is recent, not complete.
 
 A pull request that comes from the GitHub App and from your own report counts twice. The page says when both are in use.
+
+## Efficiency
+
+Efficiency covers the same week as Overview.
+
+- **What changed** splits the change against the week before into more or fewer requests, dearer or cheaper models, and everything else.
+- **Spend worth a look** groups requests that cost money and may have given you nothing: failed, stopped, sent again or cut short. It lists the models, the tools and the sessions behind them. “Sent again” means the same session, model and input size within 10 minutes. It does not compare prompts, and it can be useful work.
+- **This month** is a forecast for the calendar month, with unusual days. It needs seven days of use.
+- Advanced adds what caching saved for each tool and model.
+
+For another period, a team or one model, use **Tokenomics** in [Analytics](/getting-started/usage-and-spending).
 
 ## Team activity
 

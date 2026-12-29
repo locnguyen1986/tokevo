@@ -29,6 +29,10 @@ const WASTE = { spend_usd: '1404', requests: 12000, waste_usd: '186', waste_requ
   by_model: [{ key: 'claude-opus-5-6', requests: 190, cost_usd: '131' }, { key: 'claude-haiku-5-5', requests: 107, cost_usd: '55' }], by_client: [{ key: 'jan-agent', requests: 150, cost_usd: '96' }, { key: 'claude-code', requests: 106, cost_usd: '65' }], sessions_available: true,
   sessions: [{ client_session_id: 'c2f0aa91-test-agent', client_name: 'jan-agent', user_id: '9', waste_requests: 150, main_reason: 'repeated', waste_usd: '96', spend_usd: '104', last_at: '2026-12-10T06:40:00Z' }] };
 
+const cacheRow = (key: string, net: string, note = '') => ({ key, note, requests: 5000, input_tokens: 9000000, cache_read_tokens: 8190000, cache_write_tokens: 200000, hit_rate: 0.91, spend_usd: '700', priced_spend_usd: '700', saved_on_reads_usd: '150', extra_on_writes_usd: '20', net_savings_usd: net });
+const CACHE = { ...cacheRow('', '248'), requests: 12000, spend_usd: '1404', priced_spend_usd: '1390', saved_on_reads_usd: '286', extra_on_writes_usd: '38', by_model: [cacheRow('claude-opus-5-6', '254'), cacheRow('claude-haiku-5-5', '-6', 'costs_more')], by_client: [cacheRow('claude-code', '248')] };
+const FORECAST = { month: '2026-12-01T00:00:00Z', spent_usd: '2850', forecast_usd: '5370', low_usd: '4900', high_usd: '5900', basis_days: 28, unusual_days: [{ day: '2026-12-10T00:00:00Z', cost_usd: '390', usual_usd: '120' }] };
+
 const kind = (key: string, count: number, r: Record<string, unknown>) => ({ key, count, attributed_cost_usd: '0', attributed_tokens: 0, lines_changed: 0, cost_per_outcome: null, cost_per_kloc: null, results: results(r) });
 const KINDS = [kind('pr_merged', 72, { accepted: 40, reported: 30, rejected: 2, cost_usd: '830', cost_per_result: '11.86' }), kind('pull_request', 20, { accepted: 16, pending: 3, reverted: 1, cost_usd: '200', cost_per_result: '12.5' }), kind('ticket_closed', 9, { reported: 9, cost_usd: '124', cost_per_result: '13.78' })];
 const value = (kinds: unknown[]) => {
@@ -67,6 +71,9 @@ export async function serveWeek(page: Page, answers: Answers = {}) {
     if (/\/projects\/prj_[a-z0-9]+\/costs$/.test(url.pathname)) return send({ project: PROJECTS[2].project, total: figures('281', 2300, '64', 1200), teams: [{ name: 'Platform', ...figures('281', 2300, '64', 1200) }], models: [{ name: 'claude-opus-5-6', ...figures('240', 1500, '40', 700) }, { name: 'claude-haiku-5-5', ...figures('41', 800, '24', 500) }] });
     if (ends('/analytics/value')) return send(value(answers.empty ? [] : KINDS));
     if (ends('/analytics/waste')) return send(answers.empty ? { ...WASTE, waste_usd: '0', waste_requests: 0, share: 0, reasons: [], by_model: [], by_client: [], sessions: [] } : WASTE);
+    if (ends('/analytics/cache')) return send(answers.empty ? { ...CACHE, requests: 0, priced_spend_usd: '0', spend_usd: '0', hit_rate: null, by_model: [], by_client: [] } : CACHE);
+    if (ends('/analytics/forecast')) return send(answers.empty ? { ...FORECAST, forecast_usd: null, low_usd: null, high_usd: null, unusual_days: [] } : FORECAST);
+    if (ends('/active-org/members')) return send({ data: [{ user_id: 7, name: 'Mara Lind', email: 'mara@acme.example', role: 'admin', is_owner: true }, { user_id: 9, name: 'Kofi Mensah', email: 'kofi@acme.example', role: 'member' }] });
     if (ends('/integrations/github')) return send({ organization_id: 42, configured: true, data: [{ installation_id: 1, organization_id: 42, reporter_ns: 'user:7', required_checks: ['build'] }] });
     if (ends('/integrations/github/evidence')) return send({ organization_id: 42, data: [
       { installation_id: 1, repository: 'acme/checkout', pr_number: 418, state: 'accepted', head_sha: 'a', ci_green: true, merged_at: '2026-12-10T10:00:00Z', reverted_at: null, refreshed_at: '2026-12-14T00:00:00Z', outcome_id: 3 },

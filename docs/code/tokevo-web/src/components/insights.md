@@ -4,7 +4,7 @@
 
 ### `useInsightsAccess`
 
-Who may see what, for the Insights pages. Nothing is available before the organizations and the permissions have loaded. A change of person or organization empties the shared report cache, so a late answer cannot appear under another account.
+Who may see what, for the Insights pages. Nothing is available before the organizations and the permissions have loaded. A change of person or organization empties the shared report cache, so a late answer cannot appear under another account. `readFor` remembers for whom the cache was filled: a change of tab mounts the hook again and must not read every report twice.
 
 ## insights-model.ts
 
@@ -40,6 +40,12 @@ The keys match those of the panels in `@tokevo/analytics`, so a tile and a panel
 - A project's count and unit cost come from the server. They are not added up to the organization's, because one result can belong to two projects.
 - `const loaded = useLoaded(() => Promise.all(`: GitHub evidence is the newest rows only, in the order in which they were refreshed. The panel never counts them.
 - `reportedTwoWays`: The report has no key that joins a pull request from the GitHub App with the same one reported by a pipeline, so the page says that it counts twice.
+
+## insights-efficiency.tsx
+
+The waste, cache and forecast panels are those of Analytics → Tokenomics, for the week. The forecast is the exception: it is always the current month.
+
+`changeParts` in `insights-model.ts` keeps the server's three parts, also when they point in different directions. The bars start in the middle for that reason; a stacked bar would hide it.
 
 ## insights-overview.tsx
 

@@ -78,7 +78,9 @@ export {
   taskLabel,
 } from "./lib/routing";
 export { SpendQualityTiles } from "./components/tokenomics-panel";
-export { wasteReason } from "./components/waste-panel";
+export { WastePanel, wasteReason } from "./components/waste-panel";
+export { CachePanel } from "./components/cache-panel";
+export { ForecastPanel } from "./components/forecast-panel";
 export { CostsPanel } from "./components/costs-panel";
 export {
   ExportFocusButton,
