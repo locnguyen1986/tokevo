@@ -27,6 +27,8 @@ export {
   effectiveGranularity,
   fillSeries,
   granularitiesFor,
+  lastFullWeek,
+  localDayWindow,
   resolveWindow,
   windowForPreset,
 } from "./lib/ranges";

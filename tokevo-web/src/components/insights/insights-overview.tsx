@@ -34,7 +34,7 @@ import { projectService, type Project, type ProjectCosts } from "@/services/proj
 import { useUIPreferences } from "@/stores/ui-preferences-store";
 import type { InsightsAccess } from "./insights-access";
 import { closedTickets, pullRequests, resultTile, weekHeadline, weekReason, weekSignals, type Signal } from "./insights-model";
-import { activitySearch } from "./insights-search";
+import { activitySearch, memberSearch } from "./insights-search";
 import { InsightsWeekPage, RESULTS_GUIDE, ReportTile, TileLink, Tiles, useWeekReport, type WeekContext } from "./insights-week";
 import { useLiveSessions } from "./use-live-sessions";
 
@@ -179,7 +179,7 @@ function LiveNow({ access }: { access: InsightsAccess }) {
   const live = useLiveSessions(source);
   const navigate = useNavigate();
   const openSession = (s: InsightsSession) => void navigate({ to: "/insights", search: { view: "people", scope: "org", range: "today", session: s.id } });
-  const openMember = (s: InsightsSession) => void navigate({ to: "/insights/members/$userId", params: { userId: String(s.user_id) } });
+  const openMember = (s: InsightsSession) => void navigate({ to: "/insights/members/$userId", params: { userId: String(s.user_id) }, search: memberSearch({}, "overview") });
   return (
     <section aria-labelledby="week-live" className="space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">

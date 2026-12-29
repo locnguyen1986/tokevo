@@ -3,6 +3,7 @@ import { cn } from "../lib/cn";
 import { formatCurrency, formatDateTime, formatDuration, formatInt, formatRelative } from "../lib/format";
 import { TableSkeleton } from "../components/states";
 import { matchesPerson } from "./filter-bar";
+import { STACK_ACTION, STACK_BODY, STACK_CELL, STACK_FIRST, STACK_ROW, STACK_TABLE } from "./stacked";
 import type { InsightsLinkQuality, InsightsSession, InsightsSessionSource } from "./types";
 
 export const CLIENT_LABELS: Record<string, string> = {
@@ -124,8 +125,8 @@ export function SessionsTable({ sessions, loading, selectedId, onSelect, onMembe
   const rows = (sessions ?? []).filter((s) => matchesPerson(search, { name: s.user_name, email: s.user_email }));
   return (
     <div className={cn("min-w-0 overflow-x-auto", className)} data-testid="insights-sessions-table">
-      <table className="w-full text-sm tabular-nums">
-        <thead>
+      <table role="table" className={STACK_TABLE}>
+        <thead className="max-md:hidden">
           <tr className="border-b border-border text-left text-[11px] uppercase tracking-wider text-muted-foreground">
             {!hideMember && <th className="px-3 py-2 font-semibold">Member</th>}
             <th className="px-3 py-2 font-semibold">Client</th>
@@ -140,19 +141,20 @@ export function SessionsTable({ sessions, loading, selectedId, onSelect, onMembe
             {onSelect && <th className="px-3 py-2" aria-hidden />}
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup" className={STACK_BODY}>
           {rows.map((s) => {
             const name = sessionDisplayName(s);
             const selected = s.id === selectedId;
             return (
               <tr
                 key={s.id}
+                role="row"
                 data-testid="insights-session-row"
                 aria-selected={selected}
-                className={cn("border-b border-border last:border-b-0", selected && "bg-muted")}
+                className={cn("border-b border-border last:border-b-0", STACK_ROW, selected && "bg-muted")}
               >
                 {!hideMember && (
-                  <td className="px-3 py-2.5">
+                  <td role="cell" className={cn("px-3 py-2.5 max-md:py-1", STACK_FIRST)}>
                     <MemberCell name={name} onClick={onMemberSelect ? () => onMemberSelect(s) : undefined}>
                       <span className="relative grid size-6 shrink-0 place-items-center rounded-full bg-muted font-mono text-[10px] font-semibold" aria-hidden>
                         {initials(name)}
@@ -165,27 +167,30 @@ export function SessionsTable({ sessions, loading, selectedId, onSelect, onMembe
                     </MemberCell>
                   </td>
                 )}
-                <td className="px-3 py-2.5 whitespace-nowrap">
-                  <span className="rounded border border-border px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">{clientLabel(s.client)}</span>
-                  <SourceBadge source={s.source} className="ml-1.5" />
-                  {s.models.length > 0 ? <span className="ml-2 text-xs text-muted-foreground">{s.models.length === 1 ? s.models[0] : `${s.models.length} models`}</span> : null}
+                <td role="cell" data-label="Client" className={cn("px-3 py-2.5 whitespace-nowrap", STACK_CELL)}>
+                  <span className="min-w-0 max-md:truncate">
+                    <span className="rounded border border-border px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">{clientLabel(s.client)}</span>
+                    <SourceBadge source={s.source} className="ml-1.5" />
+                    {s.models.length > 0 ? <span className="ml-2 text-xs text-muted-foreground">{s.models.length === 1 ? s.models[0] : `${s.models.length} models`}</span> : null}
+                  </span>
                 </td>
-                <td className="px-3 py-2.5 whitespace-nowrap text-muted-foreground">{s.repository || "—"}</td>
-                <td className="px-3 py-2.5 whitespace-nowrap" title={formatDateTime(s.started_at)}>{formatRelative(s.started_at)}</td>
-                <td className="px-3 py-2.5 whitespace-nowrap">
-                  {formatDuration(s.duration_seconds * 1000)}
-                  {s.live ? <LivePill className="ml-2" /> : null}
+                <td role="cell" data-label="Repository" className={cn("px-3 py-2.5 whitespace-nowrap text-muted-foreground", STACK_CELL)}>{s.repository || "—"}</td>
+                <td role="cell" data-label="Started" className={cn("px-3 py-2.5 whitespace-nowrap", STACK_CELL)} title={formatDateTime(s.started_at)}>{formatRelative(s.started_at)}</td>
+                <td role="cell" data-label="Duration" className={cn("px-3 py-2.5 whitespace-nowrap", STACK_CELL)}>
+                  <span>{formatDuration(s.duration_seconds * 1000)}{s.live ? <LivePill className="ml-2" /> : null}</span>
                 </td>
-                <td className="px-3 py-2.5 text-right">{formatInt(s.prompts)}</td>
-                <td className="px-3 py-2.5 text-right">{formatInt(s.api_requests)}</td>
-                <td className="px-3 py-2.5 whitespace-nowrap"><LinesBar added={s.lines_added} removed={s.lines_removed} /></td>
-                <td className="px-3 py-2.5 text-right">{formatInt(s.commits)}</td>
-                <td className="px-3 py-2.5 text-right whitespace-nowrap" title={attributionTitle(s)}>
-                  {linkQualityOf(s) === "none" ? formatCurrency(s.reported_cost_usd) : formatCurrency(meteredCost(s))}
-                  <span className="ml-1 text-[10px] text-muted-foreground">{costTag(s)}</span>
+                <td role="cell" data-label="Prompts" className={cn("px-3 py-2.5 text-right", STACK_CELL)}>{formatInt(s.prompts)}</td>
+                <td role="cell" data-label="API calls" className={cn("px-3 py-2.5 text-right", STACK_CELL)}>{formatInt(s.api_requests)}</td>
+                <td role="cell" data-label="Lines changed" className={cn("px-3 py-2.5 whitespace-nowrap", STACK_CELL)}><LinesBar added={s.lines_added} removed={s.lines_removed} /></td>
+                <td role="cell" data-label="Commits" className={cn("px-3 py-2.5 text-right", STACK_CELL)}>{formatInt(s.commits)}</td>
+                <td role="cell" data-label="Cost" className={cn("px-3 py-2.5 text-right whitespace-nowrap", STACK_CELL)} title={attributionTitle(s)}>
+                  <span>
+                    {linkQualityOf(s) === "none" ? formatCurrency(s.reported_cost_usd) : formatCurrency(meteredCost(s))}
+                    <span className="ml-1 text-[10px] text-muted-foreground">{costTag(s)}</span>
+                  </span>
                 </td>
                 {onSelect && (
-                  <td className="px-3 py-2.5 text-right">
+                  <td role="cell" className={cn("px-3 py-2.5 text-right", STACK_ACTION)}>
                     <button
                       type="button"
                       data-testid="insights-session-details"
@@ -201,8 +206,8 @@ export function SessionsTable({ sessions, loading, selectedId, onSelect, onMembe
             );
           })}
           {!loading && rows.length === 0 ? (
-            <tr>
-              <td colSpan={(hideMember ? 9 : 10) + (onSelect ? 1 : 0)} className="px-3 py-8 text-center text-sm text-muted-foreground">{search?.trim() ? `No sessions on this page match “${search.trim()}”.` : "No sessions in this range."}</td>
+            <tr className="max-md:block">
+              <td colSpan={(hideMember ? 9 : 10) + (onSelect ? 1 : 0)} className="px-3 py-8 text-center text-sm text-muted-foreground max-md:block">{search?.trim() ? `No sessions on this page match “${search.trim()}”.` : "No sessions in this range."}</td>
             </tr>
           ) : null}
         </tbody>

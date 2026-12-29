@@ -156,7 +156,7 @@ interface CalendarSlot {
   cell: InsightsCell | null;
 }
 
-export function DayCalendar({ heatmap, className }: { heatmap: InsightsHeatmap; className?: string }) {
+export function DayCalendar({ heatmap, onDayClick, className }: { heatmap: InsightsHeatmap; onDayClick?: (date: string) => void; className?: string }) {
   const [hover, setHover] = useState<InsightsCell | null>(null);
   const weeks = useMemo(() => {
     const cells = [...(heatmap.cells ?? [])].sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""));
@@ -188,6 +188,7 @@ export function DayCalendar({ heatmap, className }: { heatmap: InsightsHeatmap; 
                 <button
                   key={slot.key}
                   type="button"
+                  onClick={onDayClick && slot.cell.date && slot.cell.sessions > 0 ? () => onDayClick(slot.cell?.date ?? "") : undefined}
                   onMouseEnter={() => setHover(slot.cell)}
                   onMouseLeave={() => setHover(null)}
                   onFocus={() => setHover(slot.cell)}

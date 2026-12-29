@@ -10,6 +10,7 @@ import {
   type InsightsGrain,
   type InsightsViewState,
   type RangePreset,
+  localDayWindow,
   resolveWindow,
   useAnalyticsQuery,
 } from "@tokevo/analytics";
@@ -25,6 +26,7 @@ import { useOrganizationStore } from "@/stores/organization-store";
 import { useUIPreferences } from "@/stores/ui-preferences-store";
 import { DetailModeToggle } from "@/components/workspace/detail-mode-toggle";
 import { useInsightsAccess } from "./insights-access";
+import { originOf, originSearch } from "./insights-search";
 
 const RANGES: RangePreset[] = ["today", "week", "24h", "7d", "30d", "90d", "custom"];
 
@@ -71,9 +73,9 @@ function ScopedMemberInsights() {
   const onStateChange = useCallback(
     (patch: Partial<InsightsViewState>) => {
       const next: InsightsViewState = { ...state, ...patch, filters: {} };
-      void navigate({ to: "/insights/members/$userId", params: { userId: String(memberId) }, search: tidySearch(serializeState(next)), replace: true });
+      void navigate({ to: "/insights/members/$userId", params: { userId: String(memberId) }, search: { ...originSearch(rawSearch), ...tidySearch(serializeState(next)) }, replace: true });
     },
-    [state, navigate, memberId],
+    [state, navigate, memberId, rawSearch],
   );
 
   const available = ready && authority.canViewInsights && insightsOn && memberId > 0;
@@ -89,12 +91,16 @@ function ScopedMemberInsights() {
   const name = member?.name || member?.email || fromSessions?.user_name || fromSessions?.user_email || fallbackName;
   const email = member?.email || fromSessions?.user_email || "";
   const live = firstPage.data?.sessions.some((s) => s.live) ?? false;
-  const backSearch = tidySearch({ scope: "org", ...(state.range !== "7d" ? { range: state.range } : {}), ...(state.start ? { start: state.start } : {}), ...(state.end ? { end: state.end } : {}) });
+  const back = originOf(rawSearch);
+  const onDayClick = (date: string) => {
+    const window = localDayWindow(date);
+    if (window) onStateChange({ range: "custom", ...window, session: undefined });
+  };
 
   return (
     <div className="min-w-0 space-y-6">
       <Button variant="link" size="sm" asChild className="px-0">
-        <Link to="/insights" search={backSearch}><ArrowLeft className="size-4" aria-hidden />Back to Insights</Link>
+        <Link to={back.to} search={back.search}><ArrowLeft className="size-4" aria-hidden />{back.to === "/activities" ? "Back to Activities" : "Back to Insights"}</Link>
       </Button>
       <PageHeader
         as="h1"
@@ -115,7 +121,7 @@ function ScopedMemberInsights() {
       {authority.rbacUnavailable ? <ErrorBanner message="Could not load your permissions, so Insights is unavailable until they are." onRetry={authority.retry} /> : null}
       {orgFeatures.error ? <ErrorBanner message="Could not check whether Insights is switched on for this organization." onRetry={orgFeatures.reload} /> : null}
       {source ? (
-        <InsightsMemberWorkspace source={source} orgSource={orgSource ?? undefined} window={window} state={state} onStateChange={onStateChange} depth={depth} summaries={summariesOn} memberName={name} />
+        <InsightsMemberWorkspace source={source} orgSource={orgSource ?? undefined} window={window} state={state} onStateChange={onStateChange} depth={depth} summaries={summariesOn} memberName={name} onDayClick={onDayClick} />
       ) : !ready ? (
         <p role="status" className="text-sm text-muted-foreground">Checking access…</p>
       ) : !authority.canViewInsights ? (

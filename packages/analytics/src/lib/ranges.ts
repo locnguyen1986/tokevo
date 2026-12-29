@@ -69,6 +69,20 @@ export function resolveWindow(
   return windowForPreset(range, now);
 }
 
+export function lastFullWeek(now: Date = new Date()): DateWindow {
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const monday = today - ((now.getUTCDay() + 6) % 7) * DAY_MS;
+  return { start: utcDate(new Date(monday - 7 * DAY_MS)), end: utcDate(new Date(monday - DAY_MS)) };
+}
+
+export function localDayWindow(date: string, now: Date = new Date()): DateWindow | null {
+  const [y, m, d] = date.split("-").map(Number);
+  const start = new Date(y, m - 1, d);
+  if (Number.isNaN(start.getTime()) || start >= now) return null;
+  const end = new Date(y, m - 1, d + 1);
+  return { start: start.toISOString(), end: (end < now ? end : now).toISOString() };
+}
+
 function windowBounds(window: DateWindow): { start: Date; end: Date } {
   const dateOnly = /^\d{4}-\d{2}-\d{2}$/;
   const start = dateOnly.test(window.start)

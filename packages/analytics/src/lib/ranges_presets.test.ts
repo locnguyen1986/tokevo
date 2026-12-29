@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RANGE_PRESETS, customWindow, resolveWindow, windowForPreset } from "./ranges";
+import { RANGE_PRESETS, customWindow, lastFullWeek, localDayWindow, resolveWindow, windowForPreset } from "./ranges";
 
 describe("calendar presets", () => {
   const tuesday = new Date("2026-09-15T10:30:00Z");
@@ -25,5 +25,22 @@ describe("calendar presets", () => {
     expect(customWindow("2026-09-13T00:00:00Z", "2027-01-01T00:00:00Z", tuesday)).toBeNull();
     expect(customWindow("2026-09-14T00:00:00Z", "2026-09-15T06:00:00Z", tuesday)).toEqual({ start: "2026-09-14T00:00:00Z", end: "2026-09-15T06:00:00Z" });
     expect(resolveWindow("custom", "2026-09-10", "2026-09-16", tuesday)).toEqual(windowForPreset("7d", tuesday));
+  });
+});
+
+describe("whole weeks and days", () => {
+  it("ends the last full week on the Sunday before today, also on a Sunday and a Monday", () => {
+    for (const [now, start, end] of [["2026-12-14T00:00:00Z", "2026-12-07", "2026-12-13"], ["2026-12-20T23:59:00Z", "2026-12-07", "2026-12-13"], ["2027-01-05T12:00:00Z", "2026-12-28", "2027-01-03"]]) {
+      expect(lastFullWeek(new Date(now)), now).toEqual({ start, end });
+    }
+  });
+
+  it("covers one day of the reader, and stops at now", () => {
+    const now = new Date(2026, 11, 16, 14, 30);
+    expect(localDayWindow("2026-12-10", now)).toEqual({ start: new Date(2026, 11, 10).toISOString(), end: new Date(2026, 11, 11).toISOString() });
+    const today = localDayWindow("2026-12-16", now)!;
+    expect(today.end).toBe(now.toISOString());
+    expect(customWindow(today.start, today.end, now)).toEqual(today);
+    expect(localDayWindow("2026-12-17", now)).toBeNull();
   });
 });

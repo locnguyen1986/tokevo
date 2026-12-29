@@ -7,6 +7,7 @@ import { formatActive } from "./format";
 import { LivePill, initials } from "./sessions-table";
 import { matchesPerson } from "./filter-bar";
 import { Sparkline } from "./sparkline";
+import { STACK_ACTION, STACK_BODY, STACK_CELL, STACK_FIRST, STACK_ROW, STACK_TABLE, STACK_WIDE } from "./stacked";
 import type { InsightsMember, InsightsMemberStats, InsightsMembersSort } from "./types";
 
 export interface SilentMember extends InsightsMember {
@@ -155,8 +156,8 @@ export function PeopleTable({ members, silent = [], workingOn, onThemeClick, sea
   return (
     <div className={cn("min-w-0 overflow-x-auto", className)} data-testid="insights-people-table" data-depth={depth} data-tab="telemetry">
       {showTabs ? <div className="border-b border-border px-4 py-2"><PeopleTabs tab={tab} onTabChange={setTab} counts={{ telemetry: members?.length, silent: silent.length }} /></div> : null}
-      <table className="w-full text-sm tabular-nums">
-        <thead>
+      <table role="table" className={STACK_TABLE}>
+        <thead className="max-md:hidden">
           <tr className="border-b border-border text-left text-[11px] uppercase tracking-wider text-muted-foreground">
             <th className="px-3 py-2 font-semibold">Member</th>
             <th className="px-3 py-2 font-semibold">Daily</th>
@@ -170,20 +171,21 @@ export function PeopleTable({ members, silent = [], workingOn, onThemeClick, sea
             <th className="px-3 py-2" aria-hidden />
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup" className={STACK_BODY}>
           {rows.map((m) => {
             const name = memberDisplayName(m);
             const cost = formatCurrency(m.attributed_cost_usd);
             return (
               <tr
                 key={m.user_id}
+                role="row"
                 data-testid="insights-people-row"
                 tabIndex={onSelect ? 0 : undefined}
                 onClick={onSelect ? () => onSelect(m) : undefined}
                 onKeyDown={onSelect ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect(m); } } : undefined}
-                className={cn("border-b border-border last:border-b-0", onSelect && "cursor-pointer hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none")}
+                className={cn("border-b border-border last:border-b-0", STACK_ROW, onSelect && "cursor-pointer hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none")}
               >
-                <td className="px-3 py-2.5 align-top">
+                <td role="cell" className={cn("px-3 py-2.5 align-top max-md:py-1", STACK_FIRST)}>
                   <span className="flex items-center gap-2.5">
                     <span className="relative grid size-7 shrink-0 place-items-center rounded-full bg-muted font-mono text-[10px] font-semibold" aria-hidden>
                       {initials(name)}
@@ -195,13 +197,13 @@ export function PeopleTable({ members, silent = [], workingOn, onThemeClick, sea
                     </span>
                   </span>
                 </td>
-                <td className="px-3 py-2.5 align-top"><Sparkline values={m.daily_active_seconds} live={m.live} title={`${name}: active time per day`} /></td>
-                <td className="px-3 py-2.5 text-right font-medium align-top">{formatActive(m.active_seconds)}</td>
-                {advanced && <td className="px-3 py-2.5 text-right align-top">{formatInt(m.sessions)}</td>}
-                {advanced && <td className="px-3 py-2.5 text-right align-top">{formatInt(m.prompts)}</td>}
-                {advanced && <td className="px-3 py-2.5 text-right whitespace-nowrap align-top" title={m.attribution_overlapping ? "Metered cost, upper bound: some sessions were matched by time window and overlapped on one key" : "Gateway-metered cost of the requests linked to this member's sessions"}>{cost}{m.attribution_overlapping ? <span className="ml-0.5 text-[10px] text-muted-foreground">*</span> : null}</td>}
+                <td role="cell" data-label="Daily" className={cn("px-3 py-2.5 align-top", STACK_CELL)}><Sparkline values={m.daily_active_seconds} live={m.live} title={`${name}: active time per day`} /></td>
+                <td role="cell" data-label="Active" className={cn("px-3 py-2.5 text-right font-medium align-top", STACK_CELL)}>{formatActive(m.active_seconds)}</td>
+                {advanced && <td role="cell" data-label="Sessions" className={cn("px-3 py-2.5 text-right align-top", STACK_CELL)}>{formatInt(m.sessions)}</td>}
+                {advanced && <td role="cell" data-label="Prompts" className={cn("px-3 py-2.5 text-right align-top", STACK_CELL)}>{formatInt(m.prompts)}</td>}
+                {advanced && <td role="cell" data-label="Cost" className={cn("px-3 py-2.5 text-right whitespace-nowrap align-top", STACK_CELL)} title={m.attribution_overlapping ? "Metered cost, upper bound: some sessions were matched by time window and overlapped on one key" : "Gateway-metered cost of the requests linked to this member's sessions"}><span>{cost}{m.attribution_overlapping ? <span className="ml-0.5 text-[10px] text-muted-foreground">*</span> : null}</span></td>}
                 {showWorkingOn && (
-                  <td className="w-full px-3 py-2.5 text-[13px] leading-relaxed align-top" style={{ minWidth: 360 }} data-testid="insights-working-on">
+                  <td role="cell" className={cn("w-full px-3 py-2.5 text-[13px] leading-relaxed align-top md:min-w-[360px] max-md:py-1", STACK_WIDE)} data-testid="insights-working-on">
                     {m.working_on ? <span className="line-clamp-2" title={m.working_on}>{m.working_on}</span> : <span className="text-muted-foreground">{m.sessions > 0 ? "Not summarised yet" : "—"}</span>}
                     {m.themes && m.themes.length > 0 ? (
                       <span className="mt-1.5 flex flex-wrap gap-1">
@@ -216,9 +218,9 @@ export function PeopleTable({ members, silent = [], workingOn, onThemeClick, sea
                     ) : null}
                   </td>
                 )}
-                <td className="px-3 py-2.5 text-xs whitespace-nowrap align-top">{m.live ? <LivePill /> : <span className="text-muted-foreground" title={m.last_seen_at}>{formatRelative(m.last_seen_at)}</span>}</td>
+                <td role="cell" data-label="Last seen" className={cn("px-3 py-2.5 text-xs whitespace-nowrap align-top", STACK_CELL)}>{m.live ? <LivePill /> : <span className="text-muted-foreground" title={m.last_seen_at}>{formatRelative(m.last_seen_at)}</span>}</td>
                 {onDetails && (
-                  <td className="px-3 py-2.5 text-right align-top">
+                  <td role="cell" className={cn("px-3 py-2.5 text-right align-top", STACK_ACTION)}>
                     <button
                       type="button"
                       data-testid="insights-people-details"
@@ -230,12 +232,12 @@ export function PeopleTable({ members, silent = [], workingOn, onThemeClick, sea
                     </button>
                   </td>
                 )}
-                <td className="px-3 py-2.5 text-muted-foreground align-top"><ChevronRight className="size-4" aria-hidden /></td>
+                <td role="cell" className="px-3 py-2.5 text-muted-foreground align-top max-md:hidden"><ChevronRight className="size-4" aria-hidden /></td>
               </tr>
             );
           })}
           {!loading && rows.length === 0 ? (
-            <tr><td colSpan={colSpan} className="px-3 py-8 text-center text-sm text-muted-foreground">{theme ? `Nobody's summarised work in this range is about “${theme}”.` : searching ? `Nobody with telemetry matches “${search?.trim()}”.` : "No sessions in this range."}</td></tr>
+            <tr className="max-md:block"><td colSpan={colSpan} className="max-md:block px-3 py-8 text-center text-sm text-muted-foreground">{theme ? `Nobody's summarised work in this range is about “${theme}”.` : searching ? `Nobody with telemetry matches “${search?.trim()}”.` : "No sessions in this range."}</td></tr>
           ) : null}
         </tbody>
       </table>

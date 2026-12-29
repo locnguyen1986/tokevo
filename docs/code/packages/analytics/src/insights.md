@@ -723,3 +723,7 @@ Nothing cached to fall back on after a failed generation; the counters are still
 ### `InsightsSummaryState`
 
 Why a summary read answered nothing: the deployment has no model (`unavailable`), the organization did not opt in (`disabled`), or the session has no summary yet (`pending`).
+
+## stacked.ts
+
+Below the `md` width a row of the People and Sessions tables becomes a block: the person and the button first, then one line for each figure, named by its `data-label`. CSS that changes `display` removes a table's meaning for screen readers, so the tables, rows and cells carry their `role`.

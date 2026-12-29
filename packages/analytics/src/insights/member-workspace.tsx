@@ -26,11 +26,12 @@ export interface InsightsMemberWorkspaceProps {
   depth?: InsightsDepth;
   summaries?: boolean;
   memberName: string;
+  onDayClick?: (date: string) => void;
   header?: ReactNode;
   className?: string;
 }
 
-export function InsightsMemberWorkspace({ source, orgSource, window: pageWindow, state, onStateChange, depth = "simple", summaries = false, memberName, header, className }: InsightsMemberWorkspaceProps) {
+export function InsightsMemberWorkspace({ source, orgSource, window: pageWindow, state, onStateChange, depth = "simple", summaries = false, memberName, onDayClick, header, className }: InsightsMemberWorkspaceProps) {
   const tz = useMemo(() => localTZOffset(), []);
   const [window, advanceWindow] = useAdvancingWindow(pageWindow, state);
   const query = useMemo<InsightsQuery>(() => ({ window, filters: state.filters }), [window, state.filters]);
@@ -134,7 +135,7 @@ export function InsightsMemberWorkspace({ source, orgSource, window: pageWindow,
       {advanced ? (
           <div className="grid gap-4 xl:grid-cols-2">
             <Panel title="Rhythm" description="Last 13 weeks · active minutes per day, then by local hour in this range" data-testid="insights-rhythm">
-              {calendar.data ? <DayCalendar heatmap={calendar.data} /> : <div className="h-24 animate-pulse rounded-md bg-muted" aria-hidden />}
+              {calendar.data ? <DayCalendar heatmap={calendar.data} onDayClick={onDayClick} /> : <div className="h-24 animate-pulse rounded-md bg-muted" aria-hidden />}
               <div className="mt-4">
                 <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Hour of day</p>
                 <HourOfDayBars profile={profile} className="mt-2" />

@@ -226,6 +226,14 @@ Axis/tooltip label for a bucket, sized to the window.
 
 Human description of a window for headers: "Aug 18 – Aug 24, 2026".
 
+### `localDayWindow`
+
+The days of the calendar, the heat map and the daily chart are the reader's own, so a day is opened by its two instants and not by its date, which would be a day in UTC. The end stops at now, because a window may not end in the future.
+
+### `lastFullWeek`
+
+The same week as the weekly summary of core: Monday to Sunday in UTC.
+
 ## routing.ts
 
 The `tokevo/auto` routing vocabulary (core domain/routing/modelrouter), read as sentence fragments. One place, so the request detail and the routing report say the same thing about the same decision.

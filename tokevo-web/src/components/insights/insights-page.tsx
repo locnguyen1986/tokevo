@@ -33,6 +33,7 @@ import { myInsightsSource, orgInsightsSource, teamInsightsSource } from "@/servi
 import { useUIPreferences } from "@/stores/ui-preferences-store";
 import { DetailModeToggle } from "@/components/workspace/detail-mode-toggle";
 import { useInsightsAccess } from "./insights-access";
+import { daySearch, memberSearch } from "./insights-search";
 import { InsightsViewTabs } from "./insights-tabs";
 
 type Scope = "me" | "team" | "org";
@@ -131,9 +132,13 @@ export function InsightsPage({ rawSearch, view = "overview" }: { rawSearch: Anal
   }, [available, scope, team, identity, activeOrg?.name]);
 
   const onMemberClick = useCallback(
-    (m: { user_id: number }) => void navigate({ to: "/insights/members/$userId", params: { userId: String(m.user_id) }, search: tidySearch({ ...(state.range !== "7d" ? { range: state.range } : {}), ...(state.start ? { start: state.start } : {}), ...(state.end ? { end: state.end } : {}) }) }),
-    [navigate, state.range, state.start, state.end],
+    (m: { user_id: number }) => void navigate({ to: "/insights/members/$userId", params: { userId: String(m.user_id) }, search: memberSearch(rawSearch, view === "activities" ? "activities" : "people") }),
+    [navigate, rawSearch, view],
   );
+  const onDayClick = useCallback((date: string) => {
+    const day = daySearch(rawSearch, date);
+    if (day) void navigate({ to: "/activities", search: day });
+  }, [navigate, rawSearch]);
   const onTeamClick = useCallback((t: { team_id: number }) => setSearch({ scope: "team", team: String(t.team_id), session: undefined }), [setSearch]);
 
   return (
@@ -177,6 +182,7 @@ export function InsightsPage({ rawSearch, view = "overview" }: { rawSearch: Anal
           allowMemberGrain={scope !== "me"}
           singleMember={scope === "me"}
           onMemberClick={scope === "me" ? undefined : onMemberClick}
+          onDayClick={onDayClick}
           onTeamClick={scope === "org" ? onTeamClick : undefined}
           roster={scope === "org" ? roster : undefined}
           teams={scope === "org" ? teams : undefined}
