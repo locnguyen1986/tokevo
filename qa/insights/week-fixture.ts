@@ -61,6 +61,7 @@ export async function serveWeek(page: Page, answers: Answers = {}) {
     if (ends('/me/organizations')) return send({ data: [{ id: 42, public_id: 'acme', name: 'Acme Payments', active: true, role: 'owner' }] });
     if (ends('/me/permissions')) return send({ data: { assignments: [], permissions: { 'org:42': permissions } } });
     if (ends('/me/org-features')) return send({ organization_id: 42, features });
+    if (ends('/weekly-summary/settings')) return send(route.request().postDataJSON());
     if (ends('/weekly-summary')) return send(answers.empty ? EMPTY_WEEK : WEEK);
     if (ends('/projects/costs')) return send({ start: WEEK.start, end: WEEK.end, previous_start: '2026-11-30T00:00:00Z', total: WEEK.total, unassigned: WEEK.unassigned, projects: PROJECTS });
     if (/\/projects\/prj_[a-z0-9]+\/costs$/.test(url.pathname)) return send({ project: PROJECTS[2].project, total: figures('281', 2300, '64', 1200), teams: [{ name: 'Platform', ...figures('281', 2300, '64', 1200) }], models: [{ name: 'claude-opus-5-6', ...figures('240', 1500, '40', 700) }, { name: 'claude-haiku-5-5', ...figures('41', 800, '24', 500) }] });

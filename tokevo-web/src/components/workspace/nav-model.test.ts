@@ -22,16 +22,17 @@ describe("customer navigation authority", () => {
     expect(nav.find((i) => i.id === "people")?.href).toBe(PEOPLE_HREF);
     expect(nav.find((i) => i.id === "agents")?.href).toBe(AGENTS_HREF);
   });
-  it("shows Insights and Activities only to an organization administrator of an organization that switched it on", () => {
+  it("shows Insights to every organization administrator, and Activities where the organization switched it on", () => {
     const perms = new Set(["org.admin", "org.usage_limits.manage"]);
     const on = visibleSections({ permissions: perms, features: { insights: true } }).flatMap((s) => s.items);
     expect(on.map((i) => i.title)).toEqual(["Home", "Analytics", "Insights", "Activities", "Projects", "Agents", "Prompts", "Budgets & limits", "Settings", "Set up your team", "Setup guide", "Documentation"]);
     expect(on.find((i) => i.id === "insights")?.href).toBe("/insights");
     expect(on.find((i) => i.id === "activities")?.href).toBe("/activities");
     const off = visibleSections({ permissions: perms, features: { insights: false } }).flatMap((s) => s.items);
-    expect(off.some((i) => i.id === "insights" || i.id === "activities")).toBe(false);
+    expect(off.map((i) => i.id)).toContain("insights");
+    expect(off.some((i) => i.id === "activities")).toBe(false);
     const unknown = visibleSections({ permissions: perms }).flatMap((s) => s.items);
-    expect(unknown.some((i) => i.id === "insights")).toBe(false);
+    expect(unknown.some((i) => i.id === "activities")).toBe(false);
     const member = visibleSections({ permissions: new Set(["org.members.view"]), features: { insights: true } }).flatMap((s) => s.items);
     expect(member.some((i) => i.id === "insights" || i.id === "activities")).toBe(false);
     const billing = visibleSections({ permissions: new Set(["org.billing.view", "org.billing.manage", "org.usage_limits.manage"]), features: { insights: true } }).flatMap((s) => s.items);
@@ -48,7 +49,6 @@ describe("customer navigation authority", () => {
     expect(breadcrumbsFor(PROVIDERS_HREF, "Acme", all, { tab: "prices" })).toEqual([
       { label: "Acme", href: "/" }, { label: "Providers", href: PROVIDERS_HREF }, { label: "Models & prices" },
     ]);
-    expect(breadcrumbsFor("/projects/week", "Acme", all)).toEqual([{ label: "Acme", href: "/" }, { label: "Projects", href: "/projects" }, { label: "Weekly summary" }]);
     expect(breadcrumbsFor(PROVIDERS_HREF, "Acme", all)).toEqual([{ label: "Acme", href: "/" }, { label: "Providers" }]);
   });
   it("lets a billing administrator reach budgets and credit without people or organization settings", () => {

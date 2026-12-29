@@ -9,7 +9,9 @@ it("opens the team's activity for an address from before the views", () => {
   }
 });
 
-it("ignores a view it does not know", () => {
+it("opens the overview without filters, and ignores a view it does not know", () => {
+  expect(insightsView({})).toBe("overview");
+  expect(insightsView({ view: "nonsense" })).toBe("overview");
   expect(insightsView({ view: "nonsense", scope: "org" })).toBe("people");
 });
 

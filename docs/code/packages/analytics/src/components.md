@@ -276,7 +276,7 @@ Narrows the workspace to one X-Tokevo-Tag label. The options are the window's ta
 
 ### `SpendQualityTiles`
 
-Three figures that need no other panel, so the weekly summary shows the same ones for its week. The keys of the queries match those of the panels below, so a figure and its panel share one request. A figure that fails says so and leaves the others alone.
+Three figures that need no other panel, so another page can show the same ones for its week. The keys of the queries match those of the panels below, so a figure and its panel share one request. A figure that fails says so and leaves the others alone.
 
 ## tool-panel.tsx
 

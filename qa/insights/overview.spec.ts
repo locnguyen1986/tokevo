@@ -80,3 +80,27 @@ test('a member without administration sees no cost', async ({ page }) => {
   await expect(page.getByText('Insights is an administrator view')).toBeVisible();
   expect(asked.filter((u) => /admin/.test(u.pathname))).toEqual([]);
 });
+
+test('Insights opens with the week, and the old weekly summary leads there', async ({ page }) => {
+  await serveWeek(page, { features: { insights: false } });
+  await page.goto('/projects/week');
+  await expect(page).toHaveURL(/\/insights\?view=overview/);
+  await expect(page.getByTestId('insights-week')).toContainText('$1,404.00');
+  await page.goto('/projects');
+  await page.getByRole('link', { name: 'Insights', exact: true }).click();
+  await expect(page.getByTestId('insights-week')).toContainText('$345.00 of $300.00');
+  await expect(page.getByRole('link', { name: 'Activities', exact: true })).toHaveCount(0);
+});
+
+test('Advanced explains the movers, and the emails are set on the page', async ({ page }, info) => {
+  await serveWeek(page);
+  await page.setViewportSize({ width: 1440, height: 2600 });
+  await page.goto('/insights');
+  await page.getByRole('radio', { name: 'Advanced' }).click();
+  const main = page.getByTestId('insights-week');
+  for (const text of ['Grew most', 'Shrank most', '3 of 30 sessions']) await expect(main).toContainText(text);
+  const saved = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/weekly-summary/settings'));
+  await page.getByRole('switch', { name: 'Email owners and admins every Monday' }).click();
+  expect((await saved).postDataJSON()).toEqual({ email_admins: true, email_unusual_days: false });
+  await page.screenshot({ path: info.outputPath('overview-advanced.png'), animations: 'disabled' });
+});

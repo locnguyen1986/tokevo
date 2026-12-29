@@ -40,6 +40,7 @@ One record per decision that later work must respect. The [architecture document
 | [0034](0034-a-forecast-repeats-the-last-four-weeks.md) | A forecast repeats the weekdays of the last four weeks, and an unusual day is a notice, not a limit | IMPLEMENTED |
 | [0035](0035-the-focus-export-splits-a-cost-only-at-a-known-price.md) | The FOCUS export has a row for each kind of token, and splits a cost only at a price that explains it | IMPLEMENTED |
 | [0036](0036-a-command-name-is-added-never-replaced.md) | A deployment's own command name is added next to `tokevo`, never in its place | IMPLEMENTED |
+| [0037](0037-insights-opens-with-the-week.md) | Insights opens with the last full week, and its costs need no Insights feature | IMPLEMENTED |
 
 Billing decisions live in [`ee/docs/adr/`](../../ee/docs/adr); numbers are shared. The billing code is checked against ADR-0001 to
 ADR-0003 through [`services/contract/billingcontract/`](../../tokevo-services/services/contract/billingcontract/).

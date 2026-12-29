@@ -3,19 +3,8 @@ import { Link } from "@tanstack/react-router";
 import { Badge, Progress } from "@tokevo/ui";
 import { deltaOf, formatCurrency, formatDelta, parseNumber } from "@tokevo/analytics";
 
-import { LinkTabs } from "@/components/capture/capture-ui";
 import type { BudgetState } from "@/services/project-service";
 import { budgetPercent } from "./project-model";
-
-export function ProjectsTabs({ active }: { active: "projects" | "week" }) {
-  return (
-    <LinkTabs
-      active={active}
-      label="Projects sections"
-      tabs={[{ id: "projects", label: "Projects", to: "/projects" }, { id: "week", label: "Weekly summary", to: "/projects/week" }]}
-    />
-  );
-}
 
 export function CostWithChange({ cost, previous }: { cost: string; previous: string }) {
   return (

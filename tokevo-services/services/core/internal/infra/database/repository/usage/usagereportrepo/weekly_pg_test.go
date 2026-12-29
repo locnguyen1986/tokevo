@@ -77,7 +77,7 @@ func TestWeeklyEmailIsOffUntilAskedForAndSentOnce(t *testing.T) {
 	wait.Wait()
 	require.Equal(t, map[string]int{"p5-report-owner-one@example.invalid": 1}, mail.sent, "one try, to the organization that used something")
 	require.NotContains(t, mail.body, "$")
-	require.Contains(t, mail.body, "https://app.example.invalid/projects/week")
+	require.Contains(t, mail.body, "https://app.example.invalid/insights?view=overview")
 
 	mail.broken = ""
 	n, err = service().NotifyOnce(ctx)

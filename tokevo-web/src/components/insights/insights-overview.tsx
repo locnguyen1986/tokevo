@@ -30,6 +30,7 @@ import {
 import { useLoaded } from "@/components/people/people-data";
 import { ProjectBreakdownSheet } from "@/components/projects/project-breakdown";
 import { signedCurrency, weekLabel, weekWindow } from "@/components/projects/project-model";
+import { Movers, WeekBudgets, WeekEmails } from "@/components/projects/week-parts";
 import { DetailModeToggle } from "@/components/workspace/detail-mode-toggle";
 import type { SearchRecord } from "@/lib/search-record";
 import { orgAnalyticsSource } from "@/services/analytics-service";
@@ -156,7 +157,15 @@ function Overview({ access, orgId, week }: { access: InsightsAccess; orgId: numb
       {insightsOn ? <LiveNow access={access} /> : null}
       <NextSteps projects={week.projects} reported={results ? results.reports > 0 : undefined} />
 
+      <WeekBudgets week={week} />
+      {advanced && week.projects > 0 ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Movers title="Grew most" rows={week.grew} empty="No project cost more than the week before." />
+          <Movers title="Shrank most" rows={week.shrank} empty="No project cost less than the week before." />
+        </div>
+      ) : null}
       {advanced && insightsOn ? <ReconciliationPanel counts={activity.data?.reconciliation} loading={activity.isLoading} error={!!activity.error} /> : null}
+      <WeekEmails week={week} />
       <details className="text-sm text-muted-foreground">
         <summary className="cursor-pointer font-medium text-foreground">How these figures are made</summary>
         <ul className="mt-2 list-disc space-y-1 pl-5">

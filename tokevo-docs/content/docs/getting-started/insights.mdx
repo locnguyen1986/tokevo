@@ -1,13 +1,40 @@
 ---
 title: Insights
-description: See who is coding through Tokevo right now, and when your organization, a team or one person works, from the telemetry coding tools already send.
+description: See what last week's AI work cost, what it was for, and who is coding through Tokevo right now.
 ---
 
-Open **Insights** to see coding-tool activity as sessions: who is working right now, how long each session has run, what it produced, and a heat map of when your organization or team works.
+**Insights** has two tabs for the owners and administrators of an organization (`org.admin`). Billing administrators read spend in Analytics and do not see Insights.
 
-Insights is an **administrator view** and an **organization opt-in**. It appears for the organization's owners and administrators (`org.admin`), not billing administrators, who read spend in Analytics but not who worked on what, and only after a platform administrator has switched the organization's **Insights** feature on in the platform console (Organizations → Features). Switching it off hides Insights, Activities, the People panels and Home's session blocks, makes the server refuse the Insights routes immediately, and removes the organization from the platform operators' cross-organization Insights aggregate; nothing is deleted, and switching it back on shows the same data.
+| Tab | Shows |
+|---|---|
+| **Overview** | The last full week: what the AI work cost, what it was for, and what is worth a look |
+| **Team activity** | Coding sessions: who is working now, for how long, and when your organization or a team works |
 
-Insights is built from two things `tokevo launch` sets up: the OpenTelemetry stream coding tools send, and the requests the same tools make through Tokevo. Nothing else is installed, hooked or polled. A tool that is not launched through Tokevo, or whose owner has opted out, sends no telemetry, and Insights says so rather than showing zero activity.
+## Overview
+
+Overview covers the last complete week, Monday to Sunday in UTC, for the whole organization.
+
+- **AI cost** is what Tokevo metered, against the week before. It is not a charge to your wallet.
+- **Merged pull requests** and the cost of one come from the results you [report](https://github.com/locnguyen1986/tokevo/blob/main/tokevo-services/docs/reference/value-outcomes.md). Only the cost of the requests linked to them counts, rejected and reverted work included. That work can be from an earlier week.
+- **Spend worth a look** is the cost of requests that failed, were stopped, were sent again or were cut short. Some of these are normal.
+- **What it cost** says where a change came from and shows the largest [projects](/getting-started/projects). Choose one for its models and teams.
+- **What it was for** is the digest of what teams worked on. It needs [prompt summaries](#what-people-worked-on-summaries).
+- **Worth a look** has at most three things to check first. It does not score people.
+
+Advanced adds the projects that grew and shrank most, and the [reconciliation gaps](#reconciliation-gaps).
+
+Costs and results do not need the Insights feature. The rest does, and the page says so.
+
+At the end of the page, two emails for owners and admins can be turned on. Both are off by default and have no figures:
+
+- **Every Monday:** a link when a new week is ready.
+- **About unusual spending:** at most one email a day, when a day costs over $5 and over three times a usual day. It needs a week of use to compare with, and it does not stop any request.
+
+## Team activity
+
+Team activity is an **organization opt-in**. It works only after a platform administrator has switched the organization's **Insights** feature on in the platform console (Organizations → Features). Switching it off hides Activities, the People panels and Home's session blocks, makes the server refuse the activity routes immediately, and removes the organization from the platform operators' cross-organization Insights aggregate; nothing is deleted, and switching it back on shows the same data.
+
+It is built from two things `tokevo launch` sets up: the OpenTelemetry stream coding tools send, and the requests the same tools make through Tokevo. Nothing else is installed, hooked or polled. A tool that is not launched through Tokevo, or whose owner has opted out, sends no telemetry, and Insights says so rather than showing zero activity.
 
 ## Which tools send what
 
@@ -64,9 +91,9 @@ Summaries are generated text: they describe what was asked and what the client r
 
 **Activities** (in the navigation below Insights) is the sessions list on its own: the same scopes, range, filters and search, every session in range with its newest activity first, each opening in a side panel with its timeline and, when summaries are on, its summary. Step through sessions with the panel's buttons or `j` / `k`.
 
-Organization and Team read the organization-administrator analytics surface; My sessions reads your own view. The page itself is for owners and administrators, so other members, billing administrators included, do not see Insights even when the organization has it on; they see their own sessions, today's digest and their rhythm on **Home**.
+Organization and Team read the organization-administrator analytics surface; My sessions reads your own view. The page itself is for owners and administrators, so other members, billing administrators included, do not see Insights; they see their own sessions, today's digest and their rhythm on **Home**.
 
-Team and member pages under **People** carry a compact Insights panel with a link to the full view.
+Team and member pages under **People** carry a compact Insights panel with a link to Team activity.
 
 ## Reading the numbers
 

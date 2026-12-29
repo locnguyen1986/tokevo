@@ -9,10 +9,8 @@ const ACTIVITY_PARAMS = ["scope", "team", "range", "start", "end", "grain", "sor
 export function insightsView(search: SearchRecord): InsightsView {
   const asked = INSIGHTS_VIEWS.find((v) => v === search.view);
   if (asked) return asked;
-  return ACTIVITY_PARAMS.some((p) => search[p] !== undefined) ? "people" : DEFAULT_VIEW;
+  return ACTIVITY_PARAMS.some((p) => search[p] !== undefined) ? "people" : "overview";
 }
-
-export const DEFAULT_VIEW: InsightsView = "people";
 
 export function viewSearch(search: SearchRecord, view: InsightsView): SearchRecord {
   const { session: _session, ...rest } = search;

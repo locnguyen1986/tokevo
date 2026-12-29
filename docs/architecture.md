@@ -143,6 +143,10 @@ password, a person can add an authenticator code to it ([ADR-0030](adr/0030-auth
 **Command line.** The CLI is always installed as `tokevo`. A deployment can add a name of its own, which starts the same program
 ([ADR-0036](adr/0036-a-command-name-is-added-never-replaced.md)).
 
+**Insights.** Insights opens with one completed week for the whole organization: cost, results and what the work was for. Its costs need
+an organization administrator and no switch; its activity needs the organization's `insights` feature
+([ADR-0037](adr/0037-insights-opens-with-the-week.md)).
+
 **Evidence.** Captured content, request tags, guardrail events and client telemetry never grant access and never set a price
 ([ADR-0013](adr/0013-labels-are-not-evidence.md)). Calls imported from Langfuse are history: they never enter usage, limits or billing ([ADR-0029](adr/0029-import-from-langfuse-as-history.md)).
 
