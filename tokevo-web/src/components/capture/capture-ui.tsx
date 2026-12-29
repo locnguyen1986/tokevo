@@ -54,18 +54,19 @@ export function StatusPill({ status, suffix }: { status: number; suffix?: string
   return <Pill tone={statusTone(status)}>{status || "—"}{suffix ? ` · ${suffix}` : ""}</Pill>;
 }
 
+export const TAB_LIST = "inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-lg bg-muted/60 p-0.5";
+export const TAB_LINK = "inline-flex items-center justify-center rounded-md px-3 py-1 text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground";
+export const TAB_ACTIVE = "bg-background text-foreground shadow-sm";
+
 export function LinkTabs({ tabs, active, label }: { tabs: { id: string; label: string; to: string }[]; active: string; label: string }) {
   return (
-    <nav aria-label={label} className="inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-lg bg-muted/60 p-0.5">
+    <nav aria-label={label} className={TAB_LIST}>
       {tabs.map((t) => (
         <Link
           key={t.id}
           to={t.to as "/"}
           aria-current={t.id === active ? "page" : undefined}
-          className={cn(
-            "inline-flex items-center justify-center rounded-md px-3 py-1 text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground",
-            t.id === active && "bg-background text-foreground shadow-sm",
-          )}
+          className={cn(TAB_LINK, t.id === active && TAB_ACTIVE)}
         >
           {t.label}
         </Link>

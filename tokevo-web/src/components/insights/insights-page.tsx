@@ -33,6 +33,7 @@ import { myInsightsSource, orgInsightsSource, teamInsightsSource } from "@/servi
 import { useUIPreferences } from "@/stores/ui-preferences-store";
 import { DetailModeToggle } from "@/components/workspace/detail-mode-toggle";
 import { useInsightsAccess } from "./insights-access";
+import { InsightsViewTabs } from "./insights-tabs";
 
 type Scope = "me" | "team" | "org";
 const SCOPES: Scope[] = ["me", "team", "org"];
@@ -162,7 +163,7 @@ export function InsightsPage({ rawSearch, view = "overview" }: { rawSearch: Anal
           ) : undefined
         }
       />
-      {captureOn ? <InsightsTabs active={view} captureOn /> : null}
+      {view === "overview" ? <InsightsViewTabs active="people" search={rawSearch} captureOn={captureOn} /> : captureOn ? <InsightsTabs active="activities" captureOn /> : null}
       {authority.rbacUnavailable ? <ErrorBanner message="Could not load your permissions, so Insights is unavailable until they are." onRetry={authority.retry} /> : null}
       {orgFeatures.error ? <ErrorBanner message="Could not check whether Insights is switched on for this organization." onRetry={orgFeatures.reload} /> : null}
       {source && scope === "org" && view === "overview" ? <ByokInsightsStrip days={byokDaysForRange(state.range)} /> : null}

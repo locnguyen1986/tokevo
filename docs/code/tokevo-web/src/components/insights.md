@@ -17,6 +17,24 @@ One calculation for every place that shows the cost of a result.
 - A `pull_request` (the GitHub path) stands only when it is accepted; a `pr_merged` also when it is only reported. `Outcomes` in core's `projectrepo/costs.go` counts the same way, so a project and the organization agree.
 - `reports` counts every report, also those with no linked request. It tells "nothing reported" from "reported, but not linked".
 
+### `weekSignals`
+
+At most three, in the order in which somebody would act: a budget, the project that grew most, the largest reason of flagged spend, cost in no project. One project appears once. A signal says what happened and never why.
+
+## insights-overview.tsx
+
+One completed week, Monday to Sunday in UTC, for the whole organization. Filters of the team activity stay in the address for the way back, and no report here reads them.
+
+- Cost, results and flagged spend need `org.admin` only, like the Weekly summary. What needs the organization's `insights` feature says so and leaves the rest of the page.
+- `const wholeDays = useMemo(`: The digest endpoint reads whole days up to the day of the end it gets. A date-only end is the next midnight, which would add the Monday after, so this window ends one second earlier.
+- The digest is stored for each time zone offset. Offset 0 gives all administrators the same text, written once.
+
+## use-live-sessions.ts
+
+### `useLiveSessions`
+
+Only the live sessions of today. `useInsightsData` also reads a page of the session list, which the Overview does not show.
+
 ## insights-search.ts
 
 ### `insightsView`

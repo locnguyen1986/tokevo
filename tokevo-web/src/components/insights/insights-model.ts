@@ -1,4 +1,7 @@
-import { parseNumber, type ValueReport } from "@tokevo/analytics";
+import { formatCount, formatCurrency, formatPercent, parseNumber, wasteReason, type ValueReport, type Waste } from "@tokevo/analytics";
+
+import { explanationText } from "@/components/projects/project-model";
+import type { WeekSummary } from "@/services/project-service";
 
 export interface LinkedResults {
   reports: number;
@@ -33,3 +36,52 @@ function linked(report: ValueReport, kinds: string[]): LinkedResults {
 
 export const pullRequests = (report: ValueReport) => linked(report, PULL_REQUESTS);
 export const closedTickets = (report: ValueReport) => linked(report, ["ticket_closed"]);
+
+const FLAT = 0.01;
+
+export function weekHeadline(week: WeekSummary): string {
+  const now = parseNumber(week.total.cost_usd);
+  const before = parseNumber(week.total.previous_cost_usd);
+  if (week.total.requests === 0) return "Nobody sent a request this week.";
+  if (before <= 0) return `AI work cost ${formatCurrency(now)}, with nothing to compare in the week before.`;
+  const change = (now - before) / before;
+  if (Math.abs(change) < FLAT) return `AI work cost ${formatCurrency(now)}, about the same as the week before.`;
+  return `AI work cost ${formatCurrency(now)}, ${formatPercent(Math.abs(change), 0)} ${change > 0 ? "more" : "less"} than the week before.`;
+}
+
+export function weekReason(week: WeekSummary): string {
+  const text = explanationText(week.explained);
+  return text ? `The change: ${text}.` : "";
+}
+
+export type Signal =
+  | { kind: "budget"; id: string; title: string; detail: string }
+  | { kind: "project"; id: string; title: string; detail: string }
+  | { kind: "waste"; title: string; detail: string }
+  | { kind: "unassigned"; title: string; detail: string };
+
+const MOVED_USD = 1;
+const UNASSIGNED_SHARE = 0.2;
+const SHOWN = 3;
+
+export function weekSignals(week: WeekSummary, waste: Waste | undefined): Signal[] {
+  const out: Signal[] = [];
+  const budget = week.budgets.find((b) => b.state === "over") ?? week.budgets[0];
+  if (budget) {
+    out.push({ kind: "budget", id: budget.id, title: `${budget.name} is ${budget.state === "over" ? "over" : "near"} its monthly budget`, detail: `${formatCurrency(budget.month_cost_usd)} of ${formatCurrency(budget.monthly_budget_usd)} this month. A project budget does not stop requests.` });
+  }
+  const grew = week.grew.find((p) => p.id !== budget?.id);
+  if (grew && parseNumber(grew.change_usd) >= MOVED_USD) {
+    out.push({ kind: "project", id: grew.id, title: `${grew.name} cost ${formatCurrency(grew.change_usd)} more`, detail: `${formatCurrency(grew.cost_usd)} this week, ${formatCurrency(grew.previous_cost_usd)} the week before.` });
+  }
+  const reason = [...(waste?.reasons ?? [])].sort((a, b) => parseNumber(b.cost_usd) - parseNumber(a.cost_usd))[0];
+  if (reason && parseNumber(reason.cost_usd) >= 0.01) {
+    out.push({ kind: "waste", title: `${formatCurrency(reason.cost_usd)} went to requests marked “${wasteReason(reason.key)}”`, detail: `${formatCount(reason.requests, "request")}. Look at them before you decide: some are normal.` });
+  }
+  const total = parseNumber(week.total.cost_usd);
+  const loose = total > 0 ? parseNumber(week.unassigned.cost_usd) / total : 0;
+  if (week.projects > 0 && loose >= UNASSIGNED_SHARE) {
+    out.push({ kind: "unassigned", title: `${formatPercent(loose, 0)} of the cost is in no project`, detail: `${formatCurrency(week.unassigned.cost_usd)}. Add its tags or keys to a project.` });
+  }
+  return out.slice(0, SHOWN);
+}
