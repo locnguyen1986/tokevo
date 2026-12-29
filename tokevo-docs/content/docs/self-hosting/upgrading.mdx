@@ -47,6 +47,15 @@ Budget alerts are recorded without any configuration. To email them, set `TOKEVO
 
 Do not downgrade by replacing an image and assuming the schema follows. Some down migrations deliberately refuse destructive loss of live bindings or governance. Preserve billing evidence and restore from a backup instead.
 
+## From 3.5 to 3.6
+
+**Tokevo Lite:** run `tokevo update`, then `tokevo up --upgrade`. The database does not change, and keys, providers, prices and usage stay.
+
+- **Insights opens with Overview**, one page for the last full week. The page from before is its tab **Team activity**, and links with filters still open it.
+- **The weekly summary moved to Overview**, with its email settings. The old address leads there, and emails that are on stay on.
+- **Insights is in the navigation of every organization owner and administrator.** Costs and results need no switch. Sessions still need the organization's Insights feature.
+- **Several containers:** deploy core and the customer app from the same revision.
+
 ## From 3.4 to 3.5
 
 **Tokevo Lite:** run `tokevo update`, then `tokevo up --upgrade`. The database does not change, and keys, providers, prices and usage stay.
