@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Radio } from "lucide-react";
-import { ToggleGroup, ToggleGroupItem } from "@tokevo/ui";
+import { Button, ToggleGroup, ToggleGroupItem } from "@tokevo/ui";
 import type { DateWindow, FilterKey, RangePreset } from "../types";
 import { insightsFilterKeys } from "./source";
 import { cn } from "../lib/cn";
 import { computeDelta, formatCurrency, formatInt, formatPercent } from "../lib/format";
 import { useAnalyticsQuery } from "../lib/query";
-import { defaultGranularity, granularitiesFor, resolveWindow } from "../lib/ranges";
+import { defaultGranularity, granularitiesFor, lastFullWeek, resolveWindow } from "../lib/ranges";
 import { EmptyState, ErrorBanner, Panel } from "../components/states";
 import { KpiGrid, KpiTile } from "../components/kpi-tiles";
 import { RangeToolbar } from "../components/toolbar";
@@ -49,6 +49,7 @@ export interface InsightsWorkspaceProps {
   allowMemberGrain?: boolean;
   onMemberClick?: (member: { user_id: number; name: string; email: string }) => void;
   onTeamClick?: (team: { team_id: number; team_name: string }) => void;
+  onDayClick?: (date: string) => void;
   singleMember?: boolean;
   roster?: { user_id: number; name: string; email: string; team_name?: string }[];
   teams?: { id: number; name: string; path?: string[] }[];
@@ -195,7 +196,7 @@ export function useDigest(source: InsightsSource, query: InsightsQuery, tz: numb
   return { ...digest, regenerate, regenerating };
 }
 
-export function InsightsWorkspace({ source, window: pageWindow, state, onStateChange, depth = "simple", allowMemberGrain = true, onMemberClick, onTeamClick, singleMember, roster, teams, summaries = false, view = "overview", header, className }: InsightsWorkspaceProps) {
+export function InsightsWorkspace({ source, window: pageWindow, state, onStateChange, depth = "simple", allowMemberGrain = true, onMemberClick, onTeamClick, onDayClick, singleMember, roster, teams, summaries = false, view = "overview", header, className }: InsightsWorkspaceProps) {
   const activities = view === "activities";
   const [window, advanceWindow] = useAdvancingWindow(pageWindow, state);
   const tz = useMemo(() => localTZOffset(), []);
@@ -277,6 +278,8 @@ export function InsightsWorkspace({ source, window: pageWindow, state, onStateCh
   const fetching = summary.isFetching || members.isFetching || list.isFetching || heatmap.isFetching || series.isFetching || insights.isFetching;
   const error = summary.error ?? members.error ?? list.error ?? live.error;
   const granularities = granularitiesFor(window);
+  const week = lastFullWeek();
+  const isLastWeek = state.range === "custom" && state.start === week.start && state.end === week.end;
   const s = summary.data;
   const prev = s?.previous ?? null;
   const missing = s?.members_without_telemetry ?? [];
@@ -347,7 +350,7 @@ export function InsightsWorkspace({ source, window: pageWindow, state, onStateCh
         grain === "member_hour" ? (
           <MemberHourHeatmap heatmap={heatmap.data} onMemberClick={onMemberClick ? (m: InsightsMemberRow) => onMemberClick({ user_id: m.user_id, name: m.name, email: m.email }) : undefined} />
         ) : grain === "day" ? (
-          <DayCalendar heatmap={heatmap.data} />
+          <DayCalendar heatmap={heatmap.data} onDayClick={onDayClick} />
         ) : (
           <HourWeekdayHeatmap heatmap={heatmap.data} />
         )
@@ -378,6 +381,9 @@ export function InsightsWorkspace({ source, window: pageWindow, state, onStateCh
         onCustomWindow={(start, end) => onStateChange({ range: "custom", start, end })}
         onGranularityChange={() => undefined}
         onRefresh={refresh}
+        filters={
+          <Button variant="outline" size="sm" aria-pressed={isLastWeek} onClick={() => onStateChange({ range: "custom", ...week })} className={cn(isLastWeek && "border-primary/50 text-primary")}>Last full week</Button>
+        }
       />
       {!singleMember && (filterKeys.length > 0 || source.members) ? (
         <InsightsFilterBar
@@ -450,7 +456,7 @@ export function InsightsWorkspace({ source, window: pageWindow, state, onStateCh
           {advanced ? (
             <div className={cn("grid gap-4", !summaries && "contents")} data-testid="insights-side-column">
               <Panel title="Active time, daily" description="This period against the previous one · hours" data-testid="insights-trend-panel">
-                {series.error && !series.data ? <ErrorBanner message="Could not load the trend." onRetry={series.refetch} /> : <TrendChart series={series.data} loading={series.isLoading} />}
+                {series.error && !series.data ? <ErrorBanner message="Could not load the trend." onRetry={series.refetch} /> : <TrendChart series={series.data} loading={series.isLoading} onDayClick={onDayClick} />}
               </Panel>
               {heatmapPanel}
               <ByTeamPanel teams={insights.data?.by_team} loading={insights.isLoading} error={Boolean(insights.error)} onRetry={insights.refetch} depth={depth} onTeamClick={onTeamClick ? (t: InsightsTeamStat) => onTeamClick({ team_id: t.team_id ?? 0, team_name: t.team_name }) : undefined} />

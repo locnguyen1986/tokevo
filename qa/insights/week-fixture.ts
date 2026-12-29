@@ -40,7 +40,17 @@ const value = (kinds: unknown[]) => {
   return { outcomes: totals, previous_outcomes: totals, by_kind: kinds, by_workload_class: [], by_team: [], metrics: {}, recent: [] };
 };
 
-const session = (id: string, user: number, name: string, repository: string, minutes: number) => ({ id, user_id: user, user_name: name, user_email: `${name.split(' ')[0].toLowerCase()}@acme.example`, team_name: 'Platform', client: 'claude-code', models: ['claude-opus-5-6'], repository, duration_seconds: minutes * 60, live: true, started_at: new Date(Date.now() - minutes * 60_000).toISOString(), last_seen_at: new Date().toISOString(), attribution: {} });
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+const session = (id: string, user: number, name: string, repository: string, minutes: number, live = true) => ({
+  id, user_id: user, user_name: name, user_email: `${name.split(' ')[0].toLowerCase()}@acme.example`, team_id: 3, team_name: 'Platform', client: 'claude-code', session_ref: id, models: ['claude-opus-5-6'], repository, duration_seconds: minutes * 60, live,
+  started_at: ago(live ? minutes : minutes + 600), last_seen_at: ago(live ? 0 : 600), prompts: 14, api_requests: 62, api_errors: 1, tool_results: 40, tool_decisions: 4, lines_added: 220, lines_removed: 35, commits: 2, pull_requests: 1,
+  reported_input_tokens: 90000, reported_output_tokens: 8000, reported_cache_read_tokens: 80000, reported_cache_creation_tokens: 0, reported_cost_usd: '4.10', active_seconds: minutes * 50, events: 90, source: 'telemetry', link_quality: 'exact',
+  metered_requests: 62, metered_input_tokens: 90000, metered_output_tokens: 8000, metered_cache_read_tokens: 80000, metered_cache_creation_tokens: 0, metered_cost_usd: '4.21', attribution: { requests: 62, tokens: 98000, usage_cost_usd: '4.21', overlapping: false },
+});
+const member = (id: number, name: string, hours: number, live: boolean, doing: string, themes: string[]) => ({ user_id: id, name, email: `${name.split(' ')[0].toLowerCase()}@acme.example`, team_id: 3, team_name: 'Platform', live, last_seen_at: ago(live ? 0 : 900), sessions: 9, prompts: 120, api_requests: 400, api_errors: 3, active_seconds: hours * 3600, wall_seconds: hours * 4000, lines_added: 900, lines_removed: 200, commits: 8, pull_requests: 4, reported_cost_usd: '80', attributed_cost_usd: '82.40', attribution_overlapping: false, models: ['claude-opus-5-6'], working_on: doing, themes, daily_active_seconds: [3600, 7200, 0, 5400, 9000, 1800, 0], previous_active_seconds: 20000 });
+const MEMBERS = [member(7, 'Mara Lind', 14, true, 'Double-entry tables for the payments ledger, and a hold before each payment.', ['Payments ledger']), member(8, 'Ines Costa', 11, true, 'Idempotency keys, so a retry no longer charges twice.', ['Checkout retries']), member(9, 'Kofi Mensah', 6, false, 'A daily limit for each AI agent.', ['Agent limits'])];
+const DAYS = ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13'];
+const point = (date: string, i: number) => ({ date, active_seconds: [14000, 21000, 18000, 26000, 9000, 0, 0][i], sessions: [6, 8, 7, 9, 2, 0, 0][i], prompts: 40 });
 const DIGEST = { organization_id: 42, scope_kind: 'org', scope_id: 0, period: { start_date: WEEK.start, end_date: WEEK.end }, headline: 'The team finished agent checkout, with retries that cannot charge twice, and moved two old endpoints out of API v1.', summary: '',
   highlights: [{ title: 'Checkout retries', detail: 'Idempotency keys make a second request harmless.', who: ['Ines Costa'], days: ['2026-12-09'] }, { title: 'Payments ledger', detail: 'Double-entry tables, with a hold before a payment.', who: ['Mara Lind'], days: ['2026-12-08'] }],
   themes: [{ label: 'Checkout retries', sessions: 9 }, { label: 'Usage metering', sessions: 7 }, { label: 'API migration', sessions: 5 }], by_day: [], sessions: 32, prompts: 410, summarised_sessions: 26, model: 'writer', generated_at: '2026-12-14T06:00:00Z', fresh: true, warnings: [] };
@@ -81,8 +91,11 @@ export async function serveWeek(page: Page, answers: Answers = {}) {
     ] });
     if (ends('/activity/summary')) return send({ period: { start_date: WEEK.start, end_date: WEEK.end }, generated_at: WEEK.end, sessions: 32, live_now: 2, prompts: 410, api_requests: 900, active_seconds: 90000, lines_added: 0, lines_removed: 0, commits: 0, pull_requests: 0, members_with_telemetry: 6, members_in_scope: 8, telemetry_coverage: 0.75, by_client: [], members_without_telemetry: [], warnings: [], reconciliation: { usage_sessions: 30, usage_without_telemetry: 3, telemetry_sessions: 29, telemetry_without_usage: 2 } });
     if (ends('/activity/digest')) return send(DIGEST);
-    if (ends('/sessions')) return send(url.searchParams.get('live') ? { sessions: [session('s1', 7, 'Mara Lind', 'acme/payments', 28), session('s2', 8, 'Ines Costa', 'acme/checkout', 17)], total: 2, next_offset: null, warnings: [] } : { sessions: [], total: 0, next_offset: null, warnings: [] });
-    if (ends('/activity/members')) return send({ members: [], total: 0, warnings: [] });
+    if (ends('/sessions')) return send(url.searchParams.get('live') ? { sessions: [session('s1', 7, 'Mara Lind', 'acme/payments', 28), session('s2', 8, 'Ines Costa', 'acme/checkout', 17)], total: 2, next_offset: null, warnings: [] } : { sessions: [session('s3', 9, 'Kofi Mensah', 'acme/limits', 95, false), session('s4', 8, 'Ines Costa', 'acme/checkout', 40, false)], total: 2, next_offset: null, warnings: [] });
+    if (ends('/activity/members')) return send({ members: MEMBERS, sort: 'active', warnings: [] });
+    if (ends('/activity/series')) return send({ current: DAYS.map(point), previous: DAYS.map((d, i) => point(d, 6 - i)), warnings: [] });
+    if (ends('/activity/insights')) return send({ reported_tokens: { input: 0, output: 0, cache_read: 0, cache_creation: 0 }, by_team: [], by_model: [], by_tool: [], reliability: {}, length_distribution: [], prompts_distribution: [], warnings: [] });
+    if (ends('/activity/heatmap')) return send({ grain: url.searchParams.get('grain'), cells: url.searchParams.get('grain') === 'day' ? DAYS.map((date, i) => ({ date, hour: 0, sessions: point(date, i).sessions, active_minutes: 100, share: 0.5 })) : [], members: [], max_active_minutes: 100, total_sessions: 32, warnings: [] });
     return send({ data: [], items: [], assignments: [], permissions: {} });
   });
   return asked;

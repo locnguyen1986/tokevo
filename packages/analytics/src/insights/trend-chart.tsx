@@ -20,7 +20,7 @@ function dayLabel(date: string): string {
   return d.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" });
 }
 
-export function TrendChart({ series, loading, height = 160, className }: { series: InsightsActivitySeries | undefined; loading?: boolean; height?: number; className?: string }) {
+export function TrendChart({ series, loading, height = 160, onDayClick, className }: { series: InsightsActivitySeries | undefined; loading?: boolean; height?: number; onDayClick?: (date: string) => void; className?: string }) {
   const rows = useMemo<Row[]>(() => {
     if (!series) return [];
     return series.current.map((p, i) => ({
@@ -66,6 +66,15 @@ export function TrendChart({ series, loading, height = 160, className }: { serie
       <div className="mt-1 flex flex-wrap items-center gap-4 text-[11px] text-muted-foreground">
         <span><i className="mr-1.5 inline-block h-0.5 w-3.5 bg-[var(--chart-1)] align-middle" />This period</span>
         {hasPrevious && <span><i className="mr-1.5 inline-block h-0.5 w-3.5 bg-muted-foreground/60 align-middle" />Previous period</span>}
+        {onDayClick && rows.some((r) => r.sessions > 0) && (
+          <label className="ml-auto inline-flex items-center gap-1.5">
+            Sessions of
+            <select value="" onChange={(e) => { if (e.target.value) onDayClick(e.target.value); }} className="h-7 rounded-md border border-border bg-background px-1.5 text-[11px] text-foreground">
+              <option value="">a day…</option>
+              {rows.filter((r) => r.sessions > 0).map((r) => <option key={r.date} value={r.date}>{`${r.date} · ${r.sessions}`}</option>)}
+            </select>
+          </label>
+        )}
       </div>
     </div>
   );

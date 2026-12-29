@@ -67,6 +67,10 @@ Only the live sessions of today. `useInsightsData` also reads a page of the sess
 
 An address from before the views carries activity filters and no `view`. It keeps opening the team's activity.
 
+### `memberSearch`
+
+A person's page keeps where the reader came from in its own address, so Back works after a reload and in a copied link. `from` names one of three pages and `from_…` holds the filters. An address in `from` is never followed.
+
 ## insights-member-page.tsx
 
 ### `ScopedMemberInsights`
