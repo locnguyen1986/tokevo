@@ -1,12 +1,25 @@
+import { useEffect, useRef, useState } from "react";
 import type * as React from "react";
 
 import { cn } from "../lib/utils";
 
 function Table({ className, ...props }: React.ComponentProps<"table">) {
+  const container = useRef<HTMLDivElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  useEffect(() => {
+    const el = container.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setScrolls(el.scrollWidth > el.clientWidth));
+    observer.observe(el);
+    if (el.firstElementChild) observer.observe(el.firstElementChild);
+    return () => observer.disconnect();
+  }, []);
   return (
     <div
+      ref={container}
       data-slot="table-container"
-      className="relative w-full overflow-x-auto"
+      tabIndex={scrolls ? 0 : undefined}
+      className="relative w-full overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
     >
       <table
         data-slot="table"

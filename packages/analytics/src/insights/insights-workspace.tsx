@@ -81,7 +81,7 @@ export function LiveNowStrip({ sessions, onSelect, onMemberSelect, singleMember,
     return <p className={cn("text-sm text-muted-foreground", className)} role="status">Nobody is coding through Tokevo right now.</p>;
   }
   return (
-    <ul className={cn("grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4", className)} data-testid="insights-live-now">
+    <ul className={cn("grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4", className)} data-testid="insights-live-now">
       {sessions.map((s) => {
         const name = sessionDisplayName(s);
         const body = (

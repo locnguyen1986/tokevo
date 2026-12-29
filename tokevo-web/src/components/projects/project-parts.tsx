@@ -32,5 +32,5 @@ export function BudgetBar({ name, spent, budget, state }: { name: string; spent:
 }
 
 export function LimitsLink({ children }: { children: ReactNode }) {
-  return <Link to="/admin/organization/limits" className="text-primary underline-offset-2 hover:underline">{children}</Link>;
+  return <Link to="/admin/organization/limits" className="text-primary underline underline-offset-2">{children}</Link>;
 }

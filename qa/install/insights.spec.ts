@@ -27,6 +27,7 @@ async function signIn(page: Page): Promise<string[]> {
   await page.locator('input[type=password]').first().fill(owner.password);
   await page.locator('input[type=password]').first().press('Enter');
   await expect(page.locator('input[type=password]')).toHaveCount(0, { timeout: 30_000 });
+  await page.getByRole('button', { name: 'Continue with current organization' }).click();
   problems.length = 0;
   return problems;
 }
