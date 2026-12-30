@@ -48,6 +48,16 @@ jobs:
           fi
           make -C tokevo-services golangci LINT_BASE="${BASE_SHA}"
 
+  action:
+    name: github action
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: shellcheck action/tokevo.sh
+      - run: python3 -m unittest discover -s action/tests -p 'test_*.py'
+
   go-test:
     name: go test (${{ matrix.module }})
     runs-on: ubuntu-latest

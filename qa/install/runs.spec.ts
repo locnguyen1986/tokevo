@@ -1,4 +1,5 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
@@ -104,4 +105,40 @@ test('runs of an organization are for its administrators, and a budget cannot be
   expect((await run('1')).status).toBe(201);
   expect((await run('2')).status).toBe(409);
   expect((await run('-1')).status).toBe(400);
+});
+
+test('the GitHub Action needs only a key: it runs the factory, writes the cost and reports the merge', async () => {
+  const home = mkdtempSync(path.join(tmpdir(), 'tokevo-qa-action-'));
+  const file = (name: string, body = '') => {
+    writeFileSync(path.join(home, name), body, { mode: 0o755 });
+    return path.join(home, name);
+  };
+  symlinkSync(path.resolve(process.env.QA_CLI!), path.join(home, 'tokevo'));
+  file('gh', `#!/usr/bin/env node
+const { existsSync, readFileSync, writeFileSync } = require('node:fs');
+const at = process.env.HOME + '/comment.json';
+const args = process.argv.slice(2);
+if (args[1] === 'user') process.exit(1);
+if (args.includes('--input')) writeFileSync(at, JSON.stringify([{ id: 1, user: { login: 'github-actions[bot]' }, body: JSON.parse(readFileSync(0, 'utf8')).body }]));
+else console.log(existsSync(at) ? readFileSync(at, 'utf8') : '[]');
+`);
+  const pull = { number: 12, merged: true, merge_commit_sha: 'c0ffee', title: 'Add search', html_url: 'https://github.com/acme/shop/pull/12', merged_at: new Date().toISOString(), additions: 20, deletions: 1, changed_files: 2 };
+  const action = (event: Json, command: string) =>
+    spawnSync('bash', [path.resolve(import.meta.dirname, '../../action/tokevo.sh')], {
+      cwd: home, encoding: 'utf8', timeout: 60_000,
+      env: {
+        PATH: `${home}:${dir}:${process.env.PATH}`, HOME: home, FACTORY_LOG: path.join(home, 'log'), TOKEVO_API_KEY: key, TOKEVO_BASE_URL: BASE,
+        GITHUB_REPOSITORY: 'acme/shop', GITHUB_RUN_ID: String(Date.now()), GITHUB_RUN_ATTEMPT: '1', GITHUB_JOB: 'build', GITHUB_ACTION: 'tokevo', GITHUB_SERVER_URL: 'https://github.com',
+        GITHUB_ACTION_PATH: path.resolve(import.meta.dirname, '../../action'), GITHUB_EVENT_PATH: file('event.json', JSON.stringify(event)), GITHUB_OUTPUT: file('output'),
+        INPUT_RUN: command, INPUT_BUDGET: '1', INPUT_MODEL: LARGE, INPUT_NAME: 'factory', INPUT_PULL_REQUEST: '', INPUT_COMMENT: 'true', INPUT_GITHUB_TOKEN: 'unused', INPUT_VERSION: 'latest',
+      },
+    });
+  const ran = action({ pull_request: { number: 12 } }, 'claude -p "build it" && codex exec "review it"');
+  expect(ran.status, ran.stdout + ran.stderr).toBe(0);
+  const id = /run-id=(\S+)/.exec(readFileSync(path.join(home, 'output'), 'utf8'))![1];
+  expect(readFileSync(path.join(home, 'comment.json'), 'utf8')).toContain('less than $0.01');
+  const merged = action({ action: 'closed', pull_request: pull }, '');
+  expect(merged.status, merged.stdout + merged.stderr).toBe(0);
+  const run = ((await ok('GET', RUNS, owner.token)).runs as Json[]).find((r) => r.id === id)!;
+  expect(run).toMatchObject({ requests: 2, budget_usd: '1', result: { kind: 'pr_merged', title: 'Add search' } });
 });
