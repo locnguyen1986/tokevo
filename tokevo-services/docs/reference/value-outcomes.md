@@ -199,6 +199,9 @@ in the **Recent outcomes** table of the organization's Value tab.
 
 ## GitHub Action
 
+[The Tokevo action](../../../action/README.md) runs a factory with a budget, writes the cost on the pull request
+and reports the merge with its runs. The workflow below needs no action and reports only the merge.
+
 Report every merged pull request with its diff size. Store an inference key
 of the team as `TOKEVO_API_KEY`; the Action runs on the same key the agents
 used, so the outcome lands in that team.

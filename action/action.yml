@@ -1,0 +1,67 @@
+name: Tokevo run
+description: Run a software factory or a coding agent with one budget, and show its cost on the pull request
+author: Tokevo
+branding:
+  icon: activity
+  color: orange
+inputs:
+  api-key:
+    description: A Tokevo inference key, best one of an agent. Store it as a secret
+    required: true
+  base-url:
+    description: The address of your Tokevo, such as https://tokevo.example.com
+    required: true
+  run:
+    description: The command to run. Leave it out in a workflow for closed pull requests, where the action reports the merge
+    default: ""
+  budget:
+    description: Refuse further requests once the run has cost this much, in US dollars
+    default: ""
+  model:
+    description: One catalog model for every agent of the run
+    default: ""
+  name:
+    description: What kind of run this is, shown in Insights
+    default: factory
+  pull-request:
+    description: Number of the pull request that gets the cost. By default the action finds it
+    default: ""
+  comment:
+    description: Set to false to leave the pull request without a comment
+    default: "true"
+  github-token:
+    description: Token that reads pull requests and writes the comment
+    default: ${{ github.token }}
+  version:
+    description: Release of the Tokevo CLI to install, such as 3.9.0
+    default: latest
+outputs:
+  run-id:
+    description: The run on your Tokevo
+    value: ${{ steps.tokevo.outputs.run-id }}
+  cost:
+    description: Its metered cost in US dollars
+    value: ${{ steps.tokevo.outputs.cost }}
+  budget-reached:
+    description: true when Tokevo refused requests because of the budget
+    value: ${{ steps.tokevo.outputs.budget-reached }}
+  pull-request:
+    description: Number of the pull request that got the cost
+    value: ${{ steps.tokevo.outputs.pull-request }}
+runs:
+  using: composite
+  steps:
+    - id: tokevo
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/tokevo.sh"
+      env:
+        TOKEVO_API_KEY: ${{ inputs.api-key }}
+        TOKEVO_BASE_URL: ${{ inputs.base-url }}
+        INPUT_RUN: ${{ inputs.run }}
+        INPUT_BUDGET: ${{ inputs.budget }}
+        INPUT_MODEL: ${{ inputs.model }}
+        INPUT_NAME: ${{ inputs.name }}
+        INPUT_PULL_REQUEST: ${{ inputs.pull-request }}
+        INPUT_COMMENT: ${{ inputs.comment }}
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
+        INPUT_VERSION: ${{ inputs.version }}

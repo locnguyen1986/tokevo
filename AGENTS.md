@@ -13,6 +13,7 @@ Tokevo is a self-hosted AI model router: one API in front of many providers, wit
 | `packages/ui/`, `packages/analytics/`, `packages/session/` | Shared components and tokens; shared analytics views; sign-in, session and API client |
 | `tokevo-cli/` | The `tokevo` command, in Rust |
 | `tokevo-docs/`, `site/` | Customer documentation; the front page |
+| `action/` | GitHub Action: a run with a budget, its cost on the pull request |
 | `ee/` | Billing service, multi-container stack, payment stand-ins |
 | `qa/`, `scripts/`, `infra/` | Browser tests; setup, release and security scripts; the Lite image |
 
@@ -87,6 +88,7 @@ Run what matches your change, from the repository root.
 | CLI | `cargo fmt --manifest-path tokevo-cli/Cargo.toml --check`; `cargo clippy --manifest-path tokevo-cli/Cargo.toml --locked --all-targets -- -D warnings`; `cargo test --manifest-path tokevo-cli/Cargo.toml` |
 | Every feature on a real install | `bash qa/install/run.sh <tokevo binary> dist` ([guide](qa/README.md#every-feature-on-a-real-install)); a new part of the API needs a test there |
 | Browser | [qa/README.md](qa/README.md). Some suites create and revoke keys, so use a test stack |
+| GitHub Action | `python3 -m unittest discover -s action/tests -p 'test_*.py'` |
 | Setup scripts | `python3 -m unittest discover -s scripts/onboard/tests -p 'test_*.py'`; `bash .github/scripts/lite-smoke.sh` on a fresh checkout |
 | Release bundle | `python3 -m unittest discover -s scripts/release/tests -p 'test_*.py'`; `bash .github/scripts/up-smoke.sh <tokevo binary> dist` |
 | Documentation | Links and commands checked against the code; `git diff --check` |

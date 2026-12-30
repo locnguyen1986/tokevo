@@ -16,7 +16,8 @@ A software factory takes a task, and starts several coding agents to plan, write
 3. A run can have a budget. Core compares it with the run's metered cost before each request, and refuses the request with status 400 and the code `run_budget_reached`. A client does not repeat a 400, as it would a 429.
 4. A budget is fixed when the run starts. It can only reduce what a run may spend: every other limit still applies.
 5. The command keeps its exit code, its output and its own checks. Tokevo writes only to standard error.
-6. When no request came through, the wrapper says so. That is the case when agents use a login of their own, such as a Claude or ChatGPT plan. Tokevo does not read, copy or replace such a login.
+6. An agent's key may start runs and report their results, only its own and without a role. Factories in CI should not need the key of a person.
+7. When no request came through, the wrapper says so. That is the case when agents use a login of their own, such as a Claude or ChatGPT plan. Tokevo does not read, copy or replace such a login.
 
 ## Consequences
 
