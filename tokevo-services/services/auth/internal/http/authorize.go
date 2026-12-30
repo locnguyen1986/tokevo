@@ -160,6 +160,17 @@ func (a *authorizer) handle(c *gin.Context) {
 		return
 	}
 
+	if agentReportsOwnWork(identity, req, permissions) {
+		c.JSON(http.StatusOK, contract.AuthorizationCheckResponse{
+			Allowed:         true,
+			Permission:      agentReportPermission,
+			Permissions:     permissions,
+			SnapshotVersion: identity.RBACVersion,
+			OrganizationID:  identity.organizationID(),
+		})
+		return
+	}
+
 	snapshot, err := a.permissionSnapshot(c.Request.Context(), c.Request.Header)
 	if err != nil {
 		status := http.StatusBadGateway
@@ -184,6 +195,17 @@ func (a *authorizer) handle(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, response)
+}
+
+const agentReportPermission = "org.outcomes.report"
+
+func agentReportsOwnWork(identity identityResponse, req contract.AuthorizationCheckRequest, permissions []string) bool {
+	org := identity.organizationID()
+	return identity.ServiceAccountID != "" && identity.APIKeyID != "" && org > 0 &&
+		len(permissions) == 1 && permissions[0] == agentReportPermission &&
+		req.Scope.Kind == contract.ScopeOrg &&
+		(req.Scope.ID == 0 || req.Scope.ID == org) &&
+		(req.OrganizationID == 0 || req.OrganizationID == org)
 }
 
 func (a *authorizer) identity(ctx context.Context, headers http.Header) (identityResponse, error) {

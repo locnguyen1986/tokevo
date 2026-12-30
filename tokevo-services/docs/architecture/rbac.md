@@ -41,6 +41,7 @@ System roles are `owner`, `admin` and `member` at every scope, plus `billing_adm
 | custom | 0 | Legacy definitions may exist. Creating a custom or derived role is refused with `409 role_model_frozen`. |
 
 - There is no `manager` role and no agent role. Do not add them; a team's agents are managed through `team.admin`.
+- An agent key holds no permission, with one exception in auth's `authorize.go`: it may report its own runs and outcomes (`org.outcomes.report`) in its own organization, as every member may. It cannot verify them or read those of others.
 - The effective role at a scope is the highest-ranked assignment held there (`RoleName.Rank()`, `Snapshot.Resolve()`).
 - **The roster and RBAC vocabularies differ on purpose.** Core's `organization.Role` declares `admin`, `billing_admin` and `member`, without `RoleOwner`: the mirror writes roster role `admin` while conferring the RBAC role `owner`. "Who owns org X" is answered by auth's `rbac_assignments` and core's `organizations.owner_id` mirror, never by a roster row's `role`. Use `AtLeastAdmin()`. The `ck_organization_members_role` CHECK still admits `'owner'` for older rows.
 - `team_members` holds `owner`, `admin` and `member` only.

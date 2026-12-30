@@ -44,13 +44,13 @@ jobs:
           base-url: https://tokevo.example.com
 ```
 
-The key must be of the same person or agent as the key of the run, because only the reporter of a run can link it.
+Use the same key as for the run: a run belongs to its key, and no other can report for it.
 
 ## Inputs
 
 | Input | Meaning |
 |---|---|
-| `api-key` | A Tokevo inference key. Use one of an [agent](../tokevo-docs/content/docs/getting-started/agents.mdx) with its own limit |
+| `api-key` | A Tokevo inference key. Best one of an [agent](../tokevo-docs/content/docs/getting-started/agents.mdx) with its own limit |
 | `base-url` | The address of your Tokevo. The runner must reach it |
 | `run` | The command. Without it, the action reports a merge |
 | `budget` | US dollars. At this cost Tokevo refuses the next request of the run |

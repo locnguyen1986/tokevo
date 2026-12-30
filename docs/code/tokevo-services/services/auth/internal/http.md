@@ -464,6 +464,10 @@ credentialRejected reports whether err means "this caller is not authenticated" 
 
 The store's credential sentinels are deliberate rejections, but fatalStoreError deliberately excludes them (it answers a different question: whether to stop before the core-compat fallback). Handlers that reused it to pick an HTTP status therefore fell through to their StatusBadGateway default on an expired or malformed token — GET /v1/me/organizations answered 502 for a token that GET /v1/me/identity correctly rejected with 401, telling the client the server had failed when the only thing wrong was its own credential. A 502 is also the wrong signal to act on: SPAs refresh-and-retry on 401 and surface an outage on 5xx.
 
+### `agentReportsOwnWork`
+
+An agent has no role, so its permission snapshot is empty. Factories and CI jobs run on agent keys and must be able to start a run and report a merge, which any member may do. This allows that one permission and only together with the agent's own key: core ties runs and outcomes to the key, so an agent cannot reach another reporter's. Do not extend it to other permissions; give agents a decision of their own first.
+
 ## bootstrap_seed.go
 
 ### `startExpirySweeper`

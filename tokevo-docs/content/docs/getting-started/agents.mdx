@@ -43,6 +43,7 @@ curl https://gateway.example.com/v1/chat/completions \
 ## What an agent key can do
 
 - **Call models.** Agent keys are inference keys. Usage is billed to your organization like any other usage and appears on the agent's page and in Analytics, where the agent is listed by name with an **Agent** badge (leaderboard, People → Members, budgets and the monthly report). Insights describe how people work, so agents are not listed there.
+- **Report its own work.** An agent can start a [run](https://github.com/locnguyen1986/tokevo/blob/main/tokevo-cli/docs/run-command.md) with a budget and report the pull request that came of it. It sees only its own.
 - **Nothing else.** An agent key cannot create other keys, sign in to the CLI, switch organizations or change any setting. Those requests are refused.
 
 Requests through an agent's keys count toward your organization's budgets, and toward its team's budgets when a team owns the agent. You can also give the agent budgets of its own, including a separate allowance for each of the people it serves, keyed on [request tags](/getting-started/tags#tags-in-agent-budgets) ([budgets for an agent's own users](/getting-started/budgets-and-limits#budgets-for-an-agents-own-users)). Each key runs at the platform's per-key rate limit.
