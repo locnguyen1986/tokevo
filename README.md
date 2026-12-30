@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./tokevo-services/assets/banner.png" alt="Tokevo" width="100%" />
+<img src="./tokevo-services/assets/banner.png" alt="Tokevo: see what your AI work costs, and what it's for. Next to it, the receipt of a factory run: $4.20 of a $5.00 budget, pull request merged." width="100%" />
 
 # Tokevo
 
@@ -27,6 +27,8 @@ requests at the limits you set.
 - **See what it was worth.** The Tokenomics page shows what a result costs with failed work included, what was spent on
   requests that failed or repeated, what prompt caching saved, and what the month will end at. Export it all as a FOCUS 1.5
   file, the open billing format of the FinOps Foundation.
+- **Run a software factory with one budget.** `tokevo run --budget 5 -- ./factory.sh` puts every agent it starts into one
+  run, with one cost and a stop at the budget ([guide](tokevo-docs/content/docs/getting-started/software-factories.mdx)).
 - **Stay in control.** Limits stop requests before the money is gone. Prompts are stored only if you turn that on.
 
 ## Quickstart
@@ -125,6 +127,7 @@ has the whole procedure.
 | **Authorize** | API keys and sign-in, with roles at platform, organization and team level. |
 | **Meter** | Tokens and cost for each call, by team, member, key, agent, tag and model. |
 | **Limit** | Budgets for organizations, teams, members and agents that stop requests when they run out. |
+| **Run** | One budget and one cost for everything a software factory starts, in the terminal or with the [GitHub Action](action/README.md), next to the pull request that came of it. |
 | **Protect** | Optional guardrails for secrets, personal data and the tools agents call, and optional request capture into your own storage. |
 
 ## Ways to run it
@@ -150,6 +153,7 @@ Everything is MIT licensed. A hosted version is planned at [tokevo.dev](https://
 | [`tokevo-docs/`](tokevo-docs) | Documentation site (Next.js) |
 | [`site/`](site) | The [tokevo.dev](https://tokevo.dev) front page, and the build that adds the docs at `/docs` |
 | [`tokevo-cli/`](tokevo-cli) | The `tokevo` command (Rust) |
+| [`action/`](action) | GitHub Action: run a factory with a budget, and put its cost on the pull request |
 | [`packages/`](packages) | Shared design system and analytics UI |
 | [`ee/`](ee) | The billing service and the multi-container stack |
 | [`qa/`](qa) | Browser end-to-end suites |
