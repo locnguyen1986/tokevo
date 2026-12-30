@@ -98,7 +98,7 @@ func TestARunIsRefusedOnceItsCostReachesItsBudget(t *testing.T) {
 			if w.Code != tc.status || repo.costs != tc.costs {
 				t.Fatalf("status=%d costs=%d body=%s", w.Code, repo.costs, w.Body)
 			}
-			if tc.status == 400 && !(strings.Contains(w.Body.String(), "run_budget_reached") && strings.Contains(w.Body.String(), "$5.")) {
+			if tc.status == 400 && (!strings.Contains(w.Body.String(), "run_budget_reached") || !strings.Contains(w.Body.String(), "$5.")) {
 				t.Fatalf("the refusal does not say why: %s", w.Body)
 			}
 		})
