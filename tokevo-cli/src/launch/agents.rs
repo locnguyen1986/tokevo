@@ -108,6 +108,7 @@ pub fn build_opencode_config(api_endpoint: &str, model: &str) -> Value {
     let base_url = format!("{}/v1", normalize_api_endpoint(api_endpoint));
     let mut headers = Map::new();
     telemetry::set_json_headers(&mut headers, "opencode");
+    telemetry::set_run_header(&mut headers);
     json!({
         "$schema": "https://opencode.ai/config.json",
         "experimental": {"openTelemetry": true},

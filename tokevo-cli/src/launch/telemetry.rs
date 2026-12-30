@@ -340,13 +340,16 @@ pub fn merge_attribution_lines(existing: &str) -> String {
 }
 
 pub fn set_json_headers(headers: &mut serde_json::Map<String, serde_json::Value>, client: &str) {
-    let ours = request_headers();
-    headers.retain(|key, _| {
-        !is_owned_header(key) && !ours.iter().any(|(name, _)| key.eq_ignore_ascii_case(name))
-    });
+    headers.retain(|key, _| !is_owned_header(key) && !key.eq_ignore_ascii_case(RUN_HEADER));
     headers.insert("X-Client-Name".into(), serde_json::json!(client));
     headers.insert(LAUNCH_HEADER.into(), serde_json::json!(launch_id()));
-    for (name, value) in ours {
+    for (name, value) in attribution_headers() {
+        headers.insert(name.into(), serde_json::json!(value));
+    }
+}
+
+pub fn set_run_header(headers: &mut serde_json::Map<String, serde_json::Value>) {
+    if let Some((name, value)) = run_header(std::env::var(RUN_ENV).ok().as_deref()) {
         headers.insert(name.into(), serde_json::json!(value));
     }
 }
@@ -429,6 +432,16 @@ pub fn exporter_env_keys() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_that_outlives_a_run_loses_a_run_id() {
+        let mut map = serde_json::Map::from_iter([(
+            "x-tokevo-run-id".to_string(),
+            serde_json::json!("448a1b96-e742-4ffc-91fd-d9811333743f"),
+        )]);
+        set_json_headers(&mut map, "pi");
+        assert!(!map.keys().any(|k| k.eq_ignore_ascii_case(RUN_HEADER)));
+    }
 
     #[test]
     fn a_run_is_sent_only_when_its_id_is_one() {

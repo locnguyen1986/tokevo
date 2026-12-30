@@ -342,7 +342,7 @@ Examples:
         .subcommand(Command::new("run").about("Run a command with one budget and one cost for every agent it starts")
             .after_help(
                 "
-Every claude, codex, opencode, pi, copilot, droid and dsh that the command starts uses Tokevo.
+Every claude, codex, opencode and dsh that the command starts uses Tokevo.
 The whole run is one cost. At the budget, Tokevo refuses its next request.
 
 Examples:

@@ -235,6 +235,9 @@ pub fn prepare(
     ));
     provider["models"] = json!(models);
     super::config_files::set_client_header(&mut provider, "headers", "deepseek-harness")?;
+    if let Some(headers) = provider["headers"].as_object_mut() {
+        super::telemetry::set_run_header(headers);
+    }
     llm["providers"]["tokevo"] = provider;
     let temp = tempfile::Builder::new()
         .prefix("tokevo-harness-")

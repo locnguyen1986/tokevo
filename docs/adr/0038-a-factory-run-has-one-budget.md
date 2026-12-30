@@ -20,9 +20,10 @@ A software factory takes a task, and starts several coding agents to plan, write
 
 ## Consequences
 
-- One integration covers every factory that starts a known agent.
+- One integration covers every factory that starts Claude Code, Codex, OpenCode or DeepSeek Harness by name.
 - The run budget is a guard against loops and mistakes, not against the command itself: a program that has the key can send a request without the run. The wall for that is a limit on the key or its agent.
 - Requests that are under way when the budget is reached still finish, so a run with many parallel agents can end a little above it.
+- Copilot CLI cannot send extra headers, and Pi, Oh My Pi and Droid keep theirs in a file that outlives the run. They are not in a run, and the wrapper warns when one is installed.
 - An OpenAI client that is not one of the wrapped agents has no variable for extra headers. Its requests are metered on the key and are not in the run.
 
 ## Alternatives considered

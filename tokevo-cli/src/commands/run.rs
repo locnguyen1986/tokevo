@@ -18,15 +18,14 @@ const ACCEPTANCE: &str = "The command exits with 0";
 const SETTLE_READS: usize = 40;
 const SETTLE_PAUSE: Duration = Duration::from_millis(500);
 
-const AGENTS: [(&str, &str); 7] = [
+const AGENTS: [(&str, &str); 4] = [
     ("claude", "claude"),
     ("codex", "codex"),
     ("opencode", "opencode"),
-    ("pi", "pi"),
-    ("copilot", "copilot"),
-    ("droid", "droid"),
     ("dsh", "deepseek-harness"),
 ];
+
+const NOT_IN_RUNS: [&str; 4] = ["copilot", "droid", "omp", "pi"];
 
 const OWN_COMMANDS: [&str; 17] = [
     "--version",
@@ -100,6 +99,17 @@ pub fn run(options: RunOptions) -> Result<i32, String> {
     } else {
         format!("  Agents:    {}", wrapped.join(", "))
     });
+
+    let outside: Vec<&str> = NOT_IN_RUNS
+        .into_iter()
+        .filter(|bin| process::resolve_command_path(bin).is_some())
+        .collect();
+    if !outside.is_empty() {
+        log_warning(&format!(
+            "{} cannot be in a run. If the command starts one, Tokevo neither counts nor stops it here.",
+            outside.join(", ")
+        ));
+    }
 
     let mut child = Command::new(process::program_for(program));
     child.args(args);
