@@ -104,3 +104,9 @@ The navbar's Simple / Advanced depth decides how much of each view shows: Simple
 - `const captureOn = orgFeatureOn(orgFeatures.features, ORG_FEATURE_DATA_CAPTURE) && authority.canViewInsights;`: Captured data joins the Insights tabs for administrators once the organization's `data_capture` feature is on (/insights/captures).
 - `const directory = useTeamsDirectory(authority.canViewOrgUsage ? activeOrg?.id : null);`: Teams for the picker: administrators read the directory.
 - `const orgMembers = useOrgMembers(authority.canViewDirectory ? activeOrg?.id : null, authority.canViewDirect...`: The roster names who sent nothing; read only where the caller may read the directory (usage authority alone does not open it).
+
+## insights-runs.tsx
+
+- The total and the number of stopped runs come from the server and count every run of the week; the list has the latest 100.
+- A run that is "Not closed" may be working or may have been left open. The server cannot tell, so the page does not say "running".
+- `runResult`: the address of a result comes from whoever reported it, so only `http` and `https` become a link.

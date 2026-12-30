@@ -1,7 +1,8 @@
 import type { ValueReport, ValueResults, Waste } from "@tokevo/analytics";
 import { expect, it } from "vitest";
+import type { WorkloadRun } from "@/services/economics-service";
 import type { ProjectCost, WeekSummary } from "@/services/project-service";
-import { changeParts, closedTickets, pullRequests, reportedTwoWays, resultTile, sortProjects, weekHeadline, weekReason, weekSignals } from "./insights-model";
+import { changeParts, closedTickets, pullRequests, reportedTwoWays, resultTile, runResult, runStatus, sortProjects, weekHeadline, weekReason, weekSignals } from "./insights-model";
 
 const none: ValueResults = { accepted: 0, reported: 0, pending: 0, rejected: 0, reverted: 0, cost_usd: "0", failed_cost_usd: "0", cost_per_result: null, cost_per_accepted: null };
 const report = (kinds: Record<string, Partial<ValueResults> & { count?: number }>) =>
@@ -79,4 +80,14 @@ it("sorts projects, and by name where two are equal", () => {
 it("labels each part of a change by its direction", () => {
   expect(changeParts(null)).toEqual([]);
   expect(changeParts({ requests_usd: "-40", models_usd: "12", other_usd: "0" }).map((p) => [p.label, p.usd])).toEqual([["Fewer requests", -40], ["Dearer models", 12], ["Everything else", 0]]);
+});
+
+it("says how a run ended, and links its result only to a web address", () => {
+  const run = (over: Partial<WorkloadRun>) => ({ state: "completed", budget_reached: false, result: null, ...over }) as WorkloadRun;
+  expect(runStatus(run({ state: "failed" }))).toEqual({ label: "Failed", stopped: false });
+  expect(runStatus(run({ budget_reached: true }))).toEqual({ label: "Stopped at budget", stopped: true });
+  expect(runResult(run({}))).toBeNull();
+  const result = { kind: "pr_merged", status: "reported", title: "Add search", url: "https://github.com/a/b/pull/1" };
+  expect(runResult(run({ result }))).toEqual({ title: "Add search", detail: "Merged pull request, reported", href: result.url });
+  expect(runResult(run({ result: { ...result, title: "", url: "javascript:alert(1)" } }))).toEqual({ title: "Merged pull request", detail: "reported", href: null });
 });

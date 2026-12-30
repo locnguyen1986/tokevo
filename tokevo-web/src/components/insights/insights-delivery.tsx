@@ -13,6 +13,7 @@ import { economicsService } from "@/services/economics-service";
 import { projectService, type ProjectCost, type ProjectCosts } from "@/services/project-service";
 import { useUIPreferences } from "@/stores/ui-preferences-store";
 import { PROJECT_SORTS, closedTickets, pullRequests, reportedTwoWays, resultTile, sortProjects, type LinkedResults, type ProjectSort } from "./insights-model";
+import { RunsPanel } from "./insights-runs";
 import { InsightsWeekPage, RESULTS_GUIDE, ReportTile, Tiles, useWeekReport, type WeekContext } from "./insights-week";
 
 const ROW = "grid w-full grid-cols-2 gap-x-4 gap-y-1 px-4 py-3 text-left md:grid-cols-[minmax(0,2fr)_minmax(0,1.6fr)_minmax(0,1.3fr)_minmax(0,1.1fr)] md:items-center";
@@ -51,6 +52,8 @@ function Delivery({ orgId, week, window, query, reports }: WeekContext) {
       ) : costs.data ? (
         <Projects costs={costs.data} onOpen={setOpened} />
       ) : <p role="status" className="text-sm text-muted-foreground">Loading projects…</p>}
+
+      <RunsPanel orgId={orgId} window={window} />
 
       <Panel title="Reported results" description="Only work linked to a result has a cost here. It can be from an earlier week." data-testid="week-results">
         {value.error ? <ErrorBanner message="The results could not be loaded." onRetry={value.refetch} />
