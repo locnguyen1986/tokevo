@@ -46,9 +46,9 @@ send(process.env.ANTHROPIC_BASE_URL + '/v1/messages', { 'x-api-key': process.env
 `);
 });
 
-function factory(args: string[], command: string): { code: number; out: string; log: string[]; report: Json } {
+function factory(args: string[], command: string, credential = key): { code: number; out: string; log: string[]; report: Json } {
   const [log, report] = [path.join(dir, `log-${Math.random()}`), path.join(dir, `report-${Math.random()}.json`)];
-  const run = cli(['run', ...args, '--report', report, '--', 'sh', '-c', command], { cwd: dir, env: { PATH: `${dir}:${process.env.PATH}`, FACTORY_LOG: log, TOKEVO_API_KEY: key, TOKEVO_BASE_URL: BASE } });
+  const run = cli(['run', ...args, '--report', report, '--', 'sh', '-c', command], { cwd: dir, env: { PATH: `${dir}:${process.env.PATH}`, FACTORY_LOG: log, TOKEVO_API_KEY: credential, TOKEVO_BASE_URL: BASE } });
   return {
     ...run,
     log: existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [],
@@ -141,4 +141,14 @@ else console.log(existsSync(at) ? readFileSync(at, 'utf8') : '[]');
   expect(merged.status, merged.stdout + merged.stderr).toBe(0);
   const run = ((await ok('GET', RUNS, owner.token)).runs as Json[]).find((r) => r.id === id)!;
   expect(run).toMatchObject({ requests: 2, budget_usd: '1', result: { kind: 'pr_merged', title: 'Add search' } });
+});
+
+test('the key of an agent runs a factory and reports its merge', async () => {
+  const made = await ok('POST', '/auth/service-accounts', owner.token, { name: `factory-${Date.now()}`, first_key: { name: 'ci', expires_in_days: 30 } });
+  const run = factory(['--budget', '1', '--model', LARGE], 'claude -p "build it"', made.secret);
+  expect(run.code, run.out).toBe(0);
+  expect(run.report).toMatchObject({ requests: 1, budget_usd: '1' });
+  await ok('POST', '/v1/outcomes', made.secret, { kind: 'pr_merged', external_id: `github:acme/bot#${Date.now()}`, title: 'By an agent', run_ids: [run.report.run_id] });
+  const listed = ((await ok('GET', RUNS, owner.token)).runs as Json[]).find((r) => r.id === run.report.run_id)!;
+  expect(listed.result).toMatchObject({ title: 'By an agent' });
 });

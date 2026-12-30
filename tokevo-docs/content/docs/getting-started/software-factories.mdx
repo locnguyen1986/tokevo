@@ -1,0 +1,72 @@
+---
+title: Software factories
+description: Run a factory of coding agents through Tokevo with one budget, see what each run cost, and what came of it.
+---
+
+A **software factory** takes a task and starts several coding agents to plan, write, test and review it. Tokevo is not a factory. It is what a factory's agents call: one budget for the whole run, one cost, and one list of what came of it.
+
+## Run it
+
+Put `tokevo run` in front of the command you already use:
+
+```bash
+tokevo run --budget 5 -- ./factory.sh
+```
+
+At the end you see what the run cost:
+
+```text
+Tokevo run: $4.20 of $5.00 for 128 requests and 1840200 tokens
+  Run id: 448a1b96-e742-4ffc-91fd-d9811333743f
+```
+
+- **Every agent the command starts uses Tokevo:** Claude Code, Codex, OpenCode and DeepSeek Harness, if they are installed. You do not change the factory.
+- **At the budget, Tokevo refuses the next request.** The agents stop because their calls fail, not because a counter in the factory says so. Requests that are already under way still finish, so a run can end a little above its budget.
+- **`--model <id>`** gives every agent one model from your catalog, whatever model the factory asks for.
+- **`--report run.json`** writes the figures to a file.
+
+The command keeps its own output and exit code.
+
+## Will my factory work?
+
+| The factory | With `tokevo run` |
+|---|---|
+| Starts one of the agents above by its name | In the run, with nothing to change |
+| Calls the Anthropic API with an SDK that reads `ANTHROPIC_BASE_URL` and `ANTHROPIC_CUSTOM_HEADERS` | In the run |
+| Calls the OpenAI API with an SDK that reads `OPENAI_BASE_URL` | Metered on your key, but not in the run and not stopped by its budget |
+| Starts an agent by its full path, or in a container or on another machine | Not covered. Set up Tokevo inside it |
+| Starts Copilot CLI, Pi, Oh My Pi or Droid | Not in the run. These agents cannot carry it, and `tokevo run` warns you |
+| Signs in with a Claude, ChatGPT or Copilot plan of its own, outside the wrapped agents | Does not pass through Tokevo |
+
+When no request arrived, `tokevo run` says so. Try a small task first.
+
+<Callout>
+We tested this with scripts that start agents the way factories do, and with the released Claude Code. We did not test each published factory. If yours does not work, [open an issue](https://github.com/locnguyen1986/tokevo/issues) with its name.
+</Callout>
+
+## A budget you can rely on
+
+The budget of a run guards against loops and mistakes. A program that has the key could still call Tokevo outside the run. For a hard limit, give the factory an [agent](/getting-started/agents) of its own and set a [limit](/getting-started/budgets-and-limits) on it. Both apply: whichever is reached first stops the requests.
+
+## In GitHub Actions
+
+The [Tokevo action](https://github.com/locnguyen1986/tokevo/blob/main/action/README.md) runs the command, writes the cost on the pull request and, once that is merged, counts the cost for it:
+
+```yaml
+- uses: locnguyen1986/tokevo/action@v3.9.0
+  with:
+    api-key: ${{ secrets.TOKEVO_API_KEY }}
+    base-url: https://tokevo.example.com
+    budget: 5
+    run: ./factory.sh
+```
+
+The runner must be able to reach your Tokevo.
+
+## See the runs
+
+Owners and admins find every run in **Insights → Delivery**: cost, budget, whether it stopped there, models, repository, and the pull request or ticket that came of it. See [Insights](/getting-started/insights#delivery).
+
+## Connect a tool that has its own runs
+
+A tool can start and end a run itself and send `X-Tokevo-Run-Id` with each request. See [token economics](https://github.com/locnguyen1986/tokevo/blob/main/tokevo-services/docs/reference/token-economics.md).
