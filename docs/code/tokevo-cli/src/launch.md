@@ -1455,6 +1455,14 @@ Set this test thread's attribution; every builder on the thread reads it. Tests 
 
 This process's attribution. Commands other than `launch` (shell exports, orchestration) never call [`init_attribution`], so the first read resolves from the environment and config file with no flags. Tests read a per-thread value instead, empty unless the test set one.
 
+### `request_headers`
+
+What each request carries: the attribution and, inside `tokevo run`, the run. Only for clients that get their headers in the environment or on the command line.
+
+### `set_json_headers`
+
+Leaves the run out, because some of these maps go into files that stay. A run id left there would have every later request refused once the run is closed. `set_run_header` adds it for OpenCode and DeepSeek Harness, whose configuration lasts for one process.
+
 ### `attribution_headers`
 
 The Tokevo-owned label headers this launch sends, in order: the tag list (only with at least one tag) and the capture choice (only when made).

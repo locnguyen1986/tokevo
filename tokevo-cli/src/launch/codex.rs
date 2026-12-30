@@ -42,7 +42,7 @@ pub fn overrides(config: &TokevoConfig, model: &str, prompt_capture: bool) -> Ve
         "\"X-Client-Name\" = \"codex-cli\", \"{LAUNCH_HEADER}\" = {}",
         quoted(telemetry::launch_id())
     );
-    for (name, value) in telemetry::attribution_headers() {
+    for (name, value) in telemetry::request_headers() {
         headers.push_str(&format!(", \"{name}\" = {}", quoted(&value)));
     }
     let mut values = vec![

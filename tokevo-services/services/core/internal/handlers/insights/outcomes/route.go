@@ -56,6 +56,7 @@ func (r *Route) RegisterRouter(router gin.IRouter) {
 		ar, _ := contract.AuthorizedRequestFromContext(c)
 		return uint(ar.Principal.OrgID) //nolint:gosec // G115: database-issued positive id; the conversion cannot overflow
 	})
+	reg.Register(http.MethodGet, "/admin/active-org/workload-runs", githubPolicy, r.handler.ListRuns, mw, githubGate)
 	reg.Register(http.MethodPost, "/integrations/github", githubPolicy, r.handler.MapGitHub, mw, githubGate)
 	reg.Register(http.MethodGet, "/integrations/github", githubPolicy, r.handler.GitHubMappings, mw, githubGate)
 	reg.Register(http.MethodGet, "/integrations/github/evidence", githubPolicy, r.handler.GitHubEvidence, mw, githubGate)

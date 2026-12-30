@@ -28,36 +28,89 @@ type Run struct {
 	State          string     `json:"state"`
 	StartedAt      time.Time  `json:"started_at"`
 	EndedAt        *time.Time `json:"ended_at,omitempty"`
+	// BudgetUSD stops the run's next request once its metered cost has reached it. Null without a budget.
+	BudgetUSD *decimal.Decimal `json:"budget_usd,omitempty" swaggertype:"string" example:"5"`
 }
 
 func (Run) TableName() string { return "workload_runs" }
 
 type RunReport struct {
-	SchemaVersion     string                     `json:"schema_version"`
-	Details           []RunExecution             `json:"execution_details"`
-	DetailsTruncated  bool                       `json:"details_truncated"`
-	Children          []ProviderChild            `json:"provider_children"`
-	ChildrenTruncated bool                       `json:"children_truncated"`
-	OutcomeStatus     *string                    `json:"outcome_status"`
-	Run               Run                        `json:"run"`
-	Executions        int64                      `json:"executions"`
-	Tokens            int64                      `json:"tokens"`
-	Costs             map[string]decimal.Decimal `json:"costs_by_basis"`
-	SupplierEstimate  decimal.Decimal            `json:"supplier_estimate_usd"`
-	PricedExecutions  int64                      `json:"priced_executions"`
+	SchemaVersion     string          `json:"schema_version"`
+	Details           []RunExecution  `json:"execution_details"`
+	DetailsTruncated  bool            `json:"details_truncated"`
+	Children          []ProviderChild `json:"provider_children"`
+	ChildrenTruncated bool            `json:"children_truncated"`
+	OutcomeStatus     *string         `json:"outcome_status"`
+	Run               Run             `json:"run"`
+	Executions        int64           `json:"executions"`
+	// CostUSD is the metered cost of the run so far.
+	CostUSD decimal.Decimal `json:"cost_usd" swaggertype:"string" example:"4.2"`
+	// BudgetReached says that the run's next request is refused.
+	BudgetReached    bool                       `json:"budget_reached"`
+	Tokens           int64                      `json:"tokens"`
+	Costs            map[string]decimal.Decimal `json:"costs_by_basis"`
+	SupplierEstimate decimal.Decimal            `json:"supplier_estimate_usd"`
+	PricedExecutions int64                      `json:"priced_executions"`
 }
 type RunInput struct {
 	ExternalID string `json:"external_id"`
 	Workload   string `json:"workload"`
 	Acceptance string `json:"acceptance"`
+	// BudgetUSD refuses the run's requests once its metered cost has reached it. Leave it out for no budget.
+	BudgetUSD *decimal.Decimal `json:"budget_usd,omitempty" swaggertype:"string" example:"5"`
 }
+
+type RunListItem struct {
+	Run
+	CostUSD       decimal.Decimal `json:"cost_usd" swaggertype:"string" example:"4.2"`
+	Tokens        int64           `json:"tokens"`
+	Requests      int64           `json:"requests"`
+	BudgetReached bool            `json:"budget_reached"`
+	Models        []string        `json:"models"`
+	// Repository is the repo: tag of the run's requests, without the prefix.
+	Repository string     `json:"repository,omitempty" example:"acme/shop"`
+	Result     *RunResult `json:"result"`
+}
+
+type RunResult struct {
+	Kind   string `json:"kind" example:"pr_merged"`
+	Status string `json:"status" example:"reported"`
+	Title  string `json:"title,omitempty"`
+	URL    string `json:"url,omitempty"`
+}
+
+type RunList struct {
+	Runs []RunListItem `json:"runs"`
+	// Total counts every run that started in the period.
+	Total int64 `json:"total"`
+	// CostUSD is the metered cost of all of them.
+	CostUSD decimal.Decimal `json:"cost_usd" swaggertype:"string" example:"96.4"`
+	// Stopped counts those whose cost reached their budget.
+	Stopped    int64 `json:"stopped"`
+	NextOffset *int  `json:"next_offset"`
+}
+
+type RunListQuery struct {
+	OrganizationID int64
+	Start, End     time.Time
+	Limit, Offset  int
+}
+
+func (r Run) Reached(cost decimal.Decimal) bool {
+	return r.BudgetUSD != nil && cost.GreaterThanOrEqual(*r.BudgetUSD)
+}
+
 type RunRepository interface {
 	LookupRun(context.Context, Actor, string) (Run, error)
 	BeginRun(context.Context, Actor, RunInput) (Run, error)
 	ReadRun(context.Context, Actor, string) (RunReport, error)
 	EndRun(context.Context, Actor, string, string) (RunReport, error)
 	ReconcileOutcomes(context.Context, int) error
+	RunCost(context.Context, Run) (decimal.Decimal, error)
+	ListRuns(context.Context, RunListQuery) (RunList, error)
 }
+
+var maxRunBudget = decimal.New(1, 6)
 
 func (s *Service) BeginRun(ctx context.Context, a Actor, in RunInput) (Run, error) {
 	in.ExternalID = strings.TrimSpace(in.ExternalID)
@@ -65,6 +118,9 @@ func (s *Service) BeginRun(ctx context.Context, a Actor, in RunInput) (Run, erro
 	in.Acceptance = strings.TrimSpace(in.Acceptance)
 	if a.OrganizationID <= 0 || (a.APIKeyID == "" && a.UserID <= 0) || len(in.ExternalID) == 0 || len(in.ExternalID) > 256 || !workloadClassShape.MatchString(in.Workload) || len(in.Acceptance) == 0 || len(in.Acceptance) > 512 {
 		return Run{}, validation(ctx, "external_id, workload and acceptance definition are required", "e040e86b-788b-4aa1-950c-68e1a31a4aca")
+	}
+	if in.BudgetUSD != nil && (!in.BudgetUSD.IsPositive() || in.BudgetUSD.GreaterThan(maxRunBudget) || !in.BudgetUSD.Equal(in.BudgetUSD.Round(6))) {
+		return Run{}, validation(ctx, "budget_usd must be above 0, at most 1000000, with at most six decimals", "7b0f3c52-1f0e-4f57-9c0a-52b8f1f3a016")
 	}
 	repo, ok := s.repo.(RunRepository)
 	if !ok {
@@ -142,4 +198,29 @@ func (s *Service) RunForAdmission(ctx context.Context, a Actor, id string) (Run,
 		return Run{}, fmt.Errorf("workload run repository is unavailable")
 	}
 	return repo.LookupRun(ctx, a, id)
+}
+
+func (s *Service) RunBudgetReached(ctx context.Context, run Run) (bool, error) {
+	if run.BudgetUSD == nil {
+		return false, nil
+	}
+	repo, ok := s.repo.(RunRepository)
+	if !ok {
+		return false, fmt.Errorf("workload run repository is unavailable")
+	}
+	cost, err := repo.RunCost(ctx, run)
+	return err == nil && run.Reached(cost), err
+}
+
+const MaxRunListSpan = 92 * 24 * time.Hour
+
+func (s *Service) ListRuns(ctx context.Context, q RunListQuery) (RunList, error) {
+	if q.OrganizationID <= 0 || !q.End.After(q.Start) || q.End.Sub(q.Start) > MaxRunListSpan+24*time.Hour {
+		return RunList{}, validation(ctx, "the period must end after it starts and cover at most 92 days", "0a4f7a0e-3a1d-4c1b-8f53-7f6b2f0f7016")
+	}
+	repo, ok := s.repo.(RunRepository)
+	if !ok {
+		return RunList{}, fmt.Errorf("workload run repository is unavailable")
+	}
+	return repo.ListRuns(ctx, q)
 }

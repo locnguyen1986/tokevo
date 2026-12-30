@@ -197,3 +197,13 @@ Verify is called only after org.outcomes.verify authorization at the route.
 ### `ResultsOf`
 
 A status that is not known is treated as pending: it is counted there and its cost is left out, so a new status cannot change a cost per result by accident.
+
+## runs.go
+
+### `Service.RunBudgetReached`
+
+Called before every request of a run. A run without a budget costs no read.
+
+### `Service.ListRuns`
+
+A run belongs to its reporter, and only that reporter reads its details. The list is for organization administrators and has totals only.

@@ -106,6 +106,8 @@ var gatewayRoutePolicies = []gatewayRoutePolicy{
 		ScopeKind: contract.ScopeOrg, ScopeSource: contract.ScopeStatic, KeyClass: contract.KeyClassManagement},
 	{Service: contract.ServiceCore, PathPrefix: "/v1/admin/active-org/projects", Permission: "org.admin",
 		ScopeKind: contract.ScopeOrg, ScopeSource: contract.ScopeStatic, KeyClass: contract.KeyClassManagement},
+	{Service: contract.ServiceCore, Method: http.MethodGet, ExactPath: "/v1/admin/active-org/workload-runs", Permission: "org.admin",
+		ScopeKind: contract.ScopeOrg, ScopeSource: contract.ScopeStatic, KeyClass: contract.KeyClassManagement},
 	{Service: contract.ServiceCore, PathPrefix: "/v1/admin/active-org/weekly-summary", Permission: "org.admin",
 		ScopeKind: contract.ScopeOrg, ScopeSource: contract.ScopeStatic, KeyClass: contract.KeyClassManagement},
 	{Service: contract.ServiceCore, PathPrefix: "/v1/admin/active-org/guardrail", Permission: "org.admin",

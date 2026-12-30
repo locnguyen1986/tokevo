@@ -50,3 +50,9 @@ RegisterRouter separates report and verification authority at the active organiz
 ### `Route.ValidateRun`
 
 ValidateRun validates correlation before any upstream work or money admission. The header cannot nominate another organization or reporter's run.
+
+## runs.go
+
+### `Route.ValidateRun`
+
+The refusal at a budget has the error shape of both OpenAI and Anthropic, so either client shows the message. It is a 400 and not a 429: clients repeat a 429 for minutes, and a run that has no money left would hang.

@@ -147,6 +147,10 @@ password, a person can add an authenticator code to it ([ADR-0030](adr/0030-auth
 an organization administrator and no switch; its activity needs the organization's `insights` feature
 ([ADR-0037](adr/0037-insights-opens-with-the-week.md)).
 
+**Software factories.** Tokevo does not run one. `tokevo run` puts every agent that a command starts into one server run, and core
+refuses the run's next request once its metered cost has reached its budget
+([ADR-0038](adr/0038-a-factory-run-has-one-budget.md)).
+
 **Evidence.** Captured content, request tags, guardrail events and client telemetry never grant access and never set a price
 ([ADR-0013](adr/0013-labels-are-not-evidence.md)). Calls imported from Langfuse are history: they never enter usage, limits or billing ([ADR-0029](adr/0029-import-from-langfuse-as-history.md)).
 

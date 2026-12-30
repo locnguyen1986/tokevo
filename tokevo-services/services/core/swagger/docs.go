@@ -2798,6 +2798,69 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/admin/active-org/workload-runs": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The runs that started in the period, newest first, with their metered cost, budget and result. For organization administrators.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Outcomes"
+                ],
+                "summary": "Runs of the active organization",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "First day (YYYY-MM-DD) or instant (RFC 3339). Default: 30 days ago",
+                        "name": "start_date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Last day, included, or an instant, excluded. Default: now",
+                        "name": "end_date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "1 to 100, default 50",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Runs to skip",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/outcome.RunList"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/tokevo_core_internal_responses.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/admin/analytics/breakdown": {
             "get": {
                 "security": [
@@ -13099,19 +13162,6 @@ const docTemplate = `{
                 }
             }
         },
-        "clientsessions.Grain": {
-            "type": "string",
-            "enum": [
-                "hour_weekday",
-                "member_hour",
-                "day"
-            ],
-            "x-enum-varnames": [
-                "GrainHourWeekday",
-                "GrainMemberHour",
-                "GrainDay"
-            ]
-        },
         "clientsessions.Heatmap": {
             "type": "object",
             "properties": {
@@ -13123,7 +13173,7 @@ const docTemplate = `{
                     }
                 },
                 "grain": {
-                    "$ref": "#/definitions/clientsessions.Grain"
+                    "type": "string"
                 },
                 "max_active_minutes": {
                     "type": "integer"
@@ -17294,6 +17344,11 @@ const docTemplate = `{
                 "api_key_id": {
                     "type": "string"
                 },
+                "budget_usd": {
+                    "description": "BudgetUSD stops the run's next request once its metered cost has reached it. Null without a budget.",
+                    "type": "string",
+                    "example": "5"
+                },
                 "ended_at": {
                     "type": "string"
                 },
@@ -17373,8 +17428,110 @@ const docTemplate = `{
                 "acceptance": {
                     "type": "string"
                 },
+                "budget_usd": {
+                    "description": "BudgetUSD refuses the run's requests once its metered cost has reached it. Leave it out for no budget.",
+                    "type": "string",
+                    "example": "5"
+                },
                 "external_id": {
                     "type": "string"
+                },
+                "workload": {
+                    "type": "string"
+                }
+            }
+        },
+        "outcome.RunList": {
+            "type": "object",
+            "properties": {
+                "cost_usd": {
+                    "description": "CostUSD is the metered cost of all of them.",
+                    "type": "string",
+                    "example": "96.4"
+                },
+                "next_offset": {
+                    "type": "integer"
+                },
+                "runs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/outcome.RunListItem"
+                    }
+                },
+                "stopped": {
+                    "description": "Stopped counts those whose cost reached their budget.",
+                    "type": "integer"
+                },
+                "total": {
+                    "description": "Total counts every run that started in the period.",
+                    "type": "integer"
+                }
+            }
+        },
+        "outcome.RunListItem": {
+            "type": "object",
+            "properties": {
+                "acceptance": {
+                    "type": "string"
+                },
+                "api_key_id": {
+                    "type": "string"
+                },
+                "budget_reached": {
+                    "type": "boolean"
+                },
+                "budget_usd": {
+                    "description": "BudgetUSD stops the run's next request once its metered cost has reached it. Null without a budget.",
+                    "type": "string",
+                    "example": "5"
+                },
+                "cost_usd": {
+                    "type": "string",
+                    "example": "4.2"
+                },
+                "ended_at": {
+                    "type": "string"
+                },
+                "external_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "models": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "organization_id": {
+                    "type": "integer"
+                },
+                "reporter_ns": {
+                    "type": "string"
+                },
+                "repository": {
+                    "description": "Repository is the repo: tag of the run's requests, without the prefix.",
+                    "type": "string",
+                    "example": "acme/shop"
+                },
+                "requests": {
+                    "type": "integer"
+                },
+                "result": {
+                    "$ref": "#/definitions/outcome.RunResult"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "tokens": {
+                    "type": "integer"
+                },
+                "user_id": {
+                    "type": "integer"
                 },
                 "workload": {
                     "type": "string"
@@ -17384,8 +17541,17 @@ const docTemplate = `{
         "outcome.RunReport": {
             "type": "object",
             "properties": {
+                "budget_reached": {
+                    "description": "BudgetReached says that the run's next request is refused.",
+                    "type": "boolean"
+                },
                 "children_truncated": {
                     "type": "boolean"
+                },
+                "cost_usd": {
+                    "description": "CostUSD is the metered cost of the run so far.",
+                    "type": "string",
+                    "example": "4.2"
                 },
                 "costs_by_basis": {
                     "type": "object",
@@ -17428,6 +17594,25 @@ const docTemplate = `{
                 },
                 "tokens": {
                     "type": "integer"
+                }
+            }
+        },
+        "outcome.RunResult": {
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "type": "string",
+                    "example": "pr_merged"
+                },
+                "status": {
+                    "type": "string",
+                    "example": "reported"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
                 }
             }
         },
@@ -19875,6 +20060,19 @@ const docTemplate = `{
                 }
             }
         },
+        "tokenusage.ActivityGranularity": {
+            "type": "string",
+            "enum": [
+                "5min",
+                "hour",
+                "day"
+            ],
+            "x-enum-varnames": [
+                "Activity5Min",
+                "ActivityHour",
+                "ActivityDay"
+            ]
+        },
         "tokenusage.ActivityPoint": {
             "type": "object",
             "properties": {
@@ -20075,10 +20273,10 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "granularity": {
-                    "type": "string"
+                    "$ref": "#/definitions/tokenusage.ActivityGranularity"
                 },
                 "group_by": {
-                    "type": "string"
+                    "$ref": "#/definitions/tokenusage.BreakdownDimension"
                 },
                 "groups": {
                     "type": "array",
@@ -20204,11 +20402,36 @@ const docTemplate = `{
                 }
             }
         },
+        "tokenusage.BreakdownDimension": {
+            "type": "string",
+            "enum": [
+                "model",
+                "provider",
+                "api_key",
+                "user",
+                "team",
+                "organization",
+                "workload_class",
+                "agent",
+                "tag"
+            ],
+            "x-enum-varnames": [
+                "BreakdownModel",
+                "BreakdownProvider",
+                "BreakdownAPIKey",
+                "BreakdownUser",
+                "BreakdownTeam",
+                "BreakdownOrganization",
+                "BreakdownWorkloadClass",
+                "BreakdownAgent",
+                "BreakdownTag"
+            ]
+        },
         "tokenusage.BreakdownPage": {
             "type": "object",
             "properties": {
                 "dimension": {
-                    "type": "string"
+                    "$ref": "#/definitions/tokenusage.BreakdownDimension"
                 },
                 "limit": {
                     "type": "integer"
@@ -20754,7 +20977,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "granularity": {
-                    "type": "string"
+                    "$ref": "#/definitions/tokenusage.ActivityGranularity"
                 },
                 "points": {
                     "type": "array",

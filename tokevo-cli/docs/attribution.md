@@ -30,6 +30,8 @@ Shared builders (`src/launch/telemetry.rs`) add the launch's tags and capture mo
 
 The tag header is sent only with at least one tag, the capture header only when a mode was chosen. The [launch reference](launch-command.md#tags-and-data-capture) covers the flags, their precedence and the normalisation rule. Both header names are Tokevo-owned: a value an earlier launch wrote into a client file is replaced or removed.
 
+Inside [`tokevo run`](run-command.md) the launchers of Claude Code, Codex CLI, OpenCode and DeepSeek Harness also send `X-Tokevo-Run-Id`, read from `TOKEVO_RUN_ID`. The others keep their headers in files that outlive a run, or cannot send any.
+
 `tokevo orchestrate` merges the tags next to `X-Tokevo-Run-Id` and keeps a profile's own `X-Tokevo-Tag` when the run has none.
 
 DeepSeek Harness forwards its provider headers. Whether OpenCode, Pi and Oh My Pi do is unverified; where those clients export OTLP, the tags also reach the server on the resource attribute and exporter headers.

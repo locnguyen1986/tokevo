@@ -237,7 +237,7 @@ pub fn activate_cached(config: &mut TokevoConfig, org: i64) -> Result<bool, Stri
 }
 
 pub fn display(config: &TokevoConfig) {
-    println!("  {}", describe(config));
+    crate::ui::logger::say(&format!("  {}", describe(config)));
 }
 
 fn describe(config: &TokevoConfig) -> String {
