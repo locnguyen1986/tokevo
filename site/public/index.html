@@ -130,6 +130,14 @@
 <div class="ctl"><div class="panel"><h3>Budgets that stop requests</h3><p>Cap an organization, team, person or agent.</p><ul class="lim"><li><b>test-agent</b><span class="w">$10 of $10, stopped</span><div class="m"><i class="full w100"></i></div></li><li><b>review-agent</b><span>$150.20 of $250</span><div class="m"><i class="w60"></i></div></li><li><b>Mara Lind</b><span>$98.75 of $250</span><div class="m"><i class="w40"></i></div></li></ul><p class="fine"><a href="/docs/getting-started/budgets-and-limits">Budgets and limits</a></p></div>
 <div class="panel"><h3>Guardrails</h3><p>Catch secrets and personal data before a request leaves.</p><div class="msg"><div><p>What Ines typed</p>Deploy with <mark>AWS_ACCESS_KEY_ID=AKIA…EXAMPLE</mark></div><div><p>What the provider received</p>Deploy with AWS_ACCESS_KEY_ID=<mark>[masked]</mark></div></div><p class="fine">Mask, cloak, block or flag. <a href="/docs/getting-started/guardrails">Guardrails</a></p></div></div></section>
 
+<section class="sec" id="factories"><div class="head"><div><p class="n">04 · Software factories</p><h2>Many agents at work. One budget.</h2></div><p>A software factory starts several coding agents and comes back with a pull request. Tokevo is not a factory. Put <code>tokevo run</code> in front of the one you use, and the whole run has one cost and one limit.</p></div>
+<div class="ctl"><div class="panel"><h3>One command in front</h3><p>You do not change the factory. Its agents start through Tokevo.</p><pre class="tty"><i>$</i> tokevo run --budget 5 -- ./factory.sh
+<i>Tokevo run 448a1b96…, stops at $5
+  Agents:    claude, codex
+…</i>
+Tokevo run: <mark>$4.20 of $5.00</mark> for 128 requests</pre><p class="fine">Works with factories that start Claude Code, Codex, OpenCode or DeepSeek Harness by name. An agent signed in with a plan of its own does not pass through Tokevo. <a href="/docs/getting-started/software-factories">Will mine work?</a></p></div>
+<div class="panel"><h3>What came of each run</h3><p>Insights shows the cost next to the result. Sample data.</p><ul class="lim"><li><b>Safe payment retries</b><span>$4.20 of $5</span><div class="m"><i class="w84"></i></div><p>Pull request merged</p></li><li><b>Nightly fixes</b><span class="w">$5.03 of $5, stopped</span><div class="m"><i class="full w100"></i></div><p>No result</p></li><li><b>Usage export</b><span>$1.95 of $5</span><div class="m"><i class="w40"></i></div><p>Ticket closed</p></li></ul><p class="fine">The <a href="https://github.com/locnguyen1986/tokevo/blob/main/action/README.md">GitHub Action</a> writes the cost on the pull request.</p></div></div></section>
+
 <section class="sec" id="tools"><div class="head"><h2>Keep your tools. Name the command.</h2><p>One command starts each coding tool with routing and metering already set up. Your people can type your company’s name in place of <code>tokevo</code>.</p></div>
 <div class="try"><div class="panel"><p class="soft" id="pick">Pick a tool</p><div class="chips" id="chips" role="group" aria-labelledby="pick">
 <button type="button" data-command="claude" aria-pressed="true">Claude Code</button>
@@ -158,6 +166,7 @@
 <section class="faq" id="faq"><h2>Questions</h2><div>
 <details><summary>Where do prompts go?</summary><p>To the provider you configured. Tokevo stores prompts only if you turn on data capture, in the storage you choose. If you use automatic routing, the text of your latest messages also goes to TypeSafe, the outside service that classifies them, before guardrails run. Name a model yourself to avoid that.</p></details>
 <details><summary>Do you change my requests?</summary><p>Tokevo swaps in the provider’s model name and asks for usage figures on streamed Chat Completions. The rest passes through unchanged unless you turn on masking.</p></details>
+<details><summary>Is Tokevo a software factory?</summary><p>No. It does not plan work, run sandboxes or merge code. It is the address a factory’s agents call: it routes their requests, adds up one cost for the run and refuses requests at the budget. Requests already under way still finish.</p></details>
 <details><summary>Is there a hosted version?</summary><p>Not yet. Today you run it on your own infrastructure.</p></details>
 <details><summary>What does it cost?</summary><p>The software is free under the MIT license. You pay your model providers and your own hosting.</p></details></div></section>
 

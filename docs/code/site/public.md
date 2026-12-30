@@ -44,3 +44,9 @@ The lines join the chosen step to the steps before and after it. They are measur
 ## styles.css
 
 - `.w0` to `.w100`: the security policy in `_headers` allows no inline styles, so each bar width in the page has a class.
+
+## index.html
+
+### `factories`
+
+The terminal shows the words `tokevo run` prints, shortened. Change it with `lines` in `tokevo-cli/src/commands/run.rs`. The agents named here are the ones in `AGENTS` in that file.

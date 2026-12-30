@@ -47,6 +47,14 @@ Budget alerts are recorded without any configuration. To email them, set `TOKEVO
 
 Do not downgrade by replacing an image and assuming the schema follows. Some down migrations deliberately refuse destructive loss of live bindings or governance. Preserve billing evidence and restore from a backup instead.
 
+## From 3.8 to 3.9
+
+**Tokevo Lite:** make a backup, run `tokevo update`, then `tokevo up --upgrade`. The database gets one new column and one index. Keys, providers, prices and usage stay.
+
+- **Software factories:** `tokevo run --budget 5 -- <command>` puts every agent a command starts into one run ([guide](/getting-started/software-factories)). A budget needs the 3.9 server; the command refuses to start with an older one.
+- **Insights → Delivery** lists the runs of the week.
+- **Several containers:** deploy core first, because it changes the database, then auth, the gateway and the customer app. The console and billing do not change.
+
 ## From 3.7 to 3.8
 
 **Tokevo Lite:** run `tokevo update`, then `tokevo up --upgrade`. The database does not change, and keys, providers, prices and usage stay.
