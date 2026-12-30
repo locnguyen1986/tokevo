@@ -78,6 +78,13 @@ dispatch before injecting model flags, and account for desktop package identitie
 whose display labels change. Accept formatting-only rewrites of managed JSON
 without accepting changed values or resetting restore history.
 
+## In a factory run
+
+[`tokevo run`](../../../tokevo-cli/docs/run-command.md) starts tools by name inside one run. Add a tool to `AGENTS` in
+`src/commands/run.rs` only if its launcher can send `X-Tokevo-Run-Id` for one process, in the environment, on the command
+line or in a temporary file. Call `telemetry::set_run_header` there. A tool that keeps its headers in a file goes to
+`NOT_IN_RUNS`. Add the subcommands that need no model to `OWN_COMMANDS`, and a stand-in to `qa/install/runs.spec.ts`.
+
 ## Reviewed versions and upgrades
 
 Claude Code is pinned and reconciled. Codex CLI is installed at its
