@@ -1,6 +1,7 @@
 import { formatCount, formatCurrency, formatInt, formatPercent, parseNumber, wasteReason, type ValueReport, type Waste } from "@tokevo/analytics";
 
 import { explanationText } from "@/components/projects/project-model";
+import type { WorkloadRun } from "@/services/economics-service";
 import type { Explanation, ProjectCost, WeekSummary } from "@/services/project-service";
 
 export interface LinkedResults {
@@ -119,4 +120,20 @@ export function changeParts(e: Explanation | null): ChangePart[] {
     { id: "models", label: models < 0 ? "Cheaper models" : "Dearer models", detail: "The same number of requests, on other models", usd: models },
     { id: "other", label: "Everything else", detail: "The size of requests, cache use and prices", usd: parseNumber(e.other_usd) },
   ];
+}
+
+export const RUNS_GUIDE = "https://github.com/locnguyen1986/tokevo/blob/main/tokevo-cli/docs/run-command.md";
+
+export function runStatus(run: WorkloadRun): { label: string; stopped: boolean } {
+  if (run.budget_reached) return { label: "Stopped at budget", stopped: true };
+  return { label: { running: "Not closed", completed: "Completed", failed: "Failed" }[run.state] ?? run.state, stopped: false };
+}
+
+const RESULT_KINDS: Record<string, string> = { pr_merged: "Merged pull request", pull_request: "Pull request", ticket_closed: "Closed ticket" };
+
+export function runResult(run: WorkloadRun): { title: string; detail: string; href: string | null } | null {
+  if (!run.result) return null;
+  const kind = RESULT_KINDS[run.result.kind] ?? run.result.kind.replace(/_/g, " ");
+  const title = run.result.title?.trim();
+  return { title: title || kind, detail: [title ? kind : "", run.result.status].filter(Boolean).join(", "), href: /^https?:\/\//i.test(run.result.url ?? "") ? run.result.url! : null };
 }

@@ -40,6 +40,14 @@ const value = (kinds: unknown[]) => {
   return { outcomes: totals, previous_outcomes: totals, by_kind: kinds, by_workload_class: [], by_team: [], metrics: {}, recent: [] };
 };
 
+const run = (id: string, over: Record<string, unknown>) => ({ id, workload: 'factory', state: 'completed', started_at: '2026-12-10T09:00:00Z', budget_usd: '5', cost_usd: '4.2', requests: 128, budget_reached: false, models: ['claude-opus-5-6'], repository: 'acme/checkout', result: null, ...over });
+const RUNS = [
+  run('r1', { result: { kind: 'pr_merged', status: 'reported', title: 'Retry a payment without charging twice', url: 'https://github.com/acme/checkout/pull/418' } }),
+  run('r2', { workload: 'nightly-fixes', state: 'failed', cost_usd: '5.03', requests: 211, budget_reached: true, models: ['claude-opus-5-6', 'claude-haiku-5-5'], repository: 'acme/v1' }),
+  run('r3', { budget_usd: null, cost_usd: '1.12', requests: 34, repository: 'acme/billing', result: { kind: 'ticket_closed', status: 'reported', title: 'Usage export', url: 'javascript:alert(1)' } }),
+  ...Array.from({ length: 7 }, (_, i) => run(`more${i}`, { cost_usd: '2', started_at: `2026-12-0${8 - (i % 2)}T09:00:00Z` })),
+];
+
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 const session = (id: string, user: number, name: string, repository: string, minutes: number, live = true) => ({
   id, user_id: user, user_name: name, user_email: `${name.split(' ')[0].toLowerCase()}@acme.example`, team_id: 3, team_name: 'Platform', client: 'claude-code', session_ref: id, models: ['claude-opus-5-6'], repository, duration_seconds: minutes * 60, live,
@@ -77,6 +85,7 @@ export async function serveWeek(page: Page, answers: Answers = {}) {
     if (ends('/me/org-features')) return send({ organization_id: 42, features });
     if (ends('/weekly-summary/settings')) return send(route.request().postDataJSON());
     if (ends('/weekly-summary')) return send(answers.empty ? EMPTY_WEEK : WEEK);
+    if (ends('/workload-runs')) return send(answers.empty ? { runs: [], total: 0, cost_usd: '0', stopped: 0, next_offset: null } : { runs: RUNS, total: RUNS.length, cost_usd: '24.35', stopped: 1, next_offset: null });
     if (ends('/projects/costs')) return send({ start: WEEK.start, end: WEEK.end, previous_start: '2026-11-30T00:00:00Z', total: WEEK.total, unassigned: WEEK.unassigned, projects: PROJECTS });
     if (/\/projects\/prj_[a-z0-9]+\/costs$/.test(url.pathname)) return send({ project: PROJECTS[2].project, total: figures('281', 2300, '64', 1200), teams: [{ name: 'Platform', ...figures('281', 2300, '64', 1200) }], models: [{ name: 'claude-opus-5-6', ...figures('240', 1500, '40', 700) }, { name: 'claude-haiku-5-5', ...figures('41', 800, '24', 500) }] });
     if (ends('/analytics/value')) return send(value(answers.empty ? [] : KINDS));

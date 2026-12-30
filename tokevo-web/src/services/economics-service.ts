@@ -47,7 +47,30 @@ export interface RunReport {
   }[];
   children_truncated: boolean;
 }
+export interface WorkloadRun {
+  id: string;
+  workload: string;
+  state: string;
+  started_at: string;
+  budget_usd?: string | null;
+  cost_usd: string;
+  requests: number;
+  budget_reached: boolean;
+  models: string[] | null;
+  repository?: string;
+  result: { kind: string; status: string; title?: string; url?: string } | null;
+}
+export interface WorkloadRuns {
+  runs: WorkloadRun[] | null;
+  total: number;
+  cost_usd: string;
+  stopped: number;
+}
 export const economicsService = {
+  runs: (window: { start: string; end: string }) =>
+    fetchJsonWithAuth<WorkloadRuns>(
+      `${base}admin/active-org/workload-runs?${new URLSearchParams({ start_date: window.start, end_date: window.end, limit: "100" })}`,
+    ),
   run: (id: string) =>
     fetchJsonWithAuth<RunReport>(
       `${base}workload-runs/${encodeURIComponent(id)}`,
