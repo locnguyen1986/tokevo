@@ -248,16 +248,6 @@ definitions:
       sessions:
         type: integer
     type: object
-  clientsessions.Grain:
-    enum:
-    - hour_weekday
-    - member_hour
-    - day
-    type: string
-    x-enum-varnames:
-    - GrainHourWeekday
-    - GrainMemberHour
-    - GrainDay
   clientsessions.Heatmap:
     properties:
       cells:
@@ -266,7 +256,7 @@ definitions:
           $ref: '#/definitions/clientsessions.Cell'
         type: array
       grain:
-        $ref: '#/definitions/clientsessions.Grain'
+        type: string
       max_active_minutes:
         type: integer
       members:
@@ -3355,6 +3345,11 @@ definitions:
         type: string
       api_key_id:
         type: string
+      budget_usd:
+        description: BudgetUSD stops the run's next request once its metered cost
+          has reached it. Null without a budget.
+        example: "5"
+        type: string
       ended_at:
         type: string
       external_id:
@@ -3407,15 +3402,96 @@ definitions:
     properties:
       acceptance:
         type: string
+      budget_usd:
+        description: BudgetUSD refuses the run's requests once its metered cost has
+          reached it. Leave it out for no budget.
+        example: "5"
+        type: string
       external_id:
         type: string
       workload:
         type: string
     type: object
+  outcome.RunList:
+    properties:
+      cost_usd:
+        description: CostUSD is the metered cost of all of them.
+        example: "96.4"
+        type: string
+      next_offset:
+        type: integer
+      runs:
+        items:
+          $ref: '#/definitions/outcome.RunListItem'
+        type: array
+      stopped:
+        description: Stopped counts those whose cost reached their budget.
+        type: integer
+      total:
+        description: Total counts every run that started in the period.
+        type: integer
+    type: object
+  outcome.RunListItem:
+    properties:
+      acceptance:
+        type: string
+      api_key_id:
+        type: string
+      budget_reached:
+        type: boolean
+      budget_usd:
+        description: BudgetUSD stops the run's next request once its metered cost
+          has reached it. Null without a budget.
+        example: "5"
+        type: string
+      cost_usd:
+        example: "4.2"
+        type: string
+      ended_at:
+        type: string
+      external_id:
+        type: string
+      id:
+        type: string
+      models:
+        items:
+          type: string
+        type: array
+      organization_id:
+        type: integer
+      reporter_ns:
+        type: string
+      repository:
+        description: 'Repository is the repo: tag of the run''s requests, without
+          the prefix.'
+        example: acme/shop
+        type: string
+      requests:
+        type: integer
+      result:
+        $ref: '#/definitions/outcome.RunResult'
+      started_at:
+        type: string
+      state:
+        type: string
+      tokens:
+        type: integer
+      user_id:
+        type: integer
+      workload:
+        type: string
+    type: object
   outcome.RunReport:
     properties:
+      budget_reached:
+        description: BudgetReached says that the run's next request is refused.
+        type: boolean
       children_truncated:
         type: boolean
+      cost_usd:
+        description: CostUSD is the metered cost of the run so far.
+        example: "4.2"
+        type: string
       costs_by_basis:
         additionalProperties:
           type: number
@@ -3444,6 +3520,19 @@ definitions:
         type: number
       tokens:
         type: integer
+    type: object
+  outcome.RunResult:
+    properties:
+      kind:
+        example: pr_merged
+        type: string
+      status:
+        example: reported
+        type: string
+      title:
+        type: string
+      url:
+        type: string
     type: object
   outcome.TeamRow:
     properties:
@@ -5201,6 +5290,16 @@ definitions:
       slug:
         type: string
     type: object
+  tokenusage.ActivityGranularity:
+    enum:
+    - 5min
+    - hour
+    - day
+    type: string
+    x-enum-varnames:
+    - Activity5Min
+    - ActivityHour
+    - ActivityDay
   tokenusage.ActivityPoint:
     properties:
       bucket_time:
@@ -5356,9 +5455,9 @@ definitions:
   tokenusage.AnalyticsSeries:
     properties:
       granularity:
-        type: string
+        $ref: '#/definitions/tokenusage.ActivityGranularity'
       group_by:
-        type: string
+        $ref: '#/definitions/tokenusage.BreakdownDimension'
       groups:
         items:
           $ref: '#/definitions/tokenusage.GroupedSeriesPoint'
@@ -5449,10 +5548,32 @@ definitions:
         example: "9.25"
         type: string
     type: object
+  tokenusage.BreakdownDimension:
+    enum:
+    - model
+    - provider
+    - api_key
+    - user
+    - team
+    - organization
+    - workload_class
+    - agent
+    - tag
+    type: string
+    x-enum-varnames:
+    - BreakdownModel
+    - BreakdownProvider
+    - BreakdownAPIKey
+    - BreakdownUser
+    - BreakdownTeam
+    - BreakdownOrganization
+    - BreakdownWorkloadClass
+    - BreakdownAgent
+    - BreakdownTag
   tokenusage.BreakdownPage:
     properties:
       dimension:
-        type: string
+        $ref: '#/definitions/tokenusage.BreakdownDimension'
       limit:
         type: integer
       offset:
@@ -5861,7 +5982,7 @@ definitions:
   tokenusage.ReliabilitySeries:
     properties:
       granularity:
-        type: string
+        $ref: '#/definitions/tokenusage.ActivityGranularity'
       points:
         items:
           $ref: '#/definitions/tokenusage.ReliabilityPoint'
@@ -8841,6 +8962,48 @@ paths:
       summary: Turn the weekly email and the unusual day email on or off
       tags:
       - Projects API
+  /v1/admin/active-org/workload-runs:
+    get:
+      description: The runs that started in the period, newest first, with their metered
+        cost, budget and result. For organization administrators.
+      parameters:
+      - description: 'First day (YYYY-MM-DD) or instant (RFC 3339). Default: 30 days
+          ago'
+        in: query
+        name: start_date
+        type: string
+      - description: 'Last day, included, or an instant, excluded. Default: now'
+        in: query
+        name: end_date
+        type: string
+      - description: 1 to 100, default 50
+        in: query
+        name: limit
+        type: integer
+      - description: Runs to skip
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/outcome.RunList'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/tokevo_core_internal_responses.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Runs of the active organization
+      tags:
+      - Outcomes
   /v1/admin/analytics/breakdown:
     get:
       parameters:

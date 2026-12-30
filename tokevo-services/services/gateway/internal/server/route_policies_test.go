@@ -52,6 +52,7 @@ func TestMatchRoutePolicy(t *testing.T) {
 		{"a prompt is changed by an organization administrator", http.MethodPut, "/v1/admin/active-org/prompts/support/live", contract.ServiceCore, "org.admin", false, false},
 		{"a project is changed by an organization administrator", http.MethodPut, "/v1/admin/active-org/projects/prj_1", contract.ServiceCore, "org.admin", false, false},
 		{"the weekly summary is for an organization administrator", http.MethodGet, "/v1/admin/active-org/weekly-summary", contract.ServiceCore, "org.admin", false, false},
+		{"the runs of an organization are for its administrator", http.MethodGet, "/v1/admin/active-org/workload-runs", contract.ServiceCore, "org.admin", false, false},
 		{"a member reads the projects they worked on", http.MethodGet, "/v1/usage/active-org/projects", contract.ServiceCore, "", false, false},
 		{"unknown path returns no policy", http.MethodGet, "/totally/unknown", "", "", false, false},
 	} {

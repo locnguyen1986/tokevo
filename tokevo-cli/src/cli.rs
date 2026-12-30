@@ -339,7 +339,27 @@ Examples:
         )
         .subcommand(Command::new("outcome").about("Report work outcomes").subcommand_required(true)
             .subcommand(Command::new("record").arg(value_arg("file","path","JSON outcome report").required(true))))
-        .subcommand(Command::new("run").about("Track server workload runs").subcommand_required(true)
+        .subcommand(Command::new("run").about("Run a command with one budget and one cost for every agent it starts")
+            .after_help(
+                "
+Every claude, codex, opencode, pi, copilot, droid and dsh that the command starts uses Tokevo.
+The whole run is one cost. At the budget, Tokevo refuses its next request.
+
+Examples:
+  tokevo run -- ./factory.sh                      # See what it cost
+  tokevo run --budget 5 -- zeroshot run 123       # Stop at $5
+  tokevo run --budget 5 --model glm-5 -- loki start spec.md
+  tokevo run --budget 5 --report run.json -- ./factory.sh",
+            )
+            .args_conflicts_with_subcommands(true)
+            .arg_required_else_help(true)
+            .arg(value_arg("budget","usd","Refuse further requests once the run has cost this much, in US dollars"))
+            .arg(value_arg("model","id","Use this catalog model for every agent, whatever model the command names"))
+            .arg(value_arg("name","name","What kind of run this is, shown in Insights (default: factory)").default_value("factory"))
+            .arg(value_arg("id","id","Your own id for the run. The same id cannot run twice"))
+            .arg(value_arg("report","file","Write the cost as JSON to this file"))
+            .arg(value_arg("tag","tag","Label the requests; repeatable or a comma list").action(ArgAction::Append))
+            .arg(Arg::new("command").value_name("command").help("The command to run, after --").last(true).num_args(1..))
             .subcommand(Command::new("begin").arg(value_arg("external-id","id","Idempotency ID").required(true)).arg(value_arg("workload","name","Workload name").required(true)).arg(value_arg("acceptance","definition","Acceptance definition").required(true)))
             .subcommand(Command::new("show").arg(value_arg("id","uuid","Run ID").required(true)))
             .subcommand(Command::new("end").arg(value_arg("id","uuid","Run ID").required(true)).arg(value_arg("state","state","completed or failed").required(true))))
@@ -1206,6 +1226,34 @@ pub fn run(argv: Vec<String>) -> ! {
                 )
             }
         },
+        Some(("run", sub)) if sub.subcommand().is_none() => {
+            let text = |name: &str| sub.get_one::<String>(name).cloned();
+            let budget = text("budget").map(|raw| crate::commands::run::valid_budget(&raw));
+            let result = budget.transpose().and_then(|budget| {
+                crate::commands::run::run(crate::commands::run::RunOptions {
+                    command: sub
+                        .get_many::<String>("command")
+                        .map(|c| c.cloned().collect())
+                        .unwrap_or_default(),
+                    budget,
+                    model: text("model"),
+                    name: text("name").unwrap_or_default(),
+                    external_id: text("id"),
+                    tags: sub
+                        .get_many::<String>("tag")
+                        .map(|t| t.cloned().collect())
+                        .unwrap_or_default(),
+                    report: text("report").map(Into::into),
+                })
+            });
+            match result {
+                Ok(code) => std::process::exit(code),
+                Err(err) => {
+                    crate::ui::logger::log_error(&err);
+                    std::process::exit(1);
+                }
+            }
+        }
         Some(("outcome" | "run", sub)) => {
             if let Err(err) = crate::commands::economics::command(sub) {
                 crate::ui::logger::log_error(&err);

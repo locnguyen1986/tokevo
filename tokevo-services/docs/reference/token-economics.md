@@ -32,19 +32,25 @@ A run groups the requests that worked on one task, failed attempts included.
 
 | Route | Needs | Use |
 |---|---|---|
-| `POST /v1/workload-runs` | `org.outcomes.report` | Body `external_id`, `workload`, `acceptance`. A repeated external id returns the same run |
+| `POST /v1/workload-runs` | `org.outcomes.report` | Body `external_id`, `workload`, `acceptance`, optional `budget_usd`. A repeated external id returns the same run, and `409` with other values |
 | `GET /v1/workload-runs/{runId}` | the reporter | Costs by basis, metered quantities, coverage and provider attempts |
 | `POST /v1/workload-runs/{runId}/end` | `org.outcomes.report` | `state`: `completed` or `failed` |
+| `GET /v1/admin/active-org/workload-runs` | `org.admin` | Every run of the organization that started in the period (`start_date`, `end_date`, at most 92 days; `limit`, `offset`), with its cost, budget, models, repository and result |
 
 - Under one reporter, a workload name always has the same acceptance definition. Give the name a new
   version when the definition changes.
 - Send `X-Tokevo-Run-Id` on inference. Core checks that the caller owns the run and that it is open before
   any upstream work. The header never grants access to another organization.
+- `budget_usd` refuses the run's next request once the metered cost of its requests has reached it: status `400`, code
+  `run_budget_reached`. The budget is fixed when the run begins. Requests under way still finish, and every other limit
+  still applies.
 - A run takes new requests for 31 days. Work already admitted may settle after the run ends.
 - Provider attempt amounts are evidence, not extra customer charges. Original provider usage bodies are not
   kept; `tokevo.run.v1` exposes the normalized quantities.
 
 ```bash
+tokevo run --budget 5 -- ./factory.sh   # begin, run, print the cost, end
+
 tokevo run begin --external-id ci:123 --workload code-v1 --acceptance "CI passes"
 tokevo run show --id <uuid>
 tokevo run end --id <uuid> --state completed

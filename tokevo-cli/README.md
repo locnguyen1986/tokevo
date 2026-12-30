@@ -31,6 +31,7 @@ No deployment yet? `tokevo up` runs Tokevo Lite on Linux or macOS and prints a w
 | `tokevo usage`, `usage limits` | Token usage and limits |
 | `tokevo config show / set / set-tag / clear-tag / claude / vscode` | Saved settings and shell or editor setup |
 | `tokevo mcp login / serve / forget` | Read-only analytics for MCP clients |
+| `tokevo run -- <command>` | Run a software factory or any command with one budget and one cost |
 | `tokevo orchestrate` | Run a plan through several Claude Code agents |
 | `tokevo up / down / doctor / admin` | Tokevo Lite on this machine; `doctor --fix` repairs it |
 | `tokevo connect` | Share a model that runs on this computer through Tokevo, without opening a port |
@@ -48,6 +49,7 @@ No deployment yet? `tokevo up` runs Tokevo Lite on Linux or macOS and prints a w
 | [Copilot CLI](docs/copilot.md), [DeepSeek Harness](docs/deepseek-harness.md), [Droid](docs/droid.md), [Jan Agent](docs/jan.md), [Oh My Pi](docs/oh-my-pi.md), [OpenCode](docs/opencode.md) | One guide per client |
 | [Attribution](docs/attribution.md) | Client name, launch id and tag headers per client |
 | [Insights MCP](docs/insights-mcp.md) | OAuth login, the stdio bridge, permissions |
+| [Run](docs/run-command.md) | `tokevo run`: what a wrapped command gets, budget, report |
 | [Orchestrate](docs/orchestrate-command.md) | Pipeline, sessions, flags, hooks |
 
 Two agent skills are compiled into the binary, so changing either changes the program:

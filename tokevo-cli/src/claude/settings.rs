@@ -3,14 +3,60 @@ use indexmap::IndexMap;
 use serde_json::{json, Map, Value};
 
 pub fn validate_args(args: &[String]) -> Result<(), String> {
-    if args
-        .iter()
-        .take_while(|a| a.as_str() != "--")
-        .any(|a| a == "--settings" || a.starts_with("--settings="))
+    if !crate::commands::run::inside()
+        && args
+            .iter()
+            .take_while(|a| a.as_str() != "--")
+            .any(|a| a == "--settings" || a.starts_with("--settings="))
     {
         return Err("Tokevo manages Claude --settings for this run; put additional settings in your normal user or project configuration".into());
     }
     Ok(())
+}
+
+fn take_settings(args: &[String]) -> Result<(Map<String, Value>, Vec<String>), String> {
+    let mut theirs = Map::new();
+    let mut kept = Vec::new();
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        let raw = if arg == "--settings" {
+            rest.next().cloned()
+        } else if let Some(value) = arg.strip_prefix("--settings=") {
+            Some(value.to_string())
+        } else {
+            kept.push(arg.clone());
+            if arg == "--" {
+                kept.extend(rest.cloned());
+                break;
+            }
+            continue;
+        };
+        let raw = raw.ok_or("--settings needs a file or JSON")?;
+        let text = if raw.trim_start().starts_with('{') {
+            raw
+        } else {
+            std::fs::read_to_string(&raw)
+                .map_err(|e| format!("Could not read --settings {raw}: {e}"))?
+        };
+        match serde_json::from_str(&text) {
+            Ok(Value::Object(map)) => theirs.extend(map),
+            _ => return Err("--settings is not a JSON object".into()),
+        }
+    }
+    Ok((theirs, kept))
+}
+
+fn with_theirs(mut ours: Map<String, Value>, mut theirs: Map<String, Value>) -> Map<String, Value> {
+    let mut env = match theirs.remove("env") {
+        Some(Value::Object(env)) => env,
+        _ => Map::new(),
+    };
+    if let Some(Value::Object(managed)) = ours.remove("env") {
+        env.extend(managed);
+    }
+    theirs.extend(ours);
+    theirs.insert("env".into(), Value::Object(env));
+    theirs
 }
 
 pub fn prepare(
@@ -26,7 +72,9 @@ pub fn prepare(
         return Ok(plan);
     }
     validate_args(args)?;
-    let mut settings = settings.clone();
+    let (theirs, args) = take_settings(args)?;
+    plan.args = args;
+    let mut settings = with_theirs(settings.clone(), theirs);
     let mut managed = match settings.remove("env") {
         Some(Value::Object(env)) => env,
         _ => Map::new(),
@@ -55,6 +103,25 @@ pub fn prepare(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_settings_of_a_factory_are_kept_under_ours() {
+        let words = |line: &str| line.split(' ').map(String::from).collect::<Vec<_>>();
+        let (theirs, args) = take_settings(&words(
+            r#"-p --settings {"hooks":{"Stop":[]},"env":{"A":"1","ANTHROPIC_BASE_URL":"x"}} hi -- --settings no"#,
+        ))
+        .unwrap();
+        assert_eq!(args, words("-p hi -- --settings no"));
+        let ours = json!({"env": {"ANTHROPIC_BASE_URL": "https://tokevo"}, "model": "m"});
+        let merged = Value::Object(with_theirs(ours.as_object().unwrap().clone(), theirs));
+        assert_eq!(
+            merged,
+            json!({"hooks": {"Stop": []}, "model": "m", "env": {"A": "1", "ANTHROPIC_BASE_URL": "https://tokevo"}})
+        );
+        assert!(take_settings(&words("--settings /nowhere/x.json")).is_err());
+        assert!(take_settings(&words("--settings=[1]")).is_err());
+    }
+
     #[test]
     fn routed_settings_are_private_ephemeral_and_never_change_global_files() {
         let env = IndexMap::from([

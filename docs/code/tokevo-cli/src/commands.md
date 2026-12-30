@@ -278,6 +278,30 @@ The paths the person named must exist before a session is created or resumed, so
 
 - `if let Ok(text) = std::fs::read_to_string(runs_dir.join(METRICS_FILENAME)) {`: Legacy metrics.jsonl from TS-era sessions, when present.
 
+## run.rs
+
+`tokevo run`: a command and all its agents in one server run ([ADR-0038](../../../adr/0038-a-factory-run-has-one-budget.md)). What the command gets is in [run-command.md](../../../../tokevo-cli/docs/run-command.md).
+
+### `begin`
+
+An older server ignores a field it does not know, so a run without `budget_usd` in the answer means that nothing would stop it. The command is not started then.
+
+### `settle`
+
+Usage is written after the answer. The run is read until its number of requests has not changed for three seconds, or for six when it is still zero.
+
+### `write_shims`
+
+Only installed agents get a script. A factory looks for agents to decide what it can use, and `tokevo launch` would install one that is missing.
+
+### `OWN_COMMANDS`
+
+Factories ask an agent for its version or its login before they use it. These calls need no launch and no network.
+
+### `restore_agents`
+
+`agent` takes the folder out of its own `PATH`, or it would start itself. The real agent gets it back, so that an agent it starts is in the run too. `process::program_for` resolves the program first, because the child would look it up in the new `PATH`.
+
 ## status.rs
 
 Port of commands/status.ts — `tokevo status`: local config plus live API, version, and upgrade probes.

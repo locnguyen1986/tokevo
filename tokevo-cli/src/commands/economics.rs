@@ -22,7 +22,7 @@ pub fn request(
     Ok(response.data)
 }
 
-fn run_path(id: &str) -> Result<String, String> {
+pub fn run_path(id: &str) -> Result<String, String> {
     if id.len() != 36 || !id.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-') {
         return Err("Invalid run ID".into());
     }

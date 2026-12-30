@@ -38,6 +38,10 @@ fn main() {
         }
     }
 
+    if argv.get(1).map(String::as_str) == Some("__agent") {
+        commands::run::agent(&argv[2..]);
+    }
+
     if argv.get(1).map(String::as_str) == Some("launch") {
         launch::run(&argv[2..]);
     }

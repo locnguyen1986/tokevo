@@ -9,6 +9,8 @@ pub const LAUNCH_ENV: &str = "_TOKEVO_LAUNCH_ID";
 pub const LAUNCH_RESOURCE_ATTRIBUTE: &str = "tokevo.launch.id";
 pub const PROMPT_CAPTURE_NOTICE: &str = "  Insights:  prompt summaries on for your organization — prompt text is sent to Tokevo, summarised, then discarded";
 
+pub const RUN_ENV: &str = "TOKEVO_RUN_ID";
+pub const RUN_HEADER: &str = "X-Tokevo-Run-Id";
 pub const TAG_HEADER: &str = "X-Tokevo-Tag";
 pub const CAPTURE_HEADER: &str = "X-Tokevo-Capture";
 pub const TAGS_RESOURCE_ATTRIBUTE: &str = "tokevo.tags";
@@ -213,6 +215,18 @@ pub fn attribution_headers() -> Vec<(&'static str, String)> {
     headers
 }
 
+fn run_header(id: Option<&str>) -> Option<(&'static str, String)> {
+    let id = id.map(str::trim)?;
+    let valid = id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
+    valid.then(|| (RUN_HEADER, id.to_string()))
+}
+
+pub fn request_headers() -> Vec<(&'static str, String)> {
+    let mut headers = attribution_headers();
+    headers.extend(run_header(std::env::var(RUN_ENV).ok().as_deref()));
+    headers
+}
+
 pub fn capture_notice(data_capture: bool, attribution: &Attribution) -> Option<String> {
     if !data_capture {
         return None;
@@ -282,23 +296,31 @@ pub fn resource_attributes_from_env() -> String {
 }
 
 pub fn anthropic_custom_headers(client: &str, existing: Option<&str>) -> String {
+    let ours = request_headers();
     let mut lines: Vec<String> = existing
         .unwrap_or("")
         .lines()
         .map(str::trim)
-        .filter(|line| !line.is_empty() && !is_owned_header(line.split(':').next().unwrap_or("")))
+        .filter(|line| {
+            let name = line.split(':').next().unwrap_or("").trim();
+            !line.is_empty()
+                && !is_owned_header(name)
+                && !ours
+                    .iter()
+                    .any(|(owned, _)| name.eq_ignore_ascii_case(owned))
+        })
         .map(String::from)
         .collect();
     lines.push(format!("X-Client-Name: {client}"));
     lines.push(format!("{LAUNCH_HEADER}: {}", launch_id()));
-    for (name, value) in attribution_headers() {
+    for (name, value) in ours {
         lines.push(format!("{name}: {value}"));
     }
     lines.join("\n")
 }
 
 pub fn merge_attribution_lines(existing: &str) -> String {
-    let ours = attribution_headers();
+    let ours = request_headers();
     let mut lines: Vec<String> = existing
         .lines()
         .map(str::trim)
@@ -318,10 +340,13 @@ pub fn merge_attribution_lines(existing: &str) -> String {
 }
 
 pub fn set_json_headers(headers: &mut serde_json::Map<String, serde_json::Value>, client: &str) {
-    headers.retain(|key, _| !is_owned_header(key));
+    let ours = request_headers();
+    headers.retain(|key, _| {
+        !is_owned_header(key) && !ours.iter().any(|(name, _)| key.eq_ignore_ascii_case(name))
+    });
     headers.insert("X-Client-Name".into(), serde_json::json!(client));
     headers.insert(LAUNCH_HEADER.into(), serde_json::json!(launch_id()));
-    for (name, value) in attribution_headers() {
+    for (name, value) in ours {
         headers.insert(name.into(), serde_json::json!(value));
     }
 }
@@ -404,6 +429,20 @@ pub fn exporter_env_keys() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_run_is_sent_only_when_its_id_is_one() {
+        let id = "448a1b96-e742-4ffc-91fd-d9811333743f";
+        assert_eq!(run_header(Some(id)), Some((RUN_HEADER, id.to_string())));
+        for bad in [
+            None,
+            Some(""),
+            Some("7"),
+            Some("448a1b96-e742-4ffc-91fd-d98113337\nX"),
+        ] {
+            assert_eq!(run_header(bad), None);
+        }
+    }
 
     #[test]
     fn launch_id_is_stable_for_the_process_and_uuid_v4_shaped() {

@@ -93,3 +93,13 @@ One read by kind, class, status and team, and all four splits are summed from it
 ### `Repository.failedRuns`
 
 A run with an outcome is left out through its allocation, and an execution that another outcome holds is left out too, so no request is paid twice. The scope applies to the usage rows, because a run has no team.
+
+## runs.go
+
+### `Repository.BeginRun`
+
+`sameBudget`: asking again with another budget is a conflict. Otherwise a run could raise its own limit.
+
+### `Repository.ListRuns`
+
+The usage table is split by day, so the lateral read has the bounds of a run's life. Without them it would read every day.

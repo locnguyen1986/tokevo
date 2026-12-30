@@ -595,6 +595,10 @@ Apply the organization's prompt-summaries decision to a Claude env plan: ON expo
 
 Per-run Claude settings preserve global/project files and isolate credentials.
 
+### `take_settings`
+
+Used only inside `tokevo run`. Claude Code takes one `--settings`, and a factory may already pass one with hooks or permissions. Theirs stay; Tokevo's own keys and `env` values win, because they decide where the requests go. `prepare` calls it for every launch, but outside a run `validate_args` has already refused the option.
+
 ### `validate_args`
 
 - `if args`: Tokevo consumes the first separator; a second -- is passed to Claude and still ends its option parsing. Before that marker a whole prompt token equal to --settings is ambiguous with the reserved option: use stdin or the client's remaining separator for such literal text.

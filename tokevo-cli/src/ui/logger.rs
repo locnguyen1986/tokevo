@@ -4,16 +4,30 @@ use std::sync::Mutex;
 
 use crate::ui::style;
 
+static TO_STDERR: AtomicBool = AtomicBool::new(false);
+
+pub fn send_to_stderr() {
+    TO_STDERR.store(true, Ordering::Relaxed);
+}
+
+pub fn say(line: &str) {
+    if TO_STDERR.load(Ordering::Relaxed) {
+        eprintln!("{line}");
+    } else {
+        println!("{line}");
+    }
+}
+
 pub fn log_info(msg: &str) {
-    println!("{} {}", style::blue("i"), msg);
+    say(&format!("{} {}", style::blue("i"), msg));
 }
 
 pub fn log_success(msg: &str) {
-    println!("{} {}", style::green("\u{2713}"), msg);
+    say(&format!("{} {}", style::green("\u{2713}"), msg));
 }
 
 pub fn log_warning(msg: &str) {
-    println!("{} {}", style::yellow("\u{26A0}"), msg);
+    say(&format!("{} {}", style::yellow("\u{26A0}"), msg));
 }
 
 pub fn log_error(msg: &str) {
@@ -21,7 +35,7 @@ pub fn log_error(msg: &str) {
 }
 
 pub fn log_dim(msg: &str) {
-    println!("{}", style::dim(msg));
+    say(&style::dim(msg));
 }
 
 static DEBUG_FORCED: AtomicBool = AtomicBool::new(false);
@@ -95,6 +109,11 @@ pub fn log_step(msg: &str, status: StepStatus) {
         }),
     }
 
+    if TO_STDERR.load(Ordering::Relaxed) {
+        let updated = existing.unwrap_or(state.steps.len() - 1);
+        eprintln!("{}", format_step(&state.steps[updated]));
+        return;
+    }
     let mut stdout = std::io::stdout();
     if stdout.is_terminal() {
         if state.rendered_lines > 0 {

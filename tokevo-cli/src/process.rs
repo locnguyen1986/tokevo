@@ -295,10 +295,21 @@ fn agent_program(command: &str, windows: bool, resolve: impl Fn(&str) -> Option<
     }
 }
 
+pub fn program_for(command: &str) -> String {
+    agent_program(command, is_windows(), resolve_command_path)
+}
+
 fn build_agent_command(command: &str, args: &[String]) -> Command {
-    let program = agent_program(command, is_windows(), resolve_command_path);
-    let mut cmd = Command::new(program);
+    let inside = crate::commands::run::inside();
+    let mut cmd = Command::new(agent_program(
+        command,
+        is_windows() || inside,
+        resolve_command_path,
+    ));
     cmd.args(args);
+    if inside {
+        crate::commands::run::restore_agents(&mut cmd);
+    }
     cmd
 }
 

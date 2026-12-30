@@ -3,6 +3,7 @@ package outcomerepo
 import (
 	"context"
 	"errors"
+	"github.com/lib/pq"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 	"time"
@@ -12,7 +13,7 @@ import (
 const runUnavailableMessage = "run is unavailable to this reporter"
 
 func (r *Repository) BeginRun(ctx context.Context, a outcome.Actor, in outcome.RunInput) (outcome.Run, error) {
-	run := outcome.Run{OrganizationID: a.OrganizationID, ReporterNS: a.Namespace(), UserID: a.UserID, ExternalID: in.ExternalID, Workload: in.Workload, Acceptance: in.Acceptance, State: "running"}
+	run := outcome.Run{OrganizationID: a.OrganizationID, ReporterNS: a.Namespace(), UserID: a.UserID, ExternalID: in.ExternalID, Workload: in.Workload, Acceptance: in.Acceptance, BudgetUSD: in.BudgetUSD, State: "running"}
 	if a.APIKeyID != "" {
 		run.APIKeyID = &a.APIKeyID
 	}
@@ -28,13 +29,13 @@ func (r *Repository) BeginRun(ctx context.Context, a outcome.Actor, in outcome.R
 			return conflict(ctx, "workload acceptance definition changed; use a versioned workload name")
 		}
 
-		if err := tx.Exec(`INSERT INTO workload_runs(organization_id,reporter_ns,user_id,api_key_id,external_id,workload,acceptance) VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`, a.OrganizationID, a.Namespace(), a.UserID, run.APIKeyID, in.ExternalID, in.Workload, in.Acceptance).Error; err != nil {
+		if err := tx.Exec(`INSERT INTO workload_runs(organization_id,reporter_ns,user_id,api_key_id,external_id,workload,acceptance,budget_usd) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`, a.OrganizationID, a.Namespace(), a.UserID, run.APIKeyID, in.ExternalID, in.Workload, in.Acceptance, in.BudgetUSD).Error; err != nil {
 			return err
 		}
 		if err := tx.Where("organization_id=? AND reporter_ns=? AND external_id=?", a.OrganizationID, a.Namespace(), in.ExternalID).First(&run).Error; err != nil {
 			return err
 		}
-		if run.Workload != in.Workload || run.Acceptance != in.Acceptance {
+		if run.Workload != in.Workload || run.Acceptance != in.Acceptance || !sameBudget(run.BudgetUSD, in.BudgetUSD) {
 			return conflict(ctx, "run idempotency key has different inputs")
 		}
 		return nil
@@ -71,6 +72,7 @@ func (r *Repository) ReadRun(ctx context.Context, a outcome.Actor, id string) (o
  WHERE e.run_id=? AND u.organization_id=? AND u.created_at>=? AND u.created_at<? GROUP BY u.cost_basis`, id, a.OrganizationID, out.Run.StartedAt.Add(-time.Hour), out.Run.StartedAt.Add(32*24*time.Hour)).Scan(&rows).Error
 	for _, row := range rows {
 		out.Costs[row.CostBasis] = row.Cost
+		out.CostUSD = out.CostUSD.Add(row.Cost)
 		out.Tokens += row.Tokens
 		out.Executions += row.Executions
 		out.SupplierEstimate = out.SupplierEstimate.Add(row.Supplier)
@@ -80,6 +82,7 @@ func (r *Repository) ReadRun(ctx context.Context, a outcome.Actor, id string) (o
 	if err != nil {
 		return out, err
 	}
+	out.BudgetReached = out.Run.Reached(out.CostUSD)
 	if err = db.Raw(`SELECT u.execution_id,u.model,u.provider,u.prompt_tokens,u.completion_tokens,u.cache_read_tokens,u.cache_creation_tokens,u.usage_reported,u.cost_basis,u.estimated_cost_usd,u.pricing_version,u.duration_ms,u.created_at FROM workload_run_executions e JOIN token_usage u ON u.execution_id=e.execution_id WHERE e.run_id=? AND u.organization_id=? AND u.created_at>=? AND u.created_at<? ORDER BY u.created_at,u.execution_id LIMIT 501`, id, a.OrganizationID, out.Run.StartedAt.Add(-time.Hour), out.Run.StartedAt.Add(32*24*time.Hour)).Scan(&out.Details).Error; err != nil {
 		return out, err
 	}
@@ -126,4 +129,81 @@ func (r *Repository) LookupRun(ctx context.Context, a outcome.Actor, id string) 
 		return run, conflict(ctx, runUnavailableMessage)
 	}
 	return run, err
+}
+
+func sameBudget(a, b *decimal.Decimal) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Equal(*b)
+}
+
+func (r *Repository) RunCost(ctx context.Context, run outcome.Run) (decimal.Decimal, error) {
+	var cost decimal.Decimal
+	err := r.db.WithContext(ctx).Raw(`SELECT coalesce(sum(u.estimated_cost_usd),0) FROM workload_run_executions e JOIN token_usage u ON u.execution_id=e.execution_id
+ WHERE e.run_id=? AND u.organization_id=? AND u.created_at>=? AND u.created_at<?`, run.ID, run.OrganizationID, run.StartedAt.Add(-time.Hour), run.StartedAt.Add(32*24*time.Hour)).Scan(&cost).Error
+	return cost, err
+}
+
+func (r *Repository) ListRuns(ctx context.Context, q outcome.RunListQuery) (outcome.RunList, error) {
+	out := outcome.RunList{Runs: []outcome.RunListItem{}}
+	args := map[string]any{"org": q.OrganizationID, "start": q.Start, "end": q.End, "limit": q.Limit, "offset": q.Offset}
+	const costed = `
+WITH costed AS (
+  SELECT r.*, coalesce(u.cost_usd,0) AS cost_usd, coalesce(u.tokens,0) AS tokens, coalesce(u.requests,0) AS requests,
+         coalesce(u.models,'{}') AS models, coalesce(u.repository,'') AS repository
+    FROM workload_runs r
+    LEFT JOIN LATERAL (
+      SELECT sum(t.estimated_cost_usd) AS cost_usd, sum(t.total_tokens) AS tokens, count(*) AS requests,
+             array_agg(DISTINCT t.model ORDER BY t.model) AS models,
+             max((SELECT substr(tag,6) FROM unnest(t.tags) AS tag WHERE tag LIKE 'repo:_%' LIMIT 1)) AS repository
+        FROM workload_run_executions e JOIN token_usage t ON t.execution_id=e.execution_id
+       WHERE e.run_id=r.id AND t.organization_id=r.organization_id
+         AND t.created_at>=r.started_at-interval '1 hour' AND t.created_at<r.started_at+interval '32 days') u ON true
+   WHERE r.organization_id=@org AND r.started_at>=@start AND r.started_at<@end)`
+	db := r.db.WithContext(ctx)
+	var totals struct {
+		Total   int64
+		CostUSD decimal.Decimal
+		Stopped int64
+	}
+	if err := db.Raw(costed+` SELECT count(*) AS total, coalesce(sum(cost_usd),0) AS cost_usd, count(*) FILTER (WHERE cost_usd>=budget_usd) AS stopped FROM costed`, args).Scan(&totals).Error; err != nil {
+		return out, err
+	}
+	out.Total, out.CostUSD, out.Stopped = totals.Total, totals.CostUSD, totals.Stopped
+	var rows []struct {
+		outcome.Run
+		CostUSD                                          decimal.Decimal
+		Tokens, Requests                                 int64
+		Models                                           pq.StringArray `gorm:"type:text[]"`
+		Repository                                       string
+		ResultKind, ResultStatus, ResultTitle, ResultURL *string
+	}
+	err := db.Raw(costed+`
+SELECT c.*, o.kind AS result_kind, o.acceptance_status AS result_status, o.title AS result_title, o.url AS result_url
+  FROM (SELECT * FROM costed ORDER BY started_at DESC, id LIMIT @limit OFFSET @offset) c
+  LEFT JOIN outcome_run_allocations a ON a.run_id=c.id
+  LEFT JOIN usage_outcomes o ON o.id=a.outcome_id AND o.organization_id=c.organization_id
+ ORDER BY c.started_at DESC, c.id`, args).Scan(&rows).Error
+	if err != nil {
+		return out, err
+	}
+	for _, row := range rows {
+		item := outcome.RunListItem{Run: row.Run, CostUSD: row.CostUSD, Tokens: row.Tokens, Requests: row.Requests, Models: row.Models, Repository: row.Repository, BudgetReached: row.Reached(row.CostUSD)}
+		if row.ResultKind != nil {
+			item.Result = &outcome.RunResult{Kind: *row.ResultKind, Status: text(row.ResultStatus), Title: text(row.ResultTitle), URL: text(row.ResultURL)}
+		}
+		out.Runs = append(out.Runs, item)
+	}
+	if next := q.Offset + len(rows); int64(next) < out.Total {
+		out.NextOffset = &next
+	}
+	return out, nil
+}
+
+func text(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }

@@ -1455,6 +1455,10 @@ Set this test thread's attribution; every builder on the thread reads it. Tests 
 
 This process's attribution. Commands other than `launch` (shell exports, orchestration) never call [`init_attribution`], so the first read resolves from the environment and config file with no flags. Tests read a per-thread value instead, empty unless the test set one.
 
+### `request_headers`
+
+What each request carries: the attribution and, inside `tokevo run`, the run. The Codex App profile stays on disk after the run, so it uses `attribution_headers`.
+
 ### `attribution_headers`
 
 The Tokevo-owned label headers this launch sends, in order: the tag list (only with at least one tag) and the capture choice (only when made).
