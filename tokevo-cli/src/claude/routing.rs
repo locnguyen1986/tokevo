@@ -41,6 +41,9 @@ pub fn select_launch_model(config: &TokevoConfig) -> Result<Option<String>, Stri
     select_launch_model_with(config, |models, default| {
         use crate::ui::select::{prompt_select, SelectConfig};
         use std::io::IsTerminal;
+        if crate::commands::run::inside() {
+            return default_for_run(models, default);
+        }
         if !std::io::stdin().is_terminal() {
             return Err(format!("Select a Tokevo catalog model: {} launch claude --model <catalog-id>. Run in an interactive terminal to choose from the catalog.", crate::band::current().cli_name()));
         }
@@ -56,6 +59,16 @@ pub fn select_launch_model(config: &TokevoConfig) -> Result<Option<String>, Stri
         })
         .map_err(|_| "Model selection cancelled; Claude Code was not launched.".to_string())
     })
+}
+
+fn default_for_run(models: &[super::runtime::ModelInfo], default: &str) -> Result<String, String> {
+    models
+        .iter()
+        .find(|m| m.id == default)
+        .map(|m| m.id.clone())
+        .ok_or_else(|| {
+            "Claude Code needs a model from your Tokevo catalog. Give the run one: tokevo run --model <catalog-id> -- <command>".into()
+        })
 }
 
 fn select_launch_model_with(
@@ -105,6 +118,23 @@ mod tests {
         assert_eq!(config.default_model, "vendor/other");
         assert!(select_launch_model_with(&config, |_, _| Err("cancelled".into())).is_err());
         assert!(select_launch_model_with(&config, |_, _| Ok("not-in-catalog".into())).is_err());
+    }
+
+    #[test]
+    fn a_run_uses_the_saved_default_and_never_asks() {
+        let models = [super::super::runtime::ModelInfo {
+            id: "vendor/other".into(),
+            ..Default::default()
+        }];
+        assert_eq!(
+            default_for_run(&models, "vendor/other").as_deref(),
+            Ok("vendor/other")
+        );
+        for default in ["", "vendor/gone"] {
+            assert!(default_for_run(&models, default)
+                .unwrap_err()
+                .contains("tokevo run --model"));
+        }
     }
 
     #[test]

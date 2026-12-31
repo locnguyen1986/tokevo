@@ -1,8 +1,9 @@
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use crate::commands::economics::{request, run_path};
 use crate::config::{load_tokevo_config, TokevoConfig};
@@ -14,6 +15,13 @@ use crate::ui::logger::{log_warning, say, send_to_stderr};
 
 const SHIMS_ENV: &str = "_TOKEVO_RUN_AGENTS";
 const MODEL_ENV: &str = "_TOKEVO_RUN_MODEL";
+const SHARED_FILE: &str = ".run.json";
+const FROM_THE_CALLER: [&str; 4] = [
+    "TOKEVO_API_KEY",
+    "TOKEVO_BASE_URL",
+    "TOKEVO_BAND",
+    "TOKEVO_CAPTURE",
+];
 const ACCEPTANCE: &str = "The command exits with 0";
 const SETTLE_READS: usize = 40;
 const SETTLE_PAUSE: Duration = Duration::from_millis(500);
@@ -85,7 +93,8 @@ pub fn run(options: RunOptions) -> Result<i32, String> {
     init_attribution(&options.tags, None, Some(&config));
 
     let agents = tempfile::tempdir().map_err(|e| format!("Could not prepare the run: {e}"))?;
-    let wrapped = write_shims(agents.path())?;
+    let environment = environment(&config, &options, &id, agents.path());
+    let wrapped = write_shims(agents.path(), &shared(&environment))?;
     say(&format!(
         "Tokevo run {id}{}",
         options
@@ -113,7 +122,7 @@ pub fn run(options: RunOptions) -> Result<i32, String> {
 
     let mut child = Command::new(process::program_for(program));
     child.args(args);
-    for (key, value) in environment(&config, &options, &id, agents.path()) {
+    for (key, value) in environment {
         match value {
             Some(value) => child.env(key, value),
             None => child.env_remove(key),
@@ -254,8 +263,9 @@ fn lines(summary: &Value) -> Vec<String> {
     let requests = summary["requests"].as_i64().unwrap_or(0);
     let mut out = vec![String::new()];
     if requests == 0 {
-        out.push("Tokevo run: no request came through Tokevo".into());
-        out.push("  The command made none, or its agents used a login of their own, which Tokevo cannot meter or stop.".into());
+        out.push("Tokevo run: no request was served by Tokevo".into());
+        out.push("  The command made none, its agents used a login of their own, or Tokevo refused them all, for example because".into());
+        out.push("  your catalog does not have the model they asked for. The command's own output says which.".into());
     } else {
         let of = if summary["budget_usd"].is_null() {
             String::new()
@@ -314,6 +324,27 @@ fn environment(
     env
 }
 
+fn shared(environment: &[(String, Option<String>)]) -> Map<String, Value> {
+    let ours = environment
+        .iter()
+        .filter(|(key, _)| key.trim_start_matches('_').starts_with("TOKEVO_"))
+        .filter_map(|(key, value)| Some((key.clone(), json!(value.as_ref()?))));
+    let theirs = FROM_THE_CALLER
+        .into_iter()
+        .filter_map(|key| Some((key.to_string(), json!(std::env::var(key).ok()?))));
+    ours.chain(theirs).collect()
+}
+
+fn missing(shared: &Value, has: impl Fn(&str) -> bool) -> Vec<(String, String)> {
+    shared
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(key, _)| !has(key))
+        .filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_string())))
+        .collect()
+}
+
 fn with_front(dir: &Path, path: Option<std::ffi::OsString>) -> String {
     let rest = path.unwrap_or_default();
     let all = std::iter::once(dir.to_path_buf()).chain(std::env::split_paths(&rest));
@@ -328,7 +359,19 @@ fn without(dir: &Path, path: Option<std::ffi::OsString>) -> std::ffi::OsString {
     std::env::join_paths(kept).unwrap_or(rest)
 }
 
-fn write_shims(dir: &Path) -> Result<Vec<&'static str>, String> {
+fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+    let mut file = std::fs::OpenOptions::new();
+    file.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        file.mode(0o600);
+    }
+    file.open(path)?.write_all(text.as_bytes())
+}
+
+fn write_shims(dir: &Path, shared: &Map<String, Value>) -> Result<Vec<&'static str>, String> {
+    write_private(&dir.join(SHARED_FILE), &json!(shared).to_string()).map_err(|e| e.to_string())?;
     let this = std::env::current_exe().map_err(|e| e.to_string())?;
     let this = this.to_string_lossy();
     let mut wrapped = Vec::new();
@@ -336,7 +379,7 @@ fn write_shims(dir: &Path) -> Result<Vec<&'static str>, String> {
         if process::resolve_command_path(bin).is_none() {
             continue;
         }
-        let (file, text) = shim(&this, bin, is_windows());
+        let (file, text) = shim(&this, &dir.to_string_lossy(), bin, is_windows());
         let path = dir.join(file);
         std::fs::write(&path, text).map_err(|e| e.to_string())?;
         #[cfg(unix)]
@@ -350,18 +393,21 @@ fn write_shims(dir: &Path) -> Result<Vec<&'static str>, String> {
     Ok(wrapped)
 }
 
-fn shim(this: &str, bin: &str, windows: bool) -> (String, String) {
+fn shim(this: &str, dir: &str, bin: &str, windows: bool) -> (String, String) {
     if windows {
+        let word = |s: &str| format!("\"{}\"", s.replace('%', "%%"));
         (
             format!("{bin}.cmd"),
-            format!("@\"{}\" __agent {bin} %*\r\n", this.replace('%', "%%")),
+            format!("@{} __agent {} {bin} %*\r\n", word(this), word(dir)),
         )
     } else {
+        let word = |s: &str| format!("'{}'", s.replace('\'', r"'\''"));
         (
             bin.to_string(),
             format!(
-                "#!/bin/sh\nexec '{}' __agent {bin} \"$@\"\n",
-                this.replace('\'', r"'\''")
+                "#!/bin/sh\nexec {} __agent {} {bin} \"$@\"\n",
+                word(this),
+                word(dir)
             ),
         )
     }
@@ -398,13 +444,24 @@ fn launch_args(tool: &str, model: Option<&str>, args: &[String]) -> Vec<String> 
 
 pub fn agent(argv: &[String]) -> ! {
     send_to_stderr();
-    let Some((bin, args)) = argv.split_first() else {
+    let [dir, bin, args @ ..] = argv else {
         eprintln!("This command is started by `tokevo run`");
         std::process::exit(2);
     };
-    if let Some(dir) = std::env::var_os(SHIMS_ENV) {
-        std::env::set_var("PATH", without(Path::new(&dir), std::env::var_os("PATH")));
+    let dir = Path::new(dir);
+    let shared = std::fs::read_to_string(dir.join(SHARED_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+    let Some(shared) = shared else {
+        eprintln!(
+            "The run that started this agent is over. Start the command again with `tokevo run`."
+        );
+        std::process::exit(1);
+    };
+    for (key, value) in missing(&shared, |key| std::env::var_os(key).is_some()) {
+        std::env::set_var(key, value);
     }
+    std::env::set_var("PATH", without(dir, std::env::var_os("PATH")));
     let tool = AGENTS.iter().find(|(name, _)| name == bin).map(|(_, t)| *t);
     match tool {
         Some(tool) if !is_own_command(args) => {
@@ -496,16 +553,52 @@ mod tests {
     }
 
     #[test]
+    fn an_agent_started_without_the_environment_gets_the_run_back() {
+        let set = |key: &str, value: &str| (key.to_string(), Some(value.to_string()));
+        let env = [
+            set("PATH", "/usr/bin"),
+            set("ANTHROPIC_API_KEY", "secret"),
+            set(RUN_ENV, "r1"),
+            set(MODEL_ENV, "glm"),
+            ("TOKEVO_TAG".into(), None),
+        ];
+        let kept = shared(&env);
+        assert_eq!(kept[RUN_ENV], "r1");
+        assert_eq!(kept[MODEL_ENV], "glm");
+        for key in ["PATH", "ANTHROPIC_API_KEY", "TOKEVO_TAG"] {
+            assert!(!kept.contains_key(key), "{key}");
+        }
+        let kept = json!({RUN_ENV: "r1", MODEL_ENV: "glm"});
+        assert_eq!(
+            missing(&kept, |key| key == MODEL_ENV),
+            [(RUN_ENV.to_string(), "r1".to_string())]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_the_owner_reads_what_the_agents_share() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        write_shims(dir.path(), &Map::new()).unwrap();
+        let mode = std::fs::metadata(dir.path().join(SHARED_FILE))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    #[test]
     fn a_path_with_a_quote_or_a_percent_cannot_break_out_of_the_script() {
         assert_eq!(
-            shim("/home/o'neil/tokevo", "claude", false).1,
-            "#!/bin/sh\nexec '/home/o'\\''neil/tokevo' __agent claude \"$@\"\n"
+            shim("/home/o'neil/tokevo", "/tmp/a", "claude", false).1,
+            "#!/bin/sh\nexec '/home/o'\\''neil/tokevo' __agent '/tmp/a' claude \"$@\"\n"
         );
         assert_eq!(
-            shim("C:\\100%\\tokevo.exe", "codex", true),
+            shim("C:\\100%\\tokevo.exe", "C:\\a b", "codex", true),
             (
                 "codex.cmd".into(),
-                "@\"C:\\100%%\\tokevo.exe\" __agent codex %*\r\n".into()
+                "@\"C:\\100%%\\tokevo.exe\" __agent \"C:\\a b\" codex %*\r\n".into()
             )
         );
     }
