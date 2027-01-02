@@ -33,7 +33,7 @@ inputs:
     description: Token that reads pull requests and writes the comment
     default: ${{ github.token }}
   version:
-    description: Release of the Tokevo CLI to install, such as 3.10.0
+    description: Release of the Tokevo CLI to install, such as 3.11.0
     default: latest
 outputs:
   run-id:
