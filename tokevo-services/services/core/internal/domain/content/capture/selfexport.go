@@ -44,6 +44,12 @@ type SelfCounts struct {
 	ActiveExports  int64 `json:"active_exports"`
 }
 
+type SentTo struct {
+	Address string `json:"address"`
+	Content string `json:"content"`
+	People  string `json:"people"`
+}
+
 type SelfSummary struct {
 	Enabled       bool        `json:"enabled"`
 	Mode          Mode        `json:"mode"`
@@ -54,6 +60,7 @@ type SelfSummary struct {
 	From          time.Time   `json:"from"`
 	To            time.Time   `json:"to"`
 	Counts        *SelfCounts `json:"counts"`
+	SentTo        *SentTo     `json:"sent_to"`
 }
 
 func subjectOf(userID uint) string { return strconv.FormatUint(uint64(userID), 10) }
@@ -142,6 +149,15 @@ func (s *Service) SelfSummary(ctx context.Context, orgID, userID uint, from, to 
 		return SelfSummary{}, err
 	}
 	out.Counts = &counts
+	if r, err := s.syncs(); err == nil {
+		y, err := r.GetSync(ctx, orgID)
+		switch {
+		case err == nil && y.State == SyncOn:
+			out.SentTo = &SentTo{Address: y.BaseURL, Content: y.Content, People: y.People}
+		case err != nil && !errors.Is(err, ErrNotFound):
+			return SelfSummary{}, err
+		}
+	}
 	return out, nil
 }
 

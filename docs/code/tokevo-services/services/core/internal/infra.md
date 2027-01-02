@@ -302,6 +302,10 @@ backendAdmitted claims the platform backend owner atomically and reports whether
 
 ProvideCaptureImporter runs imports from Langfuse. It shares the operator's switch for private capture endpoints: both are addresses an organization types in.
 
+### `ProvideLangfuseSyncer`
+
+ProvideLangfuseSyncer copies captured calls to Langfuse, under the same switch.
+
 ### `ProvideCaptureUploader`
 
 ProvideCaptureUploader is Stage 2 of the capture pipeline.

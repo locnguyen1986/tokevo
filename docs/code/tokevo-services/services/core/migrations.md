@@ -124,3 +124,11 @@ Seed data a fresh install needs
 ## 000014_capture_imports.up.sql
 
 - `SET LOCAL lock_timeout = '5s';`: 000014: imports from Langfuse (ADR-0029). A constant default does not rewrite the capture tables. The new table is empty, every statement is idempotent, and the key has no column.
+
+## 000017_langfuse_sync.down.sql
+
+- `SET LOCAL lock_timeout = '5s';`: Development only: production never relies on a down-migration (R6). Records stay; the key and the list of sent calls go.
+
+## 000017_langfuse_sync.up.sql
+
+- `SET LOCAL lock_timeout = '5s';`: 000017: the copy to Langfuse (ADR-0039). Both tables are new. A queue row refers to its record and goes with it, so a purge and the retention also take a call off the queue.

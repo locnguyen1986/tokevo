@@ -19,13 +19,14 @@ import (
 type Handler struct {
 	svc     *capture.Service
 	imports *capture.Importer
+	sync    *capture.Syncer
 	audit   *audit.AdminAuditLogger
 	presign time.Duration
 	observe func(audit.AdminAuditEntry)
 }
 
-func NewHandler(svc *capture.Service, imports *capture.Importer, auditLogger *audit.AdminAuditLogger, cfg *config.Config) *Handler {
-	h := &Handler{svc: svc, imports: imports, audit: auditLogger}
+func NewHandler(svc *capture.Service, imports *capture.Importer, syncer *capture.Syncer, auditLogger *audit.AdminAuditLogger, cfg *config.Config) *Handler {
+	h := &Handler{svc: svc, imports: imports, sync: syncer, audit: auditLogger}
 	if cfg != nil {
 		h.presign = cfg.CapturePresignTTL
 	}

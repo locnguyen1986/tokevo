@@ -23,6 +23,7 @@
     "insights-mcp",
     "data-capture",
     "move-from-langfuse",
+    "sync-to-langfuse",
     "guardrails",
     "monthly-reports",
     "credits-and-billing",

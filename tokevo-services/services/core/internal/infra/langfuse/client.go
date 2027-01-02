@@ -2,7 +2,6 @@ package langfuse
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -95,12 +94,7 @@ func (c *Client) Observations(ctx context.Context, access capture.LangfuseAccess
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "tokevo-import")
-	if access.ProjectID != "" {
-		req.Header.Set("Authorization", "Bearer "+access.SecretKey)
-		req.Header.Set("Langfuse-Project-Id", access.ProjectID)
-	} else {
-		req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(access.PublicKey+":"+access.SecretKey)))
-	}
+	authorize(req, access)
 	res, err := c.http.Do(req)
 	if err != nil {
 		if errors.Is(err, capture.ErrEndpointBlocked) {

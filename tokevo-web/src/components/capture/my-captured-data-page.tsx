@@ -11,6 +11,7 @@ import { anyActive, rangeWindow, selfExportBlocker } from "./capture-model";
 import { ExportDialog } from "./capture-export-dialog";
 import { ExportsTable } from "./capture-exports-page";
 import { Pill } from "./capture-ui";
+import { sentToSentence } from "./capture-langfuse-model";
 
 const POLL_MS = 4000;
 
@@ -85,6 +86,7 @@ function SelfBody({ orgName }: { orgName: string }) {
             Kept {s.retention_days} days{s.redact ? " · secrets redacted before storage" : ""}
           </span>
         </div>
+        {s.sent_to ? <p className="text-sm text-muted-foreground" data-testid="self-sent-to">{sentToSentence(orgName, s.sent_to)}</p> : null}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <StatCard label="Your sessions · 30 days" value={formatCompact(counts?.sessions ?? 0)} hint="sessions you sent at least one request in" />
           <StatCard label="Your requests · 30 days" value={formatCompact(counts?.records ?? 0)} hint="recorded requests and responses" />

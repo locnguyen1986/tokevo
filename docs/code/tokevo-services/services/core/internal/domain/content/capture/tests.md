@@ -107,3 +107,7 @@ previewRepo is both a Repository and a BrowseRepository answering the preview ag
 ### `TestBuildStoresMediaFromTheReply`
 
 Media hoisted out of a reply is stored like media in a request.
+
+## sync_test.go
+
+- `TestFiguresAndCodesCarryNoTextAndNoName` looks for the words in the whole span and not in single fields, so a new attribute that carries text fails it.

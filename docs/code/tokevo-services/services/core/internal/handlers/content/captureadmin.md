@@ -223,3 +223,9 @@ SelfExports is GET /v1/me/captures/exports: the caller's own exports.
 ### `Handler.SelfExport`
 
 SelfExport is GET /v1/me/captures/exports/:exportId: one of the caller's own exports with download links; anything else is 404.
+
+## sync.go
+
+### `Handler.LangfuseSync`
+
+Answers `data: null` when nothing is connected, since that is a normal state of the settings page and not an error.

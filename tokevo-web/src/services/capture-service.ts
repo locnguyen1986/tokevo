@@ -304,7 +304,42 @@ export interface SelfCaptureCounts {
   active_exports: number;
 }
 
+export type LangfuseContent = "full" | "figures";
+export type LangfusePeople = "names" | "codes";
+
+export interface LangfuseSync {
+  base_url: string;
+  public_key?: string;
+  project_id?: string;
+  project_name: string;
+  content: LangfuseContent;
+  people: LangfusePeople;
+  tags: string[];
+  state: "on" | "paused";
+  error_code?: string;
+  error?: string;
+  retry_at?: string;
+  sent_today: number;
+  sent: number;
+  waiting: number;
+  failed: number;
+  failed_error?: string;
+  last_sent_at?: string;
+}
+
+export interface LangfuseSyncInput {
+  base_url: string;
+  public_key?: string;
+  project_id?: string;
+  secret_key: string;
+  content: LangfuseContent;
+  people: LangfusePeople;
+  tags: string[];
+  past_days: number;
+}
+
 export interface SelfCaptureSummary {
+  sent_to?: { address: string; content: LangfuseContent; people: LangfusePeople } | null;
   enabled: boolean;
   mode: CaptureMode;
   member_export: boolean;
@@ -524,6 +559,11 @@ export const captureService = {
   previewImport: (input: LangfuseImportInput) => data<CaptureImportPreview>(`${CAPTURES}/imports/preview`, { method: "POST", body: input }),
   createImport: (input: LangfuseImportInput) => data<CaptureImport>(`${CAPTURES}/imports`, { method: "POST", body: input }),
   listImports: async (): Promise<CaptureImport[]> => (await data<CaptureImport[] | null>(`${CAPTURES}/imports`)) ?? [],
+  getLangfuseSync: () => data<LangfuseSync | null>(`${CAPTURES}/langfuse-sync`),
+  connectLangfuse: (input: LangfuseSyncInput) => data<LangfuseSync>(`${CAPTURES}/langfuse-sync`, { method: "PUT", body: input }),
+  setLangfuseState: (state: LangfuseSync["state"]) => data<LangfuseSync>(`${CAPTURES}/langfuse-sync/state`, { method: "POST", body: { state } }),
+  retryLangfuse: async (): Promise<number> => (await data<{ requeued: number }>(`${CAPTURES}/langfuse-sync/retry`, { method: "POST" })).requeued,
+  disconnectLangfuse: () => fetchJsonWithAuth<void>(`${CAPTURES}/langfuse-sync`, { method: "DELETE" }),
   cancelImport: (id: string) => data<CaptureImport>(`${CAPTURES}/imports/${seg(id)}/cancel`, { method: "POST" }),
 
   createExport: (req: ExportRequest) => data<CaptureExport>(`${CAPTURES}/exports`, { method: "POST", body: req }),

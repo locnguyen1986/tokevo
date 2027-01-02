@@ -23,3 +23,15 @@ One row that cannot be read is counted and does not fail the page. An answer wit
 ### `refusal`
 
 Self-hosted Langfuse 3 answers 404 here, since it has no version 2 of this API.
+
+## write.go
+
+Writes to Langfuse's OpenTelemetry address for capture.Syncer. It has the same dialer, limits and refusals as the reader.
+
+### `Client.Project`
+
+The project of a key has a name to show. The empty list of traces that follows checks that the address takes traces at all: Langfuse before 3.22 answers 404. An older or stricter server may refuse an empty list as a bad request, and that is fine.
+
+### `Client.Send`
+
+`X-Langfuse-Ingestion-Version: 4` makes a call visible at once; without it Langfuse can take up to ten minutes. OpenTelemetry can answer 200 and still name rejected spans, which counts as a refusal here.

@@ -79,6 +79,7 @@ browser selection; a zero or absent ID falls back to the server-resolved
 | --- | --- |
 | `inference.spec.ts` | the three APIs, plain and streamed, fallback, fusion, errors, and what a provider may learn about the caller |
 | `guardrails.spec.ts` | blocked and allowed tool calls on every API, masking, events, history |
+| `langfuse-sync.spec.ts` | copying captured calls to Langfuse: text, person, tokens and cost, figures only, codes, tags, pause, disconnect, and who may connect |
 | `langfuse.spec.ts` | importing calls from Langfuse: preview, a rate limit, a repeat, search, session, export of the source, purge, and refused addresses and keys |
 | `routing.spec.ts` | `tokevo admin apply`, tiers, rules, escalation, suggestions and evals |
 | `spending.spec.ts` | prices, tags, limits that stop a person, keys limited by address, metrics, prompts, what the spending bought, the FOCUS export |

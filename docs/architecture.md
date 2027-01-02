@@ -152,7 +152,7 @@ refuses the run's next request once its metered cost has reached its budget
 ([ADR-0038](adr/0038-a-factory-run-has-one-budget.md)).
 
 **Evidence.** Captured content, request tags, guardrail events and client telemetry never grant access and never set a price
-([ADR-0013](adr/0013-labels-are-not-evidence.md)). Calls imported from Langfuse are history: they never enter usage, limits or billing ([ADR-0029](adr/0029-import-from-langfuse-as-history.md)).
+([ADR-0013](adr/0013-labels-are-not-evidence.md)). Calls imported from Langfuse are history: they never enter usage, limits or billing ([ADR-0029](adr/0029-import-from-langfuse-as-history.md)). An organization can also have its captured calls copied to a Langfuse project ([ADR-0039](adr/0039-captured-calls-go-to-langfuse-as-a-copy.md)).
 
 **Agent tools.** A client runs the tools a model asks for; Tokevo never does. An organization's guardrail policy can record or stop
 such a call in the answer ([ADR-0018](adr/0018-tool-call-rules.md)).

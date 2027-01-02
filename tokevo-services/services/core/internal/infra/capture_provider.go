@@ -175,6 +175,10 @@ func ProvideCaptureImporter(svc *capture.Service, cfg *config.Config, log zerolo
 	return capture.NewImporter(svc, langfuse.New(cfg.CaptureDestinationAllowPrivateEndpoints), log)
 }
 
+func ProvideLangfuseSyncer(svc *capture.Service, cfg *config.Config, log zerolog.Logger) *capture.Syncer {
+	return capture.NewSyncer(svc, langfuse.New(cfg.CaptureDestinationAllowPrivateEndpoints), log)
+}
+
 func ProvideCaptureExporter(svc *capture.Service, log zerolog.Logger) *capture.Exporter {
 	return capture.NewExporter(svc, 5*time.Second, log)
 }
