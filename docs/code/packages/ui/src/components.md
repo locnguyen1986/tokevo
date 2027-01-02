@@ -118,7 +118,7 @@ Hydrate from cookies on mount. Runs once (no deps) — re-hydration on re-render
 
 ### `sidebarMenuButtonVariants`
 
-- `"peer/menu-button relative flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sm ...`: Active state ships with a 2px Blaze Orange left accent (::before), bg-tint, and font-medium. focus-visible ring is 3px (matches Button) with a ring-offset against the sidebar surface so it's visible on cream bg.
+- `"peer/menu-button relative flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sm ...`: Active state ships with a 2px brand left accent (::before), bg-tint, and font-medium. focus-visible ring is 3px (matches Button) with a ring-offset against the sidebar surface so it's visible on cream bg.
 
 ### `SidebarMenuSkeleton`
 
@@ -204,7 +204,7 @@ Render inside a `DropdownMenuContent`: one row, "Theme" beside a Light / Dark / 
 
 ### `toggleVariants`
 
-- `segmented:`: Brand-tinted active state, used for segmented controls / filter chips. Inactive reads as muted text; active is soft Blaze Orange tint + orange text so multiple active chips don't fight for attention.
+- `segmented:`: Brand-tinted active state, used for segmented controls / filter chips. Inactive reads as muted text; active is soft brand tint + brand text so multiple active chips don't fight for attention.
 - `xs: "h-7 px-2 min-w-7 text-xs gap-1",`: Tighter than `sm` — matches the h-7 / text-[11px] segmented toggles used for view switchers and filters.
 
 ## workspace-account-menu.tsx

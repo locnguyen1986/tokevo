@@ -191,7 +191,7 @@ Tokens are the **lowest layer** of the design system. Components reference them 
 | `--background` / `--foreground` | App surface + text |
 | `--card` / `--card-foreground` | Card surfaces |
 | `--popover` / `--popover-foreground` | Floating surfaces (Popover, DropdownMenu) |
-| `--primary` / `--primary-foreground` | Brand action color: `#B83E00` with white text in light mode, `#FF5C00` with ink text in dark mode |
+| `--primary` / `--primary-foreground` | Brand action color: fig `#8A1F66` with white text in light mode, `#F2A3D6` with ink text in dark mode |
 | `--secondary` / `--secondary-foreground` | Secondary surfaces |
 | `--muted` / `--muted-foreground` | Less prominent text/surfaces |
 | `--accent` / `--accent-foreground` | Hover states |
@@ -237,9 +237,9 @@ Match the color format that neighboring tokens in the same block use.
 
 Run `test-storybook` before a PR that touches `packages/ui/**`: it runs an axe accessibility scan against all stories via `@storybook/test-runner` + addon-a11y. Current setting: **`parameters.a11y.test = 'error'`** in `.storybook/preview.tsx`, so any axe violation fails the run. No workflow runs it.
 
-### Brand orange and contrast
+### Brand colour and contrast
 
-`color-contrast` is enforced globally. The primary button pairs in `tokens.css` are chosen to pass: `#B83E00` with white in light mode, `#FF5C00` with ink in dark mode. White text on `#FF5C00`, and the orange on its own light tint, stay below AA's 4.5:1, so do not use those pairs for text; no story is exempt from the check. The scan covers the light theme, the Storybook default. Never make orange the sole signal, and never set body copy on it.
+`color-contrast` is enforced globally. The primary pairs in `tokens.css` are chosen to pass: `#8A1F66` with white in light mode (8.5:1) and `#F2A3D6` with ink in dark mode (9.5:1). Maize `#F6DE4F` is for brand surfaces only: put ink or fig text on it, and never use it for text on a light surface. The scan covers the light theme, the Storybook default. Never make the brand colour the sole signal. The whole scheme is in [docs/brand.md](../../docs/brand.md).
 
 ### Per-story overrides
 

@@ -18,7 +18,7 @@ import { formatCache, formatInOut, formatShortDate, formatSignedPct, internalVsL
 import { Callout, Cell, DataTable, ModelCell, Pill, Row } from "./byok-ui";
 import { BulkDiscountDialog, PriceEditDialog } from "./price-edit-dialog";
 
-const SOURCE_TONE = { list: "gray", discount: "blue", custom: "purple" } as const;
+const SOURCE_TONE = { list: "gray", discount: "teal", custom: "purple" } as const;
 
 export function PricesTab({ orgId, canManagePrices, credentials, bulkOpen, onBulkOpenChange }: {
   orgId: number;

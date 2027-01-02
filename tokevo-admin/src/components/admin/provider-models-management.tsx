@@ -462,7 +462,7 @@ export function ProviderModelsManagement() {
                     </span>
                   </td>
                   <td className="p-4">
-                    <span className="px-2 py-0.5 text-xs rounded-full bg-blue-100 text-blue-700 dark:bg-blue-900/20 dark:text-blue-400">
+                    <span className="px-2 py-0.5 text-xs rounded-full bg-info/15 text-info">
                       {model.category || "-"}
                     </span>
                   </td>

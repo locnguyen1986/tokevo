@@ -12,7 +12,7 @@ Color / radius / status / priority / identity tokens live in _tokens.generated.c
 
 This file keeps only the web-only machinery that has no React Native equivalent.
 
-- `:root {`: Accessible web action colors. The upstream token generator is not part of this repository; keep these overrides here rather than editing generated CSS. Light primary text/buttons need a darker orange; dark surfaces keep the brand orange with dark ink. Both button pairs retain contrast when hovered.
+- `:root {`: Accessible web action colors. The upstream token generator is not part of this repository; keep these overrides here rather than editing generated CSS. Light mode uses fig with white text; dark mode uses pale orchid with dark ink. The scheme is in docs/brand.md. Both button pairs retain contrast when hovered.
 - `:root {`: Chart series 6–8. The generated file stops at --chart-5; a grouped usage series (tokens by model, top N) needs up to eight distinct identities before folding the tail into "other". These ride the palette vars, which the generated .dark block re-points, so they track dark mode like chart-1..5. Fold them into the generated tokens and delete this block when the generator carries them.
 
 Utilities

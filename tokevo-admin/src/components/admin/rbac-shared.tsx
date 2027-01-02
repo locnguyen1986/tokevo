@@ -102,7 +102,7 @@ export function Toolbar({
 export function ScopeBadge({ scope }: { scope: ScopeKind }) {
   const tone: Record<ScopeKind, string> = {
     platform: "bg-purple-500/15 text-purple-700 dark:text-purple-300",
-    org: "bg-blue-500/15 text-blue-700 dark:text-blue-300",
+    org: "bg-info/15 text-info",
   };
   return (
     <span

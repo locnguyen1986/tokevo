@@ -8,33 +8,33 @@ const tokevoTheme = create({
   brandUrl: "https://github.com/locnguyen1986/tokevo",
   brandTarget: "_blank",
 
-  colorPrimary: "#FF5C00",
-  colorSecondary: "#FF5C00",
+  colorPrimary: "#8A1F66",
+  colorSecondary: "#8A1F66",
 
-  appBg: "#FFFDF5",
+  appBg: "#FBF8FB",
   appContentBg: "#FFFFFF",
-  appPreviewBg: "#FFFDF5",
-  appBorderColor: "rgba(31, 29, 24, 0.08)",
+  appPreviewBg: "#FBF8FB",
+  appBorderColor: "rgba(29, 10, 23, 0.08)",
   appBorderRadius: 8,
 
-  textColor: "#1f1d18",
+  textColor: "#1D0A17",
   textInverseColor: "#FFFFFF",
-  textMutedColor: "#6a6659",
+  textMutedColor: "#665562",
 
-  barTextColor: "#6a6659",
-  barSelectedColor: "#FF5C00",
-  barHoverColor: "#FF5C00",
+  barTextColor: "#665562",
+  barSelectedColor: "#8A1F66",
+  barHoverColor: "#8A1F66",
   barBg: "#FFFFFF",
 
   inputBg: "#FFFFFF",
-  inputBorder: "rgba(31, 29, 24, 0.12)",
-  inputTextColor: "#1f1d18",
+  inputBorder: "rgba(29, 10, 23, 0.12)",
+  inputTextColor: "#1D0A17",
   inputBorderRadius: 6,
 
   buttonBg: "#FFFFFF",
-  buttonBorder: "rgba(31, 29, 24, 0.10)",
-  booleanBg: "rgba(31, 29, 24, 0.06)",
-  booleanSelectedBg: "#FF5C00",
+  buttonBorder: "rgba(29, 10, 23, 0.10)",
+  booleanBg: "rgba(29, 10, 23, 0.06)",
+  booleanSelectedBg: "#8A1F66",
 
   fontBase:
     '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',

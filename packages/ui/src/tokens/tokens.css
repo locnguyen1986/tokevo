@@ -1,19 +1,85 @@
 @import "./_tokens.generated.css";
 
 :root {
-  --primary: #B83E00;
+  --background: #FBF8FB;
+  --foreground: #1D0A17;
+  --card-foreground: #1D0A17;
+  --popover-foreground: #1D0A17;
+  --primary: #8A1F66;
   --primary-foreground: #FFFFFF;
-}
-.dark {
-  --primary: #FF5C00;
-  --primary-foreground: #191713;
-  --sidebar-primary-foreground: #191713;
+  --secondary: #F1EAF1;
+  --secondary-foreground: #1D0A17;
+  --muted: #F1EAF1;
+  --muted-foreground: #665562;
+  --accent: #F1EAF1;
+  --accent-foreground: #1D0A17;
+  --info: #6B46C8;
+  --border: #E6DCE5;
+  --input: #E6DCE5;
+  --ring: #8A1F66;
+  --chart-1: #A3307C;
+  --chart-2: #0A9A6E;
+  --chart-3: #7A5BE0;
+  --chart-4: #D08700;
+  --chart-5: #DC2626;
+  --chart-6: #9A5BC9;
+  --chart-7: #0E9F96;
+  --chart-8: #C96A1B;
+  --sidebar: #F1EAF1;
+  --sidebar-foreground: #1D0A17;
+  --sidebar-primary: #4B0F38;
+  --sidebar-accent: #FBF8FB;
+  --sidebar-accent-foreground: #1D0A17;
+  --sidebar-border: #E6DCE5;
+  --sidebar-ring: #8A1F66;
+  --status-in-progress: var(--info);
+  --status-in-review: var(--palette-teal);
+  --priority-low: var(--palette-gray);
+  --identity-6: #A3307C;
+  --own-key: #0B7F78;
+  --brand-fig: #4B0F38;
+  --brand-maize: #F6DE4F;
+  --brand-lilac: #C6A6F2;
 }
 
-:root {
-  --chart-6: var(--palette-purple);
-  --chart-7: var(--palette-teal);
-  --chart-8: var(--palette-pink);
+.dark {
+  --background: #130A10;
+  --foreground: #F8F1F6;
+  --card: #20141D;
+  --card-foreground: #F8F1F6;
+  --popover: #20141D;
+  --popover-foreground: #F8F1F6;
+  --primary: #F2A3D6;
+  --primary-foreground: #2A0A20;
+  --secondary: #2A1B26;
+  --secondary-foreground: #F8F1F6;
+  --muted: #2A1B26;
+  --muted-foreground: #BBA8B6;
+  --accent: #3A2735;
+  --accent-foreground: #F8F1F6;
+  --info: #BBA5FA;
+  --info-foreground: #1D0A17;
+  --border: #3A2A36;
+  --input: #3A2A36;
+  --ring: #F2A3D6;
+  --chart-1: #D65FA8;
+  --chart-2: #1FA874;
+  --chart-3: #8F76EE;
+  --chart-4: #C79200;
+  --chart-5: #E5484D;
+  --chart-6: #A56BD8;
+  --chart-7: #14A39A;
+  --chart-8: #E0703A;
+  --sidebar: #0D070B;
+  --sidebar-foreground: #F8F1F6;
+  --sidebar-primary: #F2A3D6;
+  --sidebar-primary-foreground: #2A0A20;
+  --sidebar-accent: #3A2735;
+  --sidebar-accent-foreground: #F8F1F6;
+  --sidebar-border: #3A2A36;
+  --sidebar-ring: #F2A3D6;
+  --identity-6: #D65FA8;
+  --own-key: #2DD4BF;
 }
 
 @utility text-eyebrow {

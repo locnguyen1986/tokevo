@@ -3,7 +3,7 @@
 ## index.css
 
 - `@source '../../packages/ui/src/**/*.{ts,tsx}';`: Workspace path (not the node_modules symlink) — Tailwind v4's content scanner doesn't traverse pnpm symlinks reliably, so `has-[…]` and other arbitrary variants in @tokevo/ui sources weren't being detected.
-- `@import "@tokevo/ui/tokens.css";`: Brand tokens (brand orange + warm surfaces, light + dark). Owned by packages/ui (@tokevo/ui); shared with the docs app. tokevo-web layers app-specific radius + shadow + font tokens below.
+- `@import "@tokevo/ui/tokens.css";`: Brand tokens (fig and lilac-grey surfaces, light + dark). Owned by packages/ui (@tokevo/ui); shared with the docs app. tokevo-web layers app-specific radius + shadow + font tokens below.
 - `--color-status-backlog: var(--status-backlog);`: Status / priority / identity — exposed as Tailwind theme colors so the PM views can use them via `bg-status-blocked`, `text-priority-urgent`, `bg-identity-3` etc. instead of hardcoded hex. Source vars live in @tokevo/ui/tokens.css and switch with light/dark mode.
 - `:root {`: App-specific tokens (override or extend the shared brand). Color and surface tokens come from @tokevo/ui/tokens.css above.
 - `--radius: 0.625rem;`: Slightly larger base radius than platform — tokevo's industrial-feel design.

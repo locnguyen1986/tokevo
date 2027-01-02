@@ -240,8 +240,8 @@ func dailyChart(s *usagereport.Snapshot) template.HTML {
 	fmt.Fprintf(&b, `<svg width="%.0f" height="%.0f" viewBox="0 0 %.0f %.0f" role="img" aria-label="Daily usage cost, %s">`, w, h, w, h, template.HTMLEscapeString(s.Period.Label))
 	for i := 0; i <= 4; i++ {
 		t := scale * float64(i) / 4
-		fmt.Fprintf(&b, `<line x1="%.0f" x2="%.0f" y1="%.1f" y2="%.1f" stroke="#e7e4e1" stroke-width="1"/>`, left, w, y(t), y(t))
-		fmt.Fprintf(&b, `<text x="%.0f" y="%.1f" text-anchor="end" font-size="10.5" fill="#575552">%s</text>`, left-6, y(t)+4,
+		fmt.Fprintf(&b, `<line x1="%.0f" x2="%.0f" y1="%.1f" y2="%.1f" stroke="#e6dce5" stroke-width="1"/>`, left, w, y(t), y(t))
+		fmt.Fprintf(&b, `<text x="%.0f" y="%.1f" text-anchor="end" font-size="10.5" fill="#665562">%s</text>`, left-6, y(t)+4,
 			template.HTMLEscapeString(strings.TrimSuffix(usagereport.FormatUSD(decimal.NewFromFloat(t).Round(0)), ".00")))
 	}
 	peak := 0
@@ -255,18 +255,18 @@ func dailyChart(s *usagereport.Snapshot) template.HTML {
 		day, _ := time.Parse("2006-01-02", pts[i].Date)
 		label := fmt.Sprintf("%s · %s · %s requests", day.Format("Mon 2 Jan"), usagereport.FormatUSD(pts[i].CostUSD), usagereport.FormatInt(pts[i].Requests))
 		if bh > 0 {
-			fmt.Fprintf(&b, `<path d="M%.1f,%.1f V%.1f q0,-%.1f %.1f,-%.1f H%.1f q%.1f,0 %.1f,%.1f V%.1f Z" fill="#b83e00"><title>%s</title></path>`,
+			fmt.Fprintf(&b, `<path d="M%.1f,%.1f V%.1f q0,-%.1f %.1f,-%.1f H%.1f q%.1f,0 %.1f,%.1f V%.1f Z" fill="#8a1f66"><title>%s</title></path>`,
 				x, y(0), y(v)+r, r, r, r, x+bw-r, r, r, r, y(0), template.HTMLEscapeString(label))
 		}
 		if i%7 == 0 || i == len(vals)-1 {
-			fmt.Fprintf(&b, `<text x="%.1f" y="%.0f" text-anchor="middle" font-size="10.5" fill="#575552">%d</text>`, x+bw/2, h-6, day.Day())
+			fmt.Fprintf(&b, `<text x="%.1f" y="%.0f" text-anchor="middle" font-size="10.5" fill="#665562">%d</text>`, x+bw/2, h-6, day.Day())
 		}
 	}
 	if s.Daily.PrevMonthHasUsage {
-		fmt.Fprintf(&b, `<line x1="%.0f" x2="%.0f" y1="%.1f" y2="%.1f" stroke="#575552" stroke-width="1.5" stroke-dasharray="4 3"/>`, left, w, y(avg), y(avg))
+		fmt.Fprintf(&b, `<line x1="%.0f" x2="%.0f" y1="%.1f" y2="%.1f" stroke="#665562" stroke-width="1.5" stroke-dasharray="4 3"/>`, left, w, y(avg), y(avg))
 	}
 	if vals[peak] > 0 {
-		fmt.Fprintf(&b, `<text x="%.1f" y="%.1f" text-anchor="middle" font-size="10.5" fill="#0b0b0b" font-weight="600">%s</text>`,
+		fmt.Fprintf(&b, `<text x="%.1f" y="%.1f" text-anchor="middle" font-size="10.5" fill="#1d0a17" font-weight="600">%s</text>`,
 			left+float64(peak)*step+step/2, y(vals[peak])-5,
 			template.HTMLEscapeString(strings.TrimSuffix(usagereport.FormatUSD(pts[peak].CostUSD.Round(0)), ".00")))
 	}

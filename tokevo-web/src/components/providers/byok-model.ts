@@ -198,7 +198,7 @@ export function nextSortOrder(existing: { sort_order: number }[]): number {
   return existing.reduce((max, c) => Math.max(max, c.sort_order), 0) + 1;
 }
 
-export type Tone = "green" | "red" | "amber" | "blue" | "primary" | "gray" | "purple";
+export type Tone = "green" | "red" | "amber" | "teal" | "primary" | "gray" | "purple";
 
 export function statusPill(status: CredentialStatus): { label: string; tone: Tone } {
   if (status === "active") return { label: "Active", tone: "green" };
@@ -223,7 +223,7 @@ export function eventPill(kind: string): { label: string; tone: Tone } {
   const k = kind.toLowerCase();
   if (k.includes("auto")) return { label: "Auto-disabled", tone: "red" };
   if (k.includes("fallback")) return { label: "Fallback on", tone: "amber" };
-  if (k.includes("rotat")) return { label: "Rotated", tone: "blue" };
+  if (k.includes("rotat")) return { label: "Rotated", tone: "teal" };
   if (k.includes("test")) return { label: "Tested", tone: "green" };
   if (k.includes("model")) return { label: "Models updated", tone: "gray" };
   if (k.includes("enabl")) return { label: "Enabled", tone: "green" };

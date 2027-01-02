@@ -8,7 +8,7 @@ const preview: Preview = {
       default: "light",
       values: [
         { name: "light", value: "oklch(0.993 0.008 88)" },
-        { name: "dark", value: "#0c0b09" },
+        { name: "dark", value: "#130A10" },
       ],
     },
     controls: {
