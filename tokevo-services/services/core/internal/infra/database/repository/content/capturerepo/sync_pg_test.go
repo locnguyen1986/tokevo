@@ -171,7 +171,7 @@ func TestLangfuseSyncFollowsTagsAndNeverReturnsImportsPostgres(t *testing.T) {
 	c := importStack(t)
 	ctx, now, to := context.Background(), time.Now().UTC(), &langfuseTo{}
 	m := capture.NewSyncer(c.svc, to, zerolog.Nop())
-	_, err := m.Connect(ctx, 1, nil, connect(0, func(r *capture.SyncRequest) { r.Tags = []string{"research", "eval"} }))
+	_, err := m.Connect(ctx, 1, nil, connect(0, func(r *capture.SyncRequest) { r.Scope.Tags = []string{"research", "eval"} }))
 	require.NoError(t, err)
 	c.stage("plain", "7", "s", now, nil, "one")
 	c.stage("tagged", "7", "s", now, nil, "two")

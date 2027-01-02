@@ -10,14 +10,14 @@ import (
 )
 
 type syncRequest struct {
-	BaseURL   string   `json:"base_url"`
-	PublicKey string   `json:"public_key"`
-	ProjectID string   `json:"project_id"`
-	SecretKey string   `json:"secret_key"`
-	Content   string   `json:"content"`
-	People    string   `json:"people"`
-	Tags      []string `json:"tags"`
-	PastDays  int      `json:"past_days"`
+	BaseURL   string        `json:"base_url"`
+	PublicKey string        `json:"public_key"`
+	ProjectID string        `json:"project_id"`
+	SecretKey string        `json:"secret_key"`
+	Content   string        `json:"content"`
+	People    string        `json:"people"`
+	Scope     capture.Scope `json:"scope"`
+	PastDays  int           `json:"past_days"`
 }
 
 func (h *Handler) syncCall(c *gin.Context) (uint, bool) {
@@ -74,16 +74,17 @@ func (h *Handler) ConnectLangfuseSync(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid body"})
 		return
 	}
-	tags, rejected := normalizeTags(req.Tags)
+	tags, rejected := normalizeTags(req.Scope.Tags)
 	if rejected > 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "tags: every tag must match ^[a-z0-9][a-z0-9._:/@-]{0,63}$ (at most 16)"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "scope.tags: every tag must match ^[a-z0-9][a-z0-9._:/@-]{0,63}$ (at most 16)"})
 		return
 	}
+	req.Scope.Tags = tags
 	by, _, _ := actor(c)
 	st, err := h.sync.Connect(c.Request.Context(), org, by, capture.SyncRequest{Access: capture.LangfuseAccess{BaseURL: req.BaseURL,
-		PublicKey: req.PublicKey, ProjectID: req.ProjectID, SecretKey: req.SecretKey}, Content: req.Content, People: req.People, Tags: tags, PastDays: req.PastDays})
+		PublicKey: req.PublicKey, ProjectID: req.ProjectID, SecretKey: req.SecretKey}, Content: req.Content, People: req.People, Scope: req.Scope, PastDays: req.PastDays})
 	h.log(c, "capture.langfuse_sync.connect", org, gin.H{"base_url": auditedAddress(req.BaseURL), "content": st.Content, "people": st.People,
-		"tags": tags, "past_days": req.PastDays, "secret_changed": req.SecretKey != ""}, syncStatusOf(err), err)
+		"scope": req.Scope, "past_days": req.PastDays, "secret_changed": req.SecretKey != ""}, syncStatusOf(err), err)
 	if err != nil {
 		failSync(c, err)
 		return

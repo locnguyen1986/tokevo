@@ -161,6 +161,7 @@ type BrowseRepository interface {
 	ClaimExport(ctx context.Context, lease time.Duration) (*Export, error)
 	RenewExport(ctx context.Context, id string, held time.Time, lease time.Duration) (*time.Time, error)
 	FinishExport(ctx context.Context, e Export) (bool, error)
+	ExportRecords(ctx context.Context, orgID uint, sessionKey string, req ExportRequest, limit int) ([]Row, error)
 	ExportSessions(ctx context.Context, orgID uint, req ExportRequest, limit int) ([]SessionRow, error)
 	PreviewExport(ctx context.Context, orgID uint, req ExportRequest) (ExportPreview, error)
 }

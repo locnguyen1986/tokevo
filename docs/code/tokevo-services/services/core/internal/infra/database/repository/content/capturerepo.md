@@ -206,3 +206,17 @@ Runs in the transaction that stores the record, so a stored record is either que
 ### `Repository.ClaimSync`
 
 A claim moves `next_attempt_at` into the future instead of using a lock that is held, so two replicas never send the same call and a replica that dies gives its calls back after five minutes.
+
+## rules.go
+
+### `modelPatterns`
+
+`_` and `%` are common in model names and mean something in LIKE, so they are escaped.
+
+### `Repository.PreviewRules`
+
+Reads usage and not captures, because calls that are not captured now have to be counted too. Modes are tried from the strictest to the widest, which is the same as "the rule that records least applies".
+
+### `Repository.MeasureStorage`
+
+Answers the organizations whose figure changed, so that only their cached policy is dropped. `COALESCE(stored_bytes, bytes / 4)`: blocks written before migration 000018 have only their plain size, and a limit must not stop an installation because of a figure that is too high.

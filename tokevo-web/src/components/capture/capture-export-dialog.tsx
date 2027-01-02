@@ -18,10 +18,12 @@ import {
 } from "@tokevo/ui";
 import { formatInt } from "@tokevo/analytics";
 
-import { captureService, selfCaptureService, type CaptureExport, type ExportFormat, type ExportMedia, type ExportPreview, type ExportRequest, type ExportScope } from "@/services/capture-service";
-import { errorMessage } from "./capture-access";
+import { captureService, selfCaptureService, type CaptureExport, type CaptureScope, type ExportFormat, type ExportMedia, type ExportPreview, type ExportRequest, type ExportScope } from "@/services/capture-service";
+import { errorMessage, useCaptureAccess } from "./capture-access";
 import { formatBytes } from "./capture-model";
+import { ScopeFields } from "./capture-scope";
 import { Choice, TagInput } from "./capture-ui";
+import { useScopeOptions } from "./use-scope-options";
 
 const FORMATS: { value: ExportFormat; title: string; body: string }[] = [
   { value: "atif", title: "ATIF v1.8", body: "Lossless. System step, tool definitions, compaction, subagents. SkyRL, NeMo, ADP." },
@@ -89,6 +91,7 @@ function ExportForm({ defaults, title, scope, onCreated, onDone }: { defaults: E
   const [fromDay, setFromDay] = useState(dayOf(defaults.from));
   const [toDay, setToDay] = useState(dayOf(defaults.to));
   const [tags, setTags] = useState(defaults.tags);
+  const [only, setOnly] = useState<CaptureScope>({});
   const [resolvedOnly, setResolvedOnly] = useState(false);
   const [capTurns, setCapTurns] = useState(false);
   const [capTokens, setCapTokens] = useState(false);
@@ -106,6 +109,7 @@ function ExportForm({ defaults, title, scope, onCreated, onDone }: { defaults: E
       ...dayBounds(fromDay, toDay),
       tags,
       user_ids: self ? [] : defaults.userIds,
+      ...only,
       ...(defaults.sessionKeys?.length ? { session_keys: defaults.sessionKeys } : {}),
       format,
       filters: {
@@ -119,7 +123,7 @@ function ExportForm({ defaults, title, scope, onCreated, onDone }: { defaults: E
       media,
       annotations: self ? false : annotations,
     };
-  }, [valid, fromDay, toDay, tags, defaults.userIds, defaults.sessionKeys, format, resolvedOnly, capTurns, capTokens, dropLimitExits, onePerTask, stripEphemeral, media, annotations, self]);
+  }, [valid, fromDay, toDay, tags, only, defaults.userIds, defaults.sessionKeys, format, resolvedOnly, capTurns, capTokens, dropLimitExits, onePerTask, stripEphemeral, media, annotations, self]);
 
   const preview = useExportPreview(scope, request);
 
@@ -191,6 +195,8 @@ function ExportForm({ defaults, title, scope, onCreated, onDone }: { defaults: E
           </div>
         </div>
 
+        {self ? null : <ExportScopeFields value={only} onChange={setOnly} />}
+
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium">Filters (flags, nothing is deleted)</legend>
           <div className="flex flex-wrap gap-x-5 gap-y-2">
@@ -227,6 +233,17 @@ function ExportForm({ defaults, title, scope, onCreated, onDone }: { defaults: E
         <Button onClick={() => void start()} disabled={!request || busy}>{busy ? "Starting…" : "Start export"}</Button>
       </DialogFooter>
     </>
+  );
+}
+
+function ExportScopeFields({ value, onChange }: { value: CaptureScope; onChange: (next: CaptureScope) => void }) {
+  const { orgId } = useCaptureAccess();
+  const options = useScopeOptions(orgId);
+  return (
+    <div className="space-y-1.5">
+      <Label>Only these calls</Label>
+      <ScopeFields value={value} onChange={onChange} options={options} fields={["api_key_ids", "models", "team_ids"]} empty="Every call of a session. Add a condition to export fewer." />
+    </div>
   );
 }
 

@@ -32,6 +32,9 @@ type settingsRow struct {
 	RequireTag          bool
 	Redact              bool
 	DefaultTags         pq.StringArray `gorm:"type:text[]"`
+	Rules               string
+	StorageLimitBytes   int64
+	StorageUsedBytes    int64
 	DroppedCount        int64
 	UpdatedBy           *uint
 	UpdatedAt           time.Time
@@ -42,7 +45,18 @@ func (r settingsRow) domain() capture.Settings {
 	if tags == nil {
 		tags = []string{}
 	}
-	return capture.Settings{OrganizationID: r.OrganizationID, Mode: capture.Mode(r.Mode), Images: capture.Images(r.Images),
+	var rules capture.Rules
+	if err := json.Unmarshal([]byte(r.Rules), &rules); err != nil {
+		rules = capture.Rules{Rest: capture.ModeOff}
+	}
+	if rules.Items == nil {
+		rules.Items = []capture.Rule{}
+	}
+	if rules.SamplePercent == 0 {
+		rules.SamplePercent = 100
+	}
+	return capture.Settings{Rules: rules, StorageLimitBytes: r.StorageLimitBytes, StorageUsedBytes: r.StorageUsedBytes,
+		OrganizationID: r.OrganizationID, Mode: capture.Mode(r.Mode), Images: capture.Images(r.Images),
 		RawSSE: r.RawSSE, RetentionDays: r.RetentionDays, MemberOptOutAllowed: r.MemberOptOutAllowed, MemberSelfExport: r.MemberSelfExport, RequireTag: r.RequireTag,
 		Redact: r.Redact, DefaultTags: tags, DroppedCount: r.DroppedCount, UpdatedBy: r.UpdatedBy, UpdatedAt: r.UpdatedAt}
 }
@@ -106,15 +120,16 @@ func (r *Repository) UpsertSettings(ctx context.Context, s capture.Settings) (ca
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec(`
 INSERT INTO org_capture_settings (organization_id, mode, images, raw_sse, retention_days, member_opt_out_allowed,
-    member_self_export, require_tag, redact, default_tags, updated_by, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())
+    member_self_export, require_tag, redact, default_tags, rules, storage_limit_bytes, updated_by, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, now())
 ON CONFLICT (organization_id) DO UPDATE SET mode = EXCLUDED.mode, images = EXCLUDED.images, raw_sse = EXCLUDED.raw_sse,
     retention_days = EXCLUDED.retention_days, member_opt_out_allowed = EXCLUDED.member_opt_out_allowed,
     member_self_export = EXCLUDED.member_self_export,
     require_tag = EXCLUDED.require_tag, redact = EXCLUDED.redact, default_tags = EXCLUDED.default_tags,
+    rules = EXCLUDED.rules, storage_limit_bytes = EXCLUDED.storage_limit_bytes,
     updated_by = EXCLUDED.updated_by, updated_at = now()`,
 			s.OrganizationID, string(s.Mode), string(s.Images), s.RawSSE, s.RetentionDays, s.MemberOptOutAllowed,
-			s.MemberSelfExport, s.RequireTag, s.Redact, pq.StringArray(s.DefaultTags), s.UpdatedBy).Error; err != nil {
+			s.MemberSelfExport, s.RequireTag, s.Redact, pq.StringArray(s.DefaultTags), jsonOf(s.Rules), s.StorageLimitBytes, s.UpdatedBy).Error; err != nil {
 			return err
 		}
 		return tx.Exec(`UPDATE capture_records SET expires_at = created_at + (? * interval '1 day')
@@ -286,16 +301,16 @@ ON CONFLICT (execution_id) DO NOTHING`,
 		}
 		if len(shas) > 0 {
 			var sb strings.Builder
-			sb.WriteString(`INSERT INTO capture_blocks (organization_id, storage_provider, sha256, bytes) VALUES `)
+			sb.WriteString(`INSERT INTO capture_blocks (organization_id, storage_provider, sha256, bytes, stored_bytes) VALUES `)
 			ordered := append([]string(nil), shas...)
 			sort.Strings(ordered)
-			args := make([]any, 0, len(ordered)*4)
+			args := make([]any, 0, len(ordered)*5)
 			for n, h := range ordered {
 				if n > 0 {
 					sb.WriteString(",")
 				}
-				sb.WriteString("(?, ?, ?, ?)")
-				args = append(args, row.OrganizationID, row.Destination, h, sizes[h])
+				sb.WriteString("(?, ?, ?, ?, ?)")
+				args = append(args, row.OrganizationID, row.Destination, h, sizes[h], sizes[h])
 			}
 			sb.WriteString(` ON CONFLICT (organization_id, storage_provider, sha256) DO UPDATE
     SET last_seen = GREATEST(capture_blocks.last_seen, EXCLUDED.last_seen)

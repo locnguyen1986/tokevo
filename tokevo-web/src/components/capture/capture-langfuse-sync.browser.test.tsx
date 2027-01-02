@@ -8,7 +8,7 @@ import { sentToSentence, syncState, syncSummary } from "./capture-langfuse-model
 import { LangfuseSyncPanel } from "./capture-langfuse-sync";
 
 const sync: LangfuseSync = {
-  base_url: "https://cloud.langfuse.com", public_key: "pk-lf-1", project_name: "Research", content: "full", people: "names", tags: [], state: "on",
+  base_url: "https://cloud.langfuse.com", public_key: "pk-lf-1", project_name: "Research", content: "full", people: "names", scope: {}, state: "on",
   sent_today: 4218, sent: 9000, waiting: 6, failed: 0,
 };
 const overview = (mode: string, cipher = true) => ({ settings: { mode }, cipher_available: cipher }) as CaptureOverview;
@@ -48,7 +48,7 @@ it("connects with everything by default, and shows why Langfuse refused", async 
   await click("Test and turn on");
   expect(document.querySelector("[role=alert]")!.textContent).toBe("Langfuse refused the key.");
   await click("Test and turn on");
-  expect(connect.mock.calls[1][0]).toEqual({ base_url: "https://cloud.langfuse.com", public_key: "pk-lf-1", secret_key: "sk-lf-secret", content: "full", people: "names", tags: [], past_days: 0 });
+  expect(connect.mock.calls[1][0]).toEqual({ base_url: "https://cloud.langfuse.com", public_key: "pk-lf-1", secret_key: "sk-lf-secret", content: "full", people: "names", scope: {}, past_days: 0 });
   expect(document.querySelector("#sync-secret")).toBeNull();
 });
 
@@ -77,7 +77,7 @@ it("needs capture and a cipher", async () => {
 });
 
 it("says in words what is sent", () => {
-  expect(syncSummary({ ...sync, content: "figures", people: "codes", tags: ["eval"] })).toBe("cloud.langfuse.com · figures only · people as codes · tags eval");
+  expect(syncSummary({ ...sync, content: "figures", people: "codes", scope: { tags: ["eval"] } })).toBe("cloud.langfuse.com · figures only · people as codes · chosen calls only");
   expect(syncState({ ...sync, error: "Langfuse did not answer." }).label).toBe("Waiting");
   expect(sentToSentence("Acme", { address: "https://cloud.langfuse.com", content: "full", people: "names" })).toBe(
     "Acme also sends these requests with their text to Langfuse at cloud.langfuse.com, under your name.",

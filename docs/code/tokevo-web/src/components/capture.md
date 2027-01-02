@@ -263,6 +263,18 @@ The raw record's link: a served route is fetched with the token, an absolute pre
 
 The raw record when the API serves it itself (local capture storage): a plain link would not carry the session token, so the click fetches it and saves the JSON.
 
+## capture-rules.tsx
+
+### `RulesPanel`
+
+Rules are a draft until they are saved, so that the preview can show what they do first. `effective` shows a rule as what it does now: with metadata only, a rule for full text records figures.
+
+## capture-scope.tsx
+
+### `ScopeFields`
+
+Models and tags can be typed, because a model that was never used and a tag that is only planned are in no list.
+
 ## capture-session-page.tsx
 
 One captured session (/insights/captures/sessions/\<session key>): who ran it, what it cost, the client's own telemetry (tool decisions, delivered lines and commits), a trajectory of its requests in time order — each opens in the record drawer (?record=\<execution id>) — and the labels form.

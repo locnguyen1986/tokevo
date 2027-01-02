@@ -229,3 +229,9 @@ SelfExport is GET /v1/me/captures/exports/:exportId: one of the caller's own exp
 ### `Handler.LangfuseSync`
 
 Answers `data: null` when nothing is connected, since that is a normal state of the settings page and not an error.
+
+## rules.go
+
+### `ruleTags`
+
+Tags are brought into the form of the request header here, since a rule with `Research` would never match the stored `research`.

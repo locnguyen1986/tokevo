@@ -62,7 +62,7 @@ type Sync struct {
 	KeyID            string     `json:"-"`
 	Content          string     `json:"content"`
 	People           string     `json:"people"`
-	Tags             []string   `json:"tags"`
+	Scope            Scope      `json:"scope"`
 	State            string     `json:"state"`
 	ErrorCode        string     `json:"error_code,omitempty"`
 	Error            string     `json:"error,omitempty"`
@@ -92,7 +92,7 @@ type SyncRequest struct {
 	Access   LangfuseAccess
 	Content  string
 	People   string
-	Tags     []string
+	Scope    Scope
 	PastDays int
 }
 
@@ -186,10 +186,8 @@ func (r SyncRequest) normalize(before Sync, known, allowPrivate bool) (SyncReque
 	if r.PastDays < 0 || r.PastDays > MaxRetentionDays {
 		return r, invalid("past_days must be between 0 and 730")
 	}
-	if r.Tags == nil {
-		r.Tags = []string{}
-	}
-	return r, nil
+	r.Scope, err = r.Scope.Normalize()
+	return r, err
 }
 
 func (m *Syncer) Connect(ctx context.Context, orgID uint, by *uint, req SyncRequest) (SyncStatus, error) {
@@ -210,7 +208,7 @@ func (m *Syncer) Connect(ctx context.Context, orgID uint, by *uint, req SyncRequ
 		return SyncStatus{}, err
 	}
 	next := Sync{OrganizationID: orgID, BaseURL: req.Access.BaseURL, PublicKey: req.Access.PublicKey, ProjectID: req.Access.ProjectID,
-		Content: req.Content, People: req.People, Tags: req.Tags, State: SyncOn, CreatedBy: by,
+		Content: req.Content, People: req.People, Scope: req.Scope, State: SyncOn, CreatedBy: by,
 		SecretCiphertext: before.SecretCiphertext, KeyID: before.KeyID}
 	if req.Access.SecretKey == "" {
 		if req.Access, err = s.syncAccess(before); err != nil {

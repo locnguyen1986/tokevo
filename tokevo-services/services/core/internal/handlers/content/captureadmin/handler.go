@@ -115,6 +115,7 @@ type overviewDTO struct {
 	DestinationKind string           `json:"destination_kind"`
 	PlatformBucket  *platformBucket  `json:"platform_bucket"`
 	Stats           capture.Stats    `json:"stats"`
+	Storage         capture.Storage  `json:"storage"`
 	CipherAvailable bool             `json:"cipher_available"`
 }
 
@@ -142,6 +143,7 @@ func (h *Handler) overview(c *gin.Context, orgID uint) (overviewDTO, error) {
 	if p, err := h.svc.StoreFor(ctx, orgID, capture.DestinationPlatform); err == nil {
 		out.PlatformBucket = &platformBucket{Bucket: p.Bucket(), Prefix: p.Prefix(), QuotaBytes: h.svc.Config().PlatformQuotaBytes}
 	}
+	out.Storage = h.svc.StorageOf(st, out.Destination != nil)
 	out.Stats, _ = h.svc.Stats(ctx, orgID)
 	out.CipherAvailable = h.svc.CipherAvailable()
 	return out, nil
@@ -162,15 +164,17 @@ func (h *Handler) GetSettings(c *gin.Context) {
 }
 
 type settingsRequest struct {
-	Mode                *string   `json:"mode"`
-	Images              *string   `json:"images"`
-	RawSSE              *bool     `json:"raw_sse"`
-	RetentionDays       *int      `json:"retention_days"`
-	MemberOptOutAllowed *bool     `json:"member_opt_out_allowed"`
-	MemberSelfExport    *bool     `json:"member_self_export"`
-	RequireTag          *bool     `json:"require_tag"`
-	Redact              *bool     `json:"redact"`
-	DefaultTags         *[]string `json:"default_tags"`
+	Mode                *string        `json:"mode"`
+	Images              *string        `json:"images"`
+	RawSSE              *bool          `json:"raw_sse"`
+	RetentionDays       *int           `json:"retention_days"`
+	MemberOptOutAllowed *bool          `json:"member_opt_out_allowed"`
+	MemberSelfExport    *bool          `json:"member_self_export"`
+	RequireTag          *bool          `json:"require_tag"`
+	Redact              *bool          `json:"redact"`
+	DefaultTags         *[]string      `json:"default_tags"`
+	Rules               *capture.Rules `json:"rules"`
+	StorageLimitBytes   *int64         `json:"storage_limit_bytes"`
 }
 
 func (h *Handler) updateSettings(c *gin.Context, org uint) {
@@ -216,6 +220,15 @@ func (h *Handler) updateSettings(c *gin.Context, org uint) {
 			return
 		}
 		next.DefaultTags = tags
+	}
+	if req.Rules != nil {
+		if !ruleTags(c, req.Rules) {
+			return
+		}
+		next.Rules = *req.Rules
+	}
+	if req.StorageLimitBytes != nil {
+		next.StorageLimitBytes = *req.StorageLimitBytes
 	}
 	next.OrganizationID = org
 	next.UpdatedBy, _, _ = actor(c)

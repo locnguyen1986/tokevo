@@ -345,6 +345,7 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 		ch := r.captureHandler
 		coreOrg.Register(http.MethodGet, "/active-org/capture-settings", capturePolicy, ch.GetSettings, orgAdminRead)
 		coreOrg.Register(http.MethodPut, "/active-org/capture-settings", capturePolicy, ch.UpdateSettings, orgAdminRead)
+		coreOrg.Register(http.MethodPost, "/active-org/capture-settings/rules-preview", capturePolicy, ch.PreviewRules, orgAdminRead)
 		coreOrg.Register(http.MethodPut, "/active-org/capture-destination", capturePolicy, ch.SetDestination, orgAdminRead)
 		coreOrg.Register(http.MethodDelete, "/active-org/capture-destination", capturePolicy, ch.DeleteDestination, orgAdminRead)
 		coreOrg.Register(http.MethodPost, "/active-org/capture-destination/verify", capturePolicy, ch.VerifyDestination, orgAdminRead)

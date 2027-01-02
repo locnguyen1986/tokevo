@@ -1145,6 +1145,26 @@ deleteObject deletes one object; an object that is already absent counts as dele
 
 deleteRecordObjects deletes each row's object and returns the execution ids whose object is gone, plus how many could not be deleted.
 
+## rules.go
+
+Which calls are recorded ([ADR-0040](../../../../../../../adr/0040-capture-rules-only-record-less.md)).
+
+### `Scope`
+
+The filter of a rule, of the Langfuse sync and of an export. `Scope.Matches` decides in the request path and `scopeSQL` in capturerepo decides in the database; `TestThePreviewDecidesLikeTheRequestPathPostgres` keeps the two the same.
+
+### `sampled`
+
+The hash is also written in SQL, in `PreviewRules`. Both take the first four bytes of the SHA-256 of the session.
+
+### `Service.StorageOf`
+
+- `out.UsedBytes/storageNearPercent >= limit/100`: divides before it compares, so a very large limit does not overflow.
+
+### `Service.measureStorage`
+
+Runs outside the writer, because a sum over many records must not hold up the queue. The figure is kept in the settings row, so every replica uses the same one and a restart does not forget it.
+
 ## selfexport.go
 
 A member's own export (scope self): every member of an organization whose administrators switched member_self_export on may export the requests they sent themselves, with the same formats and filters as an administrator. The subject is the caller, set here and never read from a request body; the exporter then reads only that user's records, so another person's steps in a shared session are never written.

@@ -14,7 +14,7 @@ Research teams work in Langfuse: they score answers, build datasets and compare 
 An organization administrator connects one Langfuse project in the data capture settings. Core then sends each captured call to it as a generation, over Langfuse's OpenTelemetry address.
 
 - **Langfuse gets a copy.** The record stays in the organization's destination. Search, export, labels and purge keep working, and an outage of Langfuse loses nothing.
-- **Everything is sent by default:** prompts, answers, tools, images, name and email, tokens and cost. The administrator can choose figures without text, codes instead of names, and only calls with certain tags. Only what was captured can be sent, so the capture mode, redaction and a member's opt-out apply first.
+- **Everything is sent by default:** prompts, answers, tools, images, name and email, tokens and cost. The administrator can choose figures without text, codes instead of names, and only calls of certain API keys, models, people, teams or tags. Only what was captured can be sent, so the capture mode, the [capture rules](0040-capture-rules-only-record-less.md), redaction and a member's opt-out apply first.
 - **A queue remembers each call.** A call that is sent twice is two rows in Langfuse, even with the same ids (seen in 4.108). So a row for each record here says whether it waits, was sent or failed. The row goes with the record when a purge or the retention deletes it.
 - **The cost is Tokevo's.** A call waits a short time until its cost is metered, and Langfuse shows that figure instead of its own estimate.
 - **The key is stored, encrypted** with the cipher that protects bucket secrets. The import keeps its key only in memory because it ends; a sync has to go on after a restart.

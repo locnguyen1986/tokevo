@@ -327,7 +327,7 @@ func Forward(
 		status int
 		usage  *inference.PassthroughUsage
 	)
-	pending := capturehook.Begin(c, capturehook.OrgOf(c, adm.OrganizationID))
+	pending := capturehook.Begin(c, capturehook.OrgOf(c, adm.OrganizationID), shape.Model, adm.UpstreamModel)
 	defer pending.Release()
 	dispatchStart := time.Now()
 	dispatched := false

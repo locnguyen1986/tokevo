@@ -132,3 +132,11 @@ Seed data a fresh install needs
 ## 000017_langfuse_sync.up.sql
 
 - `SET LOCAL lock_timeout = '5s';`: 000017: the copy to Langfuse (ADR-0039). Both tables are new. A queue row refers to its record and goes with it, so a purge and the retention also take a call off the queue.
+
+## 000018_capture_rules.down.sql
+
+- `SET LOCAL lock_timeout = '5s';`: Development only: production never relies on a down-migration (R6).
+
+## 000018_capture_rules.up.sql
+
+- `SET LOCAL lock_timeout = '5s';`: 000018: capture rules and the storage limit (ADR-0040). `org_langfuse_syncs.scope` takes the place of `tags`, which no release had. `idx_capture_records_storage` lets the storage be summed from the index alone.
