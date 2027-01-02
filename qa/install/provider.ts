@@ -149,12 +149,22 @@ const RECORDED = [
   recorded('obs-expired', 2000, 'long ago', 'gone'),
 ];
 
-function langfuse(req: IncomingMessage, res: ServerResponse): void {
+const synced: Json[] = [];
+
+function langfuse(req: IncomingMessage, res: ServerResponse, raw: string): void {
   const url = new URL(req.url ?? '/', 'http://localhost');
   if (url.pathname.startsWith('/langfuse-moved/')) {
     res.writeHead(302, { location: url.pathname.replace('/langfuse-moved/', '/langfuse/') });
     res.end();
     return;
+  }
+  if (url.pathname === '/langfuse/synced') return send(res, 200, synced);
+  if (url.pathname === '/langfuse/api/public/projects' || url.pathname === '/langfuse/api/public/otel/v1/traces') {
+    if (req.headers.authorization !== LANGFUSE_AUTH) return send(res, 401, { message: 'invalid credentials' });
+    if (req.method === 'GET') return send(res, 200, { data: [{ id: 'project-1', name: 'Research' }] });
+    const groups = (JSON.parse(raw) as { resourceSpans: { scopeSpans: { spans: Json[] }[] }[] }).resourceSpans;
+    synced.push(...groups.flatMap((g) => g.scopeSpans.flatMap((s) => s.spans)));
+    return send(res, 200, {});
   }
   if (url.pathname !== '/langfuse/api/public/v2/observations') return send(res, 404, { message: 'not found' });
   if (req.headers.authorization !== LANGFUSE_AUTH) return send(res, 401, { message: 'invalid credentials' });
@@ -194,7 +204,7 @@ function refusal(model: string, body: Json): string | null {
 
 function reply(req: IncomingMessage, res: ServerResponse, raw: string): void {
   const path = (req.url ?? '/').replace(/\?.*$/, '');
-  if (path.startsWith('/langfuse')) return langfuse(req, res);
+  if (path.startsWith('/langfuse')) return langfuse(req, res, raw);
   if (req.method === 'GET') {
     if (path === '/seen') return send(res, 200, seen);
     if (path === '/shop/raise') miniPrice = 0.4;

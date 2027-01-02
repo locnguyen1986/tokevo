@@ -35,6 +35,7 @@ type Application struct {
 	CaptureManifester        *capture.Manifester
 	CaptureExporter          *capture.Exporter
 	CaptureImporter          *capture.Importer
+	LangfuseSyncer           *capture.Syncer
 	UsageReportJob           *usagereport.Job
 	GuardrailService         *guardrail.Service
 	InsightsSummaryJob       *jobs.InsightsSummaryJob

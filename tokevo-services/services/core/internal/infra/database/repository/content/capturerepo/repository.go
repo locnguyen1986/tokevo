@@ -313,6 +313,9 @@ ON CONFLICT (execution_id) DO NOTHING`,
 				}
 			}
 		}
+		if err := queueSync(tx, i); err != nil {
+			return err
+		}
 		return tx.Exec(`DELETE FROM capture_outbox WHERE id = ?`, row.ID).Error
 	})
 }

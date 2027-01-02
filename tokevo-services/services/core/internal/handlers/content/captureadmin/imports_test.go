@@ -47,7 +47,7 @@ func (captureOn) FeatureEnabled(context.Context, uint, string) (bool, error) { r
 
 func importHandler(repo *importRepo, answer error) (*Handler, *auditLog) {
 	svc := capture.NewService(capture.Config{Enabled: true}, repo, captureOn{}, handlerFactory{&handlerStore{}}, handlerCipher{}, zerolog.Nop())
-	h := NewHandler(svc, capture.NewImporter(svc, refusingLangfuse{answer}, zerolog.Nop()), nil, nil)
+	h := NewHandler(svc, capture.NewImporter(svc, refusingLangfuse{answer}, zerolog.Nop()), nil, nil, nil)
 	log := &auditLog{}
 	h.observe = log.add
 	return h, log

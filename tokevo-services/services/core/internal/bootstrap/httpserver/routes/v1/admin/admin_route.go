@@ -365,6 +365,11 @@ func (r *AdminRoute) RegisterRouter(router gin.IRouter) {
 		coreOrg.Register(http.MethodGet, "/active-org/captures/imports", capturePolicy, ch.Imports, orgAdminRead)
 		coreOrg.Register(http.MethodGet, "/active-org/captures/imports/:importId", capturePolicy, ch.Import, orgAdminRead)
 		coreOrg.Register(http.MethodPost, "/active-org/captures/imports/:importId/cancel", capturePolicy, ch.CancelImport, orgAdminRead)
+		coreOrg.Register(http.MethodGet, "/active-org/captures/langfuse-sync", capturePolicy, ch.LangfuseSync, orgAdminRead)
+		coreOrg.Register(http.MethodPut, "/active-org/captures/langfuse-sync", capturePolicy, ch.ConnectLangfuseSync, orgAdminRead)
+		coreOrg.Register(http.MethodDelete, "/active-org/captures/langfuse-sync", capturePolicy, ch.DisconnectLangfuseSync, orgAdminRead)
+		coreOrg.Register(http.MethodPost, "/active-org/captures/langfuse-sync/state", capturePolicy, ch.SetLangfuseSyncState, orgAdminRead)
+		coreOrg.Register(http.MethodPost, "/active-org/captures/langfuse-sync/retry", capturePolicy, ch.RetryLangfuseSync, orgAdminRead)
 		coreOrg.Register(http.MethodGet, "/active-org/captures/records/:executionId", capturePolicy, ch.Detail, orgAdminRead)
 		coreOrg.Register(http.MethodGet, "/active-org/captures/records/:executionId/raw", capturePolicy, ch.RecordRaw, orgAdminRead)
 
