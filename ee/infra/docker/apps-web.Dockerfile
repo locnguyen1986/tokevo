@@ -6,7 +6,7 @@ FROM alpine:3.23 AS docs-proxy
 RUN mkdir /out
 COPY tokevo-web/nginx-docs-proxy.conf /docs.conf
 
-FROM node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS docs-static
+FROM node:22-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS docs-static
 RUN corepack enable
 WORKDIR /repo
 COPY pnpm-workspace.yaml pnpm-lock.yaml package.json .npmrc ./
@@ -22,7 +22,7 @@ COPY tokevo-web/nginx-docs-static.conf /docs.conf
 
 FROM docs-${DOCS_MODE} AS docs
 
-FROM node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS deps
+FROM node:22-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS deps
 
 RUN corepack enable
 
@@ -39,7 +39,7 @@ COPY packages/session/src packages/session/src/
 RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --filter @tokevo/web...
 
-FROM node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS build
+FROM node:22-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS build
 
 RUN corepack enable
 WORKDIR /repo
