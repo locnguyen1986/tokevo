@@ -37,7 +37,7 @@ function Runs({ data }: { data: WorkloadRuns }) {
   return (
     <>
       <p className="flex items-center gap-3 border-b border-border px-4 py-3 text-sm">
-        {used !== null ? <Tok state="watching" level={used} className="h-8" /> : null}
+        {used !== null ? <Tok state="watching" level={used} body={false} className="h-8" /> : null}
         <span><span className="font-medium tabular-nums">{formatCount(data.total, "run")}, {formatCurrency(data.cost_usd)}</span>
         {data.stopped > 0 ? <span className="text-muted-foreground"> · {formatInt(data.stopped)} stopped at the budget</span> : null}</span>
       </p>
