@@ -3,6 +3,7 @@ package capturerepo
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -68,7 +69,8 @@ VALUES (?, ?, ?, 'p', 1, ?::uuid, ?, ?::text[], ?, ?::uuid, ?)`, call.UserID, ca
 			}
 			got, err := c.svc.PreviewRules(ctx, 1, r)
 			require.NoError(t, err)
-			got.Bytes, got.BytesKnown = 0, false
+			require.Equal(t, []string{"Claude-Opus", "claude-haiku-5.5", "gpt-5-x", "gpt_5%x", "tokevo/auto"}, slices.Sorted(slices.Values(got.Models)))
+			got.Bytes, got.BytesKnown, got.Models = 0, false, nil
 			require.Equal(t, want, got, "%s %s", name, mode)
 		}
 	}

@@ -38,7 +38,7 @@ test('a wrong key and a forbidden address are refused, and only administrators m
 
 test('a call arrives with its text, person, tokens and the cost Tokevo metered', async () => {
   const connected = await ok('PUT', SYNC, owner.token, target);
-  expect(connected.data).toMatchObject({ project_name: 'Research', content: 'full', people: 'names', state: 'on', tags: [] });
+  expect(connected.data).toMatchObject({ project_name: 'Research', content: 'full', people: 'names', state: 'on', scope: {} });
   expect(JSON.stringify(connected)).not.toContain('sk-lf-install');
   expect((await complete('messages', LARGE, 'Where is the harbour master?')).status).toBe(200);
   const call = await arrives('harbour master');
@@ -57,7 +57,7 @@ test('a member sees where the calls go', async () => {
 });
 
 test('figures only, people as codes and chosen tags', async () => {
-  await ok('PUT', SYNC, owner.token, { ...target, secret_key: '', content: 'figures', people: 'codes', tags: ['research'] });
+  await ok('PUT', SYNC, owner.token, { ...target, secret_key: '', content: 'figures', people: 'codes', scope: { tags: ['research'] } });
   await complete('messages', LARGE, 'an untagged secret', {}, { 'x-tokevo-tag': 'other' });
   await complete('messages', LARGE, 'a tagged secret', {}, { 'x-tokevo-tag': 'research' });
   const call = await arrives('"stringValue":"research"');
@@ -69,7 +69,7 @@ test('figures only, people as codes and chosen tags', async () => {
 });
 
 test('paused calls wait, and a disconnect removes the key', async () => {
-  await ok('PUT', SYNC, owner.token, { ...target, tags: [] });
+  await ok('PUT', SYNC, owner.token, { ...target, scope: {} });
   await ok('POST', `${SYNC}/state`, owner.token, { state: 'paused' });
   await complete('messages', LARGE, 'asked while paused');
   await eventually('the call waits', () => ok('GET', SYNC, owner.token), (r) => r.data.waiting === 1, 60);

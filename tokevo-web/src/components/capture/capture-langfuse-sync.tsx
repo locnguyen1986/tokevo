@@ -29,11 +29,13 @@ import {
 import { ErrorBanner, Panel, formatInt, formatRelative } from "@tokevo/analytics";
 
 import { useLoaded } from "@/components/people/people-data";
-import { captureService, type CaptureOverview, type LangfuseContent, type LangfusePeople, type LangfuseSync } from "@/services/capture-service";
+import { captureService, type CaptureOverview, type CaptureScope, type LangfuseContent, type LangfusePeople, type LangfuseSync } from "@/services/capture-service";
 import { errorMessage } from "./capture-access";
 import { PAST, syncInput, syncState, syncSummary, type KeyKind } from "./capture-langfuse-model";
 import { clockTime } from "./capture-model";
-import { Choice, Pill, TagInput } from "./capture-ui";
+import { ScopeFields } from "./capture-scope";
+import { Choice, Pill } from "./capture-ui";
+import { useScopeOptions } from "./use-scope-options";
 
 const POLL_MS = 5000;
 
@@ -112,7 +114,7 @@ export function LangfuseSyncPanel({ orgId, overview, disabled }: { orgId: number
       </div>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
-          {open ? <ConnectForm before={s} mode={overview.settings.mode} onDone={() => { setOpen(false); reload(); }} onClose={() => setOpen(false)} /> : null}
+          {open ? <ConnectForm orgId={orgId} before={s} mode={overview.settings.mode} onDone={() => { setOpen(false); reload(); }} onClose={() => setOpen(false)} /> : null}
         </DialogContent>
       </Dialog>
       <AlertDialog open={leaving} onOpenChange={setLeaving}>
@@ -131,14 +133,15 @@ export function LangfuseSyncPanel({ orgId, overview, disabled }: { orgId: number
   );
 }
 
-function ConnectForm({ before, mode, onDone, onClose }: { before: LangfuseSync | null; mode: string; onDone: () => void; onClose: () => void }) {
+function ConnectForm({ orgId, before, mode, onDone, onClose }: { orgId: number | undefined; before: LangfuseSync | null; mode: string; onDone: () => void; onClose: () => void }) {
   const [address, setAddress] = useState(before?.base_url ?? "https://cloud.langfuse.com");
   const [kind, setKind] = useState<KeyKind>(before?.project_id ? "project_id" : "public_key");
   const [id, setId] = useState(before?.project_id || before?.public_key || "");
   const [secret, setSecret] = useState("");
   const [content, setContent] = useState<LangfuseContent>(before?.content ?? "full");
   const [people, setPeople] = useState<LangfusePeople>(before?.people ?? "names");
-  const [tags, setTags] = useState<string[]>(before?.tags ?? []);
+  const [scope, setScope] = useState<CaptureScope>(before?.scope ?? {});
+  const options = useScopeOptions(orgId);
   const [past, setPast] = useState<string>("0");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -151,7 +154,7 @@ function ConnectForm({ before, mode, onDone, onClose }: { before: LangfuseSync |
     setBusy(true);
     setError(null);
     try {
-      const s = await captureService.connectLangfuse(syncInput({ address, kind, id, secret, content, people, tags, past }));
+      const s = await captureService.connectLangfuse(syncInput({ address, kind, id, secret, content, people, scope, past }));
       toast.success(`Syncing to ${s.project_name || "Langfuse"}`);
       onDone();
     } catch (err) {
@@ -200,8 +203,8 @@ function ConnectForm({ before, mode, onDone, onClose }: { before: LangfuseSync |
           </ToggleGroup>
         </div>
         <div className="space-y-1.5">
-          <p className="text-sm font-medium">Only calls with one of these tags</p>
-          <TagInput value={tags} onChange={setTags} ariaLabel="Tags to send" placeholder="Every call" />
+          <p className="text-sm font-medium">Which calls</p>
+          <ScopeFields value={scope} onChange={setScope} options={options} empty="Every recorded call. Add a condition to send fewer." />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="sync-past">Start</Label>

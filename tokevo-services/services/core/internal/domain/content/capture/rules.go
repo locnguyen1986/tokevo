@@ -259,13 +259,14 @@ type RulesPreviewRequest struct {
 }
 
 type RulesPreview struct {
-	Days        int   `json:"days"`
-	Calls       int64 `json:"calls"`
-	Full        int64 `json:"full"`
-	Figures     int64 `json:"figures"`
-	NotRecorded int64 `json:"not_recorded"`
-	Bytes       int64 `json:"approx_bytes"`
-	BytesKnown  bool  `json:"bytes_known"`
+	Days        int      `json:"days"`
+	Calls       int64    `json:"calls"`
+	Full        int64    `json:"full"`
+	Figures     int64    `json:"figures"`
+	NotRecorded int64    `json:"not_recorded"`
+	Bytes       int64    `json:"approx_bytes"`
+	BytesKnown  bool     `json:"bytes_known"`
+	Models      []string `json:"models"`
 }
 
 type RulesRepository interface {

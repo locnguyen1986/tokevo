@@ -113,6 +113,12 @@ func (r *Repository) PreviewRules(ctx context.Context, orgID uint, req capture.R
           FROM capture_records WHERE organization_id = ?) r`, orgID, orgID).Scan(&size).Error; err != nil {
 		return capture.RulesPreview{}, err
 	}
+	out.Models = []string{}
+	if err := r.db.WithContext(ctx).Raw(`SELECT m FROM (SELECT model AS m FROM token_usage WHERE organization_id = ? AND created_at >= ?
+  UNION SELECT routing_target FROM token_usage WHERE organization_id = ? AND created_at >= ?) x WHERE m <> '' ORDER BY m LIMIT 500`,
+		orgID, req.Since, orgID, req.Since).Scan(&out.Models).Error; err != nil {
+		return capture.RulesPreview{}, err
+	}
 	out.BytesKnown = (out.Full == 0 || size.Full > 0) && (out.Figures == 0 || size.Figures > 0 || size.Full > 0)
 	if size.Full > 0 {
 		out.Bytes = int64(float64(out.Full) * float64(size.FullBytes+size.BlockBytes) / float64(size.Full))

@@ -10,6 +10,42 @@ const ME = `${TOKEVO_API_BASE_URL}v1/me/captures`;
 export type CaptureMode = "off" | "metadata_only" | "full";
 export type CaptureImages = "sidecar" | "inline" | "drop";
 
+export interface CaptureScope {
+  api_key_ids?: string[];
+  models?: string[];
+  user_ids?: string[];
+  team_ids?: number[];
+  tags?: string[];
+}
+
+export interface CaptureRule extends CaptureScope {
+  name?: string;
+  record: CaptureMode;
+}
+
+export interface CaptureRules {
+  items: CaptureRule[];
+  rest?: CaptureMode;
+  sample_percent: number;
+}
+
+export interface CaptureRulesPreview {
+  days: number;
+  calls: number;
+  full: number;
+  figures: number;
+  not_recorded: number;
+  approx_bytes: number;
+  bytes_known: boolean;
+  models: string[];
+}
+
+export interface CaptureStorage {
+  used_bytes: number;
+  limit_bytes: number;
+  state: "ok" | "near" | "full";
+}
+
 export interface CaptureSettings {
   organization_id: number;
   mode: CaptureMode;
@@ -21,12 +57,14 @@ export interface CaptureSettings {
   require_tag: boolean;
   redact: boolean;
   default_tags: string[];
+  rules?: CaptureRules;
+  storage_limit_bytes?: number;
   dropped_count: number;
   updated_at: string;
 }
 
 export type CaptureSettingsPatch = Partial<
-  Pick<CaptureSettings, "mode" | "images" | "raw_sse" | "retention_days" | "member_opt_out_allowed" | "member_self_export" | "require_tag" | "redact" | "default_tags">
+  Pick<CaptureSettings, "mode" | "images" | "raw_sse" | "retention_days" | "member_opt_out_allowed" | "member_self_export" | "require_tag" | "redact" | "default_tags" | "rules" | "storage_limit_bytes">
 >;
 
 export interface CaptureDestination {
@@ -73,6 +111,7 @@ export interface CaptureOverview {
   destination_kind: "platform" | "org";
   platform_bucket: { bucket: string; prefix: string; quota_bytes: number } | null;
   stats: CaptureStats;
+  storage?: CaptureStorage;
   cipher_available: boolean;
 }
 
@@ -212,6 +251,9 @@ export interface ExportRequest {
   to: string;
   tags: string[];
   user_ids: string[];
+  api_key_ids?: string[];
+  models?: string[];
+  team_ids?: number[];
   session_keys?: string[];
   format: ExportFormat;
   filters: ExportFilters;
@@ -314,7 +356,7 @@ export interface LangfuseSync {
   project_name: string;
   content: LangfuseContent;
   people: LangfusePeople;
-  tags: string[];
+  scope: CaptureScope;
   state: "on" | "paused";
   error_code?: string;
   error?: string;
@@ -334,7 +376,7 @@ export interface LangfuseSyncInput {
   secret_key: string;
   content: LangfuseContent;
   people: LangfusePeople;
-  tags: string[];
+  scope: CaptureScope;
   past_days: number;
 }
 
@@ -398,6 +440,9 @@ export function exportPreviewQuery(req: ExportRequest): string {
     to: req.to,
     tags: req.tags,
     user_ids: req.user_ids,
+    api_key_ids: req.api_key_ids,
+    models: req.models,
+    team_ids: req.team_ids?.map(String),
     session_keys: req.session_keys,
     format: req.format,
     media: req.media,
@@ -522,6 +567,7 @@ export const captureService = {
     data<CaptureFacets>(`${ADMIN}/captures/facets${from || to ? `?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) })}` : ""}`),
   getOverview: () => data<CaptureOverview>(`${ADMIN}/capture-settings`),
   updateSettings: (patch: CaptureSettingsPatch) => data<CaptureSettings>(`${ADMIN}/capture-settings`, { method: "PUT", body: patch }),
+  previewRules: (rules: CaptureRules) => data<CaptureRulesPreview>(`${ADMIN}/capture-settings/rules-preview`, { method: "POST", body: { rules } }),
   saveDestination: (input: CaptureDestinationInput) => data<CaptureDestination>(`${ADMIN}/capture-destination`, { method: "PUT", body: input }),
   deleteDestination: async (): Promise<void> => {
     await fetchJsonWithAuth<void>(`${ADMIN}/capture-destination`, { method: "DELETE" });
