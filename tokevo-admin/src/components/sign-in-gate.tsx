@@ -49,6 +49,7 @@ export function SignInGate({ children }: { children: ReactNode }) {
   const [options, setOptions] = useState<SignInOptions>({ kind: "loading" });
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [hiding, setHiding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [setupRequired, setSetupRequired] = useState(false);
   const [code, setCode] = useState("");
@@ -225,9 +226,13 @@ export function SignInGate({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex h-dvh items-center justify-center bg-background px-6">
-      <div className="w-full max-w-sm text-center">
+      <div
+        className="w-full max-w-sm text-center"
+        onFocus={(e) => setHiding(e.target instanceof HTMLInputElement && e.target.type === "password")}
+        onBlur={() => setHiding(false)}
+      >
         <div className="mb-6 flex justify-center">
-          <BrandLogo size="lg" product="Admin" />
+          <BrandLogo size="lg" product="Admin" mood={busy ? "thinking" : hiding ? "shy" : error ? "stopped" : "idle"} />
         </div>
         <div className="mx-auto mb-4 flex size-11 items-center justify-center rounded-full bg-muted">
           <ShieldAlert className="size-5 text-muted-foreground" />

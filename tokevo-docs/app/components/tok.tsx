@@ -1,0 +1,65 @@
+'use client';
+
+import { useEffect, useRef, type HTMLAttributes } from 'react';
+
+declare module 'react' {
+  namespace JSX {
+    interface IntrinsicElements {
+      'tok-mascot': HTMLAttributes<HTMLElement> & { state?: string };
+    }
+  }
+}
+
+interface TokPlayer {
+  play(state: string, seconds: number): void;
+  stop(): void;
+}
+
+interface TokModule {
+  TokPlayer: new (path: SVGPathElement, bits: SVGRectElement[], options: { body: boolean; bold: number }) => TokPlayer;
+}
+
+const SCRIPT = '/docs/tok.js';
+const load = () => import(/* webpackIgnore: true */ SCRIPT) as Promise<TokModule>;
+
+export function Tok({ state = 'idle', className }: { state?: string; className?: string }) {
+  useEffect(() => void load().catch(() => undefined), []);
+  return <tok-mascot state={state} className={className} aria-hidden="true" />;
+}
+
+const AT_REST = 'M8.46 1.73H10.71A1.12 1.12 0 0 1 11.83 2.85V5.6H16.52A2.24 2.24 0 0 1 18.76 7.84V11.11A2.24 2.24 0 0 1 16.52 13.35H12.24V15.49A1.33 1.33 0 0 0 13.56 16.82H16.62A1.12 1.12 0 0 1 17.74 17.94V20.59A1.12 1.12 0 0 1 16.62 21.71H12.75A5.4 5.4 0 0 1 7.34 16.31V13.35H2.24A2.24 2.24 0 0 1 0 11.11V7.84A2.24 2.24 0 0 1 2.24 5.6H7.34V2.85A1.12 1.12 0 0 1 8.46 1.73ZM6.32 8.66A1.33 1.33 0 0 1 8.97 8.66V10.29A1.33 1.33 0 0 1 6.32 10.29ZM12.13 8.66A1.33 1.33 0 0 1 14.78 8.66V10.29A1.33 1.33 0 0 1 12.13 10.29Z';
+const PLACE = 'matrix(.05098 0 0 .05098 -3.671 -1.333)';
+const LETTERS = [
+  'M29.67 13.78Q29.67 17.71 27.68 19.86Q25.69 22 21.96 22Q18.36 22 16.37 19.86Q14.38 17.71 14.38 13.78Q14.38 9.86 16.36 7.72Q18.33 5.59 22.05 5.59Q29.67 5.59 29.67 13.78ZM25.37 13.78Q25.37 10.97 24.62 9.69Q23.88 8.41 22.11 8.41Q20.29 8.41 19.5 9.7Q18.7 10.99 18.7 13.78Q18.7 16.6 19.51 17.9Q20.32 19.19 21.92 19.19Q23.73 19.19 24.55 17.91Q25.37 16.63 25.37 13.78Z',
+  'M41.38 21.71 37.15 14.54 35.38 15.77V21.71H31.27V0H35.38V12.43L41.03 5.88H45.44L39.89 12.05L45.87 21.71Z',
+  'M55.16 22Q51.48 22 49.47 19.83Q47.47 17.66 47.47 13.72Q47.47 11.09 48.41 9.27Q49.36 7.46 51.1 6.52Q52.84 5.59 55.22 5.59Q58.69 5.59 60.6 7.9Q62.52 10.21 62.52 14.47V14.58H51.78Q51.78 16.73 52.74 17.99Q53.7 19.25 55.37 19.25Q56.45 19.25 57.28 18.79Q58.12 18.33 58.41 17.36L62.29 17.7Q61.48 19.76 59.61 20.88Q57.74 22 55.16 22ZM55.16 8.18Q53.66 8.18 52.76 9.19Q51.87 10.21 51.81 12.01H58.54Q58.44 10.25 57.54 9.22Q56.64 8.18 55.16 8.18Z',
+  'M74.99 21.71H70.07L64.12 5.88H68.47L71.52 14.98Q71.74 15.71 72.56 18.64Q72.65 18.28 73.09 16.77Q73.54 15.26 76.82 5.88H81.12Z',
+  'M98 13.78Q98 17.71 96.01 19.86Q94.03 22 90.3 22Q86.7 22 84.71 19.86Q82.72 17.71 82.72 13.78Q82.72 9.86 84.69 7.72Q86.67 5.59 90.38 5.59Q98 5.59 98 13.78ZM93.7 13.78Q93.7 10.97 92.96 9.69Q92.21 8.41 90.44 8.41Q88.63 8.41 87.83 9.7Q87.03 10.99 87.03 13.78Q87.03 16.6 87.85 17.9Q88.66 19.19 90.25 19.19Q92.07 19.19 92.88 17.91Q93.7 16.63 93.7 13.78Z',
+];
+
+export function TokevoLogo() {
+  const path = useRef<SVGPathElement>(null);
+  const player = useRef<TokPlayer | null>(null);
+  useEffect(() => {
+    let left = false;
+    load()
+      .then(({ TokPlayer }) => {
+        if (left || !path.current) return;
+        path.current.setAttribute('transform', PLACE);
+        player.current = new TokPlayer(path.current, [], { body: false, bold: 1.2 });
+      })
+      .catch(() => undefined);
+    return () => {
+      left = true;
+      player.current?.stop();
+    };
+  }, []);
+  return (
+    <span className="inline-flex h-5 items-center" role="img" aria-label="Tokevo Docs" onPointerEnter={() => player.current?.play('happy', 1)}>
+      <svg viewBox="0 0 104.5 22" fill="currentColor" aria-hidden="true" className="h-full w-auto overflow-visible">
+        <path ref={path} className="tok" fillRule="evenodd" d={AT_REST} />
+        <g transform="translate(6.5 0)">{LETTERS.map((d) => <path key={d.slice(0, 12)} d={d} />)}</g>
+      </svg>
+    </span>
+  );
+}

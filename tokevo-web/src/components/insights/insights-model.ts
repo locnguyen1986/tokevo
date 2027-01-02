@@ -124,6 +124,11 @@ export function changeParts(e: Explanation | null): ChangePart[] {
 
 export const RUNS_GUIDE = "https://github.com/locnguyen1986/tokevo/blob/main/tokevo-cli/docs/run-command.md";
 
+export function budgetUse(runs: WorkloadRun[]): number | null {
+  const open = runs.filter((r) => r.state === "running" && !r.budget_reached && Number(r.budget_usd) > 0);
+  return open.length ? Math.max(...open.map((r) => Number(r.cost_usd) / Number(r.budget_usd))) : null;
+}
+
 export function runStatus(run: WorkloadRun): { label: string; stopped: boolean } {
   if (run.budget_reached) return { label: "Stopped at budget", stopped: true };
   return { label: { running: "Not closed", completed: "Completed", failed: "Failed" }[run.state] ?? run.state, stopped: false };

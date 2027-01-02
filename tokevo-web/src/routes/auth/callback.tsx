@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Button } from "@tokevo/ui";
+import { Button, Tok } from "@tokevo/ui";
 import { useAuth } from "@/stores/auth-store";
 import {
   retrieveOAuthState,
@@ -153,7 +153,7 @@ function OAuthCallbackPage() {
   return (
     <div className="flex h-screen items-center justify-center">
       <div className="text-center">
-        <div className="mb-4 inline-block h-8 w-8 animate-spin rounded-full border-4 border-solid border-current border-r-transparent motion-reduce:animate-[spin_1.5s_linear_infinite]" />
+        <Tok state="thinking" className="mx-auto mb-4" />
         <p role="status" className="text-sm text-muted-foreground">Completing sign-in and setting up your organizations. This can take up to 90 seconds…</p>
       </div>
     </div>

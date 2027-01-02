@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import { Button, Input, Label, SecondFactorSignIn } from "@tokevo/ui";
+import { Button, Input, Label, SecondFactorSignIn, Tok } from "@tokevo/ui";
 import {
   DialogDescription,
   DialogHeader,
@@ -77,6 +77,7 @@ export function LoginForm({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [hiding, setHiding] = useState(false);
   const [code, setCode] = useState("");
   const [challengeId, setChallengeId] = useState<string | null>(null);
   const [factorStep, setFactorStep] = useState<SecondFactorStep | null>(null);
@@ -317,6 +318,7 @@ export function LoginForm({
   };
 
   const isBusy = busy !== null;
+  const mood = isBusy ? "thinking" : hiding ? "shy" : error ? "stopped" : "idle";
 
   const title =
     view === "factor" ? "Confirm it is you"
@@ -338,7 +340,12 @@ export function LoginForm({
     : "Sign in to continue";
 
   return (
-    <div className={cn("flex flex-col gap-6", className)} {...props}>
+    <div
+      className={cn("flex flex-col gap-6", className)}
+      onFocus={(e) => setHiding(e.target instanceof HTMLInputElement && e.target.type === "password")}
+      onBlur={() => setHiding(false)}
+      {...props}
+    >
       {presentation === "dialog" ? (
         <DialogHeader className="text-left">
           <DialogTitle className="text-xl">{title}</DialogTitle>
@@ -346,6 +353,7 @@ export function LoginForm({
         </DialogHeader>
       ) : (
         <header className="text-left">
+          <Tok state={mood} className="mb-4 h-14" />
           <h2 className="text-xl font-semibold">{title}</h2>
           <p className="mt-2 text-sm text-muted-foreground">{description}</p>
         </header>

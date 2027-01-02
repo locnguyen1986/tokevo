@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ login: vi.fn(), bootstrap: vi.fn(), fetch: vi.fn() }));
@@ -72,4 +73,13 @@ it("goes back to the password from the code", async () => {
   await press("Sign in");
   await press("Back to sign in");
   expect((await field("Password")).value).toBe("");
+});
+
+it("has Tok look away while a password is typed", async () => {
+  const mood = () => document.querySelector("[data-slot=tok]")!.getAttribute("data-state");
+  const focus = async (label: string) => act(async () => (await field(label)).focus());
+  await focus("Password");
+  expect(mood()).toBe("shy");
+  await focus("Email");
+  expect(mood()).toBe("idle");
 });

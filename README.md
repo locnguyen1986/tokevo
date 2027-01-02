@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src="./tokevo-services/assets/banner.png" alt="Tokevo: see what your AI work costs, and what it's for. Next to it, the receipt of a factory run: $4.20 of a $5.00 budget, pull request merged." width="100%" />
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="./tokevo-services/assets/banner.png" />
+  <img src="./tokevo-services/assets/banner.svg" alt="Tokevo: see what your AI work costs, and what it's for. Next to it, the receipt of a factory run: $4.20 of a $5.00 budget, pull request merged." width="100%" />
+</picture>
 
 # Tokevo
 

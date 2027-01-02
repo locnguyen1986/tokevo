@@ -5,6 +5,7 @@ import type { Metadata } from 'next';
 import { source } from '@/lib/source';
 import { Bot, Home } from 'lucide-react';
 import { ThemeToggle } from '@/app/components/theme-toggle';
+import { TokevoLogo } from '@/app/components/tok';
 import { TopTabs } from '@/app/components/top-tabs';
 import type { Item, Node, Root } from 'fumadocs-core/page-tree';
 import './global.css';
@@ -93,12 +94,7 @@ export const metadata: Metadata = {
   },
 };
 
-const logoImages = (
-  <>
-    <span className="inline-flex items-center h-5" role="img" aria-label="Tokevo Docs"><img src="/docs/images/tokevo-wordmark.svg" alt="" aria-hidden="true" className="h-full w-auto dark:hidden" /><img src="/docs/images/tokevo-wordmark-dark.svg" alt="" aria-hidden="true" className="h-full hidden w-auto dark:block" /></span>
-    
-  </>
-);
+const logoImages = <TokevoLogo />;
 
 const logo = (
   <a href="/docs/getting-started/introduction" className="inline-flex items-center gap-2.5">
