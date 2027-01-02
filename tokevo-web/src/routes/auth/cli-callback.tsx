@@ -5,6 +5,7 @@ import {
   Copy,
 } from "lucide-react";
 import { useAuth } from "@/stores/auth-store";
+import { Tok } from "@tokevo/ui";
 import { BrandLogo } from "@/components/brand-logo";
 import { snapshotAndCleanOAuthCallback } from "@tokevo/session/oauth-callback";
 import { getAuthConfig } from "@tokevo/session/auth-config";
@@ -107,7 +108,7 @@ function CliCallbackPage() {
     return (
       <div className="flex h-screen items-center justify-center bg-[#fcf9f7] font-arbiter">
         <div className="text-center flex flex-col items-center gap-4">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-solid border-[#030302] border-r-transparent" />
+          <Tok state="thinking" className="[--brand-mark:var(--brand-plum)]" />
           <p className="text-[rgba(0,0,0,0.6)] text-[16px]">Processing authentication...</p>
         </div>
       </div>

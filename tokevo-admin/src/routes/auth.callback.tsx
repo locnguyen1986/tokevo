@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Loader2, ShieldAlert } from "lucide-react";
-import { Button } from "@tokevo/ui";
+import { ShieldAlert } from "lucide-react";
+import { Button, Tok } from "@tokevo/ui";
 
 import { useAuth } from "@/stores/auth-store";
 import { retrieveOAuthState, exchangeCodeForTokens, exchangeGoogleCode, linkGoogleAccount, GoogleLinkError } from "@tokevo/session/oauth";
@@ -147,8 +147,8 @@ function OAuthCallbackPage() {
   }
 
   return (
-    <div className="flex h-dvh items-center justify-center">
-      <Loader2 className="size-5 animate-spin text-muted-foreground" />
+    <div role="status" aria-label="Signing in" className="flex h-dvh items-center justify-center">
+      <Tok state="thinking" />
     </div>
   );
 }

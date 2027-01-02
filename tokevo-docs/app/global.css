@@ -134,3 +134,26 @@ article[class*="grid-area:main"] {
   --color-fd-accent-foreground: #f8f1f6;
   --color-fd-ring: #f6de4f;
 }
+
+.tok {
+  fill: #8a1f66;
+}
+
+.dark .tok {
+  fill: #f6de4f;
+}
+
+.tok-bit {
+  fill: #c6a6f2;
+}
+
+tok-mascot,
+tok-mascot svg {
+  display: block;
+}
+
+tok-mascot svg {
+  height: 100%;
+  width: auto;
+  overflow: visible;
+}

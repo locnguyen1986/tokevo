@@ -15,7 +15,7 @@ vi.mock("@tokevo/session/oauth", async (original) => ({
   ...await original<typeof import("@tokevo/session/oauth")>(),
   exchangeCodeForTokens: mocks.exchange,
 }));
-vi.mock("@tokevo/ui", () => ({ Button: ({ children }: { children: React.ReactNode }) => <button>{children}</button> }));
+vi.mock("@tokevo/ui", () => ({ Tok: () => null, Button: ({ children }: { children: React.ReactNode }) => <button>{children}</button> }));
 
 import { storeOAuthState } from "@tokevo/session/oauth";
 import { Route } from "../routes/auth.callback";

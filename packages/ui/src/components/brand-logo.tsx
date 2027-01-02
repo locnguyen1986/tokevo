@@ -1,12 +1,15 @@
-import type * as React from "react";
+import * as React from "react";
 
 import { cn } from "../lib/utils";
+import { REST, type TokState, tokPath } from "../tok/pose";
+import { useTok } from "./tok";
 
 interface BrandLogoProps
   extends Omit<React.ComponentProps<"span">, "children"> {
   wordmark?: React.ReactNode | null;
   product?: React.ReactNode;
   size?: "sm" | "md" | "lg";
+  mood?: TokState;
 }
 
 const MARK_SIZE: Record<NonNullable<BrandLogoProps["size"]>, string> = {
@@ -15,8 +18,9 @@ const MARK_SIZE: Record<NonNullable<BrandLogoProps["size"]>, string> = {
   lg: "h-6",
 };
 
-const TOK_PATH =
-  "M8.46 1.73H10.71A1.12 1.12 0 0 1 11.83 2.85V5.6H16.52A2.24 2.24 0 0 1 18.76 7.84V11.11A2.24 2.24 0 0 1 16.52 13.35H12.24V15.49A1.33 1.33 0 0 0 13.56 16.82H16.62A1.12 1.12 0 0 1 17.74 17.94V20.59A1.12 1.12 0 0 1 16.62 21.71H12.75A5.4 5.4 0 0 1 7.34 16.31V13.35H2.24A2.24 2.24 0 0 1 0 11.11V7.84A2.24 2.24 0 0 1 2.24 5.6H7.34V2.85A1.12 1.12 0 0 1 8.46 1.73ZM6.32 8.66A1.33 1.33 0 0 1 8.97 8.66V10.29A1.33 1.33 0 0 1 6.32 10.29ZM12.13 8.66A1.33 1.33 0 0 1 14.78 8.66V10.29A1.33 1.33 0 0 1 12.13 10.29Z";
+const TOK_PLACE = "matrix(.05098 0 0 .05098 -3.671 -1.333)";
+const TOK_BOLD = 1.2;
+const TOK_AT_REST = tokPath(REST, 1, TOK_BOLD);
 
 const LETTER_PATHS = [
   "M29.67 13.78Q29.67 17.71 27.68 19.86Q25.69 22 21.96 22Q18.36 22 16.37 19.86Q14.38 17.71 14.38 13.78Q14.38 9.86 16.36 7.72Q18.33 5.59 22.05 5.59Q29.67 5.59 29.67 13.78ZM25.37 13.78Q25.37 10.97 24.62 9.69Q23.88 8.41 22.11 8.41Q20.29 8.41 19.5 9.7Q18.7 10.99 18.7 13.78Q18.7 16.6 19.51 17.9Q20.32 19.19 21.92 19.19Q23.73 19.19 24.55 17.91Q25.37 16.63 25.37 13.78Z",
@@ -26,21 +30,35 @@ const LETTER_PATHS = [
   "M98 13.78Q98 17.71 96.01 19.86Q94.03 22 90.3 22Q86.7 22 84.71 19.86Q82.72 17.71 82.72 13.78Q82.72 9.86 84.69 7.72Q86.67 5.59 90.38 5.59Q98 5.59 98 13.78ZM93.7 13.78Q93.7 10.97 92.96 9.69Q92.21 8.41 90.44 8.41Q88.63 8.41 87.83 9.7Q87.03 10.99 87.03 13.78Q87.03 16.6 87.85 17.9Q88.66 19.19 90.25 19.19Q92.07 19.19 92.88 17.91Q93.7 16.63 93.7 13.78Z",
 ] as const;
 
-function Tok() {
-  return <path fill="var(--brand-mark)" fillRule="evenodd" d={TOK_PATH} />;
+function LogoTok({ mood = "idle" }: { mood?: TokState }) {
+  const path = React.useRef<SVGPathElement>(null);
+  const none = React.useRef<SVGGElement>(null);
+  const player = useTok(path, none, { state: mood, body: false, bold: TOK_BOLD });
+  return (
+    <path
+      ref={path}
+      transform={TOK_PLACE}
+      fill="var(--brand-mark)"
+      fillRule="evenodd"
+      d={TOK_AT_REST}
+      onPointerEnter={() => player.current?.play("happy", 1)}
+    />
+  );
 }
 
-function TokevoWordmark({ className, ...props }: React.ComponentProps<"svg">) {
+type MarkProps = React.ComponentProps<"svg"> & { mood?: TokState };
+
+function TokevoWordmark({ className, mood, ...props }: MarkProps) {
   return (
     <svg
       viewBox="0 0 104.5 22"
       fill="currentColor"
       aria-hidden="true"
       focusable="false"
-      className={cn("w-auto shrink-0", className)}
+      className={cn("w-auto shrink-0 overflow-visible", className)}
       {...props}
     >
-      <Tok />
+      <LogoTok mood={mood} />
       <g transform="translate(6.5 0)">
         {LETTER_PATHS.map((d) => (
           <path key={d.slice(0, 12)} d={d} />
@@ -50,16 +68,16 @@ function TokevoWordmark({ className, ...props }: React.ComponentProps<"svg">) {
   );
 }
 
-function TokevoMark({ className, ...props }: React.ComponentProps<"svg">) {
+function TokevoMark({ className, mood, ...props }: MarkProps) {
   return (
     <svg
       viewBox="0 0 18.8 22"
       aria-hidden="true"
       focusable="false"
-      className={cn("w-auto shrink-0", className)}
+      className={cn("w-auto shrink-0 overflow-visible", className)}
       {...props}
     >
-      <Tok />
+      <LogoTok mood={mood} />
     </svg>
   );
 }
@@ -68,6 +86,7 @@ function BrandLogo({
   wordmark = "Tokevo",
   product,
   size = "md",
+  mood,
   className,
   ...props
 }: BrandLogoProps) {
@@ -80,9 +99,9 @@ function BrandLogo({
       {...props}
     >
       {wordmark != null ? (
-        <TokevoWordmark className={MARK_SIZE[size]} />
+        <TokevoWordmark mood={mood} className={MARK_SIZE[size]} />
       ) : (
-        <TokevoMark className={MARK_SIZE[size]} />
+        <TokevoMark mood={mood} className={MARK_SIZE[size]} />
       )}
       {product != null && (
         <span className="text-eyebrow text-muted-foreground">{product}</span>

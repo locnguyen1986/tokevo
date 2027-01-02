@@ -1,4 +1,5 @@
 import { formatInt } from "@tokevo/analytics";
+import { Tok } from "@tokevo/ui";
 import type { LatestRequest } from "./use-latest-request";
 import { requestCost } from "./setup-model";
 
@@ -8,6 +9,7 @@ export function ReceiptPanel({ ready, name, latest }: { ready: boolean; name: st
   const { request, failure } = latest;
   return (
     <div aria-live="polite" data-testid="setup-receipt" className="rounded-xl bg-primary p-6 text-primary-foreground">
+      <Tok state={request ? "idle" : ready ? "watching" : "asleep"} level={0.5} cheer={Boolean(request)} className="mb-5 h-20 [--brand-lilac:currentColor] [--brand-mark:currentColor]" />
       {request ? (
         <div className="space-y-4">
           <h2 className="break-words text-2xl font-semibold leading-tight tracking-tight">{name} is connected</h2>

@@ -1,3 +1,5 @@
+import { TokPlayer } from "./tok.js";
+
 const flow = document.getElementById("flow");
 const NS = "http://www.w3.org/2000/svg";
 const jobs = [
@@ -63,6 +65,12 @@ const land = (job) => {
   all(".did").forEach((d, i) => (d.textContent = job.did[i]));
   draw();
 };
+const mascot = new TokPlayer($("#flow-tok"), Array.from({ length: 6 }, () => make("rect", "tok-bit", $("#flow-bits"))));
+const eyes = { x: 131, y: 167 };
+const watch = (x, y) => {
+  const d = Math.max(60, Math.hypot(x - eyes.x, y - eyes.y));
+  mascot.look({ x: (x - eyes.x) / d, y: (y - eyes.y) / d });
+};
 const say = (text, cls) => { state.textContent = text; state.setAttribute("class", `state ${cls}`); };
 
 let clock = 0, last = 0, next = 0, turn = 0, live = [], pulse = -9999, landed = -9999;
@@ -70,19 +78,20 @@ const move = (m) => {
   const { job, ask } = m, t = clock - m.born, way = ways[job.from];
   if (t < IN) {
     const at = way.getPointAtLength(way.getTotalLength() * ease(t / IN));
+    watch(at.x, at.y);
     return put(ask, at.x, at.y, unit(t / 250));
   }
   const s = t - IN;
   if (s < SCAN) {
-    if (!m.checking) { m.checking = true; say("Checking", ""); }
+    if (!m.checking) { m.checking = true; say("Checking", ""); mascot.set("reading"); }
     const k = unit(s / (SCAN * 0.6)), x = ask.x - ask.w / 2 + ask.w * k;
     set(scan, { x1: x, x2: x, y1: ask.y - 20, y2: ask.y + 20 });
     scan.style.opacity = k < 1 ? "1" : "0";
     if (k >= 1 && !m.judged) {
       m.judged = true;
-      if (job.stop) { say("Blocked", "stop"); ask.g.setAttribute("class", "ask stop"); ask.write([["card number, blocked", ""]]); }
-      else if (job.hide) { say("1 key masked", "mask"); const [a, b] = job.ask.split(job.hide); ask.write([[a, ""], ["[masked]", "hid"], [b, ""]]); }
-      else say("Clear", "");
+      if (job.stop) { say("Blocked", "stop"); mascot.set("stopped"); ask.g.setAttribute("class", "ask stop"); ask.write([["card number, blocked", ""]]); }
+      else if (job.hide) { say("1 key masked", "mask"); mascot.set("idle"); watch(ask.x + 60, ask.y); const [a, b] = job.ask.split(job.hide); ask.write([[a, ""], ["[masked]", "hid"], [b, ""]]); }
+      else { say("Clear", ""); mascot.set("idle"); mascot.play("happy", 1.5); }
       put(ask, 240, ask.y, 1);
     }
     return;
@@ -90,15 +99,15 @@ const move = (m) => {
   if (job.stop) {
     const u = s - SCAN;
     put(ask, 240, ask.y, 1 - unit((u - 700) / 500));
-    if (u >= STOP) { ask.g.remove(); m.done = true; say("On", ""); }
+    if (u >= STOP) { ask.g.remove(); m.done = true; say("On", ""); mascot.set("idle"); mascot.look(null); }
     return;
   }
   const u = s - SCAN;
   if (u < PASS) { m.y ??= ask.y; return put(ask, 240, m.y + 30 * ease(u / PASS), 1 - unit((u - PASS * 0.5) / (PASS * 0.5)), 1 - 0.35 * (u / PASS)); }
   if (!m.dots) { ask.g.remove(); pulse = clock; m.dots = exits.map(() => { const c = make("circle", "dot", layer); c.setAttribute("r", 5); return c; }); }
   const k = unit((u - PASS) / OUT);
-  m.dots.forEach((d, i) => { const at = exits[i].getPointAtLength(exits[i].getTotalLength() * ease(k)); set(d, { cx: at.x, cy: at.y }); });
-  if (k >= 1) { m.dots.forEach((d) => d.remove()); m.done = true; landed = clock; land(job); say("On", ""); }
+  m.dots.forEach((d, i) => { const at = exits[i].getPointAtLength(exits[i].getTotalLength() * ease(k)); set(d, { cx: at.x, cy: at.y }); if (i === 1) watch(at.x, at.y); });
+  if (k >= 1) { m.dots.forEach((d) => d.remove()); m.done = true; landed = clock; land(job); say("On", ""); mascot.look(null); }
 };
 const step = (now) => {
   const dt = Math.min(now - last, 60);
@@ -122,7 +131,7 @@ const step = (now) => {
   requestAnimationFrame(step);
 };
 let paused = matchMedia("(prefers-reduced-motion: reduce)").matches, seen = true;
-const label = () => (pause.textContent = paused ? "Play" : "Pause");
+const label = () => { pause.textContent = paused ? "Play" : "Pause"; mascot.hold(paused); };
 pause.addEventListener("click", () => { paused = !paused; label(); });
 new IntersectionObserver(([e]) => (seen = e.isIntersecting)).observe(flow);
 pause.hidden = false;

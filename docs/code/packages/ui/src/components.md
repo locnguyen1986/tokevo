@@ -15,9 +15,13 @@ The first letter is Tok, the mascot ([brand](../../../../brand.md)), painted wit
 
 Height of the wordmark.
 
-### `TOK_PATH`, `LETTER_PATHS`
+### `TOK_PLACE`, `LETTER_PATHS`
 
-Tok, head on the x-height and foot on the baseline, then the letters o, k, e, v, o. The eyes are holes, so the surface shows through.
+Tok, head on the x-height and foot on the baseline, then the letters o, k, e, v, o. The eyes are holes, so the surface shows through. `TOK_BOLD` makes them a little larger, because the wordmark is small.
+
+### `LogoTok`
+
+Only the eyes move, and only now and then, because the logo is on screen all day.
 
 ### `TokevoWordmark`
 
@@ -291,3 +295,13 @@ The rail toggle sits beside the brand while the rail is expanded and in the navb
 Toggling swaps which of the two is shown, so `focusHandoff` carries focus across — a keyboard user can toggle straight back instead of landing on \<body>.
 
 - `focusHandoff.current = !isMobile && document.activeElement === event.currentTarget;`: The mobile drawer manages its own focus (trap, then restore).
+
+## tok.tsx
+
+### `useTok`
+
+Gives a path to a `TokPlayer`. React draws the path once, in its still form, and the player changes `d` after that, so a moving Tok causes no renders.
+
+### `Tok`
+
+`cheer` plays `happy` once and goes back to `state`. A sleeping Tok opens its eyes when the pointer is on it.

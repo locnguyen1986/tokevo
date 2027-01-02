@@ -119,3 +119,9 @@ Print `question` (no newline) and read the answer from `input`.
 ## style.rs
 
 Minimal chalk replacement: ANSI styling gated on stdout being a terminal, NO_COLOR, and FORCE_COLOR — the same signals chalk keys off.
+
+## tok.rs
+
+### `Waiting`
+
+Tok looks around on one line while the command waits. It writes to stderr and only for a person: not in CI, not into a pipe and not when colours are off, so scripts and `--json` see nothing of it. Dropping it clears the line.

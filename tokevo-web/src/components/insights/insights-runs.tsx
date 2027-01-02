@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { Badge, Button } from "@tokevo/ui";
+import { Badge, Button, Tok } from "@tokevo/ui";
 import { ErrorBanner, Panel, formatCount, formatCurrency, formatDate, formatInt } from "@tokevo/analytics";
 
 import { useLoaded } from "@/components/people/people-data";
 import { economicsService, type WorkloadRun, type WorkloadRuns } from "@/services/economics-service";
-import { RUNS_GUIDE, runResult, runStatus } from "./insights-model";
+import { budgetUse, RUNS_GUIDE, runResult, runStatus } from "./insights-model";
 
 const FIRST = 8;
 const ROW = "grid grid-cols-2 gap-x-4 gap-y-1 px-4 py-3 md:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.6fr)] md:items-center";
@@ -33,11 +33,13 @@ function Runs({ data }: { data: WorkloadRuns }) {
   const [all, setAll] = useState(false);
   const runs = data.runs ?? [];
   const shown = all ? runs : runs.slice(0, FIRST);
+  const used = budgetUse(runs);
   return (
     <>
-      <p className="border-b border-border px-4 py-3 text-sm">
-        <span className="font-medium tabular-nums">{formatCount(data.total, "run")}, {formatCurrency(data.cost_usd)}</span>
-        {data.stopped > 0 ? <span className="text-muted-foreground"> · {formatInt(data.stopped)} stopped at the budget</span> : null}
+      <p className="flex items-center gap-3 border-b border-border px-4 py-3 text-sm">
+        {used !== null ? <Tok state="watching" level={used} className="h-8" /> : null}
+        <span><span className="font-medium tabular-nums">{formatCount(data.total, "run")}, {formatCurrency(data.cost_usd)}</span>
+        {data.stopped > 0 ? <span className="text-muted-foreground"> · {formatInt(data.stopped)} stopped at the budget</span> : null}</span>
       </p>
       <div className={`${ROW} hidden border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground md:grid`} aria-hidden>
         <span>Run</span><span>State</span><span>Cost</span><span>Result</span>

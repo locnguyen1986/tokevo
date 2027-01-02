@@ -351,6 +351,7 @@ impl Install {
             .map_err(|err| format!("could not start {}: {err}", launcher(bundle).display()))?;
         let ready = format!("http://127.0.0.1:{web}/readyz");
         let started = Instant::now();
+        let _tok = crate::ui::tok::Waiting::show("Waiting until it is ready");
         loop {
             if http_get(&ready, vec![], Some(Duration::from_secs(2))).is_ok_and(|r| r.ok()) {
                 return Ok(());

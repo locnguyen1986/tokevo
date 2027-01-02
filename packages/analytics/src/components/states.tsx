@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { AlertTriangle, Inbox, RefreshCw } from "lucide-react";
-import { Button, Skeleton } from "@tokevo/ui";
+import { AlertTriangle, RefreshCw } from "lucide-react";
+import { Button, Skeleton, Tok } from "@tokevo/ui";
 import { cn } from "../lib/cn";
 
 export function Panel({
@@ -61,9 +61,7 @@ export function EmptyState({
         className,
       )}
     >
-      <div className="flex size-9 items-center justify-center rounded-full bg-muted text-muted-foreground">
-        {icon ?? <Inbox className="size-4" aria-hidden />}
-      </div>
+      {icon ? <div className="flex size-9 items-center justify-center rounded-full bg-muted text-muted-foreground">{icon}</div> : <Tok state="asleep" body={false} className="h-12" />}
       <p className="text-sm font-medium">{title}</p>
       {description && <p className="max-w-sm text-xs text-muted-foreground">{description}</p>}
     </div>
