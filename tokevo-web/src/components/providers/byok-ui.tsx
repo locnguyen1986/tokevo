@@ -6,7 +6,7 @@ import { kindMeta, type Tone } from "./byok-model";
 
 export const SOURCE_COLOR = {
   tokevo: "var(--chart-1)",
-  org_key: "var(--palette-blue)",
+  org_key: "var(--own-key)",
   org_key_fallback: "var(--palette-amber)",
 } as const;
 
@@ -14,7 +14,7 @@ const TONE_COLOR: Record<Tone, string> = {
   green: "var(--success)",
   red: "var(--destructive)",
   amber: "var(--warning)",
-  blue: "var(--palette-blue)",
+  teal: "var(--own-key)",
   primary: "var(--primary)",
   gray: "var(--muted-foreground)",
   purple: "var(--palette-purple)",
@@ -48,7 +48,7 @@ export function ProviderLogo({ kind, size = 28 }: { kind: string; size?: number 
 
 type CalloutTone = "info" | "warn" | "danger" | "ok" | "primary";
 const CALLOUT: Record<CalloutTone, { color: string; Icon: typeof Info }> = {
-  info: { color: "var(--palette-blue)", Icon: Info },
+  info: { color: "var(--info)", Icon: Info },
   warn: { color: "var(--warning)", Icon: AlertTriangle },
   danger: { color: "var(--destructive)", Icon: AlertTriangle },
   ok: { color: "var(--success)", Icon: CircleCheck },

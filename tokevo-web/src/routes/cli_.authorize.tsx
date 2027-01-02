@@ -359,7 +359,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#fcf9f7] px-4 py-8 font-arbiter text-[#030302] [color-scheme:light]">
       <div className="w-full max-w-md rounded-[28px] bg-gradient-to-b from-white/80 to-white p-8 text-center shadow-[0px_12px_24px_4px_rgba(0,0,0,0.08),0px_2px_4px_-1px_rgba(0,0,0,0.06)]">
-        <BrandLogo className="mx-auto mb-8 h-[22px] text-[#030302]" />
+        <BrandLogo className="mx-auto mb-8 h-[22px] text-[#030302] [--brand-mark:var(--brand-plum)]" />
         {children}
       </div>
     </div>

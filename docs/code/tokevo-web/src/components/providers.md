@@ -196,7 +196,7 @@ Insights: the share of metered requests the organization's keys served. One stri
 
 ## byok-ui.tsx
 
-Presentational pieces the BYOK screens share. Colour identity is fixed on every screen: blue is "your key", the primary orange is Tokevo, amber is fallback.
+Presentational pieces the BYOK screens share. Colour identity is fixed on every screen: teal (`--own-key`) is "your key", fig is Tokevo, amber is fallback.
 
 ### `RadioCard`
 

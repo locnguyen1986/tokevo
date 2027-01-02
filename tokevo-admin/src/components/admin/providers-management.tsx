@@ -825,7 +825,7 @@ export function ProvidersManagement() {
                           </span>
                         )}
                         {model.supports_images && (
-                          <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] text-blue-700 dark:bg-blue-900/20 dark:text-blue-300">
+                          <span className="rounded-full bg-info/15 px-2 py-0.5 text-[11px] text-info">
                             Vision
                           </span>
                         )}
@@ -1019,7 +1019,7 @@ export function ProvidersManagement() {
                         {provider.active ? "Active" : "Inactive"}
                       </span>
                       {provider.category && (
-                        <span className="px-2 py-0.5 text-xs rounded-full bg-blue-100 text-blue-700 dark:bg-blue-900/20 dark:text-blue-400">
+                        <span className="px-2 py-0.5 text-xs rounded-full bg-info/15 text-info">
                           {categoryLabel(provider.category)}
                         </span>
                       )}

@@ -47,7 +47,7 @@ const elk = new ELK();
 
 const SCOPE_HEADER_COLOR: Record<ScopeKind, string> = {
   platform: "bg-purple-600 text-white",
-  org: "bg-blue-600 text-white",
+  org: "bg-info text-info-foreground",
 };
 
 const CARD_WIDTH = 240;
@@ -108,7 +108,7 @@ function ScopeCardNode({ data }: NodeProps<ScopeCardData>) {
               className={cn(
                 "group flex w-full items-center justify-between gap-2 rounded-md border px-2 py-1 text-left text-xs transition-colors",
                 entry.role.IsSystem
-                  ? "border-blue-500/30 bg-blue-500/10 text-blue-900 hover:bg-blue-500/20 dark:text-blue-100"
+                  ? "border-info/30 bg-info/15 text-info hover:bg-info/20"
                   : "border-border bg-muted/40 hover:bg-muted",
               )}
               title={String(entry.role.Name)}
@@ -224,7 +224,7 @@ export default function RBACDiagram({
           id: `containment:${node.parent}->${node.kind}`,
           source: `scope:${node.parent}`,
           target: `scope:${node.kind}`,
-          style: { strokeWidth: 1.5, stroke: "#94a3b8" },
+          style: { strokeWidth: 1.5, stroke: "var(--muted-foreground)" },
           animated: false,
         });
       }
@@ -360,13 +360,13 @@ export default function RBACDiagram({
         elementsSelectable
         proOptions={{ hideAttribution: true }}
       >
-        <Background gap={20} color="#e2e8f0" />
+        <Background gap={20} color="var(--border)" />
         <Controls showInteractive={false} />
         <MiniMap
           pannable
           zoomable
-          nodeStrokeColor="#3b82f6"
-          nodeColor="#dbeafe"
+          nodeStrokeColor="var(--info)"
+          nodeColor="var(--muted)"
         />
       </ReactFlow>
 

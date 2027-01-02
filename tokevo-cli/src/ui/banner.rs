@@ -1,31 +1,21 @@
 use crate::ui::style;
 
+const BANNER: [&str; 5] = [
+    "       ▄▄",
+    "  ▄▄▄▄▄██▄▄▄▄▄",
+    "  ████ ███ ███   ▀█▀ █▀█ █▄▀ █▀▀ █ █ █▀█",
+    "  ▀▀▀▀▀██▀▀▀▀▀    █  █▄█ █ █ ██▄ ▀▄▀ █▄█",
+    "       ▀█▄▄▄",
+];
+
 pub fn print_banner() {
-    let banner = [
-        "    ░▄██▄░",
-        "  ▒██▀  ▀██▒   ▀█▀ █▀█ █▄▀ ▄▀█ █▀▄▀█ ▄▀█ █▄▀",
-        "  ██▒ █▓█ ▒██   █  █▄█ █ █ █▀█ █ ▀ █ █▀█ █ █",
-        "  ▒██▄  ▄██▒",
-        "    ░▀██▀░",
-    ];
-    println!();
-    for line in banner {
-        println!("{}", style::cyan(line));
-    }
-    println!();
+    println!("{}", banner_text());
 }
 
 pub fn banner_text() -> String {
-    let banner = [
-        "    ░▄██▄░",
-        "  ▒██▀  ▀██▒   ▀█▀ █▀█ █▄▀ ▄▀█ █▀▄▀█ ▄▀█ █▄▀",
-        "  ██▒ █▓█ ▒██   █  █▄█ █ █ █▀█ █ ▀ █ █▀█ █ █",
-        "  ▒██▄  ▄██▒",
-        "    ░▀██▀░",
-    ];
     let mut out = String::from("\n");
-    for line in banner {
-        out.push_str(&style::cyan(line));
+    for line in BANNER {
+        out.push_str(&style::yellow(line));
         out.push('\n');
     }
     out

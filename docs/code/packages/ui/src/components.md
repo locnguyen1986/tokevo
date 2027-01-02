@@ -6,26 +6,26 @@
 
 `BrandLogo` is the one lockup every Tokevo surface shares: the Tokevo wordmark. It is a design-system primitive so the customer app and the admin console render the same brand from the same code.
 
-The wordmark is inlined as SVG and painted with `currentColor`, so it follows the surrounding text colour: a dark sidebar, a hard-coded light card and the docs site all read correctly without shipping per-theme assets.
+The first letter is Tok, the mascot ([brand](../../../../brand.md)), painted with `--brand-mark`. The other letters are painted with `currentColor`, so they follow the surrounding text colour: a dark sidebar, a hard-coded light card and the docs site all read correctly without shipping per-theme assets.
 
-- `wordmark` — pass `null` to collapse to the "T" glyph alone (collapsed sidebars). Any other value renders the full wordmark; a string value is also used as the accessible label.
+- `wordmark` — pass `null` to collapse to Tok alone (collapsed sidebars). Any other value renders the full wordmark; a string value is also used as the accessible label.
 - `product` — a quiet secondary label ("Admin", "Console") rendered after the wordmark, for surfaces that must say which product they are.
 
 ### `BrandLogoProps.size`
 
 Height of the wordmark.
 
-### `WORDMARK_PATHS`
+### `TOK_PATH`, `LETTER_PATHS`
 
-Glyph paths of the Tokevo wordmark, left to right.
+Tok, head on the x-height and foot on the baseline, then the letters o, k, e, v, o. The eyes are holes, so the surface shows through.
 
 ### `TokevoWordmark`
 
-The full "Tokevo" wordmark, painted with `currentColor`.
+The full "Tokevo" wordmark.
 
 ### `TokevoMark`
 
-The "T" glyph of the wordmark alone, for collapsed rails.
+Tok alone, for collapsed rails.
 
 ## command-palette.tsx
 
@@ -118,7 +118,7 @@ Hydrate from cookies on mount. Runs once (no deps) — re-hydration on re-render
 
 ### `sidebarMenuButtonVariants`
 
-- `"peer/menu-button relative flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sm ...`: Active state ships with a 2px Blaze Orange left accent (::before), bg-tint, and font-medium. focus-visible ring is 3px (matches Button) with a ring-offset against the sidebar surface so it's visible on cream bg.
+- `"peer/menu-button relative flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sm ...`: Active state ships with a 2px brand left accent (::before), bg-tint, and font-medium. focus-visible ring is 3px (matches Button) with a ring-offset against the sidebar surface so it's visible on cream bg.
 
 ### `SidebarMenuSkeleton`
 
@@ -204,7 +204,7 @@ Render inside a `DropdownMenuContent`: one row, "Theme" beside a Light / Dark / 
 
 ### `toggleVariants`
 
-- `segmented:`: Brand-tinted active state, used for segmented controls / filter chips. Inactive reads as muted text; active is soft Blaze Orange tint + orange text so multiple active chips don't fight for attention.
+- `segmented:`: Brand-tinted active state, used for segmented controls / filter chips. Inactive reads as muted text; active is soft brand tint + brand text so multiple active chips don't fight for attention.
 - `xs: "h-7 px-2 min-w-7 text-xs gap-1",`: Tighter than `sm` — matches the h-7 / text-[11px] segmented toggles used for view switchers and filters.
 
 ## workspace-account-menu.tsx

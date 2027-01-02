@@ -90,7 +90,7 @@ export function KeysTab({ data, loading, onAdd, onOpen, onRotate, onChanged, onP
           loading={!kpis}
           value={kpis ? formatInt(kpis.requests_via_keys) : "—"}
           hint={kpis ? `${formatPercent(kpis.requests_total ? kpis.requests_via_keys / kpis.requests_total : 0)} of requests · ${kpis.window_days} days` : undefined}
-          className="border-l-[3px] border-l-[color:var(--palette-blue)]"
+          className="border-l-[3px] border-l-[color:var(--own-key)]"
         />
         <KpiTile
           label="Internal cost"

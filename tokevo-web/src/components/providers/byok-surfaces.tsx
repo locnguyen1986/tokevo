@@ -37,7 +37,7 @@ export function ByokBillingSection() {
           loading={!usage.data}
           value={formatCurrency(keys.charged)}
           hint={`${formatInt(keys.requests)} requests · internal value ${formatCurrency(keys.cost)} · 30 days`}
-          className="border-l-[3px] border-l-[color:var(--palette-blue)]"
+          className="border-l-[3px] border-l-[color:var(--own-key)]"
         />
         <KpiTile label="Platform fee" value="0%" hint="On requests your keys serve · not charged" />
       </div>
@@ -113,7 +113,7 @@ export function ByokBudgetsCallout() {
 }
 
 function servedPill(model: MemberProviderModel, precedence: Precedence) {
-  if (model.status === "active") return <Pill tone="blue">Your key</Pill>;
+  if (model.status === "active") return <Pill tone="teal">Your key</Pill>;
   return modelFallsBack(model, precedence) ? <Pill tone="amber">Tokevo (fallback)</Pill> : <Pill tone="red">Unavailable</Pill>;
 }
 
@@ -184,7 +184,7 @@ export function ByokInsightsStrip({ days }: { days: number }) {
   return (
     <div className="space-y-3" data-testid="byok-insights">
       <div
-        className="flex flex-wrap items-baseline gap-x-6 gap-y-1 rounded-xl border border-l-[3px] border-border border-l-[color:var(--palette-blue)] bg-card px-4 py-3"
+        className="flex flex-wrap items-baseline gap-x-6 gap-y-1 rounded-xl border border-l-[3px] border-border border-l-[color:var(--own-key)] bg-card px-4 py-3"
         data-testid="byok-insights-share"
       >
         <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Your-key share</p>

@@ -40,13 +40,13 @@ export function CredentialSourcePanel({ orgId, days }: { orgId: number; days: nu
       <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
         <KpiTile label="Usage cost" loading={loading} value={t ? formatCurrency(t.usage_cost_usd) : "—"} hint={`all traffic · ${days} ${days === 1 ? "day" : "days"}`} spark={chart.map((d) => d.tokevo + d.org_key + d.fallback)} sparkColor="var(--primary)" />
         <KpiTile label="Charged by Tokevo" loading={loading} value={t ? formatCurrency(t.charged_usd) : "—"} hint={t ? `incl. ${formatCurrency(t.fallback_usd)} fallback` : undefined} className="border-l-[3px] border-l-[color:var(--chart-1)]" />
-        <KpiTile label="Via your keys" loading={loading} value={t ? formatCurrency(t.via_keys_cost_usd) : "—"} hint={`internal price · ${formatCurrency(chargedForKeys)} charged`} className="border-l-[3px] border-l-[color:var(--palette-blue)]" />
+        <KpiTile label="Via your keys" loading={loading} value={t ? formatCurrency(t.via_keys_cost_usd) : "—"} hint={`internal price · ${formatCurrency(chargedForKeys)} charged`} className="border-l-[3px] border-l-[color:var(--own-key)]" />
         <KpiTile
           label="Your-key share"
           loading={loading}
           value={t ? formatPercent(t.requests_total ? t.requests_via_keys / t.requests_total : 0) : "—"}
           hint={t ? `${formatInt(t.requests_via_keys)} of ${formatInt(t.requests_total)} requests` : undefined}
-          className="border-l-[3px] border-l-[color:var(--palette-blue)]"
+          className="border-l-[3px] border-l-[color:var(--own-key)]"
         />
         <KpiTile
           label="Fallback rate"
@@ -119,7 +119,7 @@ export function CredentialSourcePanel({ orgId, days }: { orgId: number; days: nu
           {(data?.top_models ?? []).map((m) => (
             <Row key={m.model}>
               <Cell><ModelCell name={modelTail(m.model)} sub={m.model} color={m.served_by === "org_key" ? SOURCE_COLOR.org_key : m.served_by === "tokevo" ? SOURCE_COLOR.tokevo : "var(--muted-foreground)"} /></Cell>
-              <Cell>{m.served_by === "org_key" ? <Pill tone="blue">Your key</Pill> : m.served_by === "tokevo" ? <Pill tone="primary">Tokevo</Pill> : <Pill>Mixed</Pill>}</Cell>
+              <Cell>{m.served_by === "org_key" ? <Pill tone="teal">Your key</Pill> : m.served_by === "tokevo" ? <Pill tone="primary">Tokevo</Pill> : <Pill>Mixed</Pill>}</Cell>
               <Cell right>{formatInt(m.requests)}</Cell>
               <Cell right>{formatCurrency(m.list_value_usd)}</Cell>
               <Cell right>{formatCurrency(m.usage_cost_usd)}</Cell>

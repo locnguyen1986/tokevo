@@ -40,7 +40,7 @@ Interaction test: opening the trigger reveals the listbox (portalled), and choos
 
 ### `Default`
 
-Canonical desktop sidebar — fixed-width left rail with menu, badges, and an active item. The active item shows the Blaze Orange accent on its left edge.
+Canonical desktop sidebar — fixed-width left rail with menu, badges, and an active item. The active item shows the brand accent on its left edge.
 
 ### `IconCollapsed`
 
@@ -76,7 +76,7 @@ Interaction test: clicking a tab activates it and swaps the visible panel. `test
 
 ### `Segmented`
 
-Brand-tinted segmented control — the canonical pattern for picking ONE view mode from a small bordered set (List / Gantt / Calendar etc.). Soft Blaze Orange active state keeps the selection visible without making each chip scream like a primary CTA.
+Brand-tinted segmented control — the canonical pattern for picking ONE view mode from a small bordered set (List / Gantt / Calendar etc.). Soft brand active state keeps the selection visible without making each chip scream like a primary CTA.
 
 ### `SegmentedDefault`
 
