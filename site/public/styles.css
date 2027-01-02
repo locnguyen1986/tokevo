@@ -10,7 +10,7 @@ code,pre{font-family:var(--mono);font-size:.88em}[hidden]{display:none!important
 :focus-visible{outline:2px solid var(--maize);outline-offset:3px;border-radius:4px}
 .wrap{width:min(72rem,100% - 2.5rem);margin-inline:auto}.soft{color:var(--soft)}
 header{position:sticky;top:0;z-index:5;background:#3a0b2ceb;backdrop-filter:blur(10px);border-bottom:1px solid #5d2049}
-.nav{display:flex;align-items:center;gap:2rem;min-height:4rem}.logo svg{height:1.3rem;width:auto;display:block}
+.nav{display:flex;align-items:center;gap:2rem;min-height:4rem}.logo svg{height:1.3rem;width:auto;display:block;overflow:visible}
 .nav nav{display:flex;gap:1.7rem;margin-right:auto;font-size:.95rem}.nav nav a{text-decoration:none;color:var(--soft)}.nav nav a:hover{color:var(--ink)}
 .btn{display:inline-flex;align-items:center;gap:.5rem;min-height:2.9rem;padding:0 1.4rem;border-radius:999px;font-weight:620;text-decoration:none;border:1px solid #523d4b;cursor:pointer;font-family:inherit;font-size:1rem;background:none;color:var(--ink)}.btn:hover{border-color:var(--ink)}
 .btn.main{background:var(--maize);border-color:var(--maize);color:#2a0a20}.btn.main:hover{background:#ffec7a;border-color:#ffec7a}
@@ -104,3 +104,4 @@ footer{border-top:1px solid var(--line);padding-block:2.5rem;color:var(--soft);f
 @media(max-width:56rem){.plan{padding:0 1rem 1rem}.daysrow,.links{display:none}.lane{display:flex;flex-wrap:wrap;padding:.9rem 0}.lane h3{flex:1 0 100%}.st{flex:1 1 8.5rem}.lane:first-of-type{border-top:0}.step{grid-template-columns:minmax(0,1fr)}.key .smp{margin-left:0}}
 .st{z-index:3;transition:background .2s}.st.far,.st.far:hover{opacity:1;background:#2f1c34;color:#c9b8c8}.st.far.fast{background:#281a2a}.st.far:hover{background:#5a3668}.links{z-index:1}.step{scroll-margin:1rem}
 .ctl .tty+.fine{margin-top:1.1rem}.tty{background:#130a10;border:1px solid var(--line);border-radius:12px;padding:1rem 1.2rem;font-size:.86rem;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere}.tty i{font-style:normal;color:var(--dim)}.lim p{font-size:.88rem;color:var(--soft);margin-top:.4rem}
+.tok{fill:var(--maize)}.receipt .tok{fill:#8a1f66}.flow .eye{fill:#281822;transform-box:fill-box;transform-origin:center;transition:transform .2s}.flow:has(.state.mask) .eye{transform:scale(1.3)}.flow:has(.state.stop) .eye{transform:scaleY(.3)}.missing img{width:11rem;height:auto}@media(prefers-reduced-motion:reduce){.flow .eye{transition:none}}

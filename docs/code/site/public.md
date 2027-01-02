@@ -50,3 +50,9 @@ The lines join the chosen step to the steps before and after it. They are measur
 ### `factories`
 
 The terminal shows the words `tokevo run` prints, shortened. Change it with `lines` in `tokevo-cli/src/commands/run.rs`. The agents named here are the ones in `AGENTS` in that file.
+
+## styles.css
+
+### `.eye`
+
+The eyes of Tok in the diagram follow the guardrail: wide when a secret is masked, narrow when a request is blocked. `flow.js` sets the class on `.state`.

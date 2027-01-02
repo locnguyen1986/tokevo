@@ -9,5 +9,5 @@
 | Change the backend | [Backend documentation](../tokevo-services/docs/README.md) |
 | Know why a piece of code is the way it is | [Code notes](code/README.md) |
 | Run or change billing | [Switch it on](deployment.md#billing), [the service](../ee/README.md) |
-| Use the brand colours | [Brand](brand.md) |
+| Use the logo, the mascot or the colours | [Brand](brand.md) |
 | Use or change the command line | [CLI](../tokevo-cli/README.md) |

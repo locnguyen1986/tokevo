@@ -89,7 +89,7 @@ function CliCallbackPage() {
     return (
       <div className="flex h-screen items-center justify-center bg-[#fcf9f7] font-arbiter px-4">
         <div className="w-full max-w-md rounded-[28px] bg-gradient-to-b from-white/80 to-white shadow-[0px_12px_24px_4px_rgba(0,0,0,0.08),0px_2px_4px_-1px_rgba(0,0,0,0.06)] p-10 text-center">
-          <BrandLogo className="h-[22px] mx-auto mb-10 text-[#030302]" />
+          <BrandLogo className="h-[22px] mx-auto mb-10 text-[#030302] [--brand-mark:var(--brand-plum)]" />
           <div className="mb-4 text-4xl text-destructive">✕</div>
           <h1 className="mb-3 text-[28px] font-medium text-[#030302] leading-tight">
             Tokevo CLI authentication failed
@@ -117,7 +117,7 @@ function CliCallbackPage() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-[#fcf9f7] font-arbiter px-4 py-8">
       <div className="w-full max-w-md rounded-[28px] bg-gradient-to-b from-white/80 to-white shadow-[0px_12px_24px_4px_rgba(0,0,0,0.08),0px_2px_4px_-1px_rgba(0,0,0,0.06)] p-8 text-center">
-        <BrandLogo className="h-[22px] mx-auto mb-8 text-[#030302]" />
+        <BrandLogo className="h-[22px] mx-auto mb-8 text-[#030302] [--brand-mark:var(--brand-plum)]" />
 
         <div className="mb-4 text-3xl text-success">✓</div>
 

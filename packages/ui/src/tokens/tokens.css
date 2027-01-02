@@ -40,6 +40,8 @@
   --brand-fig: #4B0F38;
   --brand-maize: #F6DE4F;
   --brand-lilac: #C6A6F2;
+  --brand-plum: #8A1F66;
+  --brand-mark: var(--brand-plum);
 }
 
 .dark {
@@ -80,6 +82,7 @@
   --sidebar-ring: #F2A3D6;
   --identity-6: #D65FA8;
   --own-key: #2DD4BF;
+  --brand-mark: var(--brand-maize);
 }
 
 @utility text-eyebrow {

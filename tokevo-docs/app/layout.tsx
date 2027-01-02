@@ -95,7 +95,7 @@ export const metadata: Metadata = {
 
 const logoImages = (
   <>
-    <span className="inline-flex items-center h-5" role="img" aria-label="Tokevo Docs"><img src="/docs/images/tokevo-wordmark.svg" alt="" aria-hidden="true" className="h-full w-auto dark:invert" /></span>
+    <span className="inline-flex items-center h-5" role="img" aria-label="Tokevo Docs"><img src="/docs/images/tokevo-wordmark.svg" alt="" aria-hidden="true" className="h-full w-auto dark:hidden" /><img src="/docs/images/tokevo-wordmark-dark.svg" alt="" aria-hidden="true" className="h-full hidden w-auto dark:block" /></span>
     
   </>
 );
