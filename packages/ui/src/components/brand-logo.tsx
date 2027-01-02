@@ -33,7 +33,11 @@ const LETTER_PATHS = [
 function LogoTok({ mood = "idle" }: { mood?: TokState }) {
   const path = React.useRef<SVGPathElement>(null);
   const none = React.useRef<SVGGElement>(null);
-  const player = useTok(path, none, { state: mood, body: false, bold: TOK_BOLD });
+  const player = useTok(path, none, {
+    state: mood,
+    body: false,
+    bold: TOK_BOLD,
+  });
   return (
     <path
       ref={path}

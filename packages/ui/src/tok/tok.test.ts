@@ -4,7 +4,14 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { TokPlayer } from "./player";
-import { DANCE_SECONDS, OUTLINE, poseOf, REST, TOK_STATES, tokPath } from "./pose";
+import {
+  DANCE_SECONDS,
+  OUTLINE,
+  poseOf,
+  REST,
+  TOK_STATES,
+  tokPath,
+} from "./pose";
 
 const moment = { look: { x: 0, y: 0 }, level: 0.9 };
 let calm = false;
@@ -17,8 +24,15 @@ beforeEach(() => {
   now = 1000;
   vi.useFakeTimers();
   vi.spyOn(performance, "now").mockImplementation(() => now);
-  vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => frames.push(run));
-  vi.stubGlobal("matchMedia", () => ({ get matches() { return calm; }, addEventListener() {} }));
+  vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) =>
+    frames.push(run),
+  );
+  vi.stubGlobal("matchMedia", () => ({
+    get matches() {
+      return calm;
+    },
+    addEventListener() {},
+  }));
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -41,7 +55,12 @@ function run(seconds: number): number {
 it("rests in the shape of the logo", () => {
   const xs = OUTLINE.map(([x]) => x);
   const ys = OUTLINE.map(([, y]) => y);
-  expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]).toEqual([72, 440, 60, 452]);
+  expect([
+    Math.min(...xs),
+    Math.max(...xs),
+    Math.min(...ys),
+    Math.max(...ys),
+  ]).toEqual([72, 440, 60, 452]);
 });
 
 it("draws every moment of every state with the same number of points", () => {
@@ -83,7 +102,12 @@ it("keeps still for people who ask for less motion, and still shows the face", (
 });
 
 it("has the generated files that belong to this code", async () => {
-  const { outputs } = (await import("../../scripts/tok.mjs" as string)) as { outputs: () => Record<string, string> };
+  const { outputs } = (await import("../../scripts/tok.mjs" as string)) as {
+    outputs: () => Record<string, string>;
+  };
   for (const [file, text] of Object.entries(outputs()))
-    expect(readFileSync(join(__dirname, "../../../..", file), "utf8") === text, `${file} is old: run node packages/ui/scripts/tok.mjs`).toBe(true);
+    expect(
+      readFileSync(join(__dirname, "../../../..", file), "utf8") === text,
+      `${file} is old: run node packages/ui/scripts/tok.mjs`,
+    ).toBe(true);
 });

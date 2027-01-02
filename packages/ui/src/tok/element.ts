@@ -1,9 +1,19 @@
-import { BIT_COUNT, type TokState, tokPath, stillPose, TOK_STATES } from "./pose";
+import {
+  BIT_COUNT,
+  type TokState,
+  tokPath,
+  stillPose,
+  TOK_STATES,
+} from "./pose";
 import { TokPlayer } from "./player";
 
 const SVG = "http://www.w3.org/2000/svg";
 
-function drawing(state: TokState): { svg: SVGSVGElement; path: SVGPathElement; bits: SVGRectElement[] } {
+function drawing(state: TokState): {
+  svg: SVGSVGElement;
+  path: SVGPathElement;
+  bits: SVGRectElement[];
+} {
   const svg = document.createElementNS(SVG, "svg");
   svg.setAttribute("viewBox", "40 20 432 440");
   svg.setAttribute("aria-hidden", "true");
@@ -16,12 +26,18 @@ function drawing(state: TokState): { svg: SVGSVGElement; path: SVGPathElement; b
   const path = document.createElementNS(SVG, "path");
   path.setAttribute("class", "tok");
   path.setAttribute("fill-rule", "evenodd");
-  path.setAttribute("d", tokPath(stillPose(state, { look: { x: 0, y: 0 }, level: 0 })));
+  path.setAttribute(
+    "d",
+    tokPath(stillPose(state, { look: { x: 0, y: 0 }, level: 0 })),
+  );
   svg.append(...bits, path);
   return { svg, path, bits };
 }
 
-if (typeof customElements !== "undefined" && !customElements.get("tok-mascot")) {
+if (
+  typeof customElements !== "undefined" &&
+  !customElements.get("tok-mascot")
+) {
   customElements.define(
     "tok-mascot",
     class extends HTMLElement {
@@ -52,7 +68,8 @@ if (typeof customElements !== "undefined" && !customElements.get("tok-mascot")) 
       }
 
       attributeChangedCallback(name: string) {
-        if (name === "level") this.player?.setLevel(Number(this.getAttribute("level") ?? 0));
+        if (name === "level")
+          this.player?.setLevel(Number(this.getAttribute("level") ?? 0));
         else this.player?.set(this.state);
       }
     },

@@ -1,4 +1,13 @@
-import { bitsOf, type Look, type Pose, poseOf, REST, stillPose, type TokState, tokPath } from "./pose";
+import {
+  bitsOf,
+  type Look,
+  type Pose,
+  poseOf,
+  REST,
+  stillPose,
+  type TokState,
+  tokPath,
+} from "./pose";
 
 export interface TokOptions {
   state?: TokState;
@@ -83,7 +92,14 @@ export class TokPlayer {
   constructor(
     path: SVGPathElement,
     bits: SVGRectElement[] = [],
-    { state = "idle", level = 0, offset = 0, body = true, follow = false, bold = 1 }: TokOptions = {},
+    {
+      state = "idle",
+      level = 0,
+      offset = 0,
+      body = true,
+      follow = false,
+      bold = 1,
+    }: TokOptions = {},
   ) {
     this.path = path;
     this.bits = bits;
@@ -147,7 +163,8 @@ export class TokPlayer {
 
   private gaze(now: number): Look {
     if (this.target) return this.target;
-    if (this.state === "watching") return { x: -1 + 2 * Math.min(1, this.level), y: 0.1 };
+    if (this.state === "watching")
+      return { x: -1 + 2 * Math.min(1, this.level), y: 0.1 };
     if (this.follow && now - pointer.at < 2.5) {
       const r = this.path.getBoundingClientRect();
       const dx = pointer.x - (r.left + r.width / 2);
@@ -158,7 +175,10 @@ export class TokPlayer {
     }
     if (now > this.glanceAt) {
       this.glanceAt = now + 1.4 + Math.random() * 3;
-      this.glance = Math.random() < 0.45 ? { x: 0, y: 0 } : { x: Math.random() * 2 - 1, y: Math.random() * 1.2 - 0.6 };
+      this.glance =
+        Math.random() < 0.45
+          ? { x: 0, y: 0 }
+          : { x: Math.random() * 2 - 1, y: Math.random() * 1.2 - 0.6 };
     }
     return this.glance;
   }
@@ -172,11 +192,18 @@ export class TokPlayer {
     }
     const quiet = calm() || this.held;
     const t = now - this.since;
-    const idleGaze = quiet ? (this.target ?? (this.state === "watching" ? this.gaze(now) : { x: 0, y: 0 })) : this.gaze(now);
+    const idleGaze = quiet
+      ? (this.target ??
+        (this.state === "watching" ? this.gaze(now) : { x: 0, y: 0 }))
+      : this.gaze(now);
     const moment = { look: idleGaze, level: this.level, offset: this.offset };
     const moves = !quiet && (this.body || this.back !== null);
-    const goal = moves ? poseOf(this.state, t, moment) : stillPose(this.state, moment);
-    const ease = quiet ? 1 : 1 - Math.exp(-dt * (QUICK.includes(this.state) ? 26 : 13));
+    const goal = moves
+      ? poseOf(this.state, t, moment)
+      : stillPose(this.state, moment);
+    const ease = quiet
+      ? 1
+      : 1 - Math.exp(-dt * (QUICK.includes(this.state) ? 26 : 13));
     let far = 0;
     for (const k of KEYS) {
       const gap = goal[k] - this.pose[k];
@@ -185,8 +212,11 @@ export class TokPlayer {
     }
     let blink = 1;
     if (!quiet) {
-      if (now > this.blinkAt + BLINK) this.blinkAt = now + (Math.random() < 0.2 ? 0.12 : 2 + Math.random() * 4);
-      if (now > this.blinkAt) blink = Math.abs(1 - (2 * (now - this.blinkAt)) / BLINK);
+      if (now > this.blinkAt + BLINK)
+        this.blinkAt =
+          now + (Math.random() < 0.2 ? 0.12 : 2 + Math.random() * 4);
+      if (now > this.blinkAt)
+        blink = Math.abs(1 - (2 * (now - this.blinkAt)) / BLINK);
     }
     this.path.setAttribute("d", tokPath(this.pose, blink, this.bold));
     if (this.bits.length) {
@@ -200,9 +230,15 @@ export class TokPlayer {
         el.setAttribute("height", b.size.toFixed(1));
       });
     }
-    if (quiet) return this.back ? Math.max(0.05, this.back.at - now) : Number.POSITIVE_INFINITY;
+    if (quiet)
+      return this.back
+        ? Math.max(0.05, this.back.at - now)
+        : Number.POSITIVE_INFINITY;
     if (moves || far > SETTLED || now > this.blinkAt) return 0;
-    const next = this.state === "idle" ? Math.min(this.blinkAt, this.glanceAt) : this.blinkAt;
+    const next =
+      this.state === "idle"
+        ? Math.min(this.blinkAt, this.glanceAt)
+        : this.blinkAt;
     return Math.max(0.02, next - now);
   }
 }
