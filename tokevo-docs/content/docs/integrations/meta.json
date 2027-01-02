@@ -1,4 +1,4 @@
 {
   "title": "Integrations",
-  "pages": ["bring-your-own-client"]
+  "pages": ["bring-your-own-client", "langfuse"]
 }
