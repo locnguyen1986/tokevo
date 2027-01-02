@@ -1,6 +1,7 @@
 package captureadmin
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -81,10 +82,19 @@ func previewRequestFrom(c *gin.Context) (capture.ExportRequest, error) {
 	if err != nil {
 		return capture.ExportRequest{}, err
 	}
+	teams := []int64{}
+	for _, v := range splitList(c.Query("team_ids")) {
+		id, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			return capture.ExportRequest{}, errors.New("team_ids must be numbers")
+		}
+		teams = append(teams, id)
+	}
 	maxTurns, _ := strconv.Atoi(c.Query("max_turns"))
 	maxTokens, _ := strconv.Atoi(c.Query("max_tokens"))
 	return capture.ExportRequest{From: from, To: to, Tags: splitList(c.Query("tags")),
-		UserIDs: splitList(c.Query("user_ids")), SessionKeys: splitKeys(c.Query("session_keys")), Format: c.Query("format"),
+		UserIDs: splitList(c.Query("user_ids")), SessionKeys: splitKeys(c.Query("session_keys")), APIKeyIDs: splitList(c.Query("api_key_ids")),
+		Models: splitList(c.Query("models")), TeamIDs: teams, Format: c.Query("format"),
 		Media: c.Query("media"),
 		Filters: capture.ExportFilters{ResolvedOnly: c.Query("resolved_only") == "true", MaxTurns: maxTurns, MaxTokens: maxTokens,
 			DropLimitExits: c.Query("drop_limit_exits") == "true", OnePerTask: c.Query("one_per_task") == "true"}}, nil

@@ -114,6 +114,7 @@ type policyEntry struct {
 	settings Settings
 	featOn   bool
 	hasDest  bool
+	full     bool
 	dest     destEntry
 	failed   bool
 	at       time.Time
@@ -195,7 +196,11 @@ func (s *Service) Decide(ctx context.Context, orgID uint, memberChoice string, t
 	if e.failed {
 		return Decision{}
 	}
-	return Decide(e.featOn, e.settings, e.hasDest, memberChoice, tagged)
+	d := Decide(e.featOn, e.settings, e.hasDest, memberChoice, tagged)
+	if d.Capture && e.full {
+		return d.capped(ModeMetadataOnly)
+	}
+	return d
 }
 
 func (s *Service) cachedPolicy(orgID uint) (policyEntry, bool) {
@@ -238,6 +243,7 @@ func (s *Service) loadPolicy(ctx context.Context, orgID uint) (policyEntry, erro
 		case !errors.Is(err, ErrNotFound):
 			return e, err
 		}
+		e.full = s.StorageOf(st, e.hasDest).State == StorageFull
 	}
 	return e, nil
 }
@@ -351,6 +357,7 @@ func (s *Service) Start() {
 		return
 	}
 	go s.run()
+	go s.watchStorage()
 	s.log.Info().Int("queue", s.cfg.QueueSize).Int("max_response_bytes", s.cfg.MaxResponseBytes).Msg("capture writer started")
 }
 
@@ -551,6 +558,11 @@ func (s *Service) UpdateSettings(ctx context.Context, st Settings) (Settings, er
 	if err := st.Validate(); err != nil {
 		return Settings{}, err
 	}
+	rules, err := st.Rules.Normalize()
+	if err != nil {
+		return Settings{}, err
+	}
+	st.Rules = rules
 	out, err := s.repo.UpsertSettings(ctx, st)
 	s.Invalidate(st.OrganizationID)
 	return out, err

@@ -60,7 +60,7 @@ func OrgOf(c *gin.Context, admitted *uint) uint {
 	return 0
 }
 
-func Begin(c *gin.Context, orgID uint) *Pending {
+func Begin(c *gin.Context, orgID uint, models ...string) *Pending {
 	svc := serviceFrom(c)
 	if svc == nil || orgID == 0 {
 		return nil
@@ -72,6 +72,9 @@ func Begin(c *gin.Context, orgID uint) *Pending {
 	tags, _ := usagemeta.TagsFromHeaders(c.Request.Header)
 	d := svc.Decide(c.Request.Context(), orgID, c.GetHeader(capture.MemberChoiceHeader), len(tags) > 0)
 	d = capture.ApplyAgentCap(d, agentCap)
+	if d.Capture && d.Settings.Rules.Active() {
+		d = capture.ApplyRules(d, callOf(c, tags, d.Settings.DefaultTags, models))
+	}
 	if !d.Capture {
 		return nil
 	}
@@ -85,6 +88,24 @@ func Begin(c *gin.Context, orgID uint) *Pending {
 		}
 	}
 	return p
+}
+
+func callOf(c *gin.Context, tags, defaults, models []string) capture.Call {
+	meta := usagemeta.Collect(c)
+	call := capture.Call{Models: models, Tags: usagemeta.MergeTags(tags, defaults), Session: deref(meta.ClientSessionID)}
+	if call.Session == "" {
+		call.Session = deref(meta.LaunchID)
+	}
+	if call.Session == "" {
+		call.Session = uuid.NewString()
+	}
+	if ar, ok := contract.AuthorizedRequestFromContext(c); ok {
+		call.APIKeyID, call.TeamID = ar.Principal.APIKeyID, ar.Principal.TeamID
+		if ar.Principal.ID > 0 {
+			call.UserID = itoa(ar.Principal.ID)
+		}
+	}
+	return call
 }
 
 func agentCaptureCap(c *gin.Context) capturecap.Cap {
@@ -221,7 +242,7 @@ func (p *Pending) event(c *gin.Context, f Forward) capture.Event {
 }
 
 func Image(c *gin.Context, orgID uint, route string, request, response []byte, status int, model, provider string, executionID *uuid.UUID) {
-	p := Begin(c, orgID)
+	p := Begin(c, orgID, model)
 	if p == nil {
 		return
 	}

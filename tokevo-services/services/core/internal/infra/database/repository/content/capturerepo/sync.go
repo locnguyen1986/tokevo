@@ -2,6 +2,9 @@ package capturerepo
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/lib/pq"
@@ -23,7 +26,7 @@ type syncRow struct {
 	KeyID            string
 	Content          string
 	People           string
-	Tags             pq.StringArray `gorm:"type:text[]"`
+	Scope            string
 	State            string
 	ErrorCode        string
 	Failures         int
@@ -33,48 +36,73 @@ type syncRow struct {
 	UpdatedAt        time.Time
 }
 
-func (r syncRow) domain() capture.Sync {
+func (r syncRow) domain() (capture.Sync, error) {
+	var scope capture.Scope
+	if err := json.Unmarshal([]byte(r.Scope), &scope); err != nil {
+		return capture.Sync{}, fmt.Errorf("langfuse sync scope of organization %d: %w", r.OrganizationID, err)
+	}
 	return capture.Sync{OrganizationID: r.OrganizationID, BaseURL: r.BaseURL, PublicKey: r.PublicKey, ProjectID: r.ProjectID,
 		LangfuseProject: r.LangfuseProject, ProjectName: r.ProjectName, SecretCiphertext: r.SecretCiphertext, KeyID: r.KeyID, Content: r.Content, People: r.People,
-		Tags: append([]string{}, r.Tags...), State: r.State, ErrorCode: r.ErrorCode, Failures: r.Failures, RetryAt: r.RetryAt,
-		CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+		Scope: scope, State: r.State, ErrorCode: r.ErrorCode, Failures: r.Failures, RetryAt: r.RetryAt,
+		CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}, nil
 }
 
 const syncDelay = "15 seconds"
 
 func queueSync(tx *gorm.DB, i capture.IndexRow) error {
+	s, err := syncOf(tx, i.OrganizationID)
+	if errors.Is(err, capture.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	where, args := scopeSQL(s.Scope, recordColumns)
 	return tx.Exec(`INSERT INTO langfuse_sync_records (execution_id, organization_id, next_attempt_at)
 SELECT cr.execution_id, cr.organization_id, now() + ?::interval
   FROM capture_records cr JOIN org_langfuse_syncs s ON s.organization_id = cr.organization_id
- WHERE cr.execution_id = ? AND cr.organization_id = ? AND cr.source = 'tokevo' AND (s.tags = '{}' OR cr.tags && s.tags)
-ON CONFLICT (execution_id) DO NOTHING`, syncDelay, i.ExecutionID, i.OrganizationID).Error
+ WHERE cr.execution_id = ? AND cr.organization_id = ? AND cr.source = 'tokevo' AND `+where+`
+ON CONFLICT (execution_id) DO NOTHING`, append([]any{syncDelay, i.ExecutionID, i.OrganizationID}, args...)...).Error
 }
 
 func (r *Repository) GetSync(ctx context.Context, orgID uint) (capture.Sync, error) {
+	return syncOf(r.db.WithContext(ctx), orgID)
+}
+
+func syncOf(db *gorm.DB, orgID uint) (capture.Sync, error) {
 	var rows []syncRow
-	if err := r.db.WithContext(ctx).Raw(`SELECT * FROM org_langfuse_syncs WHERE organization_id = ?`, orgID).Scan(&rows).Error; err != nil {
+	if err := db.Raw(`SELECT * FROM org_langfuse_syncs WHERE organization_id = ?`, orgID).Scan(&rows).Error; err != nil {
 		return capture.Sync{}, err
 	}
 	if len(rows) == 0 {
 		return capture.Sync{}, capture.ErrNotFound
 	}
-	return rows[0].domain(), nil
+	return rows[0].domain()
 }
 
 func (r *Repository) SaveSync(ctx context.Context, s capture.Sync, forget bool) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		err := tx.Exec(`INSERT INTO org_langfuse_syncs (organization_id, base_url, public_key, project_id, langfuse_project, project_name, secret_ciphertext, key_id,
-    content, people, tags, state, created_by)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    content, people, scope, state, created_by)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?)
 ON CONFLICT (organization_id) DO UPDATE SET base_url = EXCLUDED.base_url, public_key = EXCLUDED.public_key, project_id = EXCLUDED.project_id,
     langfuse_project = EXCLUDED.langfuse_project, project_name = EXCLUDED.project_name, secret_ciphertext = EXCLUDED.secret_ciphertext, key_id = EXCLUDED.key_id, content = EXCLUDED.content,
-    people = EXCLUDED.people, tags = EXCLUDED.tags, state = EXCLUDED.state, error_code = '', failures = 0, retry_at = NULL, updated_at = now()`,
+    people = EXCLUDED.people, scope = EXCLUDED.scope, state = EXCLUDED.state, error_code = '', failures = 0, retry_at = NULL, updated_at = now()`,
 			s.OrganizationID, s.BaseURL, s.PublicKey, s.ProjectID, s.LangfuseProject, s.ProjectName, s.SecretCiphertext, s.KeyID, s.Content, s.People,
-			pq.StringArray(s.Tags), s.State, s.CreatedBy).Error
-		if err != nil || !forget {
+			jsonOf(s.Scope), s.State, s.CreatedBy).Error
+		if err != nil {
 			return err
 		}
-		return tx.Exec(`DELETE FROM langfuse_sync_records WHERE organization_id = ?`, s.OrganizationID).Error
+		if forget {
+			return tx.Exec(`DELETE FROM langfuse_sync_records WHERE organization_id = ?`, s.OrganizationID).Error
+		}
+		if s.Scope.Empty() {
+			return nil
+		}
+		where, args := scopeSQL(s.Scope, recordColumns)
+		return tx.Exec(`DELETE FROM langfuse_sync_records q USING capture_records cr
+ WHERE q.organization_id = ? AND q.state <> 'sent' AND cr.execution_id = q.execution_id AND (`+where+`) IS NOT TRUE`,
+			append([]any{s.OrganizationID}, args...)...).Error
 	})
 }
 
@@ -90,11 +118,16 @@ func (r *Repository) DeleteSync(ctx context.Context, orgID uint) (bool, error) {
 }
 
 func (r *Repository) QueuePast(ctx context.Context, orgID uint, since time.Time) (int64, error) {
+	s, err := r.GetSync(ctx, orgID)
+	if err != nil {
+		return 0, err
+	}
+	where, args := scopeSQL(s.Scope, recordColumns)
 	res := r.db.WithContext(ctx).Exec(`INSERT INTO langfuse_sync_records (execution_id, organization_id)
 SELECT cr.execution_id, cr.organization_id
   FROM capture_records cr JOIN org_langfuse_syncs s ON s.organization_id = cr.organization_id
- WHERE cr.organization_id = ? AND cr.created_at >= ? AND cr.source = 'tokevo' AND (s.tags = '{}' OR cr.tags && s.tags)
-ON CONFLICT (execution_id) DO NOTHING`, orgID, since)
+ WHERE cr.organization_id = ? AND cr.created_at >= ? AND cr.source = 'tokevo' AND `+where+`
+ON CONFLICT (execution_id) DO NOTHING`, append([]any{orgID, since}, args...)...)
 	return res.RowsAffected, res.Error
 }
 
@@ -125,7 +158,11 @@ func (r *Repository) DueSyncs(ctx context.Context, limit int) ([]capture.Sync, e
  ORDER BY w.due LIMIT ?`, limit).Scan(&rows).Error
 	out := make([]capture.Sync, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, row.domain())
+		s, bad := row.domain()
+		if bad != nil {
+			return out, bad
+		}
+		out = append(out, s)
 	}
 	return out, err
 }

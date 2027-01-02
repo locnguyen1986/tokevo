@@ -45,6 +45,9 @@ type Settings struct {
 	RequireTag          bool      `json:"require_tag"`
 	Redact              bool      `json:"redact"`
 	DefaultTags         []string  `json:"default_tags"`
+	Rules               Rules     `json:"rules"`
+	StorageLimitBytes   int64     `json:"storage_limit_bytes"`
+	StorageUsedBytes    int64     `json:"storage_used_bytes"`
 	DroppedCount        int64     `json:"dropped_count"`
 	UpdatedBy           *uint     `json:"updated_by,omitempty"`
 	UpdatedAt           time.Time `json:"updated_at"`
@@ -52,7 +55,8 @@ type Settings struct {
 
 func DefaultSettings(orgID uint) Settings {
 	return Settings{OrganizationID: orgID, Mode: ModeMetadataOnly, Images: ImagesSidecar,
-		RetentionDays: 90, MemberOptOutAllowed: true, Redact: true, DefaultTags: []string{}}
+		RetentionDays: 90, MemberOptOutAllowed: true, Redact: true, DefaultTags: []string{},
+		Rules: Rules{Items: []Rule{}, SamplePercent: 100}}
 }
 
 const MaxRetentionDays = 730
@@ -72,6 +76,9 @@ func (s Settings) Validate() error {
 	}
 	if s.RetentionDays < 1 || s.RetentionDays > MaxRetentionDays {
 		return invalid("retention_days must be between 1 and 730")
+	}
+	if s.StorageLimitBytes < 0 {
+		return invalid("storage_limit_bytes must not be negative")
 	}
 	return nil
 }

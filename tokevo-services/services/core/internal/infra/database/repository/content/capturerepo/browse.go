@@ -242,6 +242,25 @@ func (r *Repository) SessionRecords(ctx context.Context, orgID uint, key string,
 	return out, nil
 }
 
+func (r *Repository) ExportRecords(ctx context.Context, orgID uint, key string, req capture.ExportRequest, limit int) ([]capture.Row, error) {
+	where, scoped := scopeSQL(req.Scope(), recordColumns)
+	args := append([]any{orgID, key}, scoped...)
+	if req.SubjectUserID != "" {
+		where += " AND cr.user_id = ?"
+		args = append(args, req.SubjectUserID)
+	}
+	var rows []dbRow
+	if err := r.db.WithContext(ctx).Raw(rowSelect+" WHERE cr.organization_id = ? AND cr.session_key = ? AND "+where+" ORDER BY cr.created_at ASC, cr.execution_id LIMIT ?",
+		append(args, limit)...).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]capture.Row, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row.domain())
+	}
+	return out, nil
+}
+
 const sessionSelect = `
 SELECT s.organization_id, s.session_key, COALESCE(s.user_id, '') AS user_id, COALESCE(u.email, '') AS user_email,
        COALESCE(u.name, '') AS user_name, COALESCE(s.client_name, '') AS client_name, s.tags, s.labels, s.resolved,
@@ -727,6 +746,11 @@ func exportSessionsWhere(orgID uint, req capture.ExportRequest) (string, []any) 
 		parts = append(parts, "s.user_id = ANY(?::text[])")
 		args = append(args, pq.StringArray(req.UserIDs))
 	}
+	if scope := req.Scope(); !scope.Empty() {
+		where, scoped := scopeSQL(scope, recordColumns)
+		parts = append(parts, `EXISTS (SELECT 1 FROM capture_records cr WHERE cr.organization_id = s.organization_id AND cr.session_key = s.session_key AND `+where+`)`)
+		args = append(args, scoped...)
+	}
 	if len(req.SessionKeys) > 0 {
 		parts = append(parts, "s.session_key = ANY(?::text[])")
 		args = append(args, pq.StringArray(req.SessionKeys))
@@ -770,7 +794,13 @@ func (r *Repository) PreviewExport(ctx context.Context, orgID uint, req capture.
 		Steps    int
 		Labelled int
 	}
-	if err := r.db.WithContext(ctx).Raw(`SELECT count(*) AS sessions, COALESCE(sum(s.record_count), 0) AS steps,
+	steps := "s.record_count"
+	if scope := req.Scope(); !scope.Empty() {
+		where, scoped := scopeSQL(scope, recordColumns)
+		steps = "(SELECT count(*) FROM capture_records cr WHERE cr.organization_id = s.organization_id AND cr.session_key = s.session_key AND " + where + ")"
+		args = append(scoped, args...)
+	}
+	if err := r.db.WithContext(ctx).Raw(`SELECT count(*) AS sessions, COALESCE(sum(`+steps+`), 0) AS steps,
        count(*) FILTER (WHERE cardinality(s.labels) > 0 OR s.resolved IS NOT NULL) AS labelled
   FROM capture_sessions s WHERE `+clause, args...).Scan(&p).Error; err != nil {
 		return capture.ExportPreview{}, err
@@ -819,7 +849,8 @@ const othersRecords = `SELECT 1 FROM capture_records co WHERE co.organization_id
 
 func (r *Repository) previewSelfExport(ctx context.Context, orgID uint, req capture.ExportRequest) (capture.ExportPreview, error) {
 	clause, args := exportSessionsWhere(orgID, req)
-	own := `FROM capture_records cr WHERE cr.organization_id = s.organization_id AND cr.session_key = s.session_key AND cr.user_id = ?`
+	where, scoped := scopeSQL(req.Scope(), recordColumns)
+	own := `FROM capture_records cr WHERE cr.organization_id = s.organization_id AND cr.session_key = s.session_key AND cr.user_id = ? AND ` + where
 	q := `SELECT count(*) FILTER (WHERE x.n > 0) AS sessions, COALESCE(sum(x.n), 0) AS steps,
        count(*) FILTER (WHERE x.n > 0 AND x.labelled) AS labelled, COALESCE(sum(x.omitted), 0) AS metadata_only
   FROM (SELECT ((cardinality(s.labels) > 0 OR s.resolved IS NOT NULL) AND NOT EXISTS (` + othersRecords + `)) AS labelled,
@@ -827,7 +858,11 @@ func (r *Repository) previewSelfExport(ctx context.Context, orgID uint, req capt
                (SELECT count(*) ` + own + ` AND cr.content_omitted) AS omitted
           FROM capture_sessions s WHERE ` + clause + `) x
  WHERE x.n + x.omitted > 0`
-	all := append([]any{req.SubjectUserID, req.SubjectUserID, req.SubjectUserID}, args...)
+	all := []any{req.SubjectUserID}
+	for range 2 {
+		all = append(append(all, req.SubjectUserID), scoped...)
+	}
+	all = append(all, args...)
 	if req.Filters.MaxTurns > 0 {
 		q += " AND x.n <= ?"
 		all = append(all, req.Filters.MaxTurns)

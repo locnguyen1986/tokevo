@@ -143,14 +143,15 @@ func (u *Uploader) deliver(ctx context.Context, row OutboxRow) error {
 	sizes := map[string]int{}
 	putCtx := func() (context.Context, context.CancelFunc) { return context.WithTimeout(ctx, 15*time.Second) }
 	for h, b := range sc.Blocks {
-		sizes[h] = len(b)
 		if known[h] {
+			sizes[h] = len(b)
 			continue
 		}
 		gz, err := gzipJSON(json.RawMessage(b))
 		if err != nil {
 			return err
 		}
+		sizes[h] = len(gz)
 		c, cancel := putCtx()
 		err = store.Put(c, BlockKey(store.Prefix(), row.OrganizationID, h), gz, "application/gzip", "")
 		cancel()

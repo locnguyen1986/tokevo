@@ -38,6 +38,9 @@ type ExportRequest struct {
 	To            time.Time     `json:"to"`
 	Tags          []string      `json:"tags"`
 	UserIDs       []string      `json:"user_ids"`
+	APIKeyIDs     []string      `json:"api_key_ids,omitempty"`
+	Models        []string      `json:"models,omitempty"`
+	TeamIDs       []int64       `json:"team_ids,omitempty"`
 	SessionKeys   []string      `json:"session_keys,omitempty"`
 	Format        string        `json:"format"`
 	Filters       ExportFilters `json:"filters"`
@@ -83,7 +86,16 @@ type Export struct {
 	LeaseUntil      *time.Time    `json:"-"`
 }
 
+func (r ExportRequest) Scope() Scope {
+	return Scope{APIKeyIDs: r.APIKeyIDs, Models: r.Models, TeamIDs: r.TeamIDs}
+}
+
 func (r *ExportRequest) Validate() error {
+	scope, err := r.Scope().Normalize()
+	if err != nil {
+		return err
+	}
+	r.APIKeyIDs, r.Models, r.TeamIDs = scope.APIKeyIDs, scope.Models, scope.TeamIDs
 	switch r.Format {
 	case "":
 		r.Format = FormatATIF
@@ -443,10 +455,10 @@ func (x *Exporter) run(ctx context.Context, e *Export) error {
 	for _, se := range sessions {
 		var recs []Row
 		if subject != "" {
-			recs, err = br.UserSessionRecords(ctx, e.OrganizationID, se.SessionKey, subject, 2000)
+			recs, err = br.ExportRecords(ctx, e.OrganizationID, se.SessionKey, e.Request, 2000)
 			se = ownSession(se, recs, subject, shared[se.SessionKey])
 		} else {
-			recs, err = br.SessionRecords(ctx, e.OrganizationID, se.SessionKey, 2000)
+			recs, err = br.ExportRecords(ctx, e.OrganizationID, se.SessionKey, e.Request, 2000)
 		}
 		if err != nil {
 			return err
