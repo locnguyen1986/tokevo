@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: locnguyen1986/tokevo/action@v3.9.0
+      - uses: locnguyen1986/tokevo/action@v3.9.1
         with:
           api-key: ${{ secrets.TOKEVO_API_KEY }}
           base-url: https://tokevo.example.com
@@ -38,7 +38,7 @@ jobs:
   merged:
     runs-on: ubuntu-latest
     steps:
-      - uses: locnguyen1986/tokevo/action@v3.9.0
+      - uses: locnguyen1986/tokevo/action@v3.9.1
         with:
           api-key: ${{ secrets.TOKEVO_API_KEY }}
           base-url: https://tokevo.example.com
