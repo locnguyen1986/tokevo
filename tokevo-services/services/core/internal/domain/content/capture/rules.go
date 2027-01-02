@@ -137,10 +137,10 @@ func (r Rules) Normalize() (Rules, error) {
 		}
 		it.Name = clip(cleanText(strings.TrimSpace(it.Name)), maxRuleName)
 		var err error
-		if it.Scope, err = it.Scope.Normalize(); err != nil {
+		if it.Scope, err = it.Normalize(); err != nil {
 			return r, invalid(fmt.Sprintf("rule %d: %s", n+1, err))
 		}
-		if it.Scope.Empty() {
+		if it.Empty() {
 			return r, invalid(fmt.Sprintf("rule %d needs an API key, a model, a person, a team or a tag", n+1))
 		}
 		items = append(items, it)
@@ -155,6 +155,7 @@ func modeRank(m Mode) int {
 		return 2
 	case ModeMetadataOnly:
 		return 1
+	case ModeOff:
 	}
 	return 0
 }
