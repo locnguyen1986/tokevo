@@ -47,6 +47,10 @@ Budget alerts are recorded without any configuration. To email them, set `TOKEVO
 
 Do not downgrade by replacing an image and assuming the schema follows. Some down migrations deliberately refuse destructive loss of live bindings or governance. Preserve billing evidence and restore from a backup instead.
 
+## From 3.9.0 to 3.9.1
+
+Only the command changes: run `tokevo update`. `tokevo run` now works with factories that start their agents with a cleaned environment, such as Zeroshot, or that ask for a Claude model by a short name, such as Loki Mode. The database does not change.
+
 ## From 3.8 to 3.9
 
 **Tokevo Lite:** make a backup, run `tokevo update`, then `tokevo up --upgrade`. The database gets one new column and one index. Keys, providers, prices and usage stay.
