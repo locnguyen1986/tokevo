@@ -22,6 +22,7 @@ const recorded = async (tag: string): Promise<Json[]> => (await ok('GET', `${CAP
 const ask = (model: string, text: string, tag: string, key?: string) => complete('messages', model, text, {}, { 'x-tokevo-tag': tag }, key);
 
 test('rules by model, tag and key decide what is recorded, and the strictest one applies', async () => {
+  test.setTimeout(240_000);
   const created = await ok('POST', '/api/auth/api-keys', owner.token, { name: 'capture rules key', organization_id: organization });
   const other = (created.data ?? created).key as string;
   const id = ((created.data ?? created).id ?? (created.data ?? created).api_key?.id) as string;

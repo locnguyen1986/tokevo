@@ -78,5 +78,6 @@ export function previewSentence(p: CaptureRulesPreview): string {
 }
 
 export function ruleTitle(rule: CaptureRule, options: ScopeOptions): string {
-  return rule.name || scopeSentence(rule, options);
+  const sentence = scopeSentence(rule, options);
+  return rule.name || sentence.charAt(0).toUpperCase() + sentence.slice(1);
 }

@@ -40,7 +40,7 @@ it("shows what a rule would do before it is saved", async () => {
   const show = (s: CaptureSettings) => root.render(<RulesPanel orgId={1} settings={s} disabled={false} onSaved={show} />);
   await act(async () => show(settings({ rules: { items: [{ record: "off", team_ids: [3] }], sample_percent: 100 } })));
   await settle();
-  expect(host.textContent).toContain("team Research");
+  expect(host.textContent).toContain("Team Research");
   expect(host.textContent).toContain("Of 48,000 calls in the last 7 days: 1,200 in full, 6,800 as figures, 40,000 not recorded. About 819.2 MB");
   expect(button("Save rules")).toBeUndefined();
   await click("Figures only");

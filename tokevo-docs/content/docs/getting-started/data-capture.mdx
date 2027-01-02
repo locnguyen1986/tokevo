@@ -37,13 +37,36 @@ In the app open **Settings → Data capture**. You need `org.admin`.
 
 ### Destination
 
-**Platform bucket** stores records in the deployment's bucket under a quota shown on the page. **Your S3** stores them in a bucket you own on any S3-compatible service (AWS, GCS interop, MinIO, R2). Enter bucket, region, endpoint, prefix, path-style addressing and an access key; the secret is encrypted at rest and never shown again. **Verify** runs a put, head and delete with those credentials and records the result. A stored destination that stops working shows its last error here and records wait as dead letters until you fix it and retry.
+**Platform bucket** stores records in the deployment's bucket up to a limit shown on the page. **Your S3** stores them in a bucket you own on any S3-compatible service (AWS, GCS interop, MinIO, R2). Enter bucket, region, endpoint, prefix, path-style addressing and an access key; the secret is encrypted at rest and never shown again. **Verify** runs a put, head and delete with those credentials and records the result. A stored destination that stops working shows its last error here and records wait as dead letters until you fix it and retry.
 
 The endpoint must be a public `https` host. Private, loopback, link-local and single-label hosts are refused so that Tokevo cannot be pointed at internal services.
 
 Add a lifecycle rule on your bucket matching the retention as a backstop.
 
 **Purge** deletes captured records, objects and prompt blocks in a date range, including records still waiting to be written, and the sessions left empty. A prompt block or image that a record outside the range also uses stays until that record goes. Exports you already made are separate copies: delete them from your bucket. A purge is audit-logged, deletes objects first and keeps the index row of anything it could not delete so a repeated purge retries exactly that.
+
+### Choose which calls are recorded
+
+Under **Which calls** an administrator adds rules, so that only what you need is kept. A rule names calls and says what to do with them:
+
+| You want to | Rule |
+|---|---|
+| Keep only the research team's text | Record in full for the team *Research*, and **All other calls**: Figures only |
+| Leave out a model with many small calls | Do not record the model `claude-haiku*` |
+| Leave out one person or agent | Do not record that person or agent |
+| Record one application only | Record in full for its API key, and **All other calls**: Do not record |
+
+- A rule can name API keys, models, people and agents, teams and tags. A call matches when it has one value of each row you fill in.
+- When two rules match a call, the one that records less applies. The order does not matter.
+- No rule records more than the mode above. With **Metadata only** a rule cannot record text.
+- **Sessions to keep** records only a part of all other calls, such as 10%. A session is kept or left out as a whole.
+- Before you save, the page shows what the rules would have done with the calls of the last seven days.
+
+Rules decide before anything is stored. What is not recorded is in no export and does not go to [Langfuse](/getting-started/sync-to-langfuse). Requests work as before.
+
+### Storage limit
+
+Under **Storage** you see how much your records take, and you can set a limit in GB. On the platform bucket the platform's own limit applies too. The page warns at 90%. When the storage is full, new calls are recorded as figures without text, and requests still work. Purge data, shorten the retention or raise the limit to record text again.
 
 ## 3. Tag what you collect
 
@@ -264,6 +287,7 @@ Everything the app does is available to scripts with a management key. Paths are
 | POST | `/v1/admin/active-org/captures/sessions/:sessionKey/labels` | Label a session |
 | POST / GET | `/v1/admin/active-org/captures/exports[/:id]` | Queue an export, read its state and file links; `GET …/exports/preview` counts a selection |
 | POST / GET | `/v1/admin/active-org/captures/imports[/:importId]` | Import calls from Langfuse, read the state; `POST …/imports/preview` counts them and `POST …/:importId/cancel` stops one |
+| POST | `/v1/admin/active-org/capture-settings/rules-preview` | What rules would do to the calls of the last seven days |
 | GET / PUT / DELETE | `/v1/admin/active-org/captures/langfuse-sync` | Read, connect or disconnect the copy to Langfuse; `POST …/state` pauses it and `POST …/retry` sends failed calls again |
 | POST | `/v1/admin/active-org/captures/dead-letters/retry` | Retry records the bucket refused |
 | POST | `/v1/admin/active-org/captures/purge` | Delete a date range (`{from, to}`), optionally one person's or agent's records only (`user_id`) |

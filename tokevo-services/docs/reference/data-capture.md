@@ -36,9 +36,47 @@ capture = feature(data_capture) && mode != off
           && !(require_tag && no request tags)
           && !(member_opt_out_allowed && X-Tokevo-Capture: off)
           && agent_cap != off
+          && rules(call) != off
 mode    = X-Tokevo-Capture: metadata  ⇒ metadata_only (content_omitted = true)
           agent_cap = metadata_only     ⇒ metadata_only (content_omitted = true)
+          rules(call) = metadata_only   ⇒ metadata_only (content_omitted = true)
+          storage is full               ⇒ metadata_only (content_omitted = true)
 ```
+
+### Rules, sample and storage limit
+
+`rules` in the settings chooses calls
+([ADR-0040](../../../docs/adr/0040-capture-rules-only-record-less.md)):
+
+```json
+{ "items": [ { "name": "Research", "record": "full", "api_key_ids": ["…"] },
+             { "record": "off", "models": ["claude-haiku*"] } ],
+  "rest": "metadata_only", "sample_percent": 100 }
+```
+
+| Field | Meaning |
+|---|---|
+| `record` | `full`, `metadata_only` or `off`. The mode of the organization stays the ceiling |
+| `api_key_ids`, `models`, `user_ids`, `team_ids`, `tags` | A rule matches when the call has one value of each field that is set. At least one field is needed |
+| `models` | The requested or the served model, in any letter case. A `*` at the end matches the rest |
+| `user_ids` | People, and agents by their `principal_user_id` |
+| `tags` | The tags of the request and the default tags |
+| `rest` | For calls that no rule matches; `full` when it is missing |
+| `sample_percent` | 1 to 100: the part of the sessions kept among calls that no rule matches. A call without a session counts as its own |
+
+When several rules match, the one that records least applies. There can be 50
+rules with 200 values in each field. `POST …/capture-settings/rules-preview`
+counts the calls of the last seven days by what the rules would do, with a size
+from the average of the stored records, and lists the models that were used. It
+does not know a member's opt-out or an agent's ceiling.
+
+`storage_limit_bytes` (0 for none) is the organization's limit. On the platform
+bucket `CAPTURE_PLATFORM_QUOTA_BYTES` applies too, and the smaller one counts.
+Core measures records and prompt blocks at their stored size about once a
+minute; exports are not counted, and blocks stored before this was measured
+count with a quarter of their plain size. `storage` in the settings answer has
+`used_bytes`, `limit_bytes` and `state`: `ok`, `near` from 90%, or `full`. When
+it is full, calls are recorded as figures without text.
 
 ### An agent's ceiling
 
@@ -530,7 +568,7 @@ organization's destination
 
 **How it runs.** When the uploader has stored a record, the same transaction
 adds a row to `langfuse_sync_records`, if the organization has a sync and the
-record matches its tags. The `langfuse-sync` job of core reads waiting rows,
+record matches its `scope`, which has the fields of a rule. The `langfuse-sync` job of core reads waiting rows,
 loads the stored record and posts OpenTelemetry spans as JSON to
 `{address}/api/public/otel/v1/traces`. It needs Langfuse Cloud or self-hosted
 Langfuse 3.22 or later. The address and the two ways to sign in follow the rules
@@ -578,8 +616,8 @@ calls or about 3 MiB. Calls stay queued while the sync is paused.
 
 Langfuse shows a call twice when it gets it twice, so Tokevo keeps the list of
 sent calls. A new key of the same project keeps that list. Another address or
-project starts with an empty one, and needs the key again.
-`past_days` also queues earlier records that were not sent yet.
+project starts with an empty one, and needs the key again. A
+narrower `scope` takes waiting calls off the list. `past_days` also queues earlier records that were not sent yet.
 
 ## API
 
@@ -599,8 +637,9 @@ project starts with an empty one, and needs the key again.
 | POST | `/v1/admin/active-org/captures/imports`, same body; 202, 409 `import_in_progress`, 422 with a `code` when Langfuse refuses | `org.admin`, management key (audit-logged without the key) |
 | GET | `/v1/admin/active-org/captures/imports[/:importId]` | `org.admin`, management key |
 | POST | `/v1/admin/active-org/captures/imports/:importId/cancel` | `org.admin`, management key (audit-logged) |
+| POST | `/v1/admin/active-org/capture-settings/rules-preview` `{rules}` | `org.admin`, management key |
 | GET | `/v1/admin/active-org/captures/langfuse-sync`; `data` is null when nothing is connected | `org.admin`, management key |
-| PUT | `/v1/admin/active-org/captures/langfuse-sync` `{base_url, public_key or project_id, secret_key?, content?, people?, tags?, past_days?}`; 422 with a `code` when Langfuse refuses | `org.admin`, management key (audit-logged without the key) |
+| PUT | `/v1/admin/active-org/captures/langfuse-sync` `{base_url, public_key or project_id, secret_key?, content?, people?, scope?, past_days?}`; 422 with a `code` when Langfuse refuses | `org.admin`, management key (audit-logged without the key) |
 | POST | `/v1/admin/active-org/captures/langfuse-sync/state` `{state: on or paused}` · `…/retry` | `org.admin`, management key (audit-logged) |
 | DELETE | `/v1/admin/active-org/captures/langfuse-sync` | `org.admin`, management key (audit-logged) |
 | GET | `/v1/me/captures/summary` | any member (self), management key; mode, switch, the caller's own counts and `sent_to` |
