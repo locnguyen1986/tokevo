@@ -84,8 +84,24 @@ test('a command that uses no Tokevo says so, and its exit code comes through', (
   const run = factory([], 'echo built; exit 7');
   expect(run.code).toBe(7);
   expect(run.out).toContain('built');
-  expect(run.out).toContain('no request came through Tokevo');
+  expect(run.out).toContain('no request was served by Tokevo');
   expect(factory(['--budget', '0'], 'echo never').out).toContain('is not a budget');
+});
+
+test('an agent stays in the run when the factory gives it none of the environment', () => {
+  const clean = 'env -i PATH="$PATH" HOME="$HOME" FACTORY_LOG="$FACTORY_LOG"';
+  const run = factory(['--model', LARGE], `${clean} claude --version && ${clean} claude -p "build it"`);
+  expect(run.code, run.out).toBe(0);
+  expect(run.out).toContain('2.1.198 (Claude Code)');
+  expect(run.log.map((l) => l.slice(0, 3))).toEqual(['200']);
+  expect(run.report).toMatchObject({ state: 'completed', requests: 1 });
+});
+
+test('a factory is told to name a model instead of being asked to pick one', () => {
+  const run = factory([], 'claude -p --model=sonnet "build it"');
+  expect(run.code).not.toBe(0);
+  expect(run.out).toContain('tokevo run --model');
+  expect(run.log).toEqual([]);
 });
 
 test('a merged pull request takes the cost of its runs', async () => {

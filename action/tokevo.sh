@@ -39,7 +39,7 @@ run_command() {
   output cost "$(jq -r .cost_usd "$report")"
   output budget-reached "$(jq -r .budget_reached "$report")"
   if [ "$(jq -r .requests "$report")" = 0 ]; then
-    warn "No request came through Tokevo. The agents made none, or used a login of their own."
+    warn "Tokevo served no request. The agents made none, used a login of their own, or asked for a model that is not in your catalog."
     exit "$code"
   fi
   [ "$(jq -r .budget_reached "$report")" != true ] || warn "The run reached its budget, so Tokevo refused further requests."

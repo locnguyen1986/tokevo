@@ -22,7 +22,7 @@ Tokevo run: $4.20 of $5.00 for 128 requests and 1840200 tokens
 
 - **Every agent the command starts uses Tokevo:** Claude Code, Codex, OpenCode and DeepSeek Harness, if they are installed. You do not change the factory.
 - **At the budget, Tokevo refuses the next request.** The agents stop because their calls fail, not because a counter in the factory says so. Requests that are already under way still finish, so a run can end a little above its budget.
-- **`--model <id>`** gives every agent one model from your catalog, whatever model the factory asks for.
+- **`--model <id>`** gives every agent one model from your catalog, whatever model the factory asks for. Direct API calls keep the model they name. Without it, Claude Code uses your default model.
 - **`--report run.json`** writes the figures to a file.
 
 The command keeps its own output and exit code.
@@ -38,11 +38,19 @@ The command keeps its own output and exit code.
 | Starts Copilot CLI, Pi, Oh My Pi or Droid | Not in the run. These agents cannot carry it, and `tokevo run` warns you |
 | Signs in with a Claude, ChatGPT or Copilot plan of its own, outside the wrapped agents | Does not pass through Tokevo |
 
-When no request arrived, `tokevo run` says so. Try a small task first.
+When Tokevo served no request, `tokevo run` says so. Try a small task first.
 
-<Callout>
-We tested this with scripts that start agents the way factories do, and with the released Claude Code. We did not test each published factory. If yours does not work, [open an issue](https://github.com/locnguyen1986/tokevo/issues) with its name.
-</Callout>
+### Factories we tried
+
+We ran these published versions on Linux with a scripted model: a small task from start to end, and a loop that the budget had to stop.
+
+| Factory | Agent | Result |
+|---|---|---|
+| [Zeroshot](https://github.com/the-open-engine/zeroshot) 19.0.0 | Claude Code 2.1.358 | In the run, stopped at the budget |
+| Zeroshot 19.0.0 | Codex 0.180.0 | In the run. We did not try the budget |
+| [Loki Mode](https://github.com/asklokesh/loki-mode) 13.121.1 | Its own Claude session and direct API calls | In the run, stopped at the budget |
+
+They need Tokevo 3.9.1 or later. Loki Mode also calls Claude models by their official names, so your catalog needs those models. If your factory does not work, [open an issue](https://github.com/locnguyen1986/tokevo/issues) with its name.
 
 ## A budget you can rely on
 

@@ -226,6 +226,10 @@ A read-only configuration gate; it never chooses a model or writes settings. Ent
 
 Configuration/orchestration must not unexpectedly prompt or choose a model.
 
+### `default_for_run`
+
+Inside `tokevo run` a factory starts the agent, so a prompt would wait for a person who is not there. Loki Mode asks for `sonnet`, which is not a catalog id.
+
 ## runtime.rs
 
 Port of lib/claude-runtime.ts — the launch env-plan builder. The set/unset symmetry here is load-bearing: a missed unset leaks native Claude auth into router mode (or Tokevo routing into --native). Covered by the tests below, ported 1:1 from tests/claude-runtime.test.ts.
