@@ -1971,7 +1971,7 @@ dependencies = [
 
 [[package]]
 name = "tokevo-cli"
-version = "3.10.0"
+version = "3.11.0"
 dependencies = [
  "base64",
  "chrono",

@@ -47,6 +47,14 @@ Budget alerts are recorded without any configuration. To email them, set `TOKEVO
 
 Do not downgrade by replacing an image and assuming the schema follows. Some down migrations deliberately refuse destructive loss of live bindings or governance. Preserve billing evidence and restore from a backup instead.
 
+## From 3.10 to 3.11
+
+Migrations 17 and 18 of core add the tables of the Langfuse sync and the columns of capture rules, and change no records. They add an index to the captured records, which takes longer when there are many.
+
+The limit of the platform bucket now applies. Before, it was only shown. If an organization holds more than `TOKEVO_CORE_CAPTURE_PLATFORM_QUOTA_BYTES` (50 GB when it is not set), its new calls are recorded as figures without text, and requests still work. Raise the limit before you upgrade, or set it to `0` for none, if you want to keep more. An organization with its own bucket is not affected.
+
+Run `tokevo update`, then `tokevo up --upgrade`. With several containers, deploy core first, then the customer app.
+
 ## From 3.9 to 3.10
 
 Tokevo has new colours and a new logo in the customer app, the console, emails and usage reports. Nothing else changes: the database, the settings and the API stay the same. Run `tokevo update`, then `tokevo up --upgrade`. With several containers, deploy core, auth, the customer app and the console, in any order.
