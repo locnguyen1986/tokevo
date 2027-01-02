@@ -42,6 +42,7 @@ One record per decision that later work must respect. The [architecture document
 | [0036](0036-a-command-name-is-added-never-replaced.md) | A deployment's own command name is added next to `tokevo`, never in its place | IMPLEMENTED |
 | [0037](0037-insights-opens-with-the-week.md) | Insights opens with the last full week, and its costs need no Insights feature | IMPLEMENTED |
 | [0038](0038-a-factory-run-has-one-budget.md) | A software factory runs under one budget and one cost, without a plugin | IMPLEMENTED |
+| [0039](0039-captured-calls-go-to-langfuse-as-a-copy.md) | Captured calls go to Langfuse as a copy, each of them once | IMPLEMENTED |
 
 Billing decisions live in [`ee/docs/adr/`](../../ee/docs/adr); numbers are shared. The billing code is checked against ADR-0001 to
 ADR-0003 through [`services/contract/billingcontract/`](../../tokevo-services/services/contract/billingcontract/).

@@ -125,6 +125,10 @@ Click a row to open the record: the **Conversation** rebuilt from the prompt blo
 
 An administrator can bring earlier calls in from Langfuse, so that search and exports do not start empty. See [Move from Langfuse](/getting-started/move-from-langfuse).
 
+### Send calls to Langfuse
+
+An administrator can have every captured call copied to a Langfuse project, for research and analytics. See [Sync to Langfuse](/getting-started/sync-to-langfuse).
+
 ## 6. Sessions and labels
 
 A **session** is one run of a coding tool: records sharing the client's session id (or the launch id when the client sends none). **Insights → Captured sessions** lists them with their first prompt, person, client, tags, labels, outcome, requests, tokens and cost.
@@ -260,6 +264,7 @@ Everything the app does is available to scripts with a management key. Paths are
 | POST | `/v1/admin/active-org/captures/sessions/:sessionKey/labels` | Label a session |
 | POST / GET | `/v1/admin/active-org/captures/exports[/:id]` | Queue an export, read its state and file links; `GET …/exports/preview` counts a selection |
 | POST / GET | `/v1/admin/active-org/captures/imports[/:importId]` | Import calls from Langfuse, read the state; `POST …/imports/preview` counts them and `POST …/:importId/cancel` stops one |
+| GET / PUT / DELETE | `/v1/admin/active-org/captures/langfuse-sync` | Read, connect or disconnect the copy to Langfuse; `POST …/state` pauses it and `POST …/retry` sends failed calls again |
 | POST | `/v1/admin/active-org/captures/dead-letters/retry` | Retry records the bucket refused |
 | POST | `/v1/admin/active-org/captures/purge` | Delete a date range (`{from, to}`), optionally one person's or agent's records only (`user_id`) |
 | GET | `/v1/me/captures/summary` | Any member: the mode, whether member exports are on, and the caller's own counts |

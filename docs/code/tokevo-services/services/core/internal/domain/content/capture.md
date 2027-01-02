@@ -1498,6 +1498,50 @@ Repo exposes the repository to the sibling jobs and read handlers.
 
 CipherAvailable reports whether destination secrets can be stored.
 
+## sync.go
+
+The copy of captured calls to a Langfuse project ([ADR-0039](../../../../../../../adr/0039-captured-calls-go-to-langfuse-as-a-copy.md)).
+
+### `SyncRequest.normalize`
+
+The stored key is used again only for the same address and the same public key or project. Otherwise an administrator who does not know the key could have it sent to an address of their own.
+
+### `Syncer.Connect`
+
+Asks Langfuse for the project before anything is saved, so a wrong key is an answer to the form. Another address or project forgets which calls were sent, because that project has none of them. The project is known by the id Langfuse gives, not by its key: a new key of the same project must not send everything again, since Langfuse shows a call twice when it gets it twice.
+
+## sync_langfuse.go
+
+### `langfuseSpan`
+
+The trace id is computed from the run, or from the call when there is no run, and the span id from the call. A batch that is sent twice after a crash has the same ids, so the doubles can be found.
+
+Every attribute of the trace is on every span, since Langfuse filters by the attributes of a span.
+
+### `syncParameters`
+
+With figures only, a text setting is left out as well: `suffix`, for example, is part of a prompt.
+
+### `syncInput`
+
+Langfuse draws a list of messages as a conversation. The system prompt, which Messages and Responses keep outside the list, goes first.
+
+## sync_run.go
+
+### `Syncer.organization`
+
+Takes one claim of waiting calls. What is not sent, failed or put off is given back at the end, so a stop or an outage in the middle costs no attempt and no wait for the lease.
+
+- `if row.CostUSD == nil && ...`: the cost is written by another worker. A model without a price never gets one, so the wait ends after two minutes.
+
+### `Syncer.deliver`
+
+A refused batch is halved until the call that causes it is alone. An outage is returned as an error and is never held against a call.
+
+### `Syncer.hold`
+
+Holds the whole organization back. The next pass would meet the same outage, rate limit or key.
+
 ## uploader.go
 
 per-destination circuit breaker

@@ -1,0 +1,69 @@
+---
+title: Sync to Langfuse
+description: Copy every captured call to a Langfuse project, with its text, person, tags, tokens and cost, so that a research team can analyse it there.
+---
+
+If your research team works in [Langfuse](https://langfuse.com), Tokevo can send it every call that it [captures](/getting-started/data-capture). Nobody has to change an application, and calls from coding agents such as Claude Code and Codex arrive too.
+
+Langfuse gets a copy. The records also stay in Tokevo, so search, export and purge keep working.
+
+## Before you start
+
+- **You are an owner or administrator** of the organization.
+- **Data capture is on.** For prompts and answers the mode must be **Full**. With **Metadata only**, Langfuse gets figures without text.
+- **You use Langfuse Cloud, or self-hosted Langfuse 3.22 or later.**
+
+## Connect
+
+1. In Langfuse, open the project settings and create an API key.
+2. In Tokevo, open **Settings → Data capture** and choose **Connect Langfuse…**
+3. Enter the address, such as `https://cloud.langfuse.com`, and the keys.
+4. Choose what to send. **Everything** is the default.
+5. Under **Start**, choose whether earlier calls are sent too.
+6. Choose **Test and turn on**. Tokevo checks the key first.
+
+A new call is in Langfuse after about half a minute.
+
+## What your team sees
+
+| In Langfuse | From Tokevo |
+|---|---|
+| Generation | One model call, with its input, output, tools and images |
+| Trace | All calls of one [run](/getting-started/software-factories), or one call |
+| Session | One session of a coding tool |
+| User | The person's email |
+| Tags | The [tags](/getting-started/tags) of the request |
+| Usage and cost | The tokens and cost that Tokevo metered, so both tools show the same figure |
+| Level | Error, with the reason, when the call failed |
+| Metadata | Provider, client, run, team, and the id of the call in Tokevo |
+
+## Send less
+
+- **Figures only** leaves out prompts, answers and error texts.
+- **People appear as a code** sends a code instead of a name and email. The same person always has the same code.
+- **Only calls with one of these tags** sends, for example, only calls tagged `research`.
+
+Secrets that Tokevo [removed before storage](/getting-started/data-capture) are not sent.
+
+## Good to know
+
+<Callout type="warn">
+What reaches Langfuse is kept there, by its rules. A purge or the retention in Tokevo does not delete it in Langfuse.
+</Callout>
+
+- Members see on **Account → Captured data** that their calls are sent, and whether with their text and name.
+- If Langfuse does not answer, calls wait and are sent later. You can also pause the sync; calls wait then too.
+- A call that is too large for Langfuse is sent without its input.
+- Scores and comments from Langfuse do not come back to Tokevo.
+- Calls that you [imported from Langfuse](/getting-started/move-from-langfuse) are not sent back.
+- **Disconnect** deletes the key in Tokevo. Calls already sent stay in Langfuse.
+
+## If it does not work
+
+| The page says | What to do |
+|---|---|
+| Langfuse refused the key | Check both keys, and that they belong to this address. Keys of the EU and the US region are different |
+| This address does not accept traces over OpenTelemetry | Check the address. Self-hosted Langfuse must be version 3.22 or later |
+| Tokevo may not connect to this address | Tokevo connects only to public `https` addresses. If your Langfuse is on a private network, ask the platform operator |
+| Langfuse is limiting requests | Nothing. Tokevo waits and goes on |
+| Unavailable: the deployment has no secret cipher | The platform operator has to set an encryption key for stored secrets |

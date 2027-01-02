@@ -196,3 +196,13 @@ RecordsInRange walks one organization's records created in [from, to) in (create
 ### `cursorTime`
 
 cursorTime is the keyset start: the zero cursor starts before every row.
+
+## sync.go
+
+### `queueSync`
+
+Runs in the transaction that stores the record, so a stored record is either queued or was never meant to be. It reads the tags from the stored row, and it does nothing for an organization without a sync.
+
+### `Repository.ClaimSync`
+
+A claim moves `next_attempt_at` into the future instead of using a lock that is held, so two replicas never send the same call and a replica that dies gives its calls back after five minutes.

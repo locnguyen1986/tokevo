@@ -56,6 +56,7 @@ type Sync struct {
 	BaseURL          string     `json:"base_url"`
 	PublicKey        string     `json:"public_key,omitempty"`
 	ProjectID        string     `json:"project_id,omitempty"`
+	LangfuseProject  string     `json:"-"`
 	ProjectName      string     `json:"project_name"`
 	SecretCiphertext string     `json:"-"`
 	KeyID            string     `json:"-"`
@@ -223,7 +224,8 @@ func (m *Syncer) Connect(ctx context.Context, orgID uint, by *uint, req SyncRequ
 		return SyncStatus{}, &SyncError{Code: syncCode(err)}
 	}
 	next.ProjectName = clip(cleanText(project.Name), maxLabelBytes)
-	elsewhere := known && (before.BaseURL != next.BaseURL || before.PublicKey != next.PublicKey || before.ProjectID != next.ProjectID)
+	next.LangfuseProject = project.ID
+	elsewhere := known && (before.BaseURL != next.BaseURL || before.LangfuseProject != next.LangfuseProject)
 	if err := r.SaveSync(ctx, next, elsewhere); err != nil {
 		return SyncStatus{}, err
 	}

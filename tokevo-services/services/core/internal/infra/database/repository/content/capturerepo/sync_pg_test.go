@@ -3,6 +3,7 @@ package capturerepo
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -19,8 +20,8 @@ type langfuseTo struct {
 	fail error
 }
 
-func (l *langfuseTo) Project(context.Context, capture.LangfuseAccess) (capture.LangfuseProject, error) {
-	return capture.LangfuseProject{ID: "p", Name: "Research"}, nil
+func (l *langfuseTo) Project(_ context.Context, a capture.LangfuseAccess) (capture.LangfuseProject, error) {
+	return capture.LangfuseProject{ID: strings.Split(a.PublicKey, "-")[0], Name: "Research"}, nil
 }
 
 func (l *langfuseTo) Send(_ context.Context, a capture.LangfuseAccess, s []capture.LangfuseSpan) error {
@@ -99,7 +100,12 @@ func TestLangfuseSyncSendsEachCallOncePostgres(t *testing.T) {
 	require.Len(t, got, 1, "a longer past sends only what was not sent")
 	require.Contains(t, got, "old")
 
-	st, err = m.Connect(ctx, 1, nil, connect(1, func(r *capture.SyncRequest) { r.Access.PublicKey = "pk-other" }))
+	st, err = m.Connect(ctx, 1, nil, connect(30, func(r *capture.SyncRequest) { r.Access.PublicKey = "pk-rotated" }))
+	require.NoError(t, err)
+	require.EqualValues(t, 3, st.Sent, "a new key of the same project keeps the list")
+	require.Empty(t, pass())
+
+	st, err = m.Connect(ctx, 1, nil, connect(1, func(r *capture.SyncRequest) { r.Access.PublicKey = "other-key" }))
 	require.NoError(t, err)
 	require.Zero(t, st.Sent, "another project starts with nothing")
 	require.Len(t, pass(), 1)

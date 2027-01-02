@@ -17,6 +17,7 @@ type syncRow struct {
 	BaseURL          string `gorm:"column:base_url"`
 	PublicKey        string
 	ProjectID        string
+	LangfuseProject  string
 	ProjectName      string
 	SecretCiphertext string
 	KeyID            string
@@ -34,7 +35,7 @@ type syncRow struct {
 
 func (r syncRow) domain() capture.Sync {
 	return capture.Sync{OrganizationID: r.OrganizationID, BaseURL: r.BaseURL, PublicKey: r.PublicKey, ProjectID: r.ProjectID,
-		ProjectName: r.ProjectName, SecretCiphertext: r.SecretCiphertext, KeyID: r.KeyID, Content: r.Content, People: r.People,
+		LangfuseProject: r.LangfuseProject, ProjectName: r.ProjectName, SecretCiphertext: r.SecretCiphertext, KeyID: r.KeyID, Content: r.Content, People: r.People,
 		Tags: append([]string{}, r.Tags...), State: r.State, ErrorCode: r.ErrorCode, Failures: r.Failures, RetryAt: r.RetryAt,
 		CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 }
@@ -62,13 +63,13 @@ func (r *Repository) GetSync(ctx context.Context, orgID uint) (capture.Sync, err
 
 func (r *Repository) SaveSync(ctx context.Context, s capture.Sync, forget bool) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		err := tx.Exec(`INSERT INTO org_langfuse_syncs (organization_id, base_url, public_key, project_id, project_name, secret_ciphertext, key_id,
+		err := tx.Exec(`INSERT INTO org_langfuse_syncs (organization_id, base_url, public_key, project_id, langfuse_project, project_name, secret_ciphertext, key_id,
     content, people, tags, state, created_by)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (organization_id) DO UPDATE SET base_url = EXCLUDED.base_url, public_key = EXCLUDED.public_key, project_id = EXCLUDED.project_id,
-    project_name = EXCLUDED.project_name, secret_ciphertext = EXCLUDED.secret_ciphertext, key_id = EXCLUDED.key_id, content = EXCLUDED.content,
+    langfuse_project = EXCLUDED.langfuse_project, project_name = EXCLUDED.project_name, secret_ciphertext = EXCLUDED.secret_ciphertext, key_id = EXCLUDED.key_id, content = EXCLUDED.content,
     people = EXCLUDED.people, tags = EXCLUDED.tags, state = EXCLUDED.state, error_code = '', failures = 0, retry_at = NULL, updated_at = now()`,
-			s.OrganizationID, s.BaseURL, s.PublicKey, s.ProjectID, s.ProjectName, s.SecretCiphertext, s.KeyID, s.Content, s.People,
+			s.OrganizationID, s.BaseURL, s.PublicKey, s.ProjectID, s.LangfuseProject, s.ProjectName, s.SecretCiphertext, s.KeyID, s.Content, s.People,
 			pq.StringArray(s.Tags), s.State, s.CreatedBy).Error
 		if err != nil || !forget {
 			return err

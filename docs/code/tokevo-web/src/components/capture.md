@@ -165,6 +165,12 @@ The form is unmounted when the dialog closes, so the key is gone from the page w
 
 It asks for progress only while an import runs. The settings are read again when it ends, so the counts at the top follow.
 
+## capture-langfuse-sync.tsx
+
+### `ConnectForm`
+
+"Everything" is the default because the sync is for analysis in Langfuse, and the form says what that means before the button. The key field may stay empty only while address and key are the stored ones; the server has the same rule.
+
 ## capture-model.ts
 
 Pure helpers the data-capture surfaces share: time windows, byte and duration formatting, status tone and the row markers a table shows. No React here, so the pages and the tests read one definition.

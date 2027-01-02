@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS {{SCHEMA}}.org_langfuse_syncs (
     base_url text NOT NULL,
     public_key text DEFAULT ''::text NOT NULL,
     project_id text DEFAULT ''::text NOT NULL,
+    langfuse_project text DEFAULT ''::text NOT NULL,
     project_name text DEFAULT ''::text NOT NULL,
     secret_ciphertext text NOT NULL,
     key_id text NOT NULL,

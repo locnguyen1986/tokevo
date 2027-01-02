@@ -38,6 +38,7 @@ func TestACallBecomesAGenerationWithEverythingInIt(t *testing.T) {
 	s := langfuseSpan(Sync{OrganizationID: 1, Content: SyncFull, People: SyncNames}, syncedRow(), envelope(t, syncEnvelope))
 	require.Len(t, s.TraceID, 32)
 	require.Len(t, s.SpanID, 16)
+	require.Equal(t, "claude-code", s.Name)
 	require.Equal(t, syncAt.Add(-3*time.Second), s.Start)
 	require.Equal(t, syncAt, s.End)
 	require.Equal(t, []string{"eval", "repo:acme/shop"}, s.Lists["langfuse.trace.tags"])

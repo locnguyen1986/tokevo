@@ -521,6 +521,66 @@ Prompt blocks are aged by the day of upload, so after an import they can stay fo
 up to one retention period longer than the last record that uses them; a purge
 removes them at once.
 
+## Sync to Langfuse
+
+An organization administrator can have captured calls copied to one Langfuse
+project (Settings → Data capture → Sync to Langfuse). The record stays in the
+organization's destination
+([ADR-0039](../../../docs/adr/0039-captured-calls-go-to-langfuse-as-a-copy.md)).
+
+**How it runs.** When the uploader has stored a record, the same transaction
+adds a row to `langfuse_sync_records`, if the organization has a sync and the
+record matches its tags. The `langfuse-sync` job of core reads waiting rows,
+loads the stored record and posts OpenTelemetry spans as JSON to
+`{address}/api/public/otel/v1/traces`. It needs Langfuse Cloud or self-hosted
+Langfuse 3.22 or later. The address and the two ways to sign in follow the rules
+of the import above. Connecting calls `GET {address}/api/public/projects`, which
+also gives the name of the project. The secret key is encrypted like a bucket
+secret, so the deployment needs `TOKEVO_CLAUDE_POOL_TOKEN_ENCRYPTION_KEY`.
+
+**One call** is one generation.
+
+| In Langfuse | From Tokevo |
+|---|---|
+| Trace | The run (`X-Tokevo-Run-Id`) with all its calls, otherwise one trace for each call |
+| Name of the generation | The client, such as `claude-code` |
+| Session | The session key of the record |
+| User | The email, or with `people: codes` a code that is stable within the organization |
+| Tags | The tags of the record |
+| Model, parameters | The upstream model, and the settings in the request body |
+| Usage | Input, output, cache read and cache write as separate counts |
+| Cost | The metered cost of the request, as `total`; left out when there is none |
+| Input | The messages with the system prompt first, and the tools |
+| Output | The assistant's message |
+| Times | Start, end and first token |
+| Level, status message | `ERROR` with the error class and, with text, the error body |
+| Metadata | Execution id, provider, client, route, run, launch, team, status, finish reason, user agent, and the name and id of the person |
+
+Images are put back as `data:` addresses, up to 8 MiB for each call. Headers and
+raw stream events are not sent. With `content: figures` no input, output, error
+body or text parameter is sent.
+
+| Rule | Effect on the sync |
+|---|---|
+| Mode `metadata_only`, or a member's choice of it | The call is sent without text |
+| Mode `off`, member opt-out | Not captured, so not sent |
+| Redaction, images | Applied before storage, so Langfuse gets the stored form |
+| Purge, retention | A waiting call is dropped. A call already sent stays in Langfuse |
+| Records with `source: langfuse` | Never sent |
+
+**When something goes wrong.** An outage, a rate limit or a refused key holds
+the whole organization back, from 15 seconds up to an hour, and no call is lost;
+`Retry-After` is followed. A call that Langfuse refuses is marked `failed`, and
+the others go on; an administrator can try failed calls again. A call that is too
+large is sent again without its input, then without its output. A new call waits
+15 seconds, and up to two minutes while it has no cost yet. A batch is at most 40
+calls or about 3 MiB. Calls stay queued while the sync is paused.
+
+Langfuse shows a call twice when it gets it twice, so Tokevo keeps the list of
+sent calls. A new key of the same project keeps that list. Another address or
+project starts with an empty one, and needs the key again.
+`past_days` also queues earlier records that were not sent yet.
+
 ## API
 
 | Method | Path | Gate |
@@ -539,7 +599,11 @@ removes them at once.
 | POST | `/v1/admin/active-org/captures/imports`, same body; 202, 409 `import_in_progress`, 422 with a `code` when Langfuse refuses | `org.admin`, management key (audit-logged without the key) |
 | GET | `/v1/admin/active-org/captures/imports[/:importId]` | `org.admin`, management key |
 | POST | `/v1/admin/active-org/captures/imports/:importId/cancel` | `org.admin`, management key (audit-logged) |
-| GET | `/v1/me/captures/summary` | any member (self), management key; mode, switch and the caller's own counts |
+| GET | `/v1/admin/active-org/captures/langfuse-sync`; `data` is null when nothing is connected | `org.admin`, management key |
+| PUT | `/v1/admin/active-org/captures/langfuse-sync` `{base_url, public_key or project_id, secret_key?, content?, people?, tags?, past_days?}`; 422 with a `code` when Langfuse refuses | `org.admin`, management key (audit-logged without the key) |
+| POST | `/v1/admin/active-org/captures/langfuse-sync/state` `{state: on or paused}` · `…/retry` | `org.admin`, management key (audit-logged) |
+| DELETE | `/v1/admin/active-org/captures/langfuse-sync` | `org.admin`, management key (audit-logged) |
+| GET | `/v1/me/captures/summary` | any member (self), management key; mode, switch, the caller's own counts and `sent_to` |
 | POST/GET | `/v1/me/captures/exports[/:id]` · `GET …/exports/preview` | any member (self), management key; needs `member_self_export` and mode `full` to create; only the caller's own exports |
 | GET | `/v1/admin/organizations/:id/capture` | `admin.workspace.manage` (counts only) |
 | PUT | `/v1/admin/organizations/:id/capture-settings` | `admin.workspace.manage` |

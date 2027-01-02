@@ -62,16 +62,17 @@ func langfuseSpan(y Sync, row Row, env map[string]any) LangfuseSpan {
 		start = end.Add(-time.Duration(row.DurationMS) * time.Millisecond)
 	}
 	run := str(client["run_id"])
-	traceKey, traceName := "call:"+row.ExecutionID, row.ClientName
+	name := row.ClientName
+	if name == "" {
+		name = "tokevo"
+	}
+	traceKey, traceName := "call:"+row.ExecutionID, name
 	if run != "" {
 		traceKey = "run:" + run
 		traceName = "run"
 		if w := str(client["workload_class"]); w != "" {
 			traceName = w
 		}
-	}
-	if traceName == "" {
-		traceName = "tokevo"
 	}
 	model := row.ModelUpstream
 	if model == "" {
@@ -136,7 +137,7 @@ func langfuseSpan(y Sync, row Row, env map[string]any) LangfuseSpan {
 		text["langfuse.observation.model.parameters"] = compact(params)
 	}
 	span := LangfuseSpan{ExecutionID: row.ExecutionID, TraceID: Hash([]byte(fmt.Sprintf("tokevo:%d:%s", y.OrganizationID, traceKey)))[:32],
-		SpanID: Hash([]byte("tokevo:" + row.ExecutionID))[:16], Name: traceName, Start: start, End: end, Text: text,
+		SpanID: Hash([]byte("tokevo:" + row.ExecutionID))[:16], Name: name, Start: start, End: end, Text: text,
 		Lists: map[string][]string{}}
 	if len(row.Tags) > 0 {
 		span.Lists["langfuse.trace.tags"] = slices.Clone(row.Tags)
