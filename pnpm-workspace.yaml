@@ -37,11 +37,11 @@ catalog:
   # Storybook 10.x — react-vite builder (used by @tokevo/ui). 10.x drops the
   # @vitest/mocker 3.x dependency that 9.x pins (GHSA-82fw-gwwq-j7x9) and is
   # what @storybook/test-runner 0.26 requires.
-  storybook: ^10.6.10
-  '@storybook/react': ^10.6.10
-  '@storybook/react-vite': ^10.6.10
-  '@storybook/addon-a11y': ^10.6.10
-  '@storybook/addon-themes': ^10.6.10
+  storybook: ^10.6.11
+  '@storybook/react': ^10.6.11
+  '@storybook/react-vite': ^10.6.11
+  '@storybook/addon-a11y': ^10.6.11
+  '@storybook/addon-themes': ^10.6.11
   '@vitejs/plugin-react': ^5.1.1
 
 # Dependencies whose build/install scripts are allowed to run. pnpm v10 blocks

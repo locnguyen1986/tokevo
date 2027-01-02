@@ -17,7 +17,7 @@
   },
   "peerDependencies": {
     "react": "^19.0.0",
-    "zustand": "^5.1.0"
+    "zustand": "^5.1.1"
   },
   "devDependencies": {
     "@types/react": "catalog:",
@@ -26,6 +26,6 @@
     "typescript": "catalog:",
     "vite": "^7.3.8",
     "vitest": "^4.1.12",
-    "zustand": "^5.1.0"
+    "zustand": "^5.1.1"
   }
 }
