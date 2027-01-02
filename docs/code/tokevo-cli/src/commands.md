@@ -294,6 +294,10 @@ Usage is written after the answer. The run is read until its number of requests 
 
 Only installed agents get a script. A factory looks for agents to decide what it can use, and `tokevo launch` would install one that is missing.
 
+### `SHARED_FILE`
+
+Zeroshot starts its agents with a short list of variables and drops the rest. A script that found its own folder only through a variable then started itself without end. The folder is therefore in the script, and the values are in a file next to it. A value that the agent did get wins over the file.
+
 ### `OWN_COMMANDS`
 
 Factories ask an agent for its version or its login before they use it. These calls need no launch and no network.
