@@ -47,6 +47,10 @@ Budget alerts are recorded without any configuration. To email them, set `TOKEVO
 
 Do not downgrade by replacing an image and assuming the schema follows. Some down migrations deliberately refuse destructive loss of live bindings or governance. Preserve billing evidence and restore from a backup instead.
 
+## From 3.11 to 3.12
+
+The logo moves in the customer app and the console, and keeps still for people who ask their system for less motion. Nothing else changes: the database, the settings and the API stay the same. Run `tokevo update`, then `tokevo up --upgrade`. With several containers, deploy the customer app and the console, in any order.
+
 ## From 3.10 to 3.11
 
 Migrations 17 and 18 of core add the tables of the Langfuse sync and the columns of capture rules, and change no records. They add an index to the captured records, which takes longer when there are many.
